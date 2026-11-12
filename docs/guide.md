@@ -2737,9 +2737,8 @@ The GPUI desktop app has the same setup, service suggestions, outside-agent
 forms and local-server review as the Swift app. Hidden rows stay hidden on
 this Mac, including their sign-in alerts.
 
-With the Connectors setup experiment on (Settings > General >
-Experiments), the plug icon shows before there's a gateway, and the panel
-has **Set up**.
+The plug icon shows before there's a gateway, and then the panel has
+**Set up**.
 
 1. Click **Set up**. A thread called "Set up Connectors" opens and works by
    itself. It installs plugbear on this Mac (it listens only on this Mac, at

@@ -1,16 +1,15 @@
-// Connectors setup (an experiment): the panel's Set up and Add a service
+// Connectors setup: the panel's Set up and Add a service
 // (connectors.ts connectorsMethods, connectors-catalog.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connectorsMethods, type ConnectorsStatus } from '../../src/connectors.ts';
 import { addMessage, CATALOG, catalogFor, cleanTitle, customServerProblem, localAddMessage, localServerProblem, setupMessage, PLUGBEAR_COMMIT, type RemoteEntry, type LocalEntry } from '../../src/connectors-catalog.ts';
 
-function setup(state: ConnectorsStatus['state'], on = true, services: string[] = [], local = false, launcher: string | undefined = '/Users/me/.local/bin/uvx') {
+function setup(state: ConnectorsStatus['state'], services: string[] = [], local = false, launcher: string | undefined = '/Users/me/.local/bin/uvx') {
   const started: { text: string; title: string; why: string }[] = [];
   const openIds = new Set<string>();
   const status: ConnectorsStatus = { state, services: services.map((id) => ({ id, title: id, state: 'connected' })) };
   const m = connectorsMethods({ status: () => status, refresh: async () => status }, {
-    on: () => on,
     start: (r) => {
       started.push(r);
       const id = `t${started.length}`;
@@ -26,11 +25,12 @@ function setup(state: ConnectorsStatus['state'], on = true, services: string[] =
 
 test('with no gateway the panel offers Set up; with one, the services it lacks', async () => {
   assert.equal(((await setup('off').m['connectors.status']!({})) as any).connectors.canSetUp, true);
-  const ok = ((await setup('ok', true, ['notion', 'deepwiki']).m['connectors.status']!({})) as any).connectors;
+  const ok = ((await setup('ok', ['notion', 'deepwiki']).m['connectors.status']!({})) as any).connectors;
   assert.equal(ok.canSetUp, false);
   assert.deepEqual(ok.catalog.map((e: any) => e.id), ['slack', 'linear', 'sentry', 'cf']);
-  // Off, the status is as it always was.
-  const off = ((await setup('off', false).m['connectors.status']!({})) as any).connectors;
+  // Without setup's deps (a test, or a runner built without them), the status is the gateway's alone.
+  const bare = connectorsMethods({ status: () => ({ state: 'off', services: [] }), refresh: async () => ({ state: 'off', services: [] }) });
+  const off = ((await bare['connectors.status']!({})) as any).connectors;
   assert.equal('canSetUp' in off, false);
   assert.equal('catalog' in off, false);
 });
@@ -43,7 +43,6 @@ test('Set up starts one thread; a second click opens the same one while it is op
   assert.equal(s.started.length, 1);
   s.openIds.clear();
   assert.equal((s.m['connectors.setup']!({}) as any).already, false);
-  assert.throws(() => setup('off', false).m['connectors.setup']!({}), /off/);
 });
 
 test('Add takes a catalog id, or a public https address, and nothing else', () => {
@@ -97,7 +96,7 @@ test('local entries are offered only with Local connectors on, with the command 
   assert.equal('canAddLocal' in off, false);
   assert.throws(() => setup('ok').m['connectors.add']!({ id: 'blender' }), /no service/);
   assert.throws(() => setup('ok').m['connectors.add']!({ local: { launcher: 'uvx', package: 'x', version: '1.0.0' } }), /Local connectors is off/);
-  const on = ((await setup('ok', true, [], true).m['connectors.status']!({})) as any).connectors;
+  const on = ((await setup('ok', [], true).m['connectors.status']!({})) as any).connectors;
   const e = on.catalog.find((x: any) => x.id === 'blender');
   assert.equal(on.canAddLocal, true);
   assert.deepEqual([e.kind, e.command, e.asks], ['local', 'uvx mcp-for-blender@2.2.7', ['blender__execute_blender_code']]);
@@ -105,7 +104,7 @@ test('local entries are offered only with Local connectors on, with the command 
 });
 
 test("Blender's thread writes the pinned stdio upstream with the launcher's absolute path, its env, and the ask rule first", async () => {
-  const s = setup('ok', true, [], true);
+  const s = setup('ok', [], true);
   const r = (await s.m['connectors.add']!({ id: 'blender' })) as any;
   assert.equal(r.already, false);
   const text = s.started[0]!.text;
@@ -117,7 +116,7 @@ test("Blender's thread writes the pinned stdio upstream with the launcher's abso
   assert.match(text, /Never run its `setup` or `update`/);
   assert.match(text, /show_panel "connectors"/);
   // One thread per add, even for a click while the launcher is looked for.
-  const t = setup('ok', true, [], true);
+  const t = setup('ok', [], true);
   const both = (await Promise.all([t.m['connectors.add']!({ id: 'blender' }), t.m['connectors.add']!({ id: 'blender' })])) as any[];
   assert.equal(t.started.length, 1);
   assert.equal(both[0].threadId, both[1].threadId);
@@ -133,7 +132,7 @@ test('with no launcher installed, the thread installs it and uses the path it re
 });
 
 test('remote adds still forbid stdio; only the local message allows its one command', () => {
-  const s = setup('ok', true, [], true);
+  const s = setup('ok', [], true);
   s.m['connectors.add']!({ id: 'notion' });
   assert.match(s.started[0]!.text, /Never add a "stdio" upstream/);
   assert.ok(!s.started[0]!.text.includes('"type":"stdio"'));
@@ -155,7 +154,7 @@ test('localServerProblem takes uvx or npx, a real package name and one exact ver
 });
 
 test('a custom local server reaches its thread as validated parts, its name only as quoted words', async () => {
-  const s = setup('ok', true, [], true, '/opt/homebrew/bin/npx');
+  const s = setup('ok', [], true, '/opt/homebrew/bin/npx');
   await assert.rejects(Promise.resolve().then(() => s.m['connectors.add']!({ local: { launcher: 'npx', package: 'x', version: 'latest' } })), /exact version/);
   await s.m['connectors.add']!({ local: { launcher: 'npx', package: '@acme/mcp', version: '1.2.3', args: ['--readonly'], title: 'Acme "}, {"type":"stdio"' } });
   const text = s.started[0]!.text;

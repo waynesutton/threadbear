@@ -533,10 +533,9 @@ export function nudgedThisTurn(events: PersistedEvent[]): boolean {
 
 // ------------------------------------------------------------------ RPC
 
-// What Connectors setup (an experiment, connectors-catalog.ts) needs: whether
-// it's on, and starting a thread with a first message written here.
+// What Connectors setup (connectors-catalog.ts) needs: starting a thread
+// with a first message written here.
 export type ConnectorsSetupDeps = {
-  on: () => boolean;
   start: (r: { text: string; title: string; why: string }) => string;
   // Whether a thread is still there and not archived.
   open: (threadId: string) => boolean;
@@ -562,7 +561,7 @@ export type ConnectorsPanelStatus = Omit<ConnectorsStatus, 'services'> & { servi
 
 // connectors.status: what the panel shows. { refresh: true } asks /health
 // first (the panel opening, or Check now), unless it did within FRESH_MS.
-// With Connectors setup on, also whether Set up is offered and what Add a
+// Given setup's deps, also whether Set up is offered and what Add a
 // service lists; connectors.setup and connectors.add start their threads,
 // one each at a time (a second click opens the first).
 //
@@ -585,12 +584,12 @@ export function connectorsMethods(m: Pick<ConnectorsMonitor, 'status' | 'refresh
   const panel = (s: ConnectorsStatus): ConnectorsPanelStatus => {
     const dir = s.state === 'ok' ? dataDir() : undefined;
     const services = dir ? s.services.map((x) => (x.local ? x : withSetup(x, dir))) : s.services;
-    if (!setup?.on()) return { ...s, services };
+    if (!setup) return { ...s, services };
     const local = localOn();
     return { ...s, services, canSetUp: s.state === 'off', ...(s.state === 'ok' ? { catalog: catalogFor(s.services.map((x) => x.id), local).map((e) => withSetup(e, dir)), ...(local ? { canAddLocal: true } : {}) } : {}) };
   };
   let saving: Promise<unknown> | undefined;
-  const localOn = () => Boolean(setup?.on() && setup.local?.());
+  const localOn = () => Boolean(setup?.local?.());
   // A local add finds its launcher first; a second click meanwhile waits
   // for the same answer rather than starting a second thread.
   const pending = new Map<string, Promise<{ threadId: string; already: boolean }>>();
@@ -614,7 +613,7 @@ export function connectorsMethods(m: Pick<ConnectorsMonitor, 'status' | 'refresh
     return { threadId, already: false };
   };
   const mustBeOn = () => {
-    if (!setup?.on()) throw new RpcError(ErrorCode.other, 'Connectors setup is off: turn it on in Settings > General > Experiments.');
+    if (!setup) throw new RpcError(ErrorCode.other, 'Connectors setup is not available on this runner.');
   };
   return {
     'connectors.saveClient': async (p) => {

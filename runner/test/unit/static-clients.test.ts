@@ -128,12 +128,12 @@ test('only a service that takes an app of its own, and broken config is never ov
   assert.equal(fs.readFileSync(path.join(broken, 'config', 'upstreams.json'), 'utf8'), '{ nope');
 });
 
-function methods(dir: string | undefined, health: (n: number) => ConnectorsStatus, on = true) {
+function methods(dir: string | undefined, health: (n: number) => ConnectorsStatus) {
   let asks = 0;
   const restarts: number[] = [];
   const m = connectorsMethods(
     { status: () => health(asks), refresh: async () => health(++asks) },
-    { on: () => on, start: () => 't1', open: () => false },
+    { start: () => 't1', open: () => false },
     { dataDir: () => dir, restart: async () => void restarts.push(asks), sleep: async () => {}, waitMs: 50 },
   );
   return { m, restarts };
@@ -149,8 +149,6 @@ test('the panel gets the Create link on the Slack row, and in Add a service, unt
   assert.match(c.services[0].clientSetup.createUrl, /^https:\/\/api\.slack\.com\/apps\?new_app=1&manifest_json=/);
   assert.equal(c.services[0].clientSetup.redirectUrl, 'http://127.0.0.1:8795/oauth/callback');
   assert.equal(c.services[1].clientSetup, undefined);
-  // With the experiment off the row still gets it.
-  assert.ok(((await methods(dir, () => off, false).m['connectors.status']!({})) as any).connectors.services[0].clientSetup);
   // Slack not in the gateway: Add a service's entry has it.
   const none = ((await methods(dir, () => status([])).m['connectors.status']!({})) as any).connectors;
   assert.ok(none.catalog.find((e: any) => e.id === 'slack').clientSetup);

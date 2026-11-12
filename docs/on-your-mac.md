@@ -368,7 +368,6 @@ output cannot renew image work. Rejected oversized output imports no images.
   `app-seen.json` when a Threadbear app last connected to this runner, so
   a card only that app could allow isn't put up on a machine without one.
 
-Connectors setup is an experiment, off by default (`connectorsSetup`).
 Only when you press Set up in the Connectors panel, a thread clones
 plugbear (github.com/mikecann/plugbear, at the one commit
 `runner/src/connectors-catalog.ts` pins) into

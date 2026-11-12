@@ -562,7 +562,6 @@ API or the key, nothing changes: the gateway's own page is the only way.
 
 ### Connectors setup
 
-An experiment (`connectorsSetup`, docs/experiments.md). With it on,
 `connectors.status` also carries `canSetUp: true` while there's no gateway
 (`state: "off"`), and `catalog`, the services from
 `runner/src/connectors-catalog.ts` the gateway doesn't list yet
@@ -583,8 +582,7 @@ with the same id. plugbear has no admin API, so its config files and a
 restart are the thread's work; the gateway is picked up by the runner's
 next restart (`connectors.url` in runner.json).
 
-**Local servers.** A second experiment, `localConnectors`, on top of this
-one. Catalog entries carry `kind`: `"remote"` (the above) or `"local"`, a
+**Local servers.** An experiment, `localConnectors`, on top of this. Catalog entries carry `kind`: `"remote"` (the above) or `"local"`, a
 command plugbear runs on this Mac (`{ kind, id, title, launcher, package,
 version, env?, ask?, blurb, setupNote?, command, asks }`; `command` is the
 command line as it will run with the bare launcher name, `asks` the tools,

@@ -1,5 +1,5 @@
-// Connectors setup (an experiment, experiments/connectorsSetup.md): the
-// services the Connectors panel offers to add to the plugbear gateway, and
+// Connectors setup: the services the Connectors panel offers to add to the
+// plugbear gateway, and
 // the first messages of the threads that set it up and add them. The
 // runner writes those messages from what's here and from a URL it has
 // checked, never from text the app sends, so nothing typed into the panel

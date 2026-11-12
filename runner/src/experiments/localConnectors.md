@@ -9,7 +9,7 @@ reminder: 364d24a4
 
 ## What it does
 
-Lets the Connectors panel add MCP servers that run on this Mac as a command, not just ones on the web. Blender is in Add a service, marked On this Mac, and Other local server takes any uvx or npx package at one exact version. Before anything is added, a sheet shows the exact command that will run and which of its tools ask you first (Blender's run-any-code tool always does). The gateway (plugbear) runs the command whenever it's running, and every login and Codex gets its tools, the same as Notion's. A local server has nothing to sign in to, so its row has no Connect button. It needs Connectors setup on too.
+Lets the Connectors panel add MCP servers that run on this Mac as a command, not just ones on the web. Blender is in Add a service, marked On this Mac, and Other local server takes any uvx or npx package at one exact version. Before anything is added, a sheet shows the exact command that will run and which of its tools ask you first (Blender's run-any-code tool always does). The gateway (plugbear) runs the command whenever it's running, and every login and Codex gets its tools, the same as Notion's. A local server has nothing to sign in to, so its row has no Connect button.
 
 ## Lives in
 
