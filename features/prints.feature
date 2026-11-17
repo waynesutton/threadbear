@@ -179,8 +179,9 @@ Feature: Prints
     Then a US Letter PDF of it in the light look is saved there and shown in the Finder
 
   # Publishing asks first in a system alert, which a scripted app never
-  # answers, and needs sync on: not tried in the GPUI app yet.
-  @prints.publish @manual @gpui-pending
+  # answers, and needs sync on. Wayne tried it in the GPUI app by hand on
+  # 17 Nov 2026 and it worked.
+  @prints.publish @manual
   Scenario: Publish a Print and copy its link
     Given sync is on and a Print "Launch notes" isn't published
     When I choose Publish from its menu and say Publish
