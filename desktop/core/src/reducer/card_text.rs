@@ -82,29 +82,37 @@ impl ApprovalText {
         (!title.is_empty()).then(|| Self::shown(title))
     }
 
-    /// The runner's `reason` line for under the title, unless it repeats a
+    /// The line under the card's title: `ask_reason`, unless it repeats a
     /// line the card already shows (runner_reason, or the input's own
-    /// `reason`), as a threadbear tool's card puts its title in both.
+    /// `reason`, as Codex sends both).
     pub fn card_reason(request: &ApprovalRequest) -> Option<String> {
-        let reason = request
-            .reason
-            .as_deref()
-            .map(str::trim)
-            .filter(|r| !r.is_empty())?;
-        let shown = Self::shown(reason);
+        let shown = Self::ask_reason(request)?;
         if Self::runner_reason(request).as_deref() == Some(shown.as_str()) {
             return None;
         }
+        let reason = request.reason.as_deref().map(str::trim);
         if request
             .input
             .get("reason")
             .and_then(Value::as_str)
             .map(str::trim)
-            == Some(reason)
+            == reason
         {
             return None;
         }
         Some(shown)
+    }
+
+    /// What made the CLI ask (`reason`: Auto's safety check, a rule, a
+    /// hook), shown under the title. Not on a threadbear tool's card, whose
+    /// title already says it (runner_reason), nor when it only repeats the
+    /// title.
+    pub fn ask_reason(request: &ApprovalRequest) -> Option<String> {
+        if request.name.starts_with("mcp__threadbear__") {
+            return None;
+        }
+        let reason = request.reason.as_deref()?.trim();
+        (!reason.is_empty() && reason != request.title.trim()).then(|| Self::shown(reason))
     }
 
     /// The decision in a word or two.

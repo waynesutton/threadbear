@@ -20,11 +20,16 @@ export const highlightsPart = {
   highlights(this: Runner, threadId: string): ThreadHighlights {
     const st = this.mustGet(threadId);
     this.catchUpHighlights(st);
+    this.kickCiRuns(st);
     // The task ledger rides along so Highlights keeps the list the done card
     // drops once Mike replies. Unlike the summary's copy it isn't gated on the
     // card being open, or on the thread being live: this is its record.
     const completion = experimentOn(this.cfg.home, 'clearerCompletion') ? st.rec.completion : undefined;
-    return highlightsView(st.rec.highlights!, st.rec.brief, completion);
+    const out = highlightsView(st.rec.highlights!, st.rec.brief, completion);
+    // Each PR's auto-fix wand (runner/pr-watch.ts).
+    for (const h of out.highlights) if (h.kind === 'pr' && this.prWatched(h.url)) h.watched = true;
+    if (st.rec.ciRuns?.runs.length) out.runs = st.rec.ciRuns.runs.map((r) => ({ ...r }));
+    return out;
   },
 
   removeHighlight(this: Runner, threadId: string, highlightId: string): { thread: ThreadSummary } {

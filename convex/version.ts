@@ -509,56 +509,83 @@
 //    the Runners panel's Use this Mac's Claude logins (docs/protocol/settings.md,
 //    "This Mac's logins on another runner"): owner key only, and a share
 //    carries each login sealed to that runner's key, never in the clear.
-// 106 to 117 are this copy's: 100 to 111 until Mike's release took 100 to 105
-//    (27 Nov 2026), 98 to 109 until his took 98 and 99 (25 Nov 2026), and 96 to
-//    106 before his took 96 and 97 (21 Nov 2026).
-// 106: Prints can be published (this copy's; it was 73, then 77, then 80,
-//    then 81, until Mike's releases took 73 to 95, 12 to 20 Nov 2026).
+// 106: design reviews send the agent's marks and the shots' video/sound to
+//    the phone; phone:respondReview takes the phone's own marks.
+// 107: mobile model picker parity with the Mac. Heartbeats can carry
+//    `defaults` ({ poolId?, accountId?, models?, efforts? }), phone:runners
+//    returns `usagePools` and `defaults`, accounts carry `planEnded` and
+//    each model's `model` and `description`, threads carry `poolId`,
+//    `modelInUse`, `effort` and `effortInUse`, phone:create takes `poolId`
+//    and `provider`, and phone:update takes `{ accountId?, poolId?,
+//    provider?, model?, effort? }`. A runner sends the new fields only to
+//    a backend of 107 or later; older phones ignore them.
+// 108: a runner request's claim requires a completed requests.confirmStart
+//    command from the runner that still held its approval card.
+// 109: the owner runner can publish, look up and remove hosted HTML artifacts.
+// 110: hosted HTML artifacts use file storage up to 10 MiB, allow inline
+//    scripts in an opaque offline sandbox, and support private/public visibility.
+// 111: optional per-pool backup choices on shared members and usage pools.
+// 112: an `update` command from the main Mac can also change a thread's
+//    `effort` (a known effort level, or null for the model's own level),
+//    and `sync:finishCommand` keeps the command's `result` for effort-only
+//    updates too. The Mac's runner sends `effort` on remote `threads.update`
+//    only from 112; an older backend refuses it.
+// 113: an approval card on a thread's row can carry `reason`, what made it
+//    ask (Auto's safety check, a rule, a hook), which the phones, the website
+//    and another Mac's relay show under its title. A runner sends it only to
+//    a backend of 113 or later; an older phone ignores it.
+// 114 to 125 are this copy's: 106 to 117 until Mike's release took 106 to 113
+//    (28 Nov 2026), 100 to 111 until his took 100 to 105 (27 Nov 2026), 98 to
+//    109 until his took 98 and 99 (25 Nov 2026), and 96 to 106 before his took
+//    96 and 97 (21 Nov 2026).
+// 114: Prints can be published (this copy's; it was 73, then 77, then 80,
+//    then 81, then 106, until Mike's releases took 73 to 113, 12 to 28 Nov 2026).
 //    sync:publishPrint stores one print's index.html (static, at most
 //    700,000 characters) under a link its runner made, sync:unpublishPrint
 //    removes it, prints:view answers the website's /p/<slug> page for anyone
 //    with the link, and prints:list gives the phone and the website the
-//    published ones. A runner publishes only from 106; nothing about a print
+//    published ones. A runner publishes only from 114; nothing about a print
 //    is stored before it's published.
-// 107: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
-//    then 81, then 82, until Mike's releases took 77 to 95, 14 to 20 Nov 2026).
-//    POST /hook/<key> takes a delivery (webhooks:deliver, capped, limited,
-//    deduped, batched); webhooks:issueWebhook, listWebhooks and
-//    revokeWebhook take the owner key. A runner offers webhooks only from 107.
-// 108 to 114 were 83 to 89 until Mike's release took 81 to 95 (20 Nov 2026),
-//    then 100 to 106 until 25 Nov, then 102 to 108 until 27 Nov.
-// 108: Native Tasks, cloud-owned and editable while the runner is offline.
-// 109: Tasks take a Doing status and a position on create, and preferences
+// 115: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
+//    then 81, then 82, then 107, until Mike's releases took 77 to 113, 14 to
+//    28 Nov 2026). POST /hook/<key> takes a delivery (webhooks:deliver, capped,
+//    limited, deduped, batched); webhooks:issueWebhook, listWebhooks and
+//    revokeWebhook take the owner key. A runner offers webhooks only from 115.
+// 116 to 122 were 83 to 89 until Mike's release took 81 to 95 (20 Nov 2026),
+//    then 100 to 106 until 25 Nov, then 102 to 108 until 27 Nov, then 108 to
+//    114 until 28 Nov.
+// 116: Native Tasks, cloud-owned and editable while the runner is offline.
+// 117: Tasks take a Doing status and a position on create, and preferences
 //    keep projectOrder and listOrder; a columnOrder saved before Doing comes
 //    back with it.
-// 110: clearer completion task summaries on thread cards (experiment clearerCompletion).
-// 111: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
-// 112: Tasks grow issue fields (this copy's): priority, dueDate, parentId
+// 118: clearer completion task summaries on thread cards (experiment clearerCompletion).
+// 119: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
+// 120: Tasks grow issue fields (this copy's): priority, dueDate, parentId
 //    (one level of sub-tasks; deleting a parent deletes them, restoring
 //    brings them back), links (link, print, image, thread; list adds
 //    imageUrl), commentCount and createdBy, and tasks:activity, comment,
 //    removeComment and addImage. create and update take an `author`
-//    from a runner key. A runner sends any of them only from 112.
-// 113: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
+//    from a runner key. A runner sends any of them only from 120.
+// 121: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
 //    dueDate, preferences take reminders { mac, channel, to, lead }, and
 //    tasks:claimReminder hands each due time's reminder to one Mac. A runner
-//    sends dueTime and reminders, and claims, only from 113.
-// 114: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
+//    sends dueTime and reminders, and claims, only from 121.
+// 122: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
 //    Building, Observing, Done, Paused, Canceled) until columns are saved, and
 //    preferences always return columns, boardColumnOrder and sectionOrder in
 //    full. tasks:deleteColumn removes any column but Building (id todo) and
 //    moves its tasks. columnId also takes a column's name. A runner sends
-//    deleteColumn only from 114.
-// 115: (this copy's) Tasks and Linear. Tasks take an optional `linear`
+//    deleteColumn only from 122.
+// 123: (this copy's) Tasks and Linear. Tasks take an optional `linear`
 //    (the issue a task was sent to, imported from or linked with, its status
 //    and a per-task sync switch), activity takes source 'linear' and an
 //    externalId, and preferences take linear { syncEvery, lastSweepAt,
 //    defaults }. tasksLinear:* claims a send, settles it, links and imports
 //    issues, applies what Linear says and claims the sync sweep. A runner
-//    offers Linear only from 115.
-// 116: (this copy's) task favorites. Tasks take an optional `favorite`, and
-//    tasks:update sets it. A runner sends favorite only from 116.
-// 117: (this copy's) boxes:removeRunnerService deletes a virtual runner once
+//    offers Linear only from 123.
+// 124: (this copy's) task favorites. Tasks take an optional `favorite`, and
+//    tasks:update sets it. A runner sends favorite only from 124.
+// 125: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
-//    uses it only from 117.
-export const API_VERSION = 117;
+//    uses it only from 125.
+export const API_VERSION = 125;

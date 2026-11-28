@@ -464,6 +464,7 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `listWebhooks` | owner only | the webhooks and their targets |
 | `revokeWebhook` | owner only | ending them is the owner's |
 | `issueToken` | owner only | a phone token reads everything and queues commands for every runner |
+| `manageArtifact` | owner only | publishes, changes or takes down a hosted HTML page |
 | `issuePairingCode` | owner only | a pairing code is traded for a phone token |
 | `listTokens` | owner only | |
 | `revokeToken` | owner only | |

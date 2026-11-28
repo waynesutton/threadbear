@@ -795,7 +795,7 @@ mod selection_tests {
     impl Render for Panel {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             use gpui_kit::component::menu::ContextMenuExt as _;
-            let built = self.panel_menus.clone();
+            let opened = self.panel_menus.clone();
             div()
                 .id("panel")
                 .size_full()
@@ -806,18 +806,17 @@ mod selection_tests {
                         .child(self.fields.clone()),
                 )
                 .context_menu(move |menu, _, _| {
-                    built.set(built.get() + 1);
+                    opened.set(opened.get() + 1);
                     menu.label("Hide Title")
                 })
         }
     }
 
-    // Wayne, 25 Nov: a right-click on a misspelled word in the message box
-    // brought up the dock panel's Hide Title menu as well as the Mac's
-    // spelling menu, and the panel's menu took the keyboard, so the word
-    // picked went nowhere (mikecann/threadbear#94).
+    // #94: a right-click on a word in the message box opened the dock
+    // panel's Hide Title menu as well as the Mac's own, and the panel's menu
+    // took the keyboard, so whatever was picked from the Mac's went nowhere.
     #[gpui_kit::test]
-    fn a_right_click_in_a_text_field_is_the_fields_alone(cx: &mut TestAppContext) {
+    fn a_right_click_in_a_text_field_opens_no_outer_menu(cx: &mut TestAppContext) {
         use gpui_kit::test::TestEventExt as _;
         use gpui_kit::{point, px, size, Bounds, MouseButton, Point, WindowBounds};
         cx.update(gpui_kit::init);
@@ -844,7 +843,6 @@ mod selection_tests {
             })
             .unwrap()
         });
-        // Where each field was drawn, by the middle of what it says.
         let places = cx
             .update_window(handle, |_, window, cx| {
                 let fields = panel.read(cx).fields.clone();
@@ -865,8 +863,8 @@ mod selection_tests {
             })
             .unwrap();
         for at in places {
-            // The press alone: the panel's menu opens on it, and the
-            // field's own (a real NSMenu) only on the release.
+            // The press alone: the panel's menu opens on it, the field's own
+            // (a real NSMenu) only on the release.
             cx.update_window(handle, |_, window, cx| {
                 window.pointer_move(at, None, cx);
                 window.pointer_down(at, MouseButton::Right, cx);
@@ -879,7 +877,7 @@ mod selection_tests {
                 "a right-click on a text field at {at:?} opened the panel's menu too"
             );
         }
-        // Off the fields, the panel's menu still comes up.
+        // Off the fields, the panel's own menu still opens.
         let blank = point(px(350.), px(350.));
         cx.update_window(handle, |_, window, cx| {
             window.pointer_move(blank, None, cx);

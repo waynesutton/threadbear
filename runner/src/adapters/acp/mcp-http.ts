@@ -90,9 +90,26 @@ function droppedNestedNullHint(raw: Record<string, unknown>, issues: readonly z.
   return `\nIf your tool wrapper dropped nested objects to null, pass ${[...topFields].join(', ')} as a JSON-encoded string instead.`;
 }
 
-// onResult: each call's outcome, so the adapter knows whether end_turn was
-// taken this turn (adapter.ts, runTurn) without reading the event stream.
-export type AcpMcpDeps = ToolGateDeps & { log: Logger; label: string; onResult?: (name: string, result: { ok: boolean; text: string }) => void };
+export type AcpMcpDeps = ToolGateDeps & {
+  log: Logger;
+  label: string;
+  // onResult: each call's outcome, so the adapter knows whether end_turn was
+  // taken this turn (adapter.ts, runTurn) without reading the event stream.
+  onResult?: (name: string, result: { ok: boolean; text: string }) => void;
+  onToolStart?: (name: string, args: Record<string, unknown>) => string | undefined;
+  onToolResult?: (itemId: string, ok: boolean, text: string) => void;
+};
+
+function contentText(content: unknown): string {
+  if (!Array.isArray(content)) return '';
+  const parts: string[] = [];
+  for (const block of content) {
+    if (block && typeof block === 'object' && (block as { type?: unknown }).type === 'text' && typeof (block as { text?: unknown }).text === 'string') {
+      parts.push((block as { text: string }).text);
+    }
+  }
+  return parts.join('\n');
+}
 
 type JsonRpcRequest = { jsonrpc?: string; id?: number | string | null; method?: unknown; params?: unknown };
 
@@ -267,13 +284,18 @@ export class AcpMcpServer {
     const args = parsed.data as Record<string, unknown>;
     const gate = await gateThreadbearTool(this.deps, { fullName: `mcp__${NAMESPACE}__${name}`, readOnlyHint: tool.annotations?.readOnlyHint, args, signal });
     if (!gate.allowed) return this.text(gate.message, true);
+    if (signal.aborted) return this.text('Cancelled.', true);
+    const trace = this.deps.onToolStart?.(name, args);
     try {
       const result = await tool.handler(args, { signal });
-      const text = (result.content ?? []).map((c) => (c && typeof c === 'object' && 'text' in c && typeof c.text === 'string' ? c.text : '')).join('');
+      const text = contentText(result.content);
       this.deps.onResult?.(name, { ok: !result.isError, text });
+      if (trace !== undefined) this.deps.onToolResult?.(trace, !result.isError, text);
       return { content: result.content ?? [], ...(result.isError ? { isError: true } : {}) };
     } catch (e) {
-      return this.text((e as Error)?.message ?? String(e), true);
+      const msg = (e as Error)?.message ?? String(e);
+      if (trace !== undefined) this.deps.onToolResult?.(trace, false, msg);
+      return this.text(msg, true);
     }
   }
 }

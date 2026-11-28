@@ -202,7 +202,7 @@ pub(crate) fn tipped_tile(
 }
 
 impl Threadbear {
-    /// A table's members, then the tables among this project's Parts.
+    /// A table's members on its project page.
     pub(crate) fn render_table_bears(
         &self,
         project: &threadbear_core::projects::Project,
@@ -212,16 +212,6 @@ impl Threadbear {
         let mut tables = Vec::new();
         if let Some(table) = &project.table {
             tables.push(("Bears at this table".to_owned(), table));
-        }
-        for part in self
-            .projects
-            .list
-            .iter()
-            .filter(|p| p.parent_id.as_deref() == Some(project.id.as_str()) && !p.archived)
-        {
-            if let Some(table) = &part.table {
-                tables.push((format!("Bears at {}", part.title), table));
-            }
         }
         tables
             .into_iter()

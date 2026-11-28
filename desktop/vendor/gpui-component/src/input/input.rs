@@ -780,10 +780,10 @@ impl RenderOnce for Input {
                     // before an outer ContextMenu resolves the selection owner;
                     // render-time registration still names the previous input.
                     sync_focused_input_registry(&state, window, cx);
-                    // The press is the input's alone: going on, it opened the
-                    // menu of whatever the input sits in (a dock panel's Hide
-                    // Title) under the input's own, and that menu took the
-                    // focus the input's menu sends its choice to.
+                    // The input's own menu comes up on mouse up. Let the press
+                    // go on and a dock panel's ContextMenu opens too, takes the
+                    // focus, and whatever is picked from the input's menu goes
+                    // to the panel's instead (mikecann/threadbear#94).
                     cx.stop_propagation();
                 }
             })

@@ -101,7 +101,7 @@ export class Tables {
     return names.map((n) => this.bears.get(String(n), { faces: false }).id);
   }
 
-  create(p: { title: unknown; goal?: unknown; bears?: unknown; parent?: unknown; maxTurns?: unknown; byThread?: string }): Project {
+  create(p: { title: unknown; goal?: unknown; bears?: unknown; maxTurns?: unknown; byThread?: string }): Project {
     if (typeof p.title !== 'string' || !p.title.trim()) throw fail('title is required');
     const title = p.title.trim().slice(0, 80);
     const bears = this.bearIds(p.bears);
@@ -115,7 +115,6 @@ export class Tables {
       title,
       folders: [folder.startsWith(os.homedir()) ? `~${folder.slice(os.homedir().length)}` : folder],
       goals: typeof p.goal === 'string' ? p.goal : '',
-      ...(typeof p.parent === 'string' && p.parent ? { parent: p.parent } : {}),
       by: 'mike',
       ...(p.byThread ? { byThread: p.byThread } : {}),
       table,

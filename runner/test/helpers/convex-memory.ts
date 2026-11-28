@@ -88,7 +88,7 @@ const fakes: Record<string, Record<string, unknown>> = {
       return { routes, route: (r: { path: string; method: string; handler: unknown }) => void routes.push(r) };
     },
   },
-  './_generated/server': { mutation: (x: unknown) => x, query: (x: unknown) => x, internalMutation: (x: unknown) => x, internalQuery: (x: unknown) => x, action: (x: unknown) => x, internalAction: (x: unknown) => x, httpAction: (x: unknown) => x },
+  './_generated/server': { env: new Proxy({}, { get: (_, k) => process.env[String(k)] }), mutation: (x: unknown) => x, query: (x: unknown) => x, internalMutation: (x: unknown) => x, internalQuery: (x: unknown) => x, action: (x: unknown) => x, internalAction: (x: unknown) => x, httpAction: (x: unknown) => x },
   './_generated/api': { internal: fnRef(['internal']), api: fnRef(['api']), components: fnRef(['components']) },
   '@convex-dev/state-machines': stateMachines,
   '@convex-dev/static-hosting': { registerStaticRoutes: () => undefined },
@@ -107,7 +107,7 @@ export function load(name: string, root = CONVEX): Record<string, any> {
     const from = m[3]!;
     // Relative to the importing file, as a bundler has it (boxProviders/fly.ts's './types').
     // Node's own modules as they are, for a "use node" file (push.ts).
-    const mod = fakes[from] ?? (from.startsWith('node:') ? (rootRequire(from) as Record<string, unknown>) : from.startsWith('.') ? load(path.posix.join(path.posix.dirname(name), from), root) : undefined);
+    const mod = fakes[from] ?? (from.startsWith('node:') ? (rootRequire(from) as Record<string, unknown>) : from.startsWith('.') ? load(path.posix.join(path.posix.dirname(name), from.replace(/\.ts$/, '')), root) : undefined);
     if (!mod) throw new Error(`convex-memory: no fake for ${from} (in ${name}.ts)`);
     for (const spec of m[2]!.split(',').map((s) => s.trim()).filter(Boolean)) {
       if (spec.startsWith('type ')) continue;
@@ -141,7 +141,8 @@ export function memoryBackend(root = CONVEX) {
   const { indexes, tableFields } = loadSchema(root);
   const tables: Record<string, Row[]> = {};
   const files = new Set<string>();
-  // What system.get says of a file, for those a test gave (size, contentType).
+  // What system.get says of a file: its size (1024 unless a test gave one),
+  // and its contentType when a test gave one.
   const meta = new Map<string, Record<string, unknown>>();
   const deleted: string[] = [];
   let next = 0;
@@ -309,7 +310,11 @@ export function memoryBackend(root = CONVEX) {
     },
     // (id) for a stored file, or (table, id) as the state machines library asks for its timers' jobs.
     system: {
-      get: async (a: string, b?: string) => (b === undefined ? (files.has(a) ? { _id: a, ...meta.get(a) } : null) : a === '_scheduled_functions' ? (jobs.get(b) ?? null) : files.has(b) ? { _id: b, ...meta.get(b) } : null),
+      get: async (a: string, b?: string) => {
+        if (b === undefined) return files.has(a) ? { _id: a, size: 1024, ...meta.get(a) } : null;
+        if (a === '_scheduled_functions') return jobs.get(b) ?? null;
+        return files.has(b) ? { _id: b, size: 1024, ...meta.get(b) } : null;
+      },
       query: (table: string) => {
         if (table !== '_scheduled_functions') throw new Error(`convex-memory: no system table ${table}`);
         // Each job counts as a read, as Convex's 4,096 a function count them.
@@ -351,9 +356,10 @@ export function memoryBackend(root = CONVEX) {
       files.delete(id);
     },
     // An HTTP action's store (convex/uploads.ts takeUpload).
-    async store(_blob: Blob) {
+    async store(blob: Blob) {
       const id = `stored${++next}`;
       files.add(id);
+      meta.set(id, { size: blob.size, ...(blob.type ? { contentType: blob.type } : {}) });
       return id;
     },
   };
@@ -402,7 +408,8 @@ export function memoryBackend(root = CONVEX) {
   return {
     ctx,
     rows: (t: string) => all(t),
-    file: (id: string, info?: { size: number; contentType: string }) => (files.add(id), info && meta.set(id, info), id),
+    // A size (Mike's artifacts tests) or a size and contentType (this copy's Tasks tests).
+    file: (id: string, info: number | { size: number; contentType: string } = 1024) => (files.add(id), meta.set(id, typeof info === 'number' ? { size: info } : info), id),
     hasFile: (id: string) => files.has(id),
     deleted,
     scheduled,

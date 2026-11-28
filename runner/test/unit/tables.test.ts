@@ -59,16 +59,13 @@ test('the table field survives update and a reload, and stays out of the mirror'
   assert.equal(s.projects.get(t.id).project.table, undefined);
 });
 
-test("a table inside a project is a Part: its thread's brief has both goals and the Bears line", async () => {
+test("a table's thread brief has its goals and the Bears line", async () => {
   const s = await setup();
-  const launch = s.projects.create({ title: 'Launch', goals: 'Launch Threadbear bears', by: 'mike' });
-  const t = s.tables.create({ title: 'Launch crew', goal: 'Plan the post', bears: ['Researcher', 'Writer'], parent: launch.id });
-  assert.equal(t.parentId, launch.id);
+  const t = s.tables.create({ title: 'Launch crew', goal: 'Plan the post', bears: ['Researcher', 'Writer'] });
   const folder = t.folders[0].replace(/^~/, process.env.HOME ?? '');
   const { thread } = s.h.runner.create({ text: 'plan the launch post', cwd: folder, projectIds: [t.id] });
   const rec = s.h.store.load(thread.id)!;
   const brief = s.projects.brief(rec) ?? '';
-  assert.match(brief, /Launch's goals: Launch Threadbear bears/);
   assert.match(brief, /Goals: Plan the post/);
   assert.match(brief, /Bears: Researcher, Writer/);
 });

@@ -147,18 +147,6 @@ pub struct Saved {
     /// Select on page, and the app comes back to the front after a pick.
     /// None is off, as it moves another app's window. The GPUI app's own.
     pub browser_beside: Option<bool>,
-    /// `filesEditLikeAnEditor` (FileEditorMode): Settings > General > Files'
-    /// Edit files like an editor. A text file opens in the pane ready to
-    /// type in, with a status bar, and what's typed waits for ⌘S, Save or
-    /// leaving the file, unless Save files automatically is on. None is on
-    /// (Wayne, 6 Nov: files open ready to type in).
-    #[serde(rename = "filesEditLikeAnEditor")]
-    pub files_edit_like_an_editor: Option<bool>,
-    /// `filesSaveAutomatically` (FileAutosave): like an editor, what's typed
-    /// is written about a second after the typing stops and on leaving the
-    /// file. Off, it waits for ⌘S or Save, and leaving it asks. None is on.
-    #[serde(rename = "filesSaveAutomatically")]
-    pub files_save_automatically: Option<bool>,
     /// `turnModesEnabled` (PlanFirstToggle): Shift-Tab turns Plan first on
     /// and off. None is on. The key is from when it stepped through Ask too.
     pub turn_modes_enabled: Option<bool>,
@@ -408,16 +396,8 @@ impl Settings {
         self.saved.slash_return_runs.unwrap_or(false)
     }
 
-    pub fn edits_files_like_an_editor(&self) -> bool {
-        self.saved.files_edit_like_an_editor.unwrap_or(true)
-    }
-
     pub fn turn_modes_enabled(&self) -> bool {
         self.saved.turn_modes_enabled.unwrap_or(true)
-    }
-
-    pub fn saves_files_automatically(&self) -> bool {
-        self.saved.files_save_automatically.unwrap_or(true)
     }
 
     pub fn asks_before_quitting(&self) -> bool {

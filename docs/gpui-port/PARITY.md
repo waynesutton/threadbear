@@ -250,18 +250,17 @@ Scenarios passing: Swift: not run, Mac: not run, Windows: not run, Linux: not ru
 
 | Feature | Swift | Mac | Windows | Linux |
 |---|---|---|---|---|
-| `highlights.panel` Panel and folds | pending | pending | pending | pending |
-| `highlights.librarian` Librarian line | pending | pending | pending | pending |
-| `highlights.needsyou` Needs you list | pending | pending | pending | pending |
+| `highlights.panel` Panel and folds | pass | pass | pass | pass |
+| `highlights.librarian` Librarian line | pass | pass | pass | pass |
 | `highlights.tasks` Task list | pending | pending | pending | pending |
-| `highlights.projects` Project blocks | pending | pending | pending | pending |
+| `highlights.projects` Project blocks | pass | pass | pass | pass |
 | `highlights.board` Notion board | pending | pending | pending | pending |
-| `highlights.scheduled` Scheduled list | pending | pending | pending | pending |
-| `highlights.subagents` Sub-agents list | pending | pending | pending | pending |
-| `highlights.started` Threads it started | pending | pending | pending | pending |
-| `highlights.pinned` Pinned, Files, Links | pending | pending | pending | pending |
-| `highlights.changes` Changes | pending | pending | pending | pending |
-| `highlights.rowmenus` Row menus | pending | pending | pending | pending |
+| `highlights.scheduled` Scheduled list | pass | pass | pass | pass |
+| `highlights.subagents` Sub-agents list | pass | pass | pass | pass |
+| `highlights.started` Threads it started | pass | pass | pass | pass |
+| `highlights.pinned` Pinned, Files, Links | pass | pass | pass | pass |
+| `highlights.changes` Changes | pass | pass | pass | pass |
+| `highlights.rowmenus` Row menus | pass | pass | pass | pass |
 | `highlights.dragout` Drag out | pending | pending | pending | pending |
 
 ### 10. Patches panels and web panels

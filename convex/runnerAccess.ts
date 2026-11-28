@@ -181,6 +181,7 @@ export function ownsCard(c: Caller, card: { runnerId?: string }): boolean {
 export type Access = 'owner' | 'own' | 'shared';
 export const ACCESS: Record<string, Access> = {
   nativeTasks: 'shared', // Account-wide tasks, writable from each paired Mac.
+  manageArtifact: 'owner',
   upsertThreads: 'own',
   setPresence: 'own',
   removeThreads: 'own',

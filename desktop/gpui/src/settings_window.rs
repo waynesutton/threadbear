@@ -18,7 +18,7 @@ use crate::{call, icons, style};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
 use gpui_kit::component::{
     h_flex, v_flex, ActiveTheme as _, Disableable as _, Icon, Sizable as _, StyledExt as _,
@@ -41,6 +41,10 @@ mod cloud;
 pub(crate) mod devices;
 mod keyboard;
 mod pools;
+// Pools for the specs: the list as it's drawn, and a drag of one row onto
+// another's place (features/settings-pools.feature).
+#[cfg(feature = "automation")]
+mod pools_automation;
 mod reviewers;
 mod runners;
 mod small_jobs;
@@ -627,9 +631,11 @@ impl SettingsWindow {
         };
         // The app owns recovery and errors: this form may be dropped before
         // the runner answers, for example when a thread is chosen immediately.
+        // Sent as a queued action, so a runner restart doesn't lose it.
         let app = self.app.clone();
+        let going = crate::call_action(client, "instructions.set", json!({ "text": wanted }));
         cx.spawn(async move |this, cx| {
-            let res = call(client, "instructions.set", json!({ "text": wanted })).await;
+            let res = going.await;
             app.update(cx, |app, cx| {
                 match &res {
                     Ok(v) => {
@@ -667,8 +673,9 @@ impl SettingsWindow {
         self.resolving = true;
         self.resolve_error = None;
         cx.notify();
+        let going = crate::call_action(client, "instructions.set", json!({ "text": text }));
         cx.spawn(async move |this, cx| {
-            let res = call(client, "instructions.set", json!({ "text": text })).await;
+            let res = going.await;
             this.update(cx, |this, cx| {
                 this.resolving = false;
                 match res {
@@ -932,7 +939,6 @@ impl SettingsWindow {
             self.appearance_section(&search, cx),
             self.panels_section(&search, cx),
             self.browser_section(&search, cx),
-            self.files_section(&search, cx),
             self.slash_section(&search, cx),
             self.turn_modes_section(&search, cx),
             self.quitting_section(&search, cx),
@@ -1661,37 +1667,7 @@ impl SettingsWindow {
         );
         let box_place = self.new_box_choice(cx);
         let color_icons = self.color_model_icons_switch(cx);
-        let font_now = style::font_choice();
-        let font_app = app;
-        let font_menu = Button::new("settings-font")
-            .label(font_now.title())
-            .small()
-            .secondary()
-            .dropdown_caret(true)
-            .tooltip(FONT_TIP)
-            .dropdown_menu(move |menu: PopupMenu, _, _| {
-                let mut menu = menu;
-                for choice in style::Font::ALL {
-                    let app = font_app.clone();
-                    menu = menu.item(
-                        PopupMenuItem::new(choice.title())
-                            .checked(choice == font_now)
-                            .on_click(move |_, window, cx| {
-                                if let Some(app) = app.upgrade() {
-                                    app.update(cx, |app, cx| app.set_font(choice, window, cx));
-                                }
-                            }),
-                    );
-                }
-                menu
-            });
-        let font = div()
-            .id("settings-font-holder")
-            .test_support()
-            .a11y_role(Role::GenericContainer)
-            .aria_label(FONT_TIP)
-            .flex_none()
-            .child(font_menu);
+        let (font_title, font) = self.appearance_font_picker();
         filtered_section(
             "settings-appearance-section",
             "Appearance",
@@ -1752,7 +1728,7 @@ impl SettingsWindow {
                     ],
                     row("Text size", text_size, cx),
                 ),
-                (&["Font", FONT_TIP, font_now.title()], row("Font", font, cx)),
+                (&["Font", FONT_TIP, font_title], row("Font", font, cx)),
                 (
                     &[
                         "New thread box",
@@ -1785,14 +1761,64 @@ impl SettingsWindow {
         )
     }
 
-    /// Whether a press held on a panel's background picks it up, or only one
-    /// on its title or tab (`panelBackgroundDrag`, off to begin with).
+    /// Font picker menu for Appearance.
+    fn appearance_font_picker(&self) -> (&'static str, AnyElement) {
+        let font_now = style::font_choice();
+        let font_app = self.app.clone();
+        let font_menu = crate::popup_host::dropdown_button(
+            "settings-font",
+            Button::new("settings-font")
+                .label(font_now.title())
+                .small()
+                .secondary()
+                .dropdown_caret(true)
+                .tooltip(FONT_TIP),
+            px(180.),
+            move |menu: PopupMenu, owner_handle, _, _| {
+                let mut menu = menu;
+                for choice in style::Font::ALL {
+                    let app = font_app.clone();
+                    menu = menu.item(
+                        PopupMenuItem::new(choice.title())
+                            .checked(choice == font_now)
+                            .on_click(move |_, _, cx| {
+                                let app = app.clone();
+                                cx.defer(move |cx| {
+                                    let _ = owner_handle.update(cx, |_, owner_w, cx| {
+                                        if let Some(app) = app.upgrade() {
+                                            app.update(cx, |app, cx| {
+                                                app.set_font(choice, owner_w, cx)
+                                            });
+                                        }
+                                    });
+                                });
+                            }),
+                    );
+                }
+                menu
+            },
+        );
+        let font = div()
+            .id("settings-font-holder")
+            .test_support()
+            .a11y_role(Role::GenericContainer)
+            .aria_label(FONT_TIP)
+            .flex_none()
+            .child(font_menu)
+            .into_any_element();
+        (font_now.title(), font)
+    }
+
+    /// Panels: whether a press held on a panel's background picks it up, or
+    /// only one on its title or tab (`panelBackgroundDrag`, off to begin
+    /// with); and whether a PR link opens as a panel beside the thread
+    /// (`prsInPane`, on to begin with).
     fn panels_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
         let on = self
             .app
             .upgrade()
             .is_some_and(|a| a.read(cx).settings.panel_background_drag());
-        let switch = self.switch(
+        let drag = self.switch(
             "settings-panel-background-drag",
             on,
             "Press and hold anywhere on a panel to move it, not just on its title or tab",
@@ -1803,21 +1829,43 @@ impl SettingsWindow {
                     .ok();
             },
         );
+        let prs = self.switch(
+            "settings-prs-in-pane",
+            crate::reply_links::prs_in_pane(),
+            "Open a pull request link as a panel beside the thread",
+            cx,
+            |_, on, cx| {
+                crate::reply_links::set_prs_in_pane(on);
+                cx.refresh_windows();
+            },
+        );
         filtered_section(
             "settings-panels",
             "Panels",
-            "To move a panel, drag its title or tab. With this on, pressing and holding anywhere on a panel picks it up too. A panel with its title hidden can always be moved that way, as it has nothing else to drag it by.",
+            "To move a panel, drag its title or tab. With Move panels by their background on, pressing and holding anywhere on a panel picks it up too. A panel with its title hidden can always be moved that way, as it has nothing else to drag it by. With Open pull requests in the pane off, a PR link opens like any other web link.",
             "change it for you.",
             search,
-            vec![(
-                &[
-                    "Move panels by their background",
-                    "Press and hold anywhere on a panel to move it, not just on its title or tab",
-                    "toggle",
-                    "switch",
-                ],
-                row("Move panels by their background", switch, cx),
-            )],
+            vec![
+                (
+                    &[
+                        "Move panels by their background",
+                        "Press and hold anywhere on a panel to move it, not just on its title or tab",
+                        "toggle",
+                        "switch",
+                    ],
+                    row("Move panels by their background", drag, cx),
+                ),
+                (
+                    &[
+                        "Open pull requests in the pane",
+                        "Open a pull request link as a panel beside the thread",
+                        "PR",
+                        "toggle",
+                        "switch",
+                    ],
+                    row("Open pull requests in the pane", prs, cx),
+                ),
+            ],
             cx,
         )
     }
@@ -1899,71 +1947,6 @@ impl SettingsWindow {
                 ],
                 row("Use Shift-Tab for Plan first", switch, cx),
             )],
-            cx,
-        )
-    }
-
-    /// Files (Wayne's 41275129 and 0a003c67): how a text file opens in the
-    /// side pane, and when what's typed in it is written. This Mac's own.
-    fn files_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (editor, autosave) = self.app.upgrade().map_or((true, true), |a| {
-            let s = &a.read(cx).settings;
-            (
-                s.edits_files_like_an_editor(),
-                s.saves_files_automatically(),
-            )
-        });
-        let editor_switch = self.switch(
-            "settings-files-editor",
-            editor,
-            "Open text files ready to type in, with line numbers and a line and column bar",
-            cx,
-            |this, on, cx| {
-                this.app
-                    .update(cx, |app, cx| {
-                        app.settings.saved.files_edit_like_an_editor = Some(on);
-                        app.save_settings_soon(cx);
-                        cx.notify();
-                    })
-                    .ok();
-            },
-        );
-        let autosave_switch = self.switch("settings-files-autosave", autosave, "Write what you type a second after you stop. Off, ⌘S saves and leaving a file with changes asks first", cx, |this, on, cx| {
-            this.app
-                .update(cx, |app, cx| {
-                    app.settings.saved.files_save_automatically = Some(on);
-                    app.save_settings_soon(cx);
-                    cx.notify();
-                })
-                .ok();
-        });
-        filtered_section(
-            "settings-files",
-            "Files",
-            "Edit files like an editor opens a text file in the side pane ready to type in, with line numbers and a bar under it showing the line and column. Save files automatically writes what you type a second after you stop, and ⌘S saves at once; with it off, nothing is written until you save, and leaving a file with changes asks whether to save them.",
-            "change either for you.",
-            search,
-            vec![
-                (
-                    &[
-                        "Edit files like an editor",
-                        "Open text files ready to type in, with line numbers and a line and column bar",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Edit files like an editor", editor_switch, cx),
-                ),
-                (
-                    &[
-                        "Save files automatically",
-                        "autosave",
-                        "Write what you type a second after you stop. Off, ⌘S saves and leaving a file with changes asks first",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Save files automatically", autosave_switch, cx),
-                ),
-            ],
             cx,
         )
     }
@@ -2315,13 +2298,16 @@ impl SettingsWindow {
             },
         );
         let app = self.app.clone();
-        let picker = Button::new("settings-ding-sound")
-            .label(ding.title())
-            .small()
-            .secondary()
-            .dropdown_caret(true)
-            .tooltip("Which ding plays")
-            .dropdown_menu(move |menu: PopupMenu, _, _| {
+        let picker = crate::popup_host::dropdown_button(
+            "settings-ding-sound",
+            Button::new("settings-ding-sound")
+                .label(ding.title())
+                .small()
+                .secondary()
+                .dropdown_caret(true)
+                .tooltip("Which ding plays"),
+            px(160.),
+            move |menu: PopupMenu, _, _, _| {
                 let mut menu = menu;
                 for choice in Ding::ALL {
                     let app = app.clone();
@@ -2340,7 +2326,8 @@ impl SettingsWindow {
                     );
                 }
                 menu
-            });
+            },
+        );
         let volume = h_flex()
             .gap(px(8.))
             .items_center()
@@ -2893,21 +2880,28 @@ impl SettingsWindow {
             .a11y_role(Role::GenericContainer)
             .aria_label(tip)
             .flex_none()
-            .child(button.dropdown_menu(move |menu: PopupMenu, _, _| {
-                let mut menu = menu;
-                for (title, checked, change) in &choices {
-                    let (me, change) = (me.clone(), change.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(title.clone())
-                            .checked(*checked)
-                            .on_click(move |_, _, cx| {
-                                let change = change.clone();
-                                me.update(cx, |this, cx| this.update(change, cx)).ok();
-                            }),
-                    );
-                }
-                menu
-            }))
+            // Through Mike's floating popup (popup_host.rs), like every other
+            // dropdown, so the menu draws over native views.
+            .child(crate::popup_host::dropdown_button(
+                SharedString::from(id),
+                button,
+                px(180.),
+                move |menu: PopupMenu, _, _, _| {
+                    let mut menu = menu;
+                    for (title, checked, change) in &choices {
+                        let (me, change) = (me.clone(), change.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new(title.clone())
+                                .checked(*checked)
+                                .on_click(move |_, _, cx| {
+                                    let change = change.clone();
+                                    me.update(cx, |this, cx| this.update(change, cx)).ok();
+                                }),
+                        );
+                    }
+                    menu
+                },
+            ))
             .into_any_element()
     }
 
@@ -2938,21 +2932,26 @@ impl SettingsWindow {
             .a11y_role(Role::GenericContainer)
             .aria_label(tip)
             .flex_none()
-            .child(button.dropdown_menu(move |menu: PopupMenu, _, _| {
-                let mut menu = menu;
-                for (title, checked, change) in &choices {
-                    let (me, change) = (me.clone(), change.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(title.clone())
-                            .checked(*checked)
-                            .on_click(move |_, _, cx| {
-                                let change = change.clone();
-                                me.update(cx, |this, cx| this.update(change, cx)).ok();
-                            }),
-                    );
-                }
-                menu
-            }))
+            .child(crate::popup_host::dropdown_button(
+                SharedString::from(id),
+                button,
+                px(180.),
+                move |menu: PopupMenu, _, _, _| {
+                    let mut menu = menu;
+                    for (title, checked, change) in &choices {
+                        let (me, change) = (me.clone(), change.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new(title.clone())
+                                .checked(*checked)
+                                .on_click(move |_, _, cx| {
+                                    let change = change.clone();
+                                    me.update(cx, |this, cx| this.update(change, cx)).ok();
+                                }),
+                        );
+                    }
+                    menu
+                },
+            ))
             .into_any_element()
     }
 }
@@ -3678,6 +3677,7 @@ impl SettingsWindow {
             }),
             // General's Web runtime row, as it reads.
             "webRuntime": crate::web_runtime::settings_words(cx),
+            "pools": self.pools_dump(),
             "runners": self.runners_dump(cx),
             "devices": self.devices_dump(cx),
             "keyboard": self.keyboard_dump(cx),
@@ -3708,6 +3708,9 @@ pub(crate) fn automation(
         return Ok(Some(json!("ok")));
     }
     if let Some(done) = runners::automation(app, cmd, window, cx)? {
+        return Ok(Some(done));
+    }
+    if let Some(done) = pools_automation::automation(app, cmd, cx)? {
         return Ok(Some(done));
     }
     devices::automation(app, cmd, window, cx)
@@ -3771,8 +3774,14 @@ pub(crate) fn scroll_down(app: &Entity<Threadbear>, by: f32, cx: &App) {
 #[cfg(feature = "automation")]
 pub(crate) use keyboard::automation as keyboard_automation;
 
+/// What the window draws now that its state alone can't say: the pairing code
+/// on screen (devices.rs) and the pool rows in the order they're drawn
+/// (pools_automation.rs). The automation's `dump` calls it after drawing.
 #[cfg(feature = "automation")]
-pub(crate) use devices::note_drawn;
+pub(crate) fn note_drawn(view: &Entity<SettingsWindow>, window: &mut Window, cx: &mut App) {
+    devices::note_drawn(view, window, cx);
+    pools_automation::note_drawn(view, window, cx);
+}
 
 #[cfg(test)]
 mod tests {

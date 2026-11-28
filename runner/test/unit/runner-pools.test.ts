@@ -1468,3 +1468,11 @@ test('recheck: a snoozed thread waiting on the login keeps its wait for the time
   assert.deepEqual(h.runner.get(thread.id).waitingForRoom, w);
   assert.equal(h.adapter.sessions.length, 1);
 });
+
+test('unhinted new threads prefer a main provider while explicit backup providers stay selectable', () => {
+  const h = poolHarness({ pools: [{ id: 'main', title: 'Main', accountIds: ['claude-main', 'codex-main'], backup: { 'claude-main': true } }] });
+  assert.equal(h.runner.pickForNew({ poolId: 'main', cwd: '/x' })?.accountId, 'codex-main');
+  assert.equal(h.runner.pickForNew({ poolId: 'main', cwd: '/x', provider: 'claude' })?.accountId, 'claude-main');
+  h.setUsage('codex-main', room(0, 30, true));
+  assert.equal(h.runner.pickForNew({ poolId: 'main', cwd: '/x' })?.accountId, 'claude-main');
+});

@@ -639,8 +639,7 @@ impl Threadbear {
         (!folder.is_empty()).then(|| expand_home(folder))
     }
 
-    /// File preview reads the app's settings, so release this app update
-    /// before entering the pane. Its editor keeps the usual save safeguards.
+    /// Opens a bear's file in its own file panel, optionally ready to edit.
     fn open_bears_file(
         &mut self,
         path: String,
@@ -652,23 +651,20 @@ impl Threadbear {
             return;
         };
         let section = self.side.read(cx).section_for(&thread);
-        self.show_pane(&section, cx);
-        let (side, handle) = (self.side.clone(), window.window_handle());
-        cx.defer(move |cx| {
-            handle
-                .update(cx, |_, window, cx| {
-                    side.update(cx, |side, cx| {
-                        side.preview_path(&path, None, &thread, cx);
-                        if editing
-                            && side.previews.get(&thread.id).and_then(|p| p.file_path())
-                                == Some(path.as_str())
-                        {
-                            side.set_preview_editing(&thread, true, window, cx);
-                        }
-                    });
-                })
-                .ok();
-        });
+        self.open_preview_panel(&path, None, None, false, Some(&section), &thread, cx);
+        if editing {
+            let panel_id = threadbear_core::highlights::file_panel(&path);
+            let (side, handle) = (self.side.clone(), window.window_handle());
+            cx.defer(move |cx| {
+                handle
+                    .update(cx, |_, window, cx| {
+                        side.update(cx, |side, cx| {
+                            side.set_file_panel_editing(&panel_id, true, window, cx);
+                        });
+                    })
+                    .ok();
+            });
+        }
     }
 
     pub(crate) fn bears_row_name(&self, key: &str) -> Option<String> {

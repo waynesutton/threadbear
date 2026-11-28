@@ -198,7 +198,7 @@ fn approval_title(item: &ApprovalItem, cx: &App) -> Div {
                 div()
                     .text_size(px(size::DETAIL))
                     .line_height(px(19.))
-                    .text_color(label)
+                    .text_color(quiet)
                     .child(why),
             )
         })
@@ -1567,9 +1567,9 @@ impl ThreadPane {
             None => params["decline"] = Value::Bool(true),
         }
         let id = approval_id.to_owned();
-        let client = self.client_handle();
+        let going = crate::call_action(self.client_handle(), "secrets.answer", params);
         cx.spawn(async move |this, cx| {
-            let result = crate::call(client, "secrets.answer", params).await;
+            let result = going.await;
             this.update(cx, |this, cx| {
                 // It went; the card closes when approval.resolved comes.
                 this.rows.secret_states.insert(

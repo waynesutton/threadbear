@@ -208,9 +208,6 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   else delete process.env.TB_MOCK_ARCHIVE;
   if (pickle.tags.some((t) => t.name === '@slow-archive')) process.env.TB_MOCK_ARCHIVE_MS = '2500';
   else delete process.env.TB_MOCK_ARCHIVE_MS;
-  // Parts of a project: Photo sync as a part of Threadbear.
-  if (pickle.tags.some((t) => t.name === '@project-parts')) process.env.TB_MOCK_PARTS = '1';
-  else delete process.env.TB_MOCK_PARTS;
   // Prints' experiment off: the mock seeds none and its hello leaves it out.
   if (pickle.tags.some((t) => t.name === '@pages-off')) process.env.TB_MOCK_PAGES_OFF = '1';
   else delete process.env.TB_MOCK_PAGES_OFF;

@@ -23,7 +23,6 @@ use crate::tips::Tip as _;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex, Disableable as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -68,10 +67,6 @@ pub(crate) struct BearsSheet {
     first: Vec<Pick>,
     /// Projects a bear's threads join.
     second: Vec<Pick>,
-    /// A table's parent project: the choices, and the one picked.
-    parents: Vec<(String, String)>,
-    parent: Option<String>,
-    parent_was: Option<String>,
     photo: Option<PathBuf>,
     saving: bool,
     error: Option<String>,
@@ -130,7 +125,7 @@ impl Threadbear {
         if key.is_some() && name.is_empty() {
             return;
         }
-        let (mut first, mut second, mut parents, mut parent) = (vec![], vec![], vec![], None);
+        let (mut first, mut second) = (vec![], vec![]);
         match (&mode, &bear, &table) {
             (Mode::Seats(_), Some(b), _) => {
                 first = picks(tables.iter().map(|t| {
@@ -157,21 +152,11 @@ impl Threadbear {
                         .iter()
                         .map(|b| (b.id.clone(), b.name.clone(), seated.contains(&b.id))),
                 );
-                parent = t.parent_id.clone();
             }
             (Mode::NewTable, _, _) => {
                 first = picks(bears.iter().map(|b| (b.id.clone(), b.name.clone(), false)))
             }
             _ => {}
-        }
-        if matches!(mode, Mode::NewTable | Mode::Seats(_)) && bear.is_none() {
-            // A part can't have parts, nor a table be its own.
-            let me = table.as_ref().map(|t| t.id.clone());
-            parents = plain
-                .iter()
-                .filter(|p| p.parent_id.is_none() && Some(&p.id) != me.as_ref())
-                .map(|p| (p.id.clone(), p.title.clone()))
-                .collect();
         }
         let client = self.client.clone();
         let app = cx.entity().downgrade();
@@ -205,9 +190,6 @@ impl Threadbear {
                 }),
                 first,
                 second,
-                parents,
-                parent: parent.clone(),
-                parent_was: parent,
                 photo: None,
                 saving: false,
                 error: None,
@@ -628,9 +610,6 @@ impl BearsSheet {
                 if !about.is_empty() {
                     params["goal"] = json!(about);
                 }
-                if let Some(parent) = &self.parent {
-                    params["parent"] = json!(parent);
-                }
                 vec![("tables.create", params)]
             }
             Mode::Seats(key) => {
@@ -656,9 +635,6 @@ impl BearsSheet {
                             "tables.seat",
                             json!({ "table": table, "add": add, "remove": remove }),
                         ));
-                    }
-                    if self.parent != self.parent_was {
-                        calls.push(("projects.update", json!({ "projectId": table, "parentId": self.parent.clone().unwrap_or_default() })));
                     }
                 }
                 calls
@@ -722,58 +698,6 @@ impl BearsSheet {
             );
         }
         col.child(boxes).into_any_element()
-    }
-
-    fn parent_menu(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = self
-            .parent
-            .as_ref()
-            .and_then(|id| self.parents.iter().find(|(p, _)| p == id))
-            .map_or_else(|| "None".to_owned(), |(_, t)| t.clone());
-        let mut choices: Vec<(Option<String>, String)> = vec![(None, "None".to_owned())];
-        choices.extend(
-            self.parents
-                .iter()
-                .map(|(id, t)| (Some(id.clone()), t.clone())),
-        );
-        let picked = self.parent.clone();
-        let me = cx.entity().downgrade();
-        let button = Button::new("bears-sheet-parent")
-            .label(current)
-            .small()
-            .outline()
-            .dropdown_caret(true)
-            .disabled(self.saving)
-            .tooltip("The project this table is a part of, so it shows on that project's page")
-            .dropdown_menu(move |menu: PopupMenu, _, _| {
-                let mut menu = menu;
-                for (id, title) in &choices {
-                    let (id, me) = (id.clone(), me.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(title.clone())
-                            .checked(id == picked)
-                            .on_click(move |_, _, cx| {
-                                me.update(cx, |s, cx| {
-                                    s.parent = id.clone();
-                                    cx.notify();
-                                })
-                                .ok();
-                            }),
-                    );
-                }
-                menu
-            });
-        h_flex()
-            .gap(px(10.))
-            .items_center()
-            .child(
-                div()
-                    .text_size(px(size::LABEL))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("Part of project"),
-            )
-            .child(button)
-            .into_any_element()
     }
 
     fn photo_row(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -890,7 +814,6 @@ impl Render for BearsSheet {
                         "No bears yet. Make one first with New in the Bears list.",
                         cx,
                     ))
-                    .child(self.parent_menu(cx))
                     .child(self.photo_row(cx));
             }
             Mode::Seats(key) if key.starts_with("bear:") => {
@@ -909,9 +832,7 @@ impl Render for BearsSheet {
                     ));
             }
             Mode::Seats(_) => {
-                body = body
-                    .child(self.checklist(0, "Bears", "No bears yet.", cx))
-                    .child(self.parent_menu(cx));
+                body = body.child(self.checklist(0, "Bears", "No bears yet.", cx));
             }
             Mode::Change(_) => body = body.child(Textarea::new(&self.text)),
         }
@@ -1038,9 +959,6 @@ fn drive(cmd: &Value, window: &mut Window, cx: &mut App) -> Result<Value, String
                 p.on = !p.on;
             }
         }
-        if let Some(p) = cmd["parent"].as_str() {
-            s.parent = (!p.is_empty()).then(|| p.to_owned());
-        }
         if let Some(p) = cmd["photo"].as_str() {
             s.photo = Some(PathBuf::from(p));
         }
@@ -1056,7 +974,7 @@ fn drive(cmd: &Value, window: &mut Window, cx: &mut App) -> Result<Value, String
             .collect::<Vec<_>>()
     };
     Ok(
-        json!({ "mode": format!("{:?}", s.mode), "heading": s.heading(), "first": list(&s.first), "second": list(&s.second), "parents": s.parents, "parent": s.parent, "saving": s.saving, "error": s.error }),
+        json!({ "mode": format!("{:?}", s.mode), "heading": s.heading(), "first": list(&s.first), "second": list(&s.second), "saving": s.saving, "error": s.error }),
     )
 }
 
@@ -1070,7 +988,6 @@ pub(crate) fn automation(
     if cmd.get("fill").is_some()
         || cmd.get("tick").is_some()
         || cmd.get("go").is_some()
-        || cmd.get("parent").is_some()
         || cmd["sheet"].as_bool() == Some(true)
         || (cmd.get("photo").is_some()
             && cmd.get("key").is_none()

@@ -15,6 +15,8 @@ pub enum Event {
     /// list's box, a board card's arrow): never followed, but handed to the
     /// app, which acts on it only for a page in the runner's Prints folder.
     Print(String),
+    /// The native page acquired keyboard focus.
+    Focused,
 }
 
 /// Whose page it is, which decides where its links may go.
