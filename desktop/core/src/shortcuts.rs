@@ -408,8 +408,7 @@ impl ShortcutCommand {
             Self::ZoomOut => Some(ShortcutKey::new("-")),
             Self::ActualSize => Some(ShortcutKey::new("0")),
             Self::ToggleThreads => Some(ShortcutKey::with("s", false, true, false)),
-            // VS Code's and Cursor's keys for their left and right sidebars.
-            Self::TogglePanels => Some(ShortcutKey::with("b", true, false, false)),
+            Self::TogglePanels => Some(ShortcutKey::with("p", true, false, false)),
             // VS Code's and T3 Code's key for their terminal.
             Self::ToggleTerminal => Some(ShortcutKey::new("j")),
             Self::ToggleTerminalAlso => Some(ShortcutKey::new("`")),
@@ -668,7 +667,7 @@ mod tests {
         );
         assert_eq!(
             ShortcutCommand::TogglePanels.default_key(),
-            Some(key("cmd+opt+b"))
+            Some(key("cmd+opt+p"))
         );
         assert_eq!(
             ShortcutCommand::ToggleSidebarPanels.default_key(),

@@ -1196,7 +1196,7 @@ and brings it all back the same way (any icon in the bar brings it back too),
 Show or Hide Sidebar Panels (⇧⌘B, the new desktop app only), which closes
 whichever of Runners, Connectors, Updates, Usage or Setup are open and keeps
 the list, then brings the same ones back,
-Show or Hide Panels (⌥⌘B, ⌥⌘P in the Swift app) for the panels beside the thread, Show or Hide
+Show or Hide Panels (⌥⌘P) for the panels beside the thread, Show or Hide
 Terminal (⌘J), and Reset Panel Layout, which puts everything back how it
 started. Threadbear remembers your layout between launches.
 
@@ -2643,7 +2643,7 @@ key:
 - Collapse Threads: `collapseThreads`, ⌘/
 - Collapse Sidebar (the new desktop app only): `collapseSidebar`, ⌥⇧⌘B
 - Show Sidebar Panels (the new desktop app only): `toggleSidebarPanels`, ⇧⌘B, closes Runners, Connectors, Updates, Usage and Setup and keeps the Threads list
-- Show Panels: `togglePanels`, ⌥⌘B (⌥⌘P in the Swift app)
+- Show Panels: `togglePanels`, ⌥⌘P
 - Show Terminal: `toggleTerminal`, ⌘J, and `toggleTerminalAlso`, ⌘` (the new desktop app only; it takes ⌘` from macOS's switching between Threadbear's own windows)
 - Reset Panel Layout: `resetPanelLayout`, no key
 
