@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Config } from './config.ts';
 import { expandHome, parseSmallJobProviders, peekRunnerJson, readRunnerJson, smallJobProviderProblem, writeRunnerJson } from './config.ts';
-import { ErrorCode, RpcError, type Provider } from './protocol.ts';
+import { ErrorCode, RpcError, isEffortLevel, isProvider, type EffortLevel, type Provider } from './protocol.ts';
 import type { Notification } from './runner.ts';
 import type { Models } from './models/index.ts';
 import type { BringInSetting } from './bring-in.ts';
@@ -24,6 +24,9 @@ export type ExperimentSetting = {
 
 export type Settings = {
   defaultCwd: string;
+  // Default model and effort per provider for new threads (runner.json defaults.models / defaults.efforts).
+  defaultModels: Partial<Record<Provider, string>>;
+  defaultEfforts: Partial<Record<Provider, EffortLevel>>;
   idleMinutes: number;
   maxLiveCLIs: number;
   followMain: boolean;
@@ -67,6 +70,8 @@ export type Settings = {
 
 export type SettingsUpdate = {
   defaultCwd?: string;
+  defaultModels?: Partial<Record<Provider, string | null>>;
+  defaultEfforts?: Partial<Record<Provider, EffortLevel | null>>;
   idleMinutes?: number;
   maxLiveCLIs?: number;
   followMain?: boolean;
@@ -109,8 +114,13 @@ export class SettingsService {
   }
 
   get(): Settings {
+    const defaultModels: Partial<Record<Provider, string>> = { ...this.cfg.defaults.models };
+    if (!defaultModels.claude && this.cfg.defaults.model) defaultModels.claude = this.cfg.defaults.model;
+    const defaultEfforts: Partial<Record<Provider, EffortLevel>> = { ...this.cfg.defaults.efforts };
     return {
       defaultCwd: this.cfg.defaults.cwd,
+      defaultModels,
+      defaultEfforts,
       idleMinutes: Math.round((this.cfg.idleMs / 60_000) * 100) / 100,
       maxLiveCLIs: this.cfg.maxLive,
       // What the next start will do, which is what the switch means.
@@ -164,6 +174,34 @@ export class SettingsService {
         providers = parseSmallJobProviders(u.models.providers) ?? [];
       }
     }
+    let defaultModels: Partial<Record<Provider, string | null>> | undefined;
+    if (u.defaultModels !== undefined) {
+      defaultModels = {};
+      for (const [p, v] of Object.entries(u.defaultModels)) {
+        if (!isProvider(p)) throw bad(`defaultModels has unknown provider ${p}`);
+        if (v === null) {
+          defaultModels[p] = null;
+        } else if (typeof v === 'string' && v.trim()) {
+          defaultModels[p] = v.trim();
+        } else {
+          throw bad(`defaultModels.${p} must be a model id or null`);
+        }
+      }
+    }
+    let defaultEfforts: Partial<Record<Provider, EffortLevel | null>> | undefined;
+    if (u.defaultEfforts !== undefined) {
+      defaultEfforts = {};
+      for (const [p, v] of Object.entries(u.defaultEfforts)) {
+        if (!isProvider(p)) throw bad(`defaultEfforts has unknown provider ${p}`);
+        if (v === null) {
+          defaultEfforts[p] = null;
+        } else if (isEffortLevel(v)) {
+          defaultEfforts[p] = v;
+        } else {
+          throw bad(`defaultEfforts.${p} must be an effort level or null`);
+        }
+      }
+    }
     const known = this.experimentList.map((x) => x.id);
     for (const id of Object.keys(u.experiments ?? {})) {
       if (!known.includes(id)) throw bad(`No experiment called ${id}. Experiments: ${known.join(', ') || 'none'}`);
@@ -173,6 +211,43 @@ export class SettingsService {
     if (cwd !== undefined) {
       json.defaults = { ...json.defaults, cwd };
       this.cfg.defaults.cwd = path.resolve(expandHome(cwd));
+    }
+    if (defaultModels !== undefined) {
+      const next: Partial<Record<Provider, string>> = { ...this.cfg.defaults.models };
+      const defaults = { ...json.defaults };
+      for (const [p, v] of Object.entries(defaultModels) as [Provider, string | null][]) {
+        if (v === null) delete next[p];
+        else next[p] = v;
+        // Clear legacy single defaults.model when claude is explicitly set or reset.
+        if (p === 'claude') {
+          delete defaults.model;
+          delete this.cfg.defaults.model;
+        }
+      }
+      if (Object.keys(next).length) {
+        defaults.models = { ...next };
+        this.cfg.defaults.models = { ...next };
+      } else {
+        delete defaults.models;
+        delete this.cfg.defaults.models;
+      }
+      json.defaults = defaults;
+    }
+    if (defaultEfforts !== undefined) {
+      const next: Partial<Record<Provider, EffortLevel>> = { ...this.cfg.defaults.efforts };
+      const defaults = { ...json.defaults };
+      for (const [p, v] of Object.entries(defaultEfforts) as [Provider, EffortLevel | null][]) {
+        if (v === null) delete next[p];
+        else next[p] = v;
+      }
+      if (Object.keys(next).length) {
+        defaults.efforts = { ...next };
+        this.cfg.defaults.efforts = { ...next };
+      } else {
+        delete defaults.efforts;
+        delete this.cfg.defaults.efforts;
+      }
+      json.defaults = defaults;
     }
     if (u.idleMinutes !== undefined) {
       json.idleMinutes = u.idleMinutes;
@@ -246,6 +321,30 @@ export function settingsMethods(s: SettingsService): Record<string, (p: Record<s
     'settings.update': (p) => {
       const u: SettingsUpdate = {};
       if (p.defaultCwd !== undefined) u.defaultCwd = str(p.defaultCwd, 'defaultCwd');
+      if (p.defaultModels !== undefined) {
+        const dm = p.defaultModels;
+        if (!dm || typeof dm !== 'object' || Array.isArray(dm)) throw bad('defaultModels must be an object mapping provider to model id or null');
+        const out: Partial<Record<Provider, string | null>> = {};
+        for (const [k, v] of Object.entries(dm as Record<string, unknown>)) {
+          if (!isProvider(k)) throw bad(`defaultModels has unknown provider ${k}`);
+          if (v === null) out[k] = null;
+          else if (typeof v === 'string' && v.trim()) out[k] = v.trim();
+          else throw bad(`defaultModels.${k} must be a model id or null`);
+        }
+        u.defaultModels = out;
+      }
+      if (p.defaultEfforts !== undefined) {
+        const de = p.defaultEfforts;
+        if (!de || typeof de !== 'object' || Array.isArray(de)) throw bad('defaultEfforts must be an object mapping provider to effort level or null');
+        const out: Partial<Record<Provider, EffortLevel | null>> = {};
+        for (const [k, v] of Object.entries(de as Record<string, unknown>)) {
+          if (!isProvider(k)) throw bad(`defaultEfforts has unknown provider ${k}`);
+          if (v === null) out[k] = null;
+          else if (isEffortLevel(v)) out[k] = v;
+          else throw bad(`defaultEfforts.${k} must be an effort level or null`);
+        }
+        u.defaultEfforts = out;
+      }
       if (p.idleMinutes !== undefined) u.idleMinutes = num(p.idleMinutes, 'idleMinutes');
       if (p.maxLiveCLIs !== undefined) u.maxLiveCLIs = num(p.maxLiveCLIs, 'maxLiveCLIs');
       if (p.followMain !== undefined) {

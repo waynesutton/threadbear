@@ -16,7 +16,7 @@ import { HAIKU, Models, isPrivate } from '../../src/models/index.ts';
 import type { ModelSettings } from '../../src/models/index.ts';
 import type { CliRequest, CliResponse } from '../../src/models/claude-pool.ts';
 import { ledgerPath } from '../../src/models/ledger.ts';
-import { SettingsService, modelMethods, settingsMethods } from '../../src/settings.ts';
+import { SettingsService, modelMethods, settingsMethods, type Settings } from '../../src/settings.ts';
 import { EXPERIMENTS } from '../../src/experiments.ts';
 import { cleanTitle } from '../../src/runner.ts';
 import type { Notification } from '../../src/runner.ts';
@@ -256,6 +256,58 @@ test("settings: bringIn is every 5 days until changed, and keeps the rest of run
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')).releases, { publish: false, signingKey: '~/k', bringIn: 'off' });
   for (const bad of [0, 2.5, 'weekly', true]) {
     assert.throws(() => s.methods['settings.update']({ bringIn: bad }), (e: RpcError) => e.code === ErrorCode.badParams, String(bad));
+  }
+});
+
+test('settings: defaultModels and defaultEfforts update runner.json live and clear legacy defaults.model', () => {
+  const s = settingsSetup();
+  const file = path.join(s.home, 'runner.json');
+  // Seed legacy single defaults.model and confirm get() folds it under claude.
+  s.cfg.defaults.model = 'claude-haiku-5-5';
+  fs.writeFileSync(file, JSON.stringify({ defaults: { model: 'claude-haiku-5-5' } }));
+  assert.deepEqual(s.svc.get().defaultModels, { claude: 'claude-haiku-5-5' });
+  assert.deepEqual(s.svc.get().defaultEfforts, {});
+
+  // Set Cursor and Codex defaults without dropping Claude's legacy model.
+  const r1 = s.methods['settings.update']({
+    defaultModels: { codex: ' gpt-6-luna ', cursor: 'composer-1' },
+    defaultEfforts: { codex: 'high', claude: 'max' },
+  }) as { settings: Settings };
+  assert.deepEqual(r1.settings.defaultModels, { claude: 'claude-haiku-5-5', codex: 'gpt-6-luna', cursor: 'composer-1' });
+  assert.deepEqual(r1.settings.defaultEfforts, { codex: 'high', claude: 'max' });
+  assert.equal(s.published.at(-1)?.method, 'settings.updated');
+
+  // Clearing claude clears legacy defaults.model too, and replacing works cleanly.
+  const r2 = s.methods['settings.update']({ defaultModels: { claude: null } }) as { settings: Settings };
+  assert.deepEqual(r2.settings.defaultModels, { codex: 'gpt-6-luna', cursor: 'composer-1' });
+  assert.equal(s.cfg.defaults.model, undefined);
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).defaults.model, undefined);
+
+  // Clearing all removes empty maps from runner.json and cfg.
+  const r3 = s.methods['settings.update']({
+    defaultModels: { codex: null, cursor: null },
+    defaultEfforts: { codex: null, claude: null },
+  }) as { settings: Settings };
+  assert.deepEqual(r3.settings.defaultModels, {});
+  assert.deepEqual(r3.settings.defaultEfforts, {});
+  assert.equal(s.cfg.defaults.models, undefined);
+  assert.equal(s.cfg.defaults.efforts, undefined);
+  const reloaded = loadConfig({ THREADBEAR_HOME: s.home });
+  assert.equal(reloaded.defaults.models, undefined);
+  assert.equal(reloaded.defaults.efforts, undefined);
+
+  // Refused updates leave state untouched.
+  for (const bad of [
+    { defaultModels: [] },
+    { defaultModels: null },
+    { defaultModels: { nope: 'x' } },
+    { defaultModels: { claude: '  ' } },
+    { defaultModels: { claude: 42 } },
+    { defaultEfforts: 'high' },
+    { defaultEfforts: { nope: 'high' } },
+    { defaultEfforts: { claude: 'turbo' } },
+  ]) {
+    assert.throws(() => s.methods['settings.update'](bad), (e: RpcError) => e.code === ErrorCode.badParams, JSON.stringify(bad));
   }
 });
 

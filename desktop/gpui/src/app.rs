@@ -1339,6 +1339,7 @@ impl Threadbear {
                 "settings.updated" => {
                     self.runner_settings_state
                         .on_updated(params["settings"].clone());
+                    self.sync_defaults_from_settings();
                     self.load_coordinators(cx);
                     // The skillsStore experiment turned off takes Skills away.
                     if !self.skills_shown() {
@@ -1709,6 +1710,7 @@ impl Threadbear {
                     Err(_) => false,
                 };
                 if applied {
+                    this.sync_defaults_from_settings();
                     this.load_coordinators(cx);
                     cx.notify();
                 }
@@ -1718,11 +1720,66 @@ impl Threadbear {
         .detach();
     }
 
+    /// Keeps `logins.defaults` in step with `runner_settings_state` so new
+    /// threads, composer chips and schedule editors see default model/effort
+    /// edits straight away without waiting for a reconnect.
+    fn sync_defaults_from_settings(&mut self) {
+        let Some(raw) = self.runner_settings() else {
+            return;
+        };
+        let s = threadbear_core::runner_settings::RunnerSettings::decode(raw);
+        if s.default_models_supported {
+            self.logins.defaults.models = s.default_models;
+            self.logins.defaults.efforts = s.default_efforts;
+            self.logins.defaults.model = None;
+        }
+    }
+
+    /// Changing a provider's default model or effort in Settings clears that
+    /// provider's sticky composer pick so the next new thread starts on the
+    /// new default straight away.
+    fn clear_remembered_defaults(&mut self, change: &Value) {
+        let mut dirty = false;
+        if let Some(models) = change["defaultModels"].as_object() {
+            for provider in models.keys() {
+                if self
+                    .new_thread
+                    .prefs
+                    .remembered
+                    .last_models
+                    .remove(provider)
+                    .is_some()
+                {
+                    dirty = true;
+                }
+            }
+        }
+        if let Some(efforts) = change["defaultEfforts"].as_object() {
+            for provider in efforts.keys() {
+                if self
+                    .new_thread
+                    .prefs
+                    .remembered
+                    .last_efforts
+                    .remove(provider)
+                    .is_some()
+                {
+                    dirty = true;
+                }
+            }
+        }
+        if dirty {
+            crate::prefs::save(&self.new_thread.prefs);
+        }
+    }
+
     /// `updateSettings`: shown at once; queued behind any in-flight update so
     /// the runner applies edits in order and an earlier reply cannot overwrite
     /// a newer local change. `change` is what `settings.update` takes.
     pub(crate) fn update_runner_settings(&mut self, change: Value, cx: &mut Context<Self>) {
+        self.clear_remembered_defaults(&change);
         let next = self.runner_settings_state.queue_update(change);
+        self.sync_defaults_from_settings();
         if !self.coordinators_on() {
             self.load_coordinators(cx);
         }
@@ -1765,6 +1822,7 @@ impl Threadbear {
                     should_reload,
                 } = outcome
                 {
+                    this.sync_defaults_from_settings();
                     if let Some((next_seq, next_change)) = next {
                         this.send_runner_settings_update(next_seq, next_change, cx);
                     }

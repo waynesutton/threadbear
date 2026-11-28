@@ -38,6 +38,7 @@ use threadbear_core::runner_settings::{
 };
 
 mod cloud;
+mod default_models;
 pub(crate) mod devices;
 mod keyboard;
 mod pools;
@@ -2519,10 +2520,13 @@ impl SettingsWindow {
             return vec![plain_note(&waiting_text(&self.app, cx), cx)];
         };
         let mut sections = Vec::new();
-        if settings.pool_supported {
-            if let Some(app) = self.app.upgrade() {
+        if let Some(app) = self.app.upgrade() {
+            let logins = app.read(cx).logins.clone();
+            if let Some(defaults_section) = self.default_models_section(settings, &logins, cx) {
+                sections.push(defaults_section);
+            }
+            if settings.pool_supported {
                 let small = app.read(cx).small_job_providers();
-                let logins = app.read(cx).logins.clone();
                 let pools: Vec<(String, String, Option<String>, String)> = logins
                     .pools
                     .iter()
@@ -2593,7 +2597,7 @@ impl SettingsWindow {
                     "settings-small-jobs-section",
                     "Small jobs",
                     "Titles and the librarian run on one of this pool's logins, trying providers in order (Claude uses Haiku, then Codex and other small-job providers when out of room), and count towards its usage. When every login is out of room they wait. None turns them off.",
-                    "change this, its provider order, or which model and effort new threads start on. Your agent edits them in runner.json.",
+                    "change this or its provider order. Your agent edits them in runner.json.",
                     vec![row("Run on", menu, cx)],
                     cx,
                 );

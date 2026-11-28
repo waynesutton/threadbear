@@ -395,7 +395,7 @@ const devicesRefusal = () => {
 let mockInstructions = { text: '' };
 let instructionsFailNext = false;
 const settings = {
-  defaultCwd: defaults.cwd, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true,
+  defaultCwd: defaults.cwd, defaultModels: {}, defaultEfforts: {}, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true,
   // Prints' "Only make Prints when I ask" (Settings > General > Prints),
   // shown while the pages experiment below is on.
   printsWhenAsked: false,
@@ -2797,6 +2797,40 @@ async function dispatch(client, method, p) {
         if (typeof p.defaultCwd !== 'string' || !p.defaultCwd.trim()) throw rpcError(-32602, 'defaultCwd must be a folder');
         settings.defaultCwd = p.defaultCwd;
         defaults.cwd = p.defaultCwd;
+      }
+      if (p.defaultModels !== undefined) {
+        if (!p.defaultModels || typeof p.defaultModels !== 'object' || Array.isArray(p.defaultModels)) {
+          throw rpcError(-32602, 'defaultModels must be an object');
+        }
+        defaults.models = defaults.models ?? {};
+        for (const [provider, model] of Object.entries(p.defaultModels)) {
+          if (model === null) {
+            delete settings.defaultModels[provider];
+            delete defaults.models[provider];
+          } else if (typeof model === 'string' && model.trim()) {
+            settings.defaultModels[provider] = model.trim();
+            defaults.models[provider] = model.trim();
+          } else {
+            throw rpcError(-32602, `defaultModels.${provider} must be a model id or null`);
+          }
+        }
+      }
+      if (p.defaultEfforts !== undefined) {
+        if (!p.defaultEfforts || typeof p.defaultEfforts !== 'object' || Array.isArray(p.defaultEfforts)) {
+          throw rpcError(-32602, 'defaultEfforts must be an object');
+        }
+        defaults.efforts = defaults.efforts ?? {};
+        for (const [provider, effort] of Object.entries(p.defaultEfforts)) {
+          if (effort === null) {
+            delete settings.defaultEfforts[provider];
+            delete defaults.efforts[provider];
+          } else if (typeof effort === 'string' && effort.trim()) {
+            settings.defaultEfforts[provider] = effort.trim();
+            defaults.efforts[provider] = effort.trim();
+          } else {
+            throw rpcError(-32602, `defaultEfforts.${provider} must be an effort level or null`);
+          }
+        }
       }
       if (p.idleMinutes !== undefined) {
         if (!Number.isInteger(p.idleMinutes) || p.idleMinutes < 1) throw rpcError(-32602, 'idleMinutes must be a whole number of minutes, at least 1');

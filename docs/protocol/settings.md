@@ -178,6 +178,13 @@ older runner's `openRouterKey`, `dailyBudgetUsd`, `spentTodayUsd` and
 
 - **Consent.** A call sends thread text to Anthropic on Mike's own login,
   as the thread itself does.
+- **Default models and efforts.** `defaultModels` and `defaultEfforts` in
+  `Settings` expose `runner.json`'s `defaults.models` (with legacy
+  `defaults.model` folded under `claude` when `defaults.models.claude` is
+  unset) and `defaults.efforts` for Settings › Models › Default models.
+  `settings.update` accepts per-provider updates (`string` or `null` to
+  clear back to the account's own default), writes `runner.json`, updates
+  the running config straight away, and broadcasts `settings.updated`.
 - **The pool and provider order.** `models.pool` in `runner.json` is a
   pool id, `"claude"` when it isn't set, or `null` for none, which turns
   titles and the librarian off. `models.providers` is an optional ordered

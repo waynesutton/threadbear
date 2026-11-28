@@ -4,7 +4,7 @@
 // Decoded as forgivingly as the other models, so a missing field takes its
 // default and an older runner's fields are ignored.
 use serde_json::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 
 /// How often a fork's runner starts a thread to bring in Mike's releases:
 /// every so many days, only for ones he marks important, or never.
@@ -205,9 +205,38 @@ pub fn default_small_job_providers(pool_providers: &[String]) -> Vec<String> {
     out
 }
 
+/// The change `settings.update` takes for one provider's default model (and
+/// optionally effort, when switching models also drops or updates effort).
+pub fn default_model_change(
+    provider: &str,
+    model: Option<&str>,
+    effort: Option<Option<&str>>,
+) -> Value {
+    let model_val = model.map_or(Value::Null, |m| Value::from(m.to_owned()));
+    let mut out = serde_json::json!({ "defaultModels": { provider: model_val } });
+    if let Some(effort_opt) = effort {
+        let effort_val = effort_opt.map_or(Value::Null, |e| Value::from(e.to_owned()));
+        out["defaultEfforts"] = serde_json::json!({ provider: effort_val });
+    }
+    out
+}
+
+/// The change `settings.update` takes for one provider's default effort
+/// (`None` resets to the account or model default).
+pub fn default_effort_change(provider: &str, effort: Option<&str>) -> Value {
+    let effort_val = effort.map_or(Value::Null, |e| Value::from(e.to_owned()));
+    serde_json::json!({ "defaultEfforts": { provider: effort_val } })
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunnerSettings {
     pub default_cwd: String,
+    /// Default model per provider for new threads (`runner.json` `defaults.models`).
+    pub default_models: HashMap<String, String>,
+    /// Default effort per provider for new threads (`runner.json` `defaults.efforts`).
+    pub default_efforts: HashMap<String, String>,
+    /// Whether the runner sends `defaultModels` at all.
+    pub default_models_supported: bool,
     /// Review by another lab: on unless turned off.
     pub lab_review: bool,
     /// Whether the runner sends `labReview` at all; an older one doesn't, and
@@ -264,9 +293,26 @@ impl RunnerSettings {
             Value::String(s) if s == "off" => Some(BringIn::Off),
             _ => None,
         };
+        let string_map = |field: &Value| -> HashMap<String, String> {
+            field
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, val)| {
+                    let v = val.as_str()?.trim();
+                    if k.is_empty() || v.is_empty() {
+                        return None;
+                    }
+                    Some((k.clone(), v.to_owned()))
+                })
+                .collect()
+        };
         let models = &v["models"];
         RunnerSettings {
             default_cwd: v["defaultCwd"].as_str().unwrap_or("").to_owned(),
+            default_models: string_map(&v["defaultModels"]),
+            default_efforts: string_map(&v["defaultEfforts"]),
+            default_models_supported: v.get("defaultModels").is_some_and(Value::is_object),
             lab_review: v["labReview"].as_bool().unwrap_or(true),
             lab_review_supported: v.get("labReview").is_some_and(Value::is_boolean),
             lab_reviewers: v["labReviewers"]
@@ -1009,6 +1055,61 @@ mod tests {
         );
         merge_json(&mut snap, &small_job_providers_change(None));
         assert_eq!(snap["models"]["providers"], Value::Null);
+    }
+
+    #[test]
+    fn default_models_and_efforts_decode_save_and_overlay() {
+        let old = RunnerSettings::decode(&json!({ "defaultCwd": "/x" }));
+        assert!(!old.default_models_supported);
+        assert!(old.default_models.is_empty());
+        assert!(old.default_efforts.is_empty());
+
+        let cur = RunnerSettings::decode(&json!({
+            "defaultModels": { "claude": "claude-opus-5-5", "cursor": "composer-1", "codex": "" },
+            "defaultEfforts": { "claude": "high", "codex": null }
+        }));
+        assert!(cur.default_models_supported);
+        assert_eq!(
+            cur.default_models.get("claude").map(String::as_str),
+            Some("claude-opus-5-5")
+        );
+        assert_eq!(
+            cur.default_models.get("cursor").map(String::as_str),
+            Some("composer-1")
+        );
+        assert!(!cur.default_models.contains_key("codex"));
+        assert_eq!(
+            cur.default_efforts.get("claude").map(String::as_str),
+            Some("high")
+        );
+        assert!(!cur.default_efforts.contains_key("codex"));
+
+        assert_eq!(
+            default_model_change("claude", Some("claude-sonnet-5-5"), None),
+            json!({ "defaultModels": { "claude": "claude-sonnet-5-5" } })
+        );
+        assert_eq!(
+            default_model_change("claude", Some("claude-haiku-5-5"), Some(None)),
+            json!({ "defaultModels": { "claude": "claude-haiku-5-5" }, "defaultEfforts": { "claude": null } })
+        );
+        assert_eq!(
+            default_effort_change("codex", Some("xhigh")),
+            json!({ "defaultEfforts": { "codex": "xhigh" } })
+        );
+        assert_eq!(
+            default_effort_change("codex", None),
+            json!({ "defaultEfforts": { "codex": null } })
+        );
+
+        let mut snap = json!({
+            "defaultModels": { "claude": "claude-opus-5-5" },
+            "defaultEfforts": { "claude": "max" }
+        });
+        merge_json(&mut snap, &default_model_change("claude", None, Some(None)));
+        let after = RunnerSettings::decode(&snap);
+        assert!(after.default_models_supported);
+        assert!(!after.default_models.contains_key("claude"));
+        assert!(!after.default_efforts.contains_key("claude"));
     }
 
     #[test]

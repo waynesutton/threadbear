@@ -2306,7 +2306,10 @@ their CLIs when you press Update in the Updates panel.
 Titles, the librarian and Wake when… run on any small-job provider in the
 pool you pick in Settings > Models (Claude, Codex, Grok or OpenCode); with
 none picked or no supported login in the pool, threads keep the first line
-of their first message as their title.
+of their first message as their title. In Settings > Models > Default models,
+you can also set the default model and effort new threads start on for each
+signed-in provider (or leave a provider on Account default to use its own
+CLI default).
 
 Logins are grouped into pools, one for Claude and one for Codex to begin
 with (Settings > Pools). Picking a model starts the thread on a login
