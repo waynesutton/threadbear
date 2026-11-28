@@ -3,7 +3,7 @@
 // each signed-in provider across Mac, phone, browser and schedules. Clearing
 // a provider back to Account default falls through to that login's own CLI
 // default.
-use super::{row_with, section, SettingsWindow};
+use super::{section, SettingsWindow};
 use crate::highlights::tipped;
 use crate::style::px;
 use crate::{icons, style};
@@ -135,10 +135,12 @@ impl SettingsWindow {
         let current_model = settings.default_models.get(provider).map(String::as_str);
         let current_effort = settings.default_efforts.get(provider).map(String::as_str);
 
+        // The name never shrinks: on a narrow Settings column the pickers
+        // wrap under each other instead of covering it.
         let mut left = h_flex()
             .gap(px(8.))
             .items_center()
-            .min_w_0()
+            .flex_none()
             .child(
                 div()
                     .flex_none()
@@ -177,7 +179,13 @@ impl SettingsWindow {
             );
         }
 
-        let mut pickers = h_flex().gap(px(6.)).items_center().flex_none();
+        let mut pickers = h_flex()
+            .gap(px(6.))
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            .flex_wrap()
+            .justify_end();
         if (here && !models.is_empty()) || current_model.is_some() {
             let acct_default = account_default_model_title(logins, provider, &models);
             let account_default_choice = acct_default.as_deref().map_or_else(
@@ -270,7 +278,17 @@ impl SettingsWindow {
             ));
         }
 
-        row_with(left.into_any_element(), pickers.into_any_element(), cx)
+        h_flex()
+            .min_h(px(36.))
+            .px(px(super::ROW_INSET))
+            .py(px(6.))
+            .gap(px(12.))
+            .items_center()
+            .text_size(px(13.))
+            .line_height(px(17.))
+            .child(left)
+            .child(pickers)
+            .into_any_element()
     }
 }
 
