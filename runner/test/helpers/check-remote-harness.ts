@@ -50,7 +50,12 @@ while [ "$1" = -o ]; do echo "$2" >>"$FAKE/ssh-opts.log"; shift 2; done
 host="$1"; shift
 cmd="$*"
 d="$FAKE/$host"
+# A split check's two halves call this at once, and a command this long is
+# written in pieces, so one line can land inside the other: the lock keeps
+# each whole (a landing's check failed on it under load, 28 Nov 2026).
+until mkdir "$FAKE/ssh.log.lock" 2>/dev/null; do sleep 0.01; done
 echo "$host $cmd" >>"$FAKE/ssh.log"
+rmdir "$FAKE/ssh.log.lock"
 [ -d "$d" ] || exit 255
 # The watch's ping: fails once the host's "dead" file is there.
 if [ "$cmd" = true ]; then [ -f "$d/dead" ] && exit 255; exit 0; fi

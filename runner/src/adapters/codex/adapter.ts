@@ -1204,8 +1204,8 @@ export class CodexSession implements AgentSession {
     if (params.cwd) this.sentCwd = params.cwd;
     this.normalizer.startingTurn?.(input.id);
     this.commandOrTurn(input, params, sentBefore)
-      .then((res) => this.enqueue(() => this.turnStartAnswered(turn, res)))
-      .catch((e: unknown) => this.enqueue(() => this.turnStartFailed(turn, e)));
+      .then((res) => this.enqueue(() => this.turnStartAnswered(turn, res, false)))
+      .catch((e: unknown) => this.enqueue(() => this.turnStartFailed(turn, e, false)));
   }
 
   // A slash command Codex's terminal app would run, as the app-server call
@@ -1281,8 +1281,11 @@ export class CodexSession implements AgentSession {
     }
   }
 
-  private turnStartAnswered(turn: ActiveTurn, res: TurnStartResponse): void {
-    if (this.turn !== turn) return;
+  // followUp says which turn/start answered: Codex can send turn/started and
+  // turn/completed before the first one's answer is read, so that answer can
+  // land after the end_turn follow-up began and would take its id.
+  private turnStartAnswered(turn: ActiveTurn, res: TurnStartResponse, followUp: boolean): void {
+    if (this.turn !== turn || followUp !== Boolean(turn.nudged)) return;
     const id = res?.turn?.id;
     if (typeof id === 'string') {
       if (!turn.codexTurnId) turn.codexTurnId = id;
@@ -1295,8 +1298,8 @@ export class CodexSession implements AgentSession {
     this.activate(turn);
   }
 
-  private turnStartFailed(turn: ActiveTurn, e: unknown): void {
-    if (this.turn !== turn || this.state === 'closing' || this.state === 'closed') return;
+  private turnStartFailed(turn: ActiveTurn, e: unknown, followUp: boolean): void {
+    if (this.turn !== turn || followUp !== Boolean(turn.nudged) || this.state === 'closing' || this.state === 'closed') return;
     if (e instanceof CodexExitedError) return; // the exit handler reports it
     for (const m of turn.steerQueue) this.notDelivered.delete(m);
     const steerIds = turn.steerQueue.map((m) => m.id).filter((x): x is string => Boolean(x));
@@ -1446,8 +1449,8 @@ export class CodexSession implements AgentSession {
     this.sink.output({ kind: 'endTurnNudge' });
     this.normalizer.startingTurn?.(undefined);
     this.turnStart(this.turnParams({ text: CODEX_END_TURN_NUDGE, images: [] }))
-      .then((res) => this.enqueue(() => this.turnStartAnswered(turn, res)))
-      .catch((e: unknown) => this.enqueue(() => this.turnStartFailed(turn, e)));
+      .then((res) => this.enqueue(() => this.turnStartAnswered(turn, res, true)))
+      .catch((e: unknown) => this.enqueue(() => this.turnStartFailed(turn, e, true)));
   }
 
   // Fills in which runner messages the turn answered, and how many wait for
