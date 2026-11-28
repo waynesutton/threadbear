@@ -2813,3 +2813,138 @@ test('MCP end_turn hooks skip invalid arguments, coordinator denials and out-of-
   });
   assert.equal(r.outputs.length, before, 'out-of-turn MCP end_turn emits nothing');
 });
+
+test('Runner + ACP mid-turn follow-up: Part 1 end_turn is not trapped in UNREAD_MESSAGE and Part 2 card lands cleanly', async () => {
+  const root = tmp();
+  made.push(root);
+  const logFile = path.join(root, 'agent.log');
+  let runnerRef: ReturnType<typeof makeHarness>['runner'] | undefined;
+  let activeSession: AcpSession | undefined;
+  const registry = new ProcessRegistry(path.join(root, 'run'), nullLogger);
+  const acp = new AcpAdapter({
+    agent: ACP_AGENTS.cursor,
+    binary: () => FAKE,
+    registry,
+    log: nullLogger,
+    env: { PATH: process.env.PATH, FAKE_ACP_NAME: 'Cursor', FAKE_ACP_LOG: logFile },
+    timings: { closeWaitMs: 300 },
+    toolsFor: (threadId) =>
+      buildThreadbearTools(runnerRef!, threadId, Date.now, undefined, undefined, undefined, {
+        provider: 'codex',
+        oneReply: () => true,
+      }),
+  });
+  const startAcp = acp.start.bind(acp);
+  acp.start = (opts, sink) => {
+    const s = startAcp(opts, sink);
+    activeSession = s as AcpSession;
+    sessions.push(s);
+    return s;
+  };
+  const cursorAccount: Account = { id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: root };
+  const h = makeHarness(
+    path.join(root, 'home'),
+    { oneReply: true },
+    {
+      adapters: { cursor: acp },
+      accounts: new FakeAccounts([cursorAccount]),
+    },
+  );
+  runnerRef = h.runner;
+  try {
+    const part1Payload = { headline: 'Part 1 finished', needs: 'nothing' };
+    const part2Payload = {
+      headline: 'Part 2 follow-up ready',
+      needs: 'you',
+      asks: [{ question: 'Push the branch to GitHub?' }],
+    };
+    const { thread } = h.runner.create({
+      text: `gated_end_turn mid-turn-p1 ${JSON.stringify(part1Payload)}`,
+      accountId: 'cursor-main',
+      permissionMode: 'full',
+    });
+    // Wait until Part 1 is actively dispatched inside session/prompt.
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8').includes('"gated":"mid-turn-p1"'), 5000);
+    // Queue a follow-up while Part 1 is running (held for the next ACP prompt).
+    await h.runner.send(thread.id, `direct_end_turn ${JSON.stringify(part2Payload)}`);
+    assert.equal(activeSession?.unreadMessage(), false, 'active dispatched ACP turn cannot read held follow-up until it ends');
+    // Release Part 1 so it calls end_turn, finishes, and hands off to Part 2.
+    (activeSession as unknown as { proc: { notify: (m: string, p: unknown) => void } }).proc.notify('_test/wakeGate', { key: 'mid-turn-p1' });
+    await until(() => h.runner.get(thread.id).status === 'idle', 5000);
+
+    const evs = h.events(thread.id);
+    const endTurnResults = evs.filter((e) => e.type === 'tool.result' && /mcp-end-turn-/.test(e.itemId));
+    assert.equal(endTurnResults.length, 2, 'both Part 1 and Part 2 call end_turn once');
+    assert.ok(endTurnResults.every((r) => r.ok === true), `no end_turn should fail with UNREAD_MESSAGE or ALREADY_ENDED: ${JSON.stringify(endTurnResults)}`);
+
+    const completed = evs.findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.outcome, 'completed');
+    assert.equal(completed?.needs, 'you');
+    assert.equal(completed?.needsFrom, 'tool');
+    assert.equal(completed?.asks?.[0]?.action, 'Push the branch to GitHub?');
+    assert.equal(h.runner.get(thread.id).preview, 'Part 2 follow-up ready');
+  } finally {
+    await h.runner.shutdown();
+    await registry.killAll(200);
+  }
+});
+
+test('Runner + ACP mid-turn follow-up: skips ACP_END_TURN_NUDGE for Part 1 when a follow-up is already queued', async () => {
+  const root = tmp();
+  made.push(root);
+  const logFile = path.join(root, 'agent.log');
+  let runnerRef: ReturnType<typeof makeHarness>['runner'] | undefined;
+  let activeSession: AcpSession | undefined;
+  const registry = new ProcessRegistry(path.join(root, 'run'), nullLogger);
+  const acp = new AcpAdapter({
+    agent: ACP_AGENTS.cursor,
+    binary: () => FAKE,
+    registry,
+    log: nullLogger,
+    env: { PATH: process.env.PATH, FAKE_ACP_NAME: 'Cursor', FAKE_ACP_LOG: logFile },
+    timings: { closeWaitMs: 300 },
+    toolsFor: (threadId) =>
+      buildThreadbearTools(runnerRef!, threadId, Date.now, undefined, undefined, undefined, {
+        provider: 'codex',
+        oneReply: () => true,
+      }),
+  });
+  const startAcp = acp.start.bind(acp);
+  acp.start = (opts, sink) => {
+    const s = startAcp(opts, sink);
+    activeSession = s as AcpSession;
+    sessions.push(s);
+    return s;
+  };
+  const cursorAccount: Account = { id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: root };
+  const h = makeHarness(
+    path.join(root, 'home'),
+    { oneReply: true },
+    {
+      adapters: { cursor: acp },
+      accounts: new FakeAccounts([cursorAccount]),
+    },
+  );
+  runnerRef = h.runner;
+  try {
+    const { thread } = h.runner.create({
+      text: 'gated_no_end_turn mid-turn-nudge',
+      accountId: 'cursor-main',
+      permissionMode: 'full',
+    });
+    await until(() => fs.existsSync(logFile) && fs.readFileSync(logFile, 'utf8').includes('"gated":"mid-turn-nudge"'), 5000);
+    await h.runner.send(thread.id, `direct_end_turn ${JSON.stringify({ headline: 'Queued follow-up done', needs: 'nothing' })}`);
+    (activeSession as unknown as { proc: { notify: (m: string, p: unknown) => void } }).proc.notify('_test/wakeGate', { key: 'mid-turn-nudge' });
+    await until(() => h.runner.get(thread.id).status === 'idle', 5000);
+
+    const prompts = fs.readFileSync(logFile, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((e) => 'prompt' in e);
+    assert.equal(prompts.length, 2, 'only Part 1 and Part 2 prompts run; Part 1 is not nudged for end_turn while Part 2 is held');
+    const completed = h.events(thread.id).findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.needs, 'nothing');
+    assert.equal(completed?.needsFrom, 'tool');
+    assert.equal(h.runner.get(thread.id).preview, 'Queued follow-up done');
+  } finally {
+    await h.runner.shutdown();
+    await registry.killAll(200);
+  }
+});

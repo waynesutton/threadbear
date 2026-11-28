@@ -1749,6 +1749,14 @@ export class AcpSession implements AgentSession {
   }
 
   unreadMessage(): boolean {
+    // ACP cannot steer a held message into an active session/prompt: it runs
+    // as the next prompt once this one finishes (runner.ts resets reply phase
+    // and replyResetSeq between parts). Refusing end_turn while a dispatched
+    // user turn is running traps it in UNREAD_MESSAGE because it can never
+    // read the held message until it ends. Keep refusing pre-dispatch calls
+    // and unsolicited background turns so a stale call never ends over a user
+    // message.
+    if (this.turn && !this.turn.unsolicited && this.turn.dispatched) return false;
     return this.held.length > 0 || Boolean(this.turn && !this.turn.unsolicited && !this.turn.dispatched);
   }
 
@@ -2037,10 +2045,11 @@ export class AcpSession implements AgentSession {
 
   // Whether a turn that just finished is sent back for end_turn: only one
   // that ended normally, in a session offered it, that didn't take one.
-  // Not in plan mode (the plan is the last text), nor for a coordinator's
-  // helper, whose calls never reach the thread.
+  // Not in plan mode (the plan is the last text), not when a follow-up is
+  // already queued to run next (its rollover clears Part 1's card anyway),
+  // nor for a coordinator's helper, whose calls never reach the thread.
   private owesEndTurn(turn: Turn, stop: string | undefined): boolean {
-    if (turn.interrupted || this.endTurnTaken || this.mode === 'plan') return false;
+    if (turn.interrupted || this.endTurnTaken || this.mode === 'plan' || this.held.length > 0) return false;
     if (stop !== undefined && stop !== 'end_turn') return false;
     if (this.opts.coordinator?.role === 'helper') return false;
     return this.ownTools.has('threadbear__end_turn');

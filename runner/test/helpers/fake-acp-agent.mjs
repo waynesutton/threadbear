@@ -416,12 +416,23 @@ async function prompt(id, p) {
     }
     return send({ id, result: { stopReason: 'end_turn' } });
   }
-  else if (word === 'codemode_end_turn' || word === 'codemode_end_turn_retry' || word === 'direct_end_turn') {
+  else if (word === 'codemode_end_turn' || word === 'codemode_end_turn_retry' || word === 'direct_end_turn' || word === 'gated_end_turn' || word === 'gated_no_end_turn') {
     const server = (s.mcpServers ?? []).find((m) => m.name === 'threadbear' && m.type === 'http');
-    const calls = word === 'codemode_end_turn_retry' ? rest.join(' ').split(' || ').map((x) => JSON.parse(x)) : [JSON.parse(rest.join(' '))];
+    let body = rest;
+    if (word === 'gated_end_turn' || word === 'gated_no_end_turn') {
+      const [gateKey, ...afterGate] = rest;
+      log({ gated: gateKey });
+      await waitWakeGate(gateKey);
+      body = afterGate;
+    }
+    const calls = word === 'gated_no_end_turn'
+      ? []
+      : word === 'codemode_end_turn_retry'
+      ? body.join(' ').split(' || ').map((x) => JSON.parse(x))
+      : [JSON.parse(body.join(' '))];
     for (const args of calls) {
       const toolCallId = `call-${Math.random().toString(36).slice(2)}`;
-      if (word === 'direct_end_turn') {
+      if (word === 'direct_end_turn' || word === 'gated_end_turn') {
         update(p.sessionId, { sessionUpdate: 'tool_call', toolCallId, title: 'threadbear_end_turn', kind: 'other', status: 'in_progress', rawInput: args });
         const mcpRes = await callHttpMcp(server, 'end_turn', args);
         const outText = mcpRes.result?.content?.[0]?.text ?? '';
