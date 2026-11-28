@@ -509,8 +509,13 @@ export class AcpSession implements AgentSession {
   private ownResults = new Map<string, { ok: boolean; text: string }[]>();
   // Whether this turn's end_turn was taken (mcp-http.ts, onResult), so a turn
   // that ended without it is sent back once (runTurn), as Claude's Stop hook
-  // does.
+  // does. endTurnReady becomes true once the reply after end_turn (if one was
+  // asked for) has arrived and no new tool work is running, so a bare generic
+  // ACP RPC error during post-reply teardown (Cursor's -32603 "Internal error"
+  // after delayed background shell notifications) doesn't discard a finished
+  // turn and its card.
   private endTurnTaken = false;
+  private endTurnReady = false;
   // Agent Archive is the runner's own server in this session (session start).
   private archiveOurs = false;
   // Every frame of a tool call, by id, as the agent sent it: whether any said
@@ -637,7 +642,10 @@ export class AcpSession implements AgentSession {
         rules: () => this.rules,
         addRules: (rules) => this.addRules(rules),
         onResult: (name, r) => {
-          if (name === 'end_turn' && endTurnTaken(r)) this.endTurnTaken = true;
+          if (name === 'end_turn' && endTurnTaken(r)) {
+            this.endTurnTaken = true;
+            this.endTurnReady = !endTurnWantsReply(r);
+          }
           if (this.deps.agent.wrapsMcpCalls) this.ownResults.set(name, [...(this.ownResults.get(name) ?? []), r]);
         },
         onToolStart: (toolName, args) => this.mcpToolStart(toolName, args),
@@ -863,6 +871,19 @@ export class AcpSession implements AgentSession {
       this.openUnsolicitedTurn();
     }
     this.emit(outputs);
+    if (this.endTurnTaken && this.turn && !this.turn.unsolicited) {
+      if (outputs.some((o) => o.kind === 'event' && o.event.type === 'tool.call' && o.event.name !== END_TURN_FULL_NAME)) {
+        this.endTurnReady = false;
+      } else if (
+        outputs.some(
+          (o) =>
+            (o.kind === 'delta' && o.delta.type === 'assistant.text.delta' && o.delta.text.trim().length > 0) ||
+            (o.kind === 'event' && o.event.type === 'assistant.text' && o.event.text.trim().length > 0),
+        )
+      ) {
+        this.endTurnReady = true;
+      }
+    }
     if (this.turn?.unsolicited) {
       if (outputs.some((o) => o.kind === 'event' && o.event.type === 'tool.call' && o.event.name !== END_TURN_FULL_NAME)) {
         this.turn.endTurnAccepted = false;
@@ -1813,6 +1834,7 @@ export class AcpSession implements AgentSession {
       dispatched = true;
       turn.dispatched = true;
       this.endTurnTaken = false;
+      this.endTurnReady = false;
       this.ownResults.clear();
       let r = await this.proc.request<{ stopReason?: string }>('session/prompt', { sessionId: this.sessionId, prompt: this.promptBlocks(input) }, null);
       // A turn that finished without end_turn leaves the runner reading the
@@ -1834,12 +1856,33 @@ export class AcpSession implements AgentSession {
       if (effort) this.sink.output({ kind: 'effort', level: effort });
     } catch (e) {
       if (e instanceof AcpExitedError) return; // the exit handler reports it
-      this.closeOpenMcpCalls('Failed');
-      this.emit(this.normalizer.closeOpen('Failed'));
-      this.suppressedToolIds.clear();
-      const auth = e instanceof AcpRpcError && e.code === AUTH_REQUIRED;
-      result = { outcome: turn.interrupted ? 'interrupted' : 'failed', durationMs: Math.max(0, this.now() - turn.startedAt), ...(auth ? { errorKind: 'auth' as const } : {}) };
-      if (!turn.interrupted) Object.assign(result, auth ? { error: (e as Error).message } : this.failureFor(turn, e));
+      const completedBeforeGenericError =
+        !turn.interrupted &&
+        this.endTurnReady &&
+        !turn.failure &&
+        !turn.quota &&
+        this.openMcpCalls.size === 0 &&
+        !this.normalizer.hasRunningTools() &&
+        e instanceof AcpRpcError &&
+        e.code !== AUTH_REQUIRED &&
+        e.httpStatus === undefined &&
+        genericRpcMessage(e.message);
+      if (completedBeforeGenericError) {
+        this.deps.log.warn('ignoring generic ACP error after accepted end_turn', { threadId: this.opts.threadId, code: e.code, message: e.message });
+        this.closeOpenMcpCalls('Stopped');
+        this.emit(this.normalizer.closeOpen('Stopped'));
+        this.suppressedToolIds.clear();
+        result = { outcome: 'completed', durationMs: Math.max(0, this.now() - turn.startedAt) };
+        const effort = this.effortNow();
+        if (effort) this.sink.output({ kind: 'effort', level: effort });
+      } else {
+        this.closeOpenMcpCalls('Failed');
+        this.emit(this.normalizer.closeOpen('Failed'));
+        this.suppressedToolIds.clear();
+        const auth = e instanceof AcpRpcError && e.code === AUTH_REQUIRED;
+        result = { outcome: turn.interrupted ? 'interrupted' : 'failed', durationMs: Math.max(0, this.now() - turn.startedAt), ...(auth ? { errorKind: 'auth' as const } : {}) };
+        if (!turn.interrupted) Object.assign(result, auth ? { error: (e as Error).message } : this.failureFor(turn, e));
+      }
     } finally {
       clearTimeout(turn.quota?.deadline?.timer);
       clearTimeout(turn.executorDiagnosticTimer);

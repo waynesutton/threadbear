@@ -448,6 +448,23 @@ async function prompt(id, p) {
       }
     }
   }
+  else if (word === 'end_turn_then_rpc_error') {
+    const server = (s.mcpServers ?? []).find((m) => m.name === 'threadbear' && m.type === 'http');
+    const spec = JSON.parse(rest.join(' '));
+    const toolCallId = `call-${Math.random().toString(36).slice(2)}`;
+    update(p.sessionId, { sessionUpdate: 'tool_call', toolCallId, title: 'threadbear_end_turn', kind: 'other', status: 'in_progress', rawInput: spec.endTurn });
+    const mcpRes = await callHttpMcp(server, 'end_turn', spec.endTurn);
+    const outText = mcpRes.result?.content?.[0]?.text ?? '';
+    log({ mcpRes });
+    update(p.sessionId, { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed', kind: 'other', content: [{ type: 'content', content: { type: 'text', text: outText } }] });
+    if (spec.reply) {
+      update(p.sessionId, { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: spec.reply } });
+    }
+    if (spec.toolAfter) {
+      update(p.sessionId, { sessionUpdate: 'tool_call', toolCallId: 'after-1', title: 'bash', kind: 'execute', status: 'in_progress', rawInput: { command: 'echo hi' } });
+    }
+    return send({ id, error: spec.error });
+  }
   // OpenCode 2's question tool, as a form (when the client offered forms).
   else if (word === 'form') {
     if (!clientForms) log({ form: 'not offered' });

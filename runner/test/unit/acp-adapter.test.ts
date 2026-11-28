@@ -2948,3 +2948,105 @@ test('Runner + ACP mid-turn follow-up: skips ACP_END_TURN_NUDGE for Part 1 when 
     await registry.killAll(200);
   }
 });
+
+test('Runner + ACP: generic Internal error after accepted end_turn and reply preserves the card; missing reply, real errors, or later tool work still fail', async () => {
+  const root = tmp();
+  made.push(root);
+  const logFile = path.join(root, 'agent.log');
+  let runnerRef: ReturnType<typeof makeHarness>['runner'] | undefined;
+  const registry = new ProcessRegistry(path.join(root, 'run'), nullLogger);
+  const acp = new AcpAdapter({
+    agent: ACP_AGENTS.cursor,
+    binary: () => FAKE,
+    registry,
+    log: nullLogger,
+    env: { PATH: process.env.PATH, FAKE_ACP_NAME: 'Cursor', FAKE_ACP_LOG: logFile },
+    timings: { closeWaitMs: 300 },
+    toolsFor: (threadId) =>
+      buildThreadbearTools(runnerRef!, threadId, Date.now, undefined, undefined, undefined, {
+        provider: 'codex',
+        oneReply: () => true,
+      }),
+  });
+  const startAcp = acp.start.bind(acp);
+  acp.start = (opts, sink) => {
+    const s = startAcp(opts, sink);
+    sessions.push(s);
+    return s;
+  };
+  const cursorAccount: Account = { id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: root };
+  const h = makeHarness(
+    path.join(root, 'home'),
+    { oneReply: true },
+    {
+      adapters: { cursor: acp },
+      accounts: new FakeAccounts([cursorAccount]),
+    },
+  );
+  runnerRef = h.runner;
+  try {
+    // 1. Accepted end_turn + written reply + bare -32603 Internal error -> completes with card intact.
+    const { thread } = h.runner.create({
+      text: `end_turn_then_rpc_error ${JSON.stringify({
+        endTurn: { headline: 'Landed fix and ready to push', needs: 'you', asks: [{ question: 'Push main to GitHub?' }] },
+        reply: 'All checks passed and landed.',
+        error: { code: -32603, message: 'Internal error' },
+      })}`,
+      accountId: 'cursor-main',
+      permissionMode: 'full',
+    });
+    await until(() => h.runner.get(thread.id).status === 'idle', 5000);
+    let evs = h.events(thread.id);
+    let completed = evs.findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.outcome, 'completed', 'bare Internal error after accepted end_turn and reply must not discard the card');
+    assert.equal(completed?.needs, 'you');
+    assert.equal(completed?.needsFrom, 'tool');
+    assert.equal(completed?.asks?.[0]?.action, 'Push main to GitHub?');
+    assert.equal(evs.some((e) => e.type === 'error'), false, 'no error banner emitted');
+    assert.equal(h.runner.get(thread.id).preview, 'Landed fix and ready to push');
+
+    // 2. Accepted one-reply end_turn with NO reply written yet + Internal error -> must still fail.
+    await h.runner.send(
+      thread.id,
+      `end_turn_then_rpc_error ${JSON.stringify({
+        endTurn: { headline: 'Missing reply', needs: 'nothing' },
+        error: { code: -32603, message: 'Internal error' },
+      })}`,
+    );
+    await until(() => h.events(thread.id).filter((e) => e.type === 'turn.completed').length === 2, 5000);
+    completed = h.events(thread.id).findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.outcome, 'failed', 'error before the reply is written must still fail');
+    assert.equal(completed?.error, 'Internal error');
+
+    // 3. Accepted end_turn + reply + specific RPC error detail -> must still fail.
+    await h.runner.send(
+      thread.id,
+      `end_turn_then_rpc_error ${JSON.stringify({
+        endTurn: { headline: 'Specific error', needs: 'nothing' },
+        reply: 'Done.',
+        error: { code: -32603, message: 'Internal error', data: { message: 'usage limit reached' } },
+      })}`,
+    );
+    await until(() => h.events(thread.id).filter((e) => e.type === 'turn.completed').length === 3, 5000);
+    completed = h.events(thread.id).findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.outcome, 'failed', 'specific RPC error detail must never be swallowed');
+    assert.equal(completed?.errorKind, 'usageLimit');
+
+    // 4. Accepted end_turn + reply + new tool still running when Internal error hits -> must still fail.
+    await h.runner.send(
+      thread.id,
+      `end_turn_then_rpc_error ${JSON.stringify({
+        endTurn: { headline: 'Tool crashed after reply', needs: 'nothing' },
+        reply: 'Done.',
+        toolAfter: true,
+        error: { code: -32603, message: 'Internal error' },
+      })}`,
+    );
+    await until(() => h.events(thread.id).filter((e) => e.type === 'turn.completed').length === 4, 5000);
+    completed = h.events(thread.id).findLast((e) => e.type === 'turn.completed');
+    assert.equal(completed?.outcome, 'failed', 'a crash while new tool work is running must still fail');
+  } finally {
+    await h.runner.shutdown();
+    await registry.killAll(200);
+  }
+});
