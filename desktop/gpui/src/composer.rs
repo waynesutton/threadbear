@@ -888,7 +888,84 @@ impl Composer {
 
     /// Whether there's anything to send (ComposerView.canSend).
     fn can_send(&self, cx: &App) -> bool {
-        !self.loading_pictures(cx) && self.has_send_content(cx) && self.cloud_block().is_none()
+        !self.loading_pictures(cx)
+            && self.has_send_content(cx)
+            && self.cloud_block().is_none()
+            && self.paused_coordinator(cx).is_none()
+    }
+
+    /// Paused project coordinator for this thread, plus whether Pause/Resume
+    /// is currently in flight.
+    fn paused_coordinator(
+        &self,
+        cx: &App,
+    ) -> Option<(threadbear_core::coordinators::Coordinator, bool)> {
+        let id = self.thread_id.as_deref()?;
+        let app = self.app.upgrade()?;
+        let t = app.read(cx);
+        let coordinator = t.coordinator_for_thread(id)?;
+        if coordinator.state != threadbear_core::coordinators::State::Paused {
+            return None;
+        }
+        let busy = t
+            .coordinators
+            .busy
+            .contains(&format!("pause:{}", coordinator.project_id));
+        Some((coordinator.clone(), busy))
+    }
+
+    /// Quiet banner at the top of the composer when this thread's project
+    /// coordinator is paused, with a one-click Resume button.
+    fn render_paused_coordinator_box(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use gpui_kit::component::button::{Button, ButtonVariants as _};
+        use gpui_kit::component::Disableable as _;
+        let (coordinator, busy) = self.paused_coordinator(cx)?;
+        let app = self.app.clone();
+        let secondary = style::secondary_text(cx);
+        let text = "This coordinator is paused. Resume it to send work, or hibernate or archive it from the sidebar.";
+        let row = h_flex()
+            .w_full()
+            .px(px(style::COMPOSER_PADDING))
+            .py(px(10.))
+            .gap(px(8.))
+            .items_center()
+            .text_size(px(style::size::LABEL))
+            .line_height(px(16.))
+            .child(
+                div().flex_none().child(
+                    crate::icons::symbol("pause.circle")
+                        .with_size(px(13.))
+                        .text_color(secondary),
+                ),
+            )
+            .child(
+                div()
+                    .id("composer-coordinator-paused-text")
+                    .flex_1()
+                    .min_w_0()
+                    .text_color(secondary)
+                    .child(text),
+            )
+            .child(
+                Button::new("composer-coordinator-resume")
+                    .label("Resume")
+                    .small()
+                    .secondary()
+                    .tooltip("Resume this coordinator and its helpers")
+                    .disabled(busy)
+                    .on_click(move |_, _, cx| {
+                        if let Some(app) = app.upgrade() {
+                            app.update(cx, |this, cx| this.pause_coordinator(&coordinator, cx));
+                        }
+                    }),
+            );
+        Some(
+            v_flex()
+                .w_full()
+                .child(row)
+                .child(div().w_full().h(gpui_kit::px(1.)).bg(style::hairline(cx)))
+                .into_any_element(),
+        )
     }
 
     /// Why a new thread can't go where it's set to run, if it can't.
@@ -973,6 +1050,11 @@ impl Composer {
         let fast = fast_override.unwrap_or(self.fast_armed) && self.fast_lane_available(cx);
         // Its folder can't start on the cloud runner: the line under the box says why.
         if self.cloud_block().is_some() {
+            return;
+        }
+        // A paused coordinator rejects messages on the runner; the banner over
+        // the composer has Resume so Return doesn't fire a doomed send.
+        if self.paused_coordinator(cx).is_some() {
             return;
         }
         if self.thread_id.is_none() {
@@ -2433,6 +2515,8 @@ impl Composer {
         }
         let tip: SharedString = if let Some(why) = self.cloud_block() {
             why.to_owned().into()
+        } else if self.paused_coordinator(cx).is_some() {
+            "Resume this coordinator before sending work".into()
         } else if self.fast_armed {
             "Fast web search (Return)".into()
         } else if running {
@@ -2789,9 +2873,11 @@ impl Render for Composer {
             self.fast_in_flight = None;
         }
         let moving = self.moving_line(cx);
+        let paused_coordinator = self.paused_coordinator(cx).is_some();
         let placeholder: SharedString = match &moving {
             Some(line) => line.clone().into(),
             None if self.editing.is_some() => "Your message…".into(),
+            None if paused_coordinator => "Coordinator is paused. Resume above to send…".into(),
             None if self.fast_armed => crate::fast_lane::PLACEHOLDER.into(),
             None => self.card_placeholder(cx).into(),
         };
@@ -2859,8 +2945,9 @@ impl Render for Composer {
             cx,
         );
         let controls = self.render_controls(send_button, window, cx);
-        // The box: the limit box and the open card, each over a line, then
-        // the message.
+        // The box: the limit box, paused coordinator banner and open card, each
+        // over a line, then the message.
+        let paused_banner = self.render_paused_coordinator_box(cx);
         let limit = self.render_limit_box(window, cx);
         // A thread on a virtual runner whose login needs a cloud token
         // (token_card.rs), in the same place.
@@ -3035,6 +3122,7 @@ impl Render for Composer {
                                 }),
                             )
                             .children(token_card)
+                            .children(paused_banner)
                             .children(limit)
                             .children(card)
                             .child(body)
