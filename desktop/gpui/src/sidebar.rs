@@ -430,8 +430,9 @@ pub(crate) enum MenuAction {
     Rename,
     CopyId,
     Sort(InboxOrder),
-    /// A thread in a panel of its own, and back (thread_panels.rs).
+    /// A thread in a panel of its own, or as a tab in the main panel, and back (thread_panels.rs).
     OpenInPanel,
+    OpenAsTab,
     MoveToMainPanel,
     /// The header's ... menu (header.rs).
     CopyTranscript,
@@ -1539,6 +1540,7 @@ impl Threadbear {
             MenuAction::CopyId => cx.write_to_clipboard(ClipboardItem::new_string(id)),
             // BearDock isn't in this app yet, so a thread opens in the main pane.
             MenuAction::OpenInPanel => self.open_thread_in_panel(id, cx),
+            MenuAction::OpenAsTab => self.open_thread_as_tab(id, cx),
             MenuAction::MoveToMainPanel => self.move_to_main_panel(id, window, cx),
             MenuAction::CopyTranscript => {
                 // The menu's thread: in the main panel, or a panel of its own.
@@ -1592,21 +1594,27 @@ impl Threadbear {
         let coordinator = self.coordinator_for_thread(&t.id);
         let active_coordinator =
             coordinator.is_some_and(|c| c.state == threadbear_core::coordinators::State::Active);
-        let mut rows = vec![
-            // So several threads can be open at once (thread_panels.rs).
-            if self.has_thread_panel(&t.id, cx) {
-                MenuRow::item(
-                    "Move to Main Panel",
-                    "rectangle.portrait.and.arrow.forward",
-                    MenuAction::MoveToMainPanel,
-                )
-            } else {
-                MenuRow::item(
-                    "Open in New Panel",
-                    "rectangle.split.2x1",
-                    MenuAction::OpenInPanel,
-                )
-            },
+        let mut rows = Vec::new();
+        // So several threads can be open at once (thread_panels.rs).
+        if self.has_thread_panel(&t.id, cx) {
+            rows.push(MenuRow::item(
+                "Move to Main Panel",
+                "rectangle.portrait.and.arrow.forward",
+                MenuAction::MoveToMainPanel,
+            ));
+        } else {
+            rows.push(MenuRow::item(
+                "Open in New Panel",
+                "rectangle.split.2x1",
+                MenuAction::OpenInPanel,
+            ));
+            rows.push(MenuRow::item(
+                "Open as Tab",
+                "square.stack",
+                MenuAction::OpenAsTab,
+            ));
+        }
+        rows.extend([
             MenuRow::separator(),
             MenuRow::item("Rename", "pencil", MenuAction::Rename),
             if t.is_starred() {
@@ -1614,7 +1622,7 @@ impl Threadbear {
             } else {
                 MenuRow::item("Star", "star", MenuAction::Star(true))
             },
-        ];
+        ]);
         if let Some(c) = coordinator {
             if c.state == threadbear_core::coordinators::State::Paused {
                 rows.push(MenuRow::item(

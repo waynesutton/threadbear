@@ -171,6 +171,9 @@ impl ShortcutKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ShortcutCommand {
     NewThread,
+    /// ⌘T starts a new thread in the main panel and keeps the current thread
+    /// open as a tab beside it. The GPUI app's own.
+    NewTab,
     Archive,
     Hibernate,
     Stop,
@@ -240,8 +243,9 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 37] = [
+    pub const ALL: [ShortcutCommand; 38] = [
         Self::NewThread,
+        Self::NewTab,
         Self::Archive,
         Self::Hibernate,
         Self::Stop,
@@ -283,6 +287,7 @@ impl ShortcutCommand {
     pub fn name(self) -> &'static str {
         match self {
             Self::NewThread => "newThread",
+            Self::NewTab => "newTab",
             Self::Archive => "archive",
             Self::Hibernate => "hibernate",
             Self::Stop => "stop",
@@ -329,6 +334,7 @@ impl ShortcutCommand {
     pub fn title(self) -> &'static str {
         match self {
             Self::NewThread => "New Thread",
+            Self::NewTab => "New Tab",
             Self::Archive => "Archive",
             Self::Hibernate => "Hibernate",
             Self::Stop => "Stop",
@@ -382,6 +388,7 @@ impl ShortcutCommand {
     pub fn default_key(self) -> Option<ShortcutKey> {
         match self {
             Self::NewThread => Some(ShortcutKey::new("n")),
+            Self::NewTab => Some(ShortcutKey::new("t")),
             Self::Settings => Some(ShortcutKey::new(",")),
             Self::Archive => Some(ShortcutKey::new("e")),
             Self::Stop => Some(ShortcutKey::new(".")),
@@ -605,7 +612,12 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 37);
+        assert_eq!(ShortcutCommand::ALL.len(), 38);
+        assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
+        assert_eq!(
+            ShortcutCommand::from_name("newTab"),
+            Some(ShortcutCommand::NewTab)
+        );
         // The Swift app's names and keys, as both apps read shortcuts.json.
         assert_eq!(
             ShortcutCommand::OpenAnything.default_key(),

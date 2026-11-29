@@ -207,17 +207,24 @@ impl Threadbear {
         self.dock.read(cx).layout().contains(&thread_panel(id))
     }
 
-    /// Open in New Panel (`openThreadInPanel`): a panel of its own to the
-    /// right of the main panel, where it stays whatever the sidebar picks.
-    /// The thread moves out of the main panel if it's there, taking its
-    /// transcript with it, and the main panel goes to a new thread. One
-    /// that's in a panel already comes to the front.
-    pub(crate) fn open_thread_in_panel(&mut self, id: String, cx: &mut Context<Self>) {
+    /// Sends a thread to a panel of its own at `drop`. If the thread is
+    /// already in a panel, brings it to the front when `select` is true.
+    /// If the main panel was showing it, carries its transcript over and
+    /// switches the main panel to a new thread.
+    fn open_thread_panel_at(
+        &mut self,
+        id: String,
+        drop: DockDrop,
+        select: bool,
+        cx: &mut Context<Self>,
+    ) {
         let panel = thread_panel(&id);
         if self.has_thread_panel(&id, cx) {
-            self.dock.update(cx, |m, cx| {
-                m.show(&panel, &[], DockDrop::window(DockEdge::Right), cx)
-            });
+            if select {
+                self.dock.update(cx, |m, cx| {
+                    m.show(&panel, &[], DockDrop::window(DockEdge::Right), cx)
+                });
+            }
             return;
         }
         if !self.threads.contains_key(&id) {
@@ -238,12 +245,64 @@ impl Threadbear {
                 }
             }
             self.new_thread(cx);
+            // Sync main-panel context before opening the tab so the post-notify
+            // observer does not flip tab selection back to MAIN when `select` is true.
+            self.main_context_maybe_changed(cx);
         }
+        self.dock.update(cx, |m, cx| {
+            m.update_controller(cx, |c| {
+                c.open(&panel, drop);
+                if !select {
+                    c.select(MAIN);
+                }
+            });
+        });
+        cx.notify();
+    }
+
+    /// Open in New Panel (`openThreadInPanel`): a panel of its own to the
+    /// right of the main panel, where it stays whatever the sidebar picks.
+    /// The thread moves out of the main panel if it's there, taking its
+    /// transcript with it, and the main panel goes to a new thread. One
+    /// that's in a panel already comes to the front.
+    pub(crate) fn open_thread_in_panel(&mut self, id: String, cx: &mut Context<Self>) {
         let drop = match self.dock.read(cx).layout().group_containing(MAIN) {
             Some(main) => DockDrop::edge(main.id, DockEdge::Right),
             None => DockDrop::window(DockEdge::Right),
         };
-        self.dock.update(cx, |m, cx| m.open(&panel, drop, cx));
+        self.open_thread_panel_at(id, drop, true, cx);
+    }
+
+    /// Open as Tab: adds the thread as a persistent tab in the main panel's
+    /// group, selected so you see it immediately. Falls back to the right
+    /// edge of the window when there is no main group.
+    pub(crate) fn open_thread_as_tab(&mut self, id: String, cx: &mut Context<Self>) {
+        let drop = match self.dock.read(cx).layout().group_containing(MAIN) {
+            Some(main) => DockDrop::tab(main.id),
+            None => DockDrop::window(DockEdge::Right),
+        };
+        self.open_thread_panel_at(id, drop, true, cx);
+    }
+
+    /// New Tab (+ button, ⌘T): starts a new thread in the main panel while
+    /// keeping the thread it was showing open as a tab beside it.
+    pub(crate) fn new_tab(&mut self, cx: &mut Context<Self>) {
+        let current = self
+            .selected
+            .clone()
+            .filter(|_| self.home_page().is_none() && self.projects.open.is_none());
+        if let Some(id) = current {
+            let drop = match self.dock.read(cx).layout().group_containing(MAIN) {
+                Some(main) => DockDrop::tab(main.id),
+                None => DockDrop::window(DockEdge::Right),
+            };
+            self.open_thread_panel_at(id, drop, false, cx);
+        } else {
+            self.new_thread(cx);
+        }
+        self.dock.update(cx, |m, cx| {
+            m.show(MAIN, &[], DockDrop::window(DockEdge::Left), cx);
+        });
         cx.notify();
     }
 
@@ -364,7 +423,7 @@ impl Threadbear {
         Some(self.render_thread_title(thread, cx))
     }
 
-    /// The end of its bar: Share and the ... menu, but no back and forward,
+    /// The end of its bar: +, Share and the ... menu, but no back and forward,
     /// which are the main panel's (`ShareButton(pinned:)`, `ThreadMenuButton(pinned:)`).
     pub(crate) fn thread_panel_buttons(
         &mut self,
@@ -375,6 +434,7 @@ impl Threadbear {
             .threads
             .get(pinned_thread(panel)?)
             .map(|t| (**t).clone())?;
+        let new_tab = self.render_new_tab_button(&thread.id, cx);
         let share = self
             .website_url
             .is_some()
@@ -384,6 +444,7 @@ impl Threadbear {
             h_flex()
                 .flex_none()
                 .items_center()
+                .child(new_tab)
                 .children(share)
                 .child(more)
                 .into_any_element(),
@@ -889,6 +950,7 @@ impl Threadbear {
     #[cfg(feature = "automation")]
     pub(crate) fn thread_panels_dump(&self, cx: &App) -> serde_json::Value {
         let layout = self.dock.read(cx).layout();
+        let main_group = layout.group_containing(MAIN).map(|g| g.id);
         let list: Vec<serde_json::Value> = layout
             .panels()
             .iter()
@@ -896,6 +958,8 @@ impl Threadbear {
                 let id = pinned_thread(panel)?;
                 let pane = self.thread_panels.panes.get(id);
                 let thread = self.threads.get(id);
+                let group = layout.group_containing(panel).map(|g| g.id);
+                let in_main_group = main_group.is_some() && group == main_group;
                 Some(serde_json::json!({
                     "id": id,
                     // Its settings as its box's chips show them.
@@ -903,6 +967,7 @@ impl Threadbear {
                     "archived": thread.is_some_and(|t| t.is_archived()),
                     "title": self.thread_panel_title(panel),
                     "showing": self.dock.read(cx).is_showing(panel),
+                    "inMainGroup": in_main_group,
                     "transcript": pane.map(|p| p.pane.read(cx).dump(cx)),
                 }))
             })
@@ -911,8 +976,7 @@ impl Threadbear {
     }
 }
 
-/// The automation's `open-panel`: a thread in a panel of its own, as the
-/// row's Open in New Panel, and `move-to-main`, as Move to Main Panel.
+/// The automation's `open-panel`, `open-tab`, `new-tab` and `move-to-main`.
 #[cfg(feature = "automation")]
 pub(crate) fn automation(
     app: &Entity<Threadbear>,
@@ -921,6 +985,11 @@ pub(crate) fn automation(
     cx: &mut App,
 ) -> Result<serde_json::Value, String> {
     use gpui_kit::test::TestWindowExt as _;
+    if cmd["cmd"].as_str() == Some("new-tab") {
+        app.update(cx, |t, cx| t.new_tab(cx));
+        window.render_frame(cx);
+        return Ok(serde_json::json!("ok"));
+    }
     let start = cmd["id"]
         .as_str()
         .ok_or("id is the thread's id, or its start")?;
@@ -929,6 +998,7 @@ pub(crate) fn automation(
         Some("move-to-main") => {
             app.update(cx, |t, cx| t.move_to_main_panel(id.clone(), window, cx))
         }
+        Some("open-tab") => app.update(cx, |t, cx| t.open_thread_as_tab(id.clone(), cx)),
         // `keepSelected`: the state the main panel's note is there for, which
         // no click reaches: the thread selected in the main panel as its own
         // panel opens (the Swift command does the same).

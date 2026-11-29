@@ -749,8 +749,10 @@ fn step(
         "new" | "options" => crate::new_thread::automation(app, cmd, window, cx),
         // A threadbear:// link handed over as macOS hands one (deep_links.rs).
         "open-url" => crate::deep_links::automation(app, cmd, window.window_handle(), cx),
-        // A thread in a panel of its own, and back (thread_panels.rs).
-        "open-panel" | "move-to-main" => crate::thread_panels::automation(app, cmd, window, cx),
+        // A thread in a panel of its own, as a tab in the main panel, a new tab, and back (thread_panels.rs).
+        "open-panel" | "open-tab" | "new-tab" | "move-to-main" => {
+            crate::thread_panels::automation(app, cmd, window, cx)
+        }
         // A panel's right-click menu's own items (Pin, Unpin): what it offers,
         // and with `click`, chosen (pinned_panels.rs).
         "panel-menu" => {

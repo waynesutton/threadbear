@@ -990,7 +990,11 @@ impl SidePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let items = vec![
+        let in_panel = self
+            .app
+            .upgrade()
+            .is_some_and(|a| a.read(cx).has_thread_panel(thread_id, cx));
+        let mut items = vec![
             MenuItem::action(
                 "Open",
                 "arrow.up.forward",
@@ -1006,6 +1010,15 @@ impl SidePane {
                 },
             ),
         ];
+        if !in_panel {
+            items.push(MenuItem::action(
+                "Open as Tab",
+                "square.stack",
+                MenuAction::OpenThreadAsTab {
+                    id: thread_id.to_owned(),
+                },
+            ));
+        }
         self.open_menu(items, position, window, cx);
     }
 

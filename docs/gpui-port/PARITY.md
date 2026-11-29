@@ -464,6 +464,35 @@ run or a screenshot from the running app. A slice with no runtime check doesn't
 count. (Ghostex's port log is where this shape comes from; its slices 214 to 268
 built parsers and gates with no launch of the app, which is the trap.)
 
+### 2026-11-28 Thread tabs in the main panel: Open as Tab and + New Tab (`dock.threadpanel`, GPUI-only)
+
+- Right-clicking a thread in the sidebar, the thread's `...` menu, or a
+  started/project thread row in Highlights offers **Open as Tab** under Open
+  in New Panel (hidden once the thread is already in a panel). It docks the
+  thread as a persistent tab in `MAIN`'s group (`DockDrop::tab(main.id)`)
+  and selects it, using the same thread-panel helper as Open in New Panel so
+  tabs keep their own composer and end cards, stay open across thread
+  switches, save with the layout and work with Move to Main Panel.
+- A `+` button (**New Tab**, `⌘T`, `Thread > New Tab`, configurable in
+  Settings > Keyboard under Threads) sits at the front of the bar buttons on
+  `MAIN` and on thread panels. Pressing it sends the thread currently in
+  `MAIN` into a tab in `MAIN`'s group and opens a focused New thread page in
+  `MAIN`.
+- Automation: `open-tab` and `new-tab` commands in `thread_panels::automation`,
+  and `inMainGroup` in `thread_panels_dump`.
+- The Swift app is frozen, so these are GPUI-only.
+- Files: `desktop/core/src/{shortcuts,keyboard}.rs`,
+  `desktop/gpui/src/{thread_panels,header,sidebar,highlights,highlights_project,shell,automation}.rs`,
+  `docs/guide.md`.
+- Verification: `cargo test -p threadbear-core -- shortcuts keyboard tips_source`
+  (23 passed), `cargo clippy --locked -p threadbear-core -p threadbear-gpui
+  --all-targets -- -D warnings`, `cargo check --locked -p threadbear-gpui
+  --features automation --all-targets`, `cargo check --locked -p
+  threadbear-gpui --features frame-stats`, and headless `dev-app.sh --mock`
+  automation (`open-tab`, `new-tab`, thread switching, `open-tab` on the main
+  thread, `move-to-main`, `menus`, plus dark-mode screenshots inspecting the
+  tab bar and `+` button).
+
 ### 2026-11-20 Another lab's review folds like the line of work (`card.review`, GPUI-only)
 
 - Mike, 20 Nov: a review panel's eight answered findings ran a screen tall

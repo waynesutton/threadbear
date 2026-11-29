@@ -536,7 +536,7 @@ impl Threadbear {
         self.update_thread(id, move |t| t.title = local, json!({ "title": title }), cx);
     }
 
-    // The bar's buttons: back, forward, share, the ... menu.
+    // The bar's buttons: +, back, forward, share, the ... menu.
 
     pub(crate) fn render_header_buttons(
         &mut self,
@@ -553,6 +553,7 @@ impl Threadbear {
             .is_some()
             .then(|| self.render_coordinator_bar(cx))
             .flatten();
+        let new_tab = self.render_new_tab_button("main", cx);
         let back = self.render_history_button(true, cx);
         let forward = self.render_history_button(false, cx);
         let share = thread
@@ -567,11 +568,45 @@ impl Threadbear {
             .flex_none()
             .items_center()
             .children(coordinator)
+            .child(new_tab)
             .child(back)
             .child(forward)
             .children(share)
             .children(more)
             .into_any_element()
+    }
+
+    /// The + button: starts a new thread in the main panel and keeps the
+    /// current thread open as a tab beside it.
+    pub(crate) fn render_new_tab_button(
+        &mut self,
+        scope: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tip = match self.shortcuts.key(ShortcutCommand::NewTab) {
+            Some(key) => format!("New thread in a tab ({})", key.display()),
+            None => "New thread in a tab".into(),
+        };
+        let secondary = style::secondary_text(cx);
+        let hover = style::sidebar_hover(cx);
+        tipped!(
+            div()
+                .id(SharedString::from(format!("header-new-tab-{scope}")))
+                .w(px(26.))
+                .h(px(26.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(6.))
+                .hover(move |s| s.bg(hover)),
+            tip
+        )
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            this.new_tab(cx);
+        }))
+        .child(icon("plus", style::size::LABEL, secondary))
+        .into_any_element()
     }
 
     /// `HistoryButton`: ‹ or ›, tipped with where it goes, dimmed with nowhere.

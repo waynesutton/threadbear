@@ -404,6 +404,7 @@ actions!(
     threadbear,
     [
         NewThread,
+        NewTab,
         ArchiveThread,
         PickHibernateTime,
         WakeWhenPrompt,
@@ -503,6 +504,7 @@ macro_rules! commands {
 
 commands!(
     (NewThread, NewThread, Some(ShortcutCommand::NewThread)),
+    (NewTab, NewTab, Some(ShortcutCommand::NewTab)),
     (Archive, ArchiveThread, Some(ShortcutCommand::Archive)),
     (
         Hibernate,
@@ -1177,6 +1179,7 @@ impl Threadbear {
     ) {
         match command {
             Command::NewThread => self.new_thread(cx),
+            Command::NewTab => self.new_tab(cx),
             // These act on the thread being typed in: one in a panel of its
             // own while its box has the focus, else the main panel's (23 Nov
             // review: ⌘E in a panel's box archived the main panel's thread).
@@ -2112,6 +2115,8 @@ impl Threadbear {
             TopMenu::new(
                 "Thread",
                 vec![
+                    item("New Tab", Command::NewTab),
+                    Separator,
                     item(
                         if archived { "Unarchive" } else { "Archive" },
                         Command::Archive,

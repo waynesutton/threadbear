@@ -422,6 +422,9 @@ pub(crate) enum MenuAction {
     OpenThreadInPanel {
         id: String,
     },
+    OpenThreadAsTab {
+        id: String,
+    },
     /// A new task named after the row, linking back to it (tasks_page.rs).
     AddToTasks {
         title: String,
@@ -1315,6 +1318,11 @@ impl SidePane {
             MenuAction::OpenThreadInPanel { id } => {
                 if let Some(app) = self.app.upgrade() {
                     app.update(cx, |app, cx| app.open_thread_in_panel(id, cx));
+                }
+            }
+            MenuAction::OpenThreadAsTab { id } => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| app.open_thread_as_tab(id, cx));
                 }
             }
             MenuAction::AddToTasks { title, link } => {
@@ -2761,9 +2769,13 @@ impl SidePane {
                                 app.update(cx, |t, cx| t.open(id, window, cx));
                             }
                         })
-                        // Open, or Open in New Panel (`startedRow`'s menu).
+                        // Open, Open in New Panel, or Open as Tab (`startedRow`'s menu).
                         .on_menu(move |this, pos, window, cx| {
-                            let items = vec![
+                            let in_panel = this
+                                .app
+                                .upgrade()
+                                .is_some_and(|a| a.read(cx).has_thread_panel(&menu_id, cx));
+                            let mut items = vec![
                                 MenuItem::action(
                                     "Open",
                                     "arrow.up.forward",
@@ -2779,6 +2791,15 @@ impl SidePane {
                                     },
                                 ),
                             ];
+                            if !in_panel {
+                                items.push(MenuItem::action(
+                                    "Open as Tab",
+                                    "square.stack",
+                                    MenuAction::OpenThreadAsTab {
+                                        id: menu_id.clone(),
+                                    },
+                                ));
+                            }
                             this.open_menu(items, pos, window, cx);
                         });
                     list = list.child(pr.render(p, cx));
