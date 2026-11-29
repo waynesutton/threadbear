@@ -23,7 +23,10 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 use threadbear_core::task_order;
 
 actions!(tasks_page, [CloseTasks]);
@@ -335,6 +338,8 @@ impl Threadbear {
             "topLevel":page.map(|p| p.visible().iter().map(|t| t.title.clone()).collect::<Vec<_>>()),
             "wrapColumns":page.map(|p| p.wrap_columns),
             "scrollMaxY":page.map(|p| f32::from(p.scroll.max_offset().y)),
+            "boardScrollX":page.map(|p| p.scrolls.borrow().get("board:all").map(|s| f32::from(s.offset().x)).unwrap_or(0.)),
+            "boardScrollMaxX":page.map(|p| p.scrolls.borrow().get("board:all").map(|s| f32::from(s.max_offset().x)).unwrap_or(0.)),
             "archivedColumns":page.map(|p| p.archived_columns()),
             "showArchived":page.map(|p| p.show_archived),
             "linearReady":page.map(|p| p.linear_ready),
@@ -343,6 +348,13 @@ impl Threadbear {
                 "activity":match &p.detail.activity { Some(Ok(items)) => json!(items.iter().map(|i| json!({"kind":i["kind"],"body":i["body"]})).collect::<Vec<_>>()), Some(Err(e)) => json!({"error":e}), None => Value::Null },
                 "related":p.detail.related.as_ref().map(|r| r.clone().unwrap_or_else(|e| json!({"error":e}))),"error":p.detail.error,"month":[p.detail.month.0,p.detail.month.1]})),
             "error":page.and_then(|p| p.error.clone())})
+    }
+    pub(crate) fn tasks_board_takes_scroll(&self, position: Point<Pixels>, cx: &App) -> bool {
+        self.settings_window.is_none()
+            && self
+                .tasks_page
+                .as_ref()
+                .is_some_and(|p| p.read(cx).board_takes_scroll(position))
     }
     pub(crate) fn render_tasks_page(&self) -> AnyElement {
         match &self.tasks_page {
@@ -453,6 +465,7 @@ pub(crate) struct TasksPage {
     scroll: ScrollHandle,
     scrolls: RefCell<HashMap<String, ScrollHandle>>,
     task_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    page_bounds: Rc<Cell<Bounds<Pixels>>>,
     viewport_height: f32,
     // The photo uses the viewport's measured size, independent of app zoom.
     background_size: (f32, f32),
@@ -762,6 +775,7 @@ impl TasksPage {
             scroll: ScrollHandle::new(),
             scrolls: RefCell::new(HashMap::new()),
             task_bounds: Rc::new(RefCell::new(HashMap::new())),
+            page_bounds: Rc::new(Cell::new(Bounds::default())),
             viewport_height: 600.,
             background_size: (0., 0.),
             fade_slider,
@@ -1852,6 +1866,13 @@ impl TasksPage {
         self.editing
             .as_deref()
             .filter(|_| self.editor_open && self.editing_baseline.is_some())
+    }
+    /// Whether a trackpad scroll at `position` belongs to the Tasks board
+    /// rather than the window's Back/Forward swipe (swipe_nav.rs).
+    pub(crate) fn board_takes_scroll(&self, position: Point<Pixels>) -> bool {
+        self.view_name() == "board"
+            && self.open_task_id().is_none()
+            && self.page_bounds.get().contains(&position)
     }
     /// Opens the task asked for once the list has it. Still loading, it waits
     /// for the next draw; loaded without it (deleted, or done and gone), it
@@ -4868,6 +4889,18 @@ impl Render for TasksPage {
                 .size_full(),
             );
         }
+        let page_bounds = self.page_bounds.clone();
+        shell = shell.child(
+            canvas(
+                move |bounds, _, _| {
+                    page_bounds.set(bounds);
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full(),
+        );
         shell = shell.child(page.bg(gpui_kit::transparent_black()));
         if self.customize {
             shell = shell.child(

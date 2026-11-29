@@ -339,6 +339,16 @@ impl Threadbear {
                                 return mine;
                             }
                             let over_row = this.sidebar.gestures.pointer_on_swipe_row();
+                            // Let horizontal trackpad scrolls pan the Tasks
+                            // board instead of triggering Back/Forward
+                            // navigation (tasks_page.rs).
+                            if !over_row
+                                && this.swipe_nav.swipe.direction().is_none()
+                                && this.tasks_board_takes_scroll(event.position, cx)
+                            {
+                                this.cancel_page_swipe(cx);
+                                return false;
+                            }
                             this.page_scrolled(event, over_row, window, cx)
                         })
                         .unwrap_or(false);

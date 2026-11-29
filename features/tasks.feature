@@ -241,6 +241,23 @@ Feature: Tasks
     Then the Tasks board wraps its columns
     And the Tasks board can scroll vertically
 
+  @tasks.page @nav.swipe
+  Scenario: Horizontal swipes on the Tasks board scroll columns instead of navigating back or forward
+    Given the window is the size GitHub's Mac runner gives it
+    When I open Tasks
+    And I choose the Tasks Board view
+    Then the Tasks board can scroll horizontally
+    When I swipe the window 300 points left
+    Then the page swipe never started
+    And Tasks shows the "board" view
+    And the Tasks board is scrolled horizontally
+    When I swipe the window 300 points right
+    Then the page swipe never started
+    And Tasks shows the "board" view
+    When I choose the Tasks List view
+    And I swipe the window 300 points right
+    Then the page swipe went past the line
+
   @tasks.page
   Scenario: Archiving a column hides it without losing its tasks and lets you unarchive it
     When I open Tasks

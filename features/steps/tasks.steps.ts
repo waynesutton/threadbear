@@ -241,6 +241,12 @@ Then('the Tasks board wraps its columns', async function (this: ThreadbearWorld)
 Then('the Tasks board can scroll vertically', async function (this: ThreadbearWorld) {
   await this.until('wrapped board scrolls vertically', (d) => ((tasks(d) as { scrollMaxY?: number } | undefined)?.scrollMaxY ?? 0) > 0);
 });
+Then('the Tasks board can scroll horizontally', async function (this: ThreadbearWorld) {
+  await this.until('board scrolls horizontally', (d) => ((tasks(d) as { boardScrollMaxX?: number } | undefined)?.boardScrollMaxX ?? 0) > 0);
+});
+Then('the Tasks board is scrolled horizontally', async function (this: ThreadbearWorld) {
+  await this.until('board scrolled horizontally', (d) => ((tasks(d) as { boardScrollX?: number } | undefined)?.boardScrollX ?? 0) < 0);
+});
 When('I archive the column {string}', async function (this: ThreadbearWorld, column: string) {
   await this.app.do({ cmd: 'tasks', archiveColumn: column });
 });

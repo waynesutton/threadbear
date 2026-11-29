@@ -4211,7 +4211,8 @@ even with several running, and a reminder missed while the Mac slept goes out
 late, up to a day late. Changing the time reminds again. Due times need
 backend API 105.
 Text follows the selected theme. On the board, swipe sideways anywhere under the
-columns to scroll them.
+columns to scroll them; two-finger back and forward swipes stay off on the board
+so they don't get in the way.
 A task can have a priority (Urgent, High, Normal or Low), a due date (Today,
 Tomorrow, End of this week, In one week, or any day from the calendar),
 sub-tasks (one level: "1/2 closed" counts the done ones), and links to a web
