@@ -412,10 +412,20 @@ impl Threadbear {
                         if this.new_thread.picks.runner.as_deref() == Some(runner.as_str()) {
                             this.new_thread.runner_problem = None;
                         }
+                        for draft in this.thread_panels.drafts.values_mut() {
+                            if draft.picks.runner.as_deref() == Some(runner.as_str()) {
+                                draft.runner_problem = None;
+                            }
+                        }
                     }
                     Err(e) => {
                         if this.new_thread.picks.runner.as_deref() == Some(runner.as_str()) {
-                            this.new_thread.runner_problem = Some(e.message);
+                            this.new_thread.runner_problem = Some(e.message.clone());
+                        }
+                        for draft in this.thread_panels.drafts.values_mut() {
+                            if draft.picks.runner.as_deref() == Some(runner.as_str()) {
+                                draft.runner_problem = Some(e.message.clone());
+                            }
                         }
                     }
                 }

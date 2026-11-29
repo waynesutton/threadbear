@@ -55,10 +55,11 @@ impl Composer {
         self.mentions_asked = Some(key);
         let app = self.app.clone();
         let thread = self.thread_id.clone();
+        let draft_id = self.draft_id.clone();
         cx.defer(move |cx| {
             app.update(cx, |app, cx| match thread {
                 Some(id) => app.load_slash_commands(id, cx),
-                None => app.load_new_thread_slash_commands(cx),
+                None => app.load_new_thread_slash_commands_for(draft_id.as_deref(), cx),
             })
             .ok();
         });

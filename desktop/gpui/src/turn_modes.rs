@@ -33,9 +33,15 @@ pub(crate) fn permission_changing(key: &str, from: &str, to: &str) {
 }
 
 impl Composer {
-    /// The box's key: its thread, or "new".
+    /// The box's key: its thread, its draft tab, or "new".
     pub(crate) fn mode_key(&self) -> String {
-        self.thread_id.clone().unwrap_or_else(|| "new".to_owned())
+        if let Some(id) = &self.thread_id {
+            id.clone()
+        } else if let Some(draft) = &self.draft_id {
+            format!("new:{draft}")
+        } else {
+            "new".to_owned()
+        }
     }
 
     /// Shift-Tab (`togglePlanFirst`): Plan first on or off. False when

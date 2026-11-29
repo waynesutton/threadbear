@@ -475,11 +475,16 @@ built parsers and gates with no launch of the app, which is the trap.)
   switches, save with the layout and work with Move to Main Panel.
 - A `+` button (**New Tab**, `⌘T`, `Thread > New Tab`, configurable in
   Settings > Keyboard under Threads) sits at the front of the bar buttons on
-  `MAIN` and on thread panels. Pressing it sends the thread currently in
-  `MAIN` into a tab in `MAIN`'s group and opens a focused New thread page in
-  `MAIN`.
+  `MAIN`, on thread panels, and on empty draft tabs (`threadbear.new:<id>`).
+  Pressing it always opens a fresh empty New thread tab in that group, so
+  multiple empty draft tabs can stay open side by side; sending in a draft
+  tab renames it in place to the new thread's tab.
+- Whichever tab is active in `MAIN`'s tab group (a thread tab, a draft tab,
+  or `MAIN` itself), picking a thread from the sidebar switches that active
+  tab in place (or jumps to the thread's existing tab, including `MAIN`),
+  and switching tabs keeps the sidebar highlight synced to the active tab.
 - Automation: `open-tab` and `new-tab` commands in `thread_panels::automation`,
-  and `inMainGroup` in `thread_panels_dump`.
+  `inMainGroup` in `thread_panels_dump`, and `draftTabs` in the app dump.
 - The Swift app is frozen, so these are GPUI-only.
 - Files: `desktop/core/src/{shortcuts,keyboard}.rs`,
   `desktop/gpui/src/{thread_panels,header,sidebar,highlights,highlights_project,shell,automation}.rs`,

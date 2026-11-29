@@ -255,12 +255,25 @@ impl Threadbear {
         if let Some(new) = &self.new_thread.composer {
             boxes.push((NEW_THREAD.to_owned(), new.clone()));
         }
+        for (id, draft) in &self.thread_panels.drafts {
+            if let Some(composer) = &draft.composer {
+                boxes.push((Self::draft_storage_key(Some(id)), composer.clone()));
+            }
+        }
         for (key, composer) in boxes {
             if !composer.read(cx).holds_anything(cx) {
                 self.restore_saved_draft(&key, &composer, cx);
             }
             // The card's and questions' boxes, empty while it waited.
             composer.update(cx, |c, cx| c.restore_box_drafts(cx));
+        }
+    }
+
+    /// Drops a saved draft (e.g. when a draft tab closes or sends) and
+    /// schedules a write so disk does not keep stale entries.
+    pub(crate) fn forget_draft(&mut self, key: &str, cx: &mut Context<Self>) {
+        if self.drafts.saved.remove(key).is_some() {
+            self.drafts_changed(cx);
         }
     }
 
@@ -292,10 +305,15 @@ impl Threadbear {
         if let Some(new) = &self.new_thread.composer {
             boxes.push((NEW_THREAD.to_owned(), new.clone()));
         }
+        for (id, draft) in &self.thread_panels.drafts {
+            if let Some(composer) = &draft.composer {
+                boxes.push((Self::draft_storage_key(Some(id)), composer.clone()));
+            }
+        }
         for (key, composer) in boxes {
             let composer = composer.read(cx);
             let (text, images) = composer.draft_for_saving(cx);
-            if key != NEW_THREAD {
+            if key != NEW_THREAD && !key.starts_with(&format!("{NEW_THREAD}:")) {
                 merge_thread(&mut all, &key, composer.box_drafts(cx));
             }
             let draft = Draft { text, images };

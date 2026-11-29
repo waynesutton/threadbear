@@ -38,6 +38,19 @@ pub(crate) struct FolderRepo {
     pub(crate) inside: Vec<String>,
 }
 
+/// Per-tab state for an extra empty new-thread draft tab (`threadbear.new:<id>`).
+#[derive(Default)]
+pub(crate) struct DraftTabState {
+    pub(crate) composer: Option<Entity<Composer>>,
+    pub(crate) picks: NewThreadPicks,
+    pub(crate) creating: bool,
+    pub(crate) error: Option<String>,
+    pub(crate) runner_problem: Option<String>,
+    pub(crate) focus_pending: bool,
+    pub(crate) warm_asked: Option<Value>,
+    pub(crate) warm: Option<(Value, String)>,
+}
+
 /// Everything about the new thread being written; the app holds one.
 pub(crate) struct NewThreadState {
     /// The page's message box, made the first time the page shows.
@@ -61,6 +74,8 @@ pub(crate) struct NewThreadState {
     /// `threads.create` while the box still has those settings.
     pub(crate) warm_asked: Option<Value>,
     pub(crate) warm: Option<(Value, String)>,
+    /// Which draft tab opened the "Runs on" popup menu (None for MAIN's draft).
+    pub(crate) runner_menu_draft: Option<String>,
 }
 
 impl NewThreadState {
@@ -76,6 +91,7 @@ impl NewThreadState {
             focus_pending: false,
             warm_asked: None,
             warm: None,
+            runner_menu_draft: None,
         }
     }
 
@@ -91,10 +107,76 @@ fn home_dir() -> String {
 }
 
 impl Threadbear {
+    /// Draft storage key for MAIN's new-thread box or an extra draft tab.
+    pub(crate) fn draft_storage_key(draft_id: Option<&str>) -> String {
+        match draft_id {
+            Some(id) => format!("{}:{id}", crate::drafts::NEW_THREAD),
+            None => crate::drafts::NEW_THREAD.to_owned(),
+        }
+    }
+
+    pub(crate) fn draft_picks(&self, draft_id: Option<&str>) -> &NewThreadPicks {
+        match draft_id {
+            Some(id) => self
+                .thread_panels
+                .drafts
+                .get(id)
+                .map_or(&self.new_thread.picks, |d| &d.picks),
+            None => &self.new_thread.picks,
+        }
+    }
+
+    fn draft_picks_mut(&mut self, draft_id: Option<&str>) -> &mut NewThreadPicks {
+        match draft_id {
+            Some(id) => {
+                &mut self
+                    .thread_panels
+                    .drafts
+                    .entry(id.to_owned())
+                    .or_default()
+                    .picks
+            }
+            None => &mut self.new_thread.picks,
+        }
+    }
+
+    pub(crate) fn draft_creating(&self, draft_id: Option<&str>) -> bool {
+        match draft_id {
+            Some(id) => self
+                .thread_panels
+                .drafts
+                .get(id)
+                .is_some_and(|d| d.creating),
+            None => self.new_thread.creating,
+        }
+    }
+
+    pub(crate) fn draft_runner_problem(&self, draft_id: Option<&str>) -> Option<String> {
+        match draft_id {
+            Some(id) => self
+                .thread_panels
+                .drafts
+                .get(id)
+                .and_then(|d| d.runner_problem.clone()),
+            None => self.new_thread.runner_problem.clone(),
+        }
+    }
+
+    pub(crate) fn draft_composer(&self, draft_id: &str) -> Option<Entity<Composer>> {
+        self.thread_panels
+            .drafts
+            .get(draft_id)
+            .and_then(|d| d.composer.clone())
+    }
+
     /// `newThreadLogins`: this Mac's, or the chosen runner's once it has said
     /// what logins it has (nil until then).
     pub(crate) fn new_thread_logins(&self) -> Option<&RunnerLogins> {
-        match &self.new_thread.picks.runner {
+        self.new_thread_logins_for(None)
+    }
+
+    pub(crate) fn new_thread_logins_for(&self, draft_id: Option<&str>) -> Option<&RunnerLogins> {
+        match &self.draft_picks(draft_id).runner {
             None => Some(&self.logins),
             Some(runner) => self.remote.logins.get(runner),
         }
@@ -102,7 +184,13 @@ impl Threadbear {
 
     /// `draftLogins`: the same, or nothing yet for a runner that hasn't said.
     pub(crate) fn draft_logins(&self) -> RunnerLogins {
-        self.new_thread_logins().cloned().unwrap_or_default()
+        self.draft_logins_for(None)
+    }
+
+    pub(crate) fn draft_logins_for(&self, draft_id: Option<&str>) -> RunnerLogins {
+        self.new_thread_logins_for(draft_id)
+            .cloned()
+            .unwrap_or_default()
     }
 
     pub(crate) fn with_draft<R>(
@@ -110,10 +198,19 @@ impl Threadbear {
         logins: &RunnerLogins,
         f: impl FnOnce(&Draft<'_>) -> R,
     ) -> R {
+        self.with_draft_for(None, logins, f)
+    }
+
+    pub(crate) fn with_draft_for<R>(
+        &self,
+        draft_id: Option<&str>,
+        logins: &RunnerLogins,
+        f: impl FnOnce(&Draft<'_>) -> R,
+    ) -> R {
         let home = home_dir();
         let draft = Draft {
             logins,
-            picks: &self.new_thread.picks,
+            picks: self.draft_picks(draft_id),
             mem: &self.new_thread.prefs.remembered,
             home: &home,
             now_ms: now_ms(),
@@ -124,20 +221,20 @@ impl Threadbear {
     /// What `threads.warm` is asked for: the new thread's settings as
     /// `threads.create` would send them, without the words. None for a thread
     /// that starts on another runner or a virtual one, or while disconnected.
-    fn warm_params(&self) -> Option<Value> {
-        if self.new_thread.picks.runner.is_some()
-            || self.new_thread.picks.service.is_some()
-            || !self.connected()
-        {
+    fn warm_params_for(&self, draft_id: Option<&str>) -> Option<Value> {
+        let picks = self.draft_picks(draft_id);
+        if picks.runner.is_some() || picks.service.is_some() || !self.connected() {
             return None;
         }
-        let logins = self.draft_logins();
-        let mut params = self.with_draft(&logins, |d| d.create_params("", Vec::new(), false));
+        let logins = self.draft_logins_for(draft_id);
+        let mut params = self.with_draft_for(draft_id, &logins, |d| {
+            d.create_params("", Vec::new(), false)
+        });
         if let Some(map) = params.as_object_mut() {
             map.remove("text");
             map.remove("images");
         }
-        if let Some(project) = &self.new_thread.picks.project {
+        if let Some(project) = &picks.project {
             params["projectIds"] = json!([project]);
         }
         Some(params)
@@ -148,32 +245,52 @@ impl Threadbear {
     /// already asked for these settings. On ⌘N or the button, and as the box
     /// changes, so a folder or model picked after opening gets its own.
     pub(crate) fn warm_new_thread(&mut self, cx: &mut Context<Self>) {
+        self.warm_new_thread_for(None, cx);
+    }
+
+    pub(crate) fn warm_new_thread_for(&mut self, draft_id: Option<&str>, cx: &mut Context<Self>) {
         // Skip warming a coding CLI while the new-thread composer is armed for Fast lane.
-        if self
-            .new_thread
-            .composer
-            .as_ref()
-            .is_some_and(|c| c.read(cx).fast_armed)
-        {
+        let composer = match draft_id {
+            Some(id) => self.draft_composer(id),
+            None => self.new_thread.composer.clone(),
+        };
+        if composer.as_ref().is_some_and(|c| c.read(cx).fast_armed) {
             return;
         }
-        self.warm_new_thread_unarmed(cx);
+        self.warm_new_thread_unarmed_for(draft_id, cx);
     }
 
     /// `warm_new_thread` without the Fast lane check, for the composer's own
     /// change handler: it runs inside the composer's update, so reading the
     /// composer here would double-lease it and abort the app on every
     /// keystroke. The composer checks `fast_armed` itself before calling.
-    pub(crate) fn warm_new_thread_unarmed(&mut self, cx: &mut Context<Self>) {
-        let Some(params) = self.warm_params() else {
+    pub(crate) fn warm_new_thread_unarmed_for(
+        &mut self,
+        draft_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(params) = self.warm_params_for(draft_id) else {
             return;
         };
-        if self.new_thread.warm_asked.as_ref() == Some(&params) {
-            return;
+        match draft_id {
+            Some(id) => {
+                let d = self.thread_panels.drafts.entry(id.to_owned()).or_default();
+                if d.warm_asked.as_ref() == Some(&params) {
+                    return;
+                }
+                d.warm_asked = Some(params.clone());
+                d.warm = None;
+            }
+            None => {
+                if self.new_thread.warm_asked.as_ref() == Some(&params) {
+                    return;
+                }
+                self.new_thread.warm_asked = Some(params.clone());
+                self.new_thread.warm = None;
+            }
         }
-        self.new_thread.warm_asked = Some(params.clone());
-        self.new_thread.warm = None;
         let client = self.client.clone();
+        let draft_owned = draft_id.map(str::to_owned);
         cx.spawn(async move |this, cx| {
             let res = call(client, "threads.warm", params.clone()).await;
             let id = res
@@ -181,8 +298,19 @@ impl Threadbear {
                 .and_then(|v| v["warmId"].as_str().map(str::to_owned));
             this.update(cx, |this, _| {
                 // Only for the settings still asked for.
-                if this.new_thread.warm_asked.as_ref() == Some(&params) {
-                    this.new_thread.warm = id.map(|id| (params, id));
+                match draft_owned.as_deref() {
+                    Some(did) => {
+                        if let Some(d) = this.thread_panels.drafts.get_mut(did) {
+                            if d.warm_asked.as_ref() == Some(&params) {
+                                d.warm = id.map(|id| (params, id));
+                            }
+                        }
+                    }
+                    None => {
+                        if this.new_thread.warm_asked.as_ref() == Some(&params) {
+                            this.new_thread.warm = id.map(|id| (params, id));
+                        }
+                    }
                 }
             })
             .ok();
@@ -193,8 +321,12 @@ impl Threadbear {
     /// The box's chips read the draft through a `ThreadSummary`, as a
     /// thread's do; only the fields the chips look at matter.
     pub(crate) fn draft_summary(&self) -> ThreadSummary {
-        let logins = self.draft_logins();
-        self.with_draft(&logins, |d| {
+        self.draft_summary_for(None)
+    }
+
+    pub(crate) fn draft_summary_for(&self, draft_id: Option<&str>) -> ThreadSummary {
+        let logins = self.draft_logins_for(draft_id);
+        self.with_draft_for(draft_id, &logins, |d| {
             let provider = d.provider();
             ThreadSummary {
                 account_id: d.account_id(),
@@ -237,6 +369,35 @@ impl Threadbear {
         composer
     }
 
+    /// Lazily builds the composer for an extra new-thread draft tab.
+    pub(crate) fn ensure_draft_composer(
+        &mut self,
+        draft_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Composer> {
+        if let Some(composer) = self.draft_composer(draft_id) {
+            return composer;
+        }
+        let client = self.client.clone();
+        let app = cx.entity().downgrade();
+        let id = draft_id.to_owned();
+        let composer = cx.new(|cx| {
+            let mut c = Composer::new(None, client, app, window, cx);
+            c.draft_id = Some(id);
+            c
+        });
+        let entry = self
+            .thread_panels
+            .drafts
+            .entry(draft_id.to_owned())
+            .or_default();
+        entry.composer = Some(composer.clone());
+        let key = Self::draft_storage_key(Some(draft_id));
+        self.restore_saved_draft(&key, &composer, cx);
+        composer
+    }
+
     // ---- Sending ----
 
     /// The new-thread half of `AppModel.send` (and `sendNewThread` when
@@ -251,12 +412,17 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.send_new_thread_with_fast(text, images, stored, false, window, cx);
+        self.send_new_thread_for(None, text, images, stored, false, window, cx);
     }
 
     /// Starts a new thread, optionally routing its first turn through the Fast lane (`fast: true`).
-    pub(crate) fn send_new_thread_with_fast(
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "mirrors send_new_thread with the target draft tab id"
+    )]
+    pub(crate) fn send_new_thread_for(
         &mut self,
+        draft_id: Option<String>,
         text: String,
         images: Vec<ImageRef>,
         stored: String,
@@ -264,31 +430,50 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.new_thread.creating {
+        let did = draft_id.as_deref();
+        if self.draft_creating(did) {
             return;
         }
         if !self.can_act() {
-            self.new_thread.error = Some(
-                "Not connected to the runner, so that wasn't sent. It's still in the box."
-                    .to_owned(),
-            );
+            let msg = "Not connected to the runner, so that wasn't sent. It's still in the box."
+                .to_owned();
+            match did {
+                Some(id) => {
+                    self.thread_panels
+                        .drafts
+                        .entry(id.to_owned())
+                        .or_default()
+                        .error = Some(msg);
+                }
+                None => self.new_thread.error = Some(msg),
+            }
             cx.notify();
             return;
         }
-        if let Some(why) = self.cloud_folder_problem() {
-            self.new_thread.error = Some(why);
+        if let Some(why) = self.cloud_folder_problem_for(did) {
+            match did {
+                Some(id) => {
+                    self.thread_panels
+                        .drafts
+                        .entry(id.to_owned())
+                        .or_default()
+                        .error = Some(why);
+                }
+                None => self.new_thread.error = Some(why),
+            }
             cx.notify();
             return;
         }
-        let logins = self.draft_logins();
-        let runner = self.new_thread.picks.runner.clone();
+        let logins = self.draft_logins_for(did);
+        let picks = self.draft_picks(did).clone();
+        let runner = picks.runner.clone();
         let logins_known = runner.is_none()
             || self
                 .remote
                 .logins
                 .contains_key(runner.as_deref().unwrap_or(""));
         let image_json: Vec<Value> = images.iter().map(crate::composer::image_ref_json).collect();
-        let mut params = self.with_draft(&logins, |d| {
+        let mut params = self.with_draft_for(did, &logins, |d| {
             d.create_params(&text, image_json, !logins_known)
         });
         if let Some(runner) = &runner {
@@ -297,20 +482,12 @@ impl Threadbear {
         // A virtual runner: the folder and login are this Mac's, and the
         // runner here starts the thread there (Virtual runners, "Starting
         // from the Mac"); the box's runner comes back as the thread's.
-        let service = self
-            .new_thread
-            .picks
-            .service
-            .clone()
-            .filter(|_| runner.is_none());
+        let service = picks.service.clone().filter(|_| runner.is_none());
         if let Some(service) = &service {
             params["serviceId"] = json!(service);
         }
-        let project = self
-            .new_thread
-            .picks
+        let project = picks
             .project
-            .clone()
             .filter(|p| self.sidebar.projects.iter().any(|known| &known.id == p));
         if let Some(project) = &project {
             params["projectIds"] = json!([project]);
@@ -321,18 +498,36 @@ impl Threadbear {
         if fast {
             params["fast"] = json!(true);
         } else {
-            let warm = self.new_thread.warm.take();
-            self.new_thread.warm_asked = None;
-            if let (Some((warmed, id)), Some(now)) = (warm, self.warm_params()) {
+            let warm = match did {
+                Some(id) => {
+                    let d = self.thread_panels.drafts.entry(id.to_owned()).or_default();
+                    d.warm_asked = None;
+                    d.warm.take()
+                }
+                None => {
+                    self.new_thread.warm_asked = None;
+                    self.new_thread.warm.take()
+                }
+            };
+            if let (Some((warmed, id)), Some(now)) = (warm, self.warm_params_for(did)) {
                 if warmed == now {
                     params["warmId"] = json!(id);
                 }
             }
         }
-        let account = self.with_draft(&logins, |d| d.account_id());
+        let account = self.with_draft_for(did, &logins, |d| d.account_id());
         let used_pool = params.get("poolId").is_some();
-        self.new_thread.creating = true;
-        self.new_thread.error = None;
+        match did {
+            Some(id) => {
+                let d = self.thread_panels.drafts.entry(id.to_owned()).or_default();
+                d.creating = true;
+                d.error = None;
+            }
+            None => {
+                self.new_thread.creating = true;
+                self.new_thread.error = None;
+            }
+        }
         crate::activity::sent(None, images.len(), 0, false);
         cx.notify();
         let going = crate::call_action(self.client.clone(), "threads.create", params);
@@ -354,6 +549,7 @@ impl Threadbear {
             });
             this.update_in(cx, |this, window, cx| {
                 this.finish_new_thread(
+                    draft_id,
                     res,
                     stored,
                     runner,
@@ -375,6 +571,7 @@ impl Threadbear {
     )]
     fn finish_new_thread(
         &mut self,
+        draft_id: Option<String>,
         res: Result<Value, RpcError>,
         stored: String,
         runner: Option<String>,
@@ -384,28 +581,56 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.new_thread.creating = false;
+        let did = draft_id.as_deref();
+        match did {
+            Some(id) => {
+                if let Some(d) = self.thread_panels.drafts.get_mut(id) {
+                    d.creating = false;
+                }
+            }
+            None => self.new_thread.creating = false,
+        }
         let thread = match res {
             Ok(value) => serde_json::from_value::<ThreadSummary>(value["thread"].clone())
                 .ok()
                 .filter(|t| !t.id.is_empty()),
             Err(e) => {
                 // The draft never left the box.
-                self.new_thread.error = Some(match &runner_name {
+                let msg = match &runner_name {
                     Some(name) => format!("Couldn't start it on {name}. {}", e.message),
                     None => e.message,
-                });
+                };
+                match did {
+                    Some(id) => {
+                        if let Some(d) = self.thread_panels.drafts.get_mut(id) {
+                            d.error = Some(msg);
+                        }
+                    }
+                    None => self.new_thread.error = Some(msg),
+                }
                 cx.notify();
                 return;
             }
         };
         let Some(mut thread) = thread else {
-            self.new_thread.error = Some("The runner didn't say what it made.".to_owned());
+            let msg = "The runner didn't say what it made.".to_owned();
+            match did {
+                Some(id) => {
+                    if let Some(d) = self.thread_panels.drafts.get_mut(id) {
+                        d.error = Some(msg);
+                    }
+                }
+                None => self.new_thread.error = Some(msg),
+            }
             cx.notify();
             return;
         };
         // Only what was sent goes; the box was locked meanwhile.
-        if let Some(composer) = self.new_thread.composer.clone() {
+        let composer = match did {
+            Some(id) => self.draft_composer(id),
+            None => self.new_thread.composer.clone(),
+        };
+        if let Some(composer) = composer {
             composer.update(cx, |c, cx| c.clear_sent_draft(&stored, window, cx));
         }
         // In a pool the runner picked the login; that's the one that counts
@@ -428,6 +653,44 @@ impl Threadbear {
                 .used_account(used, &provider);
             self.new_thread.save();
         }
+        thread.runner_id = runner.clone();
+        if runner.is_some() {
+            // A relayed one waits for the sidebar table's row, listed as
+            // that runner's meanwhile.
+            self.remote.made.insert(thread.id.clone());
+        }
+        let id = thread.id.clone();
+        self.threads.insert(id.clone(), std::sync::Arc::new(thread));
+        self.consider_milestone(cx);
+        // Voice on the new-thread page carries on in it (voice/mode.rs).
+        crate::voice::thread_started(&id, cx);
+
+        // An extra draft tab turns into the new thread's tab right in place,
+        // keeping its slot and leaving every other tab untouched.
+        if let Some(did) = draft_id {
+            self.thread_panels.drafts.remove(&did);
+            self.forget_draft(&Self::draft_storage_key(Some(&did)), cx);
+            let old_panel = crate::thread_panels::draft_panel(&did);
+            if self.dock.read(cx).layout().contains(&old_panel) {
+                let new_panel = crate::thread_panels::thread_panel(&id);
+                let was_showing = self.dock.read(cx).is_showing(&old_panel);
+                if was_showing {
+                    self.thread_panels.focus_panel = Some(id.clone());
+                }
+                self.dock
+                    .update(cx, |m, cx| m.rename(&old_panel, &new_panel, cx));
+                if self.mode == crate::shell::SidebarMode::Inbox {
+                    self.reveal_row(&id, cx);
+                }
+                self.notify_threads_panel(cx);
+                cx.notify();
+                return;
+            }
+            self.open(id, window, cx);
+            cx.notify();
+            return;
+        }
+
         // The folder and a picked login or pool were for this thread; the
         // next one starts from the defaults again. The model, effort and mode
         // stick (Remembered).
@@ -438,22 +701,11 @@ impl Threadbear {
             ..Default::default()
         };
         self.new_thread.runner_problem = None;
-        thread.runner_id = runner.clone();
-        if runner.is_some() {
-            // A relayed one waits for the sidebar table's row, listed as
-            // that runner's meanwhile.
-            self.remote.made.insert(thread.id.clone());
-        }
-        let id = thread.id.clone();
-        self.threads.insert(id.clone(), std::sync::Arc::new(thread));
         // The box drops from where it was on the page to its place under
         // the new thread (open_motion.rs).
         if let Some(box_top) = self.opening.box_top.get() {
             self.opening.next = Some(crate::open_motion::Opening::FromNewPage { box_top });
         }
-        self.consider_milestone(cx);
-        // Voice on the new-thread page carries on in it (voice/mode.rs).
-        crate::voice::thread_started(&id, cx);
         // Still on the new-thread page (nothing else was picked while it
         // started): the thread takes the page's place in back/forward, so the
         // mouse's back button goes to where Mike was before ⌘N, not to the
@@ -461,7 +713,7 @@ impl Threadbear {
         let page =
             (self.selected.is_none() && self.home_page().is_none() && self.projects.open.is_none())
                 .then(|| self.place());
-        self.open(id, window, cx);
+        self.open_in_main(id, None, window, cx);
         if let Some(page) = page {
             self.history.drop_previous_if(&page);
         }
@@ -471,31 +723,38 @@ impl Threadbear {
 
     /// A chip's change to the draft (`AppModel.newThread*` setters), from the
     /// same params a thread's chip would send to `threads.update`.
-    pub(crate) fn change_new_draft(&mut self, params: &Value, cx: &mut Context<Self>) {
-        let logins = self.draft_logins();
+    pub(crate) fn change_new_draft_for(
+        &mut self,
+        draft_id: Option<&str>,
+        params: &Value,
+        cx: &mut Context<Self>,
+    ) {
+        let logins = self.draft_logins_for(draft_id);
         if let Some(mode) = params["permissionMode"].as_str() {
-            self.new_thread.picks.permission = Some(mode.to_owned());
+            self.draft_picks_mut(draft_id).permission = Some(mode.to_owned());
             self.new_thread.prefs.remembered.set_permission(mode);
         }
         if let Some(cwd) = params["cwd"].as_str() {
-            self.new_thread.picks.cwd = Some(cwd.to_owned());
+            self.draft_picks_mut(draft_id).cwd = Some(cwd.to_owned());
         }
         if let Some(account) = params["accountId"].as_str() {
-            self.new_thread.picks.account = Some(account.to_owned());
-            self.new_thread.picks.pool = None;
-            self.new_thread.picks.provider = None;
+            let picks = self.draft_picks_mut(draft_id);
+            picks.account = Some(account.to_owned());
+            picks.pool = None;
+            picks.provider = None;
         }
         if let Some(pool) = params["poolId"].as_str() {
             let provider = params["provider"].as_str().map(str::to_owned);
-            self.new_thread.picks.account = None;
-            self.new_thread.picks.pool = Some(pool.to_owned());
-            self.new_thread.picks.provider = provider.clone();
+            let picks = self.draft_picks_mut(draft_id);
+            picks.account = None;
+            picks.pool = Some(pool.to_owned());
+            picks.provider = provider.clone();
             self.new_thread
                 .prefs
                 .remembered
                 .used_pool(pool, provider.as_deref());
         }
-        let provider = self.with_draft(&logins, |d| d.provider());
+        let provider = self.with_draft_for(draft_id, &logins, |d| d.provider());
         if let Some(model) = params.get("model") {
             self.new_thread
                 .prefs
@@ -523,28 +782,50 @@ impl Threadbear {
         by_mike: bool,
         cx: &mut Context<Self>,
     ) {
+        self.choose_new_thread_runner_for(None, runner, by_mike, cx);
+    }
+
+    pub(crate) fn choose_new_thread_runner_for(
+        &mut self,
+        draft_id: Option<&str>,
+        runner: Option<String>,
+        by_mike: bool,
+        cx: &mut Context<Self>,
+    ) {
         if by_mike {
-            self.new_thread.picks.runner_picked = true;
+            self.draft_picks_mut(draft_id).runner_picked = true;
         }
-        if self.new_thread.picks.runner == runner && self.new_thread.picks.service.is_none() {
-            return;
+        {
+            let picks = self.draft_picks(draft_id);
+            if picks.runner == runner && picks.service.is_none() {
+                return;
+            }
         }
-        let picks = &mut self.new_thread.picks;
-        picks.service = None;
-        if picks.runner == runner {
-            cx.notify();
-            return;
+        {
+            let picks = self.draft_picks_mut(draft_id);
+            picks.service = None;
+            if picks.runner == runner {
+                cx.notify();
+                return;
+            }
+            picks.runner = runner.clone();
+            picks.cwd = None;
+            picks.account = None;
+            picks.pool = None;
+            picks.provider = None;
+            // Projects are this Mac's: another Mac's thread starts outside one.
+            if runner.is_some() {
+                picks.project = None;
+            }
         }
-        picks.runner = runner.clone();
-        picks.cwd = None;
-        picks.account = None;
-        picks.pool = None;
-        picks.provider = None;
-        // Projects are this Mac's: another Mac's thread starts outside one.
-        if runner.is_some() {
-            picks.project = None;
+        match draft_id {
+            Some(id) => {
+                if let Some(d) = self.thread_panels.drafts.get_mut(id) {
+                    d.runner_problem = None;
+                }
+            }
+            None => self.new_thread.runner_problem = None,
         }
-        self.new_thread.runner_problem = None;
         if let Some(runner) = runner {
             self.load_remote_logins(runner, cx);
         }
@@ -560,17 +841,34 @@ impl Threadbear {
         by_mike: bool,
         cx: &mut Context<Self>,
     ) {
+        self.choose_new_thread_service_for(None, service, by_mike, cx);
+    }
+
+    pub(crate) fn choose_new_thread_service_for(
+        &mut self,
+        draft_id: Option<&str>,
+        service: String,
+        by_mike: bool,
+        cx: &mut Context<Self>,
+    ) {
         if by_mike {
-            self.new_thread.picks.runner_picked = true;
+            self.draft_picks_mut(draft_id).runner_picked = true;
         }
-        if self.new_thread.picks.service.as_deref() == Some(service.as_str()) {
+        if self.draft_picks(draft_id).service.as_deref() == Some(service.as_str()) {
             return;
         }
-        if self.new_thread.picks.runner.is_some() {
-            self.choose_new_thread_runner(None, false, cx);
+        if self.draft_picks(draft_id).runner.is_some() {
+            self.choose_new_thread_runner_for(draft_id, None, false, cx);
         }
-        self.new_thread.picks.service = Some(service);
-        self.new_thread.runner_problem = None;
+        self.draft_picks_mut(draft_id).service = Some(service);
+        match draft_id {
+            Some(id) => {
+                if let Some(d) = self.thread_panels.drafts.get_mut(id) {
+                    d.runner_problem = None;
+                }
+            }
+            None => self.new_thread.runner_problem = None,
+        }
         // A folder made a repo since it was last asked is asked again.
         self.new_thread.folder_repos.clear();
         cx.notify();
@@ -579,12 +877,13 @@ impl Threadbear {
     /// Why the new thread's folder can't start on the cloud runner it's set
     /// to (a box clones its repo), or None: fine, still being checked, or
     /// not a cloud thread. The runner refuses it too; this says so first.
-    pub(crate) fn cloud_folder_problem(&self) -> Option<String> {
-        let service = self.new_thread.picks.service.as_deref()?;
-        if self.new_thread.picks.runner.is_some() {
+    pub(crate) fn cloud_folder_problem_for(&self, draft_id: Option<&str>) -> Option<String> {
+        let picks = self.draft_picks(draft_id);
+        let service = picks.service.as_deref()?;
+        if picks.runner.is_some() {
             return None;
         }
-        self.folder_problem_for(service, &self.draft_summary().cwd)
+        self.folder_problem_for(service, &self.draft_summary_for(draft_id).cwd)
     }
 
     /// The same for a cloud runner and folder, from what git said.
@@ -604,11 +903,15 @@ impl Threadbear {
 
     /// Asks git, off the main thread, whether the new thread's folder is a
     /// repo with an origin, once per folder while there's a cloud runner.
-    pub(crate) fn check_cloud_folder(&mut self, cx: &mut Context<Self>) {
-        if self.new_thread.picks.runner.is_some() || self.remote.services().is_empty() {
+    pub(crate) fn check_cloud_folder_for(
+        &mut self,
+        draft_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.draft_picks(draft_id).runner.is_some() || self.remote.services().is_empty() {
             return;
         }
-        let cwd = self.draft_summary().cwd;
+        let cwd = self.draft_summary_for(draft_id).cwd;
         if cwd.is_empty() || self.new_thread.folder_repos.contains_key(&cwd) {
             return;
         }
@@ -697,7 +1000,19 @@ impl Threadbear {
     /// now (listed and online), else this Mac; unless Mike picked one himself
     /// for this draft.
     pub(crate) fn apply_default_runner(&mut self, cx: &mut Context<Self>) {
-        if self.new_thread.picks.runner_picked {
+        self.apply_default_runner_for(None, cx);
+        let ids: Vec<String> = self.thread_panels.drafts.keys().cloned().collect();
+        for id in ids {
+            self.apply_default_runner_for(Some(&id), cx);
+        }
+    }
+
+    pub(crate) fn apply_default_runner_for(
+        &mut self,
+        draft_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.draft_picks(draft_id).runner_picked {
             return;
         }
         // A virtual runner's always there while it's listed.
@@ -709,7 +1024,7 @@ impl Threadbear {
             .clone()
             .filter(|id| self.remote.services().iter().any(|s| &s.id == id))
         {
-            return self.choose_new_thread_service(service, false, cx);
+            return self.choose_new_thread_service_for(draft_id, service, false, cx);
         }
         let ready = self
             .new_thread
@@ -723,7 +1038,7 @@ impl Threadbear {
                     .iter()
                     .any(|r| &r.id == id && r.online)
             });
-        self.choose_new_thread_runner(ready, false, cx);
+        self.choose_new_thread_runner_for(draft_id, ready, false, cx);
     }
 
     /// The runner menu as the Swift `runnerMenu` builds it, for
@@ -856,15 +1171,19 @@ impl Threadbear {
     /// The "Runs on" menu (`runnerMenu`): this Mac, then each other runner
     /// (the offline ones saying so), a star on the default, then "Default"
     /// to set it here; on another runner, its folders after that.
-    pub(crate) fn open_runner_menu(
+    pub(crate) fn open_runner_menu_for(
         &mut self,
+        draft_id: Option<String>,
         position: Point<Pixels>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         use crate::sidebar::{MenuAction, MenuRow};
-        let chosen = self.new_thread.picks.runner.clone();
-        let service = self.new_thread.picks.service.clone();
+        self.new_thread.runner_menu_draft = draft_id.clone();
+        let did = draft_id.as_deref();
+        let picks = self.draft_picks(did).clone();
+        let chosen = picks.runner;
+        let service = picks.service;
         let default = self.new_thread.prefs.remembered.default_runner.clone();
         let default_service = self.new_thread.prefs.remembered.default_service.clone();
         let own = self.self_runner_symbol();
@@ -895,7 +1214,7 @@ impl Threadbear {
         }
         // After the machines, one line per virtual runner: its own icon, and
         // no online word, as it's always there (docs/virtual-runners.md).
-        let cwd = self.draft_summary().cwd;
+        let cwd = self.draft_summary_for(did).cwd;
         for s in self.remote.services() {
             let on = |id: &Option<String>| id.as_deref() == Some(s.id.as_str());
             // Still pickable (the folder can change after), with why not here.
@@ -947,7 +1266,7 @@ impl Threadbear {
         // Other… to type one, so a first thread on a fresh Mac can still pick
         // its folder (`remoteFolderMenu`).
         if let Some(runner) = chosen.as_deref() {
-            let current = self.draft_summary().cwd;
+            let current = self.draft_summary_for(did).cwd;
             let mut folders: Vec<MenuRow> = self
                 .listed_remote_folders(runner, &current)
                 .into_iter()
@@ -986,16 +1305,25 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Entity<gpui_kit::component::input::InputState> {
+        self.type_remote_folder_for(None, window, cx)
+    }
+
+    pub(crate) fn type_remote_folder_for(
+        &mut self,
+        draft_id: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<gpui_kit::component::input::InputState> {
         use gpui_kit::component::dialog::DialogButtonProps;
         use gpui_kit::component::input::{Input, InputEvent, InputState};
         use gpui_kit::component::WindowExt as _;
+        let did = draft_id.as_deref();
         let name = self
-            .new_thread
-            .picks
+            .draft_picks(did)
             .runner
             .as_deref()
             .map_or_else(|| "that Mac".to_owned(), |id| self.runner_name_of(id));
-        let current = self.draft_summary().cwd;
+        let current = self.draft_summary_for(did).cwd;
         let field = cx.new(|cx| {
             let mut field = InputState::new(window, cx).placeholder(format!("/Users/{name}/dev"));
             field.set_value(current, window, cx);
@@ -1004,13 +1332,18 @@ impl Threadbear {
         let typed_folder = |field: &Entity<InputState>, cx: &App| {
             Some(field.read(cx).value().trim().to_owned()).filter(|f| !f.is_empty())
         };
+        let enter_draft = draft_id.clone();
         cx.subscribe_in(
             &field,
             window,
             move |this, field, event: &InputEvent, window, cx| {
                 if let InputEvent::PressEnter { .. } = event {
                     if let Some(folder) = typed_folder(field, cx) {
-                        this.change_new_draft(&json!({ "cwd": folder }), cx);
+                        this.change_new_draft_for(
+                            enter_draft.as_deref(),
+                            &json!({ "cwd": folder }),
+                            cx,
+                        );
                     }
                     window.close_dialog(cx);
                 }
@@ -1024,7 +1357,7 @@ impl Threadbear {
             format!("Its full path, like /Users/{name}/dev."),
         );
         window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (field, app) = (typed.clone(), app.clone());
+            let (field, app, ok_draft) = (typed.clone(), app.clone(), draft_id.clone());
             dialog
                 .title(title.clone())
                 .description(about.clone())
@@ -1038,7 +1371,11 @@ impl Threadbear {
                 .on_ok(move |_, _, cx| {
                     if let Some(folder) = typed_folder(&field, cx) {
                         app.update(cx, |this, cx| {
-                            this.change_new_draft(&json!({ "cwd": folder }), cx)
+                            this.change_new_draft_for(
+                                ok_draft.as_deref(),
+                                &json!({ "cwd": folder }),
+                                cx,
+                            )
                         })
                         .ok();
                     }
@@ -1065,8 +1402,28 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let composer = self.ensure_new_composer(window, cx);
-        if std::mem::take(&mut self.new_thread.focus_pending) {
+        self.render_new_page_for(None, window, cx)
+    }
+
+    pub(crate) fn render_new_page_for(
+        &mut self,
+        draft_id: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let composer = match draft_id {
+            Some(id) => self.ensure_draft_composer(id, window, cx),
+            None => self.ensure_new_composer(window, cx),
+        };
+        let focus_pending = match draft_id {
+            Some(id) => self
+                .thread_panels
+                .drafts
+                .get_mut(id)
+                .is_some_and(|d| std::mem::take(&mut d.focus_pending)),
+            None => std::mem::take(&mut self.new_thread.focus_pending),
+        };
+        if focus_pending {
             // After the frame: focusing is for the next render, not this one.
             let target = composer.clone();
             window.defer(cx, move |window, cx| {
@@ -1074,19 +1431,18 @@ impl Threadbear {
                 crate::web_panels::keyboard_to_app(window);
             });
         }
-        let logins = self.new_thread_logins().cloned();
+        let logins = self.new_thread_logins_for(draft_id).cloned();
         let logins_known = logins.is_some();
         let logins = logins.unwrap_or_default();
         let runner_name = self
-            .new_thread
-            .picks
+            .draft_picks(draft_id)
             .runner
             .as_deref()
             .map(|id| self.runner_name_of(id));
         // A cloud thread from a folder its box can't clone: said here, and
         // Send waits (the composer's cloud_block).
-        self.check_cloud_folder(cx);
-        let cloud_problem = self.cloud_folder_problem();
+        self.check_cloud_folder_for(draft_id, cx);
+        let cloud_problem = self.cloud_folder_problem_for(draft_id);
         composer.update(cx, |c, cx| {
             if c.cloud_block != cloud_problem {
                 c.cloud_block = cloud_problem.clone();
@@ -1094,7 +1450,7 @@ impl Threadbear {
             }
         });
         let now = threadbear_core::sidebar::local_now();
-        let (note, note_tip, rooms) = self.with_draft(&logins, |d| {
+        let (note, note_tip, rooms) = self.with_draft_for(draft_id, &logins, |d| {
             (
                 d.note(runner_name.as_deref(), logins_known),
                 d.note_tip(runner_name.as_deref()),
@@ -1102,8 +1458,7 @@ impl Threadbear {
             )
         });
         let project = self
-            .new_thread
-            .picks
+            .draft_picks(draft_id)
             .project
             .clone()
             .and_then(|id| self.sidebar.projects.iter().find(|p| p.id == id).cloned());
@@ -1115,11 +1470,12 @@ impl Threadbear {
                 .text_center()
                 .child(draft_rules::HEADING),
         );
+        let id_suffix = draft_id.map(|id| format!("-{id}")).unwrap_or_default();
         // The note always names the folder; a cloud thread its box can't
         // clone adds why under it. The + menu is the one way to another
         // folder, so the words point there and nothing else is offered.
         let note_line = div()
-            .id("new-thread-note")
+            .id(SharedString::from(format!("new-thread-note{id_suffix}")))
             .text_size(px(size::LABEL))
             .text_color(style::faint_text(cx))
             .child(note)
@@ -1132,7 +1488,9 @@ impl Threadbear {
                 .child(note_line)
                 .child(
                     div()
-                        .id("new-thread-cloud-warning")
+                        .id(SharedString::from(format!(
+                            "new-thread-cloud-warning{id_suffix}"
+                        )))
                         .text_center()
                         .text_size(px(size::LABEL))
                         .text_color(style::status_warning(cx))
@@ -1142,7 +1500,14 @@ impl Threadbear {
                 .into_any_element(),
             None => note_line.into_any_element(),
         };
-        let error = self.new_thread.error.clone();
+        let error = match draft_id {
+            Some(id) => self
+                .thread_panels
+                .drafts
+                .get(id)
+                .and_then(|d| d.error.clone()),
+            None => self.new_thread.error.clone(),
+        };
         let danger = cx.theme().danger;
         let notes = v_flex()
             .w_full()
@@ -1150,25 +1515,28 @@ impl Threadbear {
             .gap(px(14.))
             .mt(px(-2.))
             .when_some(project, |s, project| {
-                s.child(self.render_project_chip(project, cx))
+                s.child(self.render_project_chip(draft_id, project, cx))
             })
             .when_some(error, |s, e| {
                 s.child(div().text_size(px(size::LABEL)).text_color(danger).child(e))
             })
             .child(note_text)
             .when(!rooms.is_empty(), |s| {
-                s.child(self.render_room_cards(rooms, cx))
+                s.child(self.render_room_cards(draft_id, rooms, cx))
             });
         // The composer's place: the box's top at 40% of the pane, less half
         // an empty box (ComposerPlacementMath.composerTop). The heading sits
         // 18 pt above the box and the note 2 pt below the box's frame.
         // Coming up: a quick fade from a few points below (open_motion.rs).
         // The box takes typing from the first frame.
-        let (opacity, rise) = self
-            .opening
-            .page(cx.reduce_motion(), window)
-            .unwrap_or((1., 0.));
-        let box_marker = self.opening.box_marker();
+        let (opacity, rise) = if draft_id.is_none() {
+            self.opening
+                .page(cx.reduce_motion(), window)
+                .unwrap_or((1., 0.))
+        } else {
+            (1., 0.)
+        };
+        let box_marker = draft_id.is_none().then(|| self.opening.box_marker());
         // Settings > General > Appearance's New thread box at Bottom: the
         // same stack held by its foot near the bottom of the pane instead,
         // so the box grows upwards as you type (Wayne, 26 Nov).
@@ -1200,7 +1568,7 @@ impl Threadbear {
                                     .child(heading),
                             )
                             .child(composer)
-                            .child(box_marker),
+                            .children(box_marker),
                     )
                     .child(notes),
             )
@@ -1211,12 +1579,15 @@ impl Threadbear {
     /// outside the project instead.
     fn render_project_chip(
         &mut self,
+        draft_id: Option<&str>,
         project: crate::sidebar::ProjectBrief,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let title = project.title.clone();
+        let id_suffix = draft_id.map(|id| format!("-{id}")).unwrap_or_default();
+        let draft_owned = draft_id.map(str::to_owned);
         h_flex()
-            .id("new-thread-project")
+            .id(SharedString::from(format!("new-thread-project{id_suffix}")))
             .gap(px(6.))
             .px(px(10.))
             .py(px(5.))
@@ -1227,14 +1598,14 @@ impl Threadbear {
             .child(div().text_size(px(size::LABEL)).font_weight(FontWeight::MEDIUM).child(format!("In {}", project.title)))
             .child(
                 div()
-                    .id("new-thread-project-clear").role(Role::Button)
+                    .id(SharedString::from(format!("new-thread-project-clear{id_suffix}"))).role(Role::Button)
                     .cursor_pointer()
                     .text_color(style::quiet_text(cx))
                     .hover(|s| s.text_color(cx.theme().foreground))
                     .child(Icon::from(IconName::X).with_size(px(9.)))
                     .tip("Start it outside the project")
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        this.new_thread.picks.project = None;
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        this.draft_picks_mut(draft_owned.as_deref()).project = None;
                         cx.notify();
                     })),
             )
@@ -1301,6 +1672,7 @@ impl Threadbear {
     /// LazyVGrid: 140 wide at least, 200 at most, filling the row.
     fn render_room_cards(
         &mut self,
+        draft_id: Option<&str>,
         rooms: Vec<RoomCard>,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
@@ -1314,16 +1686,23 @@ impl Threadbear {
             .children(
                 rooms
                     .into_iter()
-                    .map(|room| self.render_room_card(room, cx)),
+                    .map(|room| self.render_room_card(draft_id, room, cx)),
             )
     }
 
     /// `AccountRoomCard`: its name, a bar of the tighter window, and
     /// "5h 89% · week 78% left". A click pins the draft to that login.
-    fn render_room_card(&mut self, room: RoomCard, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_room_card(
+        &mut self,
+        draft_id: Option<&str>,
+        room: RoomCard,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let id = room.id.clone();
         let tip = room.tooltip.clone();
         let (selected, fraction, look) = (room.selected, room.fraction, room.look);
+        let id_suffix = draft_id.map(|d| format!("-{d}")).unwrap_or_default();
+        let draft_owned = draft_id.map(str::to_owned);
         let fill = match look {
             RoomLook::Blocked => style::failed(cx),
             RoomLook::Low => style::needs_you(cx),
@@ -1344,7 +1723,7 @@ impl Threadbear {
             },
         );
         v_flex()
-            .id(ElementId::Name(format!("room-card-{id}").into()))
+            .id(ElementId::Name(format!("room-card-{id}{id_suffix}").into()))
             .test_support()
             .role(Role::RadioButton)
             .aria_toggled(if selected {
@@ -1368,9 +1747,10 @@ impl Threadbear {
             .tip(tip)
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 // Pins the draft to that login, like the picker's "Pin to a login".
-                this.new_thread.picks.pool = None;
-                this.new_thread.picks.provider = None;
-                this.new_thread.picks.account = Some(id.clone());
+                let picks = this.draft_picks_mut(draft_owned.as_deref());
+                picks.pool = None;
+                picks.provider = None;
+                picks.account = Some(id.clone());
                 cx.notify();
             }))
             .child(

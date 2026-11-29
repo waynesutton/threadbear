@@ -179,12 +179,20 @@ async fn run(
     if cmd["cmd"] == "runners" && cmd["stats"].as_bool() == Some(true) {
         return crate::runners_panel::stats_command(app, cx).await;
     }
-    // `send` from the new-thread box waits for the thread it starts and says
-    // its id, as the Swift command does, for `tb show` and the like.
-    let from_new = cmd["cmd"] == "send"
-        && app
-            .read_with(cx, |t, _| t.selected.is_none())
-            .map_err(|e| e.to_string())?;
+    // `send` from a new-thread box (MAIN or an extra empty draft tab) waits for
+    // the thread it starts and says its id, as the Swift command does.
+    let from_new_draft: Option<Option<String>> = if cmd["cmd"] == "send" {
+        app.read_with(cx, |t, cx| match t.active_main_tab(cx) {
+            Some(panel) if crate::thread_panels::draft_tab(&panel).is_some() => {
+                Some(crate::thread_panels::draft_tab(&panel).map(str::to_owned))
+            }
+            _ if t.selected.is_none() => Some(None),
+            _ => None,
+        })
+        .map_err(|e| e.to_string())?
+    } else {
+        None
+    };
     // A sub-agent's transcript, as a click on its row does, waited on until
     // it's read, as the Swift command does: {"thread": id or its start, "id"}.
     if cmd["cmd"] == "subagent" {
@@ -483,14 +491,23 @@ async fn run(
             .map_err(|e| e.to_string())?;
         }
     }
-    if !from_new {
+    let Some(draft_id) = from_new_draft else {
         return Ok(out);
-    }
+    };
     let started = std::time::Instant::now();
     let wait = cmd["timeout"].as_f64().unwrap_or(10.);
     loop {
         let (opened, error) = weak
-            .read_with(cx, |t, _| (t.selected.clone(), t.new_thread.error.clone()))
+            .read_with(cx, |t, cx| match draft_id.as_deref() {
+                Some(did) => (
+                    t.active_main_thread_id(cx),
+                    t.thread_panels
+                        .drafts
+                        .get(did)
+                        .and_then(|d| d.error.clone()),
+                ),
+                None => (t.selected.clone(), t.new_thread.error.clone()),
+            })
             .map_err(|e| e.to_string())?;
         if let Some(id) = opened {
             return Ok(json!(format!("ok {id}")));
@@ -2188,10 +2205,18 @@ fn type_in_composer(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), String> {
-    // On the new-thread page the box is made at its first render; a script
-    // may type before that frame has been drawn.
-    if app.read(cx).pane.is_none() && cmd["thread"].is_null() {
-        app.update(cx, |t, cx| t.ensure_new_composer(window, cx));
+    // On a new-thread page (MAIN or an extra draft tab) the box is made at its
+    // first render; a script may type before that frame has been drawn.
+    if cmd["thread"].is_null() {
+        let active_draft = app
+            .read(cx)
+            .active_main_tab(cx)
+            .and_then(|panel| crate::thread_panels::draft_tab(&panel).map(str::to_owned));
+        if let Some(did) = active_draft {
+            app.update(cx, |t, cx| t.ensure_draft_composer(&did, window, cx));
+        } else if app.read(cx).pane.is_none() {
+            app.update(cx, |t, cx| t.ensure_new_composer(window, cx));
+        }
     }
     // `thread`: the box in that thread's own panel.
     let composer = app.read(cx).composer_for_command(cmd, cx)?;

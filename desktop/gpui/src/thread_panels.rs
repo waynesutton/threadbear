@@ -21,7 +21,9 @@ use std::collections::{HashMap, HashSet};
 use threadbear_dock::{DockDrop, DockEdge, DockLayout};
 
 // A thread's own panel's id, the Swift app's, so a saved layout carries over.
-pub(crate) use threadbear_core::thread_panels::{panel as thread_panel, pinned_thread};
+pub(crate) use threadbear_core::thread_panels::{
+    draft_panel, draft_tab, panel as thread_panel, pinned_thread,
+};
 
 /// What the app keeps for these panels (`Threadbear::thread_panels`).
 #[derive(Default)]
@@ -29,6 +31,16 @@ pub(crate) struct ThreadPanels {
     /// Each thread open in a panel of its own, by thread: its transcript and
     /// box, made the first time the panel draws, and let go when it closes.
     panes: HashMap<String, PanelPane>,
+    /// Extra empty new-thread draft tabs (`threadbear.new:<id>`), by draft id.
+    pub(crate) drafts: HashMap<String, crate::new_thread::DraftTabState>,
+    /// Counter for allocating unique draft tab ids.
+    pub(crate) next_draft: u64,
+    /// Thread id whose panel composer should take focus on its next render
+    /// (after switching an active tab to a thread or starting one from a draft tab).
+    pub(crate) focus_panel: Option<String>,
+    /// Last thread id showing at the front of MAIN's tab group, so switching
+    /// tabs syncs the sidebar highlight and reveals the row.
+    pub(crate) last_active_main_thread: Option<String>,
     /// Tabs opened beside the main panel for what it shows now (`mainTabs`).
     main_tabs: HashSet<String>,
     /// Per-thread dynamic panels (PRs, files, folders) still in the dock group
@@ -284,26 +296,130 @@ impl Threadbear {
         self.open_thread_panel_at(id, drop, true, cx);
     }
 
-    /// New Tab (+ button, ⌘T): starts a new thread in the main panel while
-    /// keeping the thread it was showing open as a tab beside it.
-    pub(crate) fn new_tab(&mut self, cx: &mut Context<Self>) {
-        let current = self
-            .selected
-            .clone()
-            .filter(|_| self.home_page().is_none() && self.projects.open.is_none());
-        if let Some(id) = current {
-            let drop = match self.dock.read(cx).layout().group_containing(MAIN) {
-                Some(main) => DockDrop::tab(main.id),
-                None => DockDrop::window(DockEdge::Right),
-            };
-            self.open_thread_panel_at(id, drop, false, cx);
-        } else {
-            self.new_thread(cx);
+    /// The thread currently showing at the front of MAIN's tab group: the
+    /// active thread tab if one is selected, None if an empty draft tab is
+    /// selected, otherwise MAIN's own selected thread.
+    pub(crate) fn active_main_thread_id(&self, cx: &App) -> Option<String> {
+        self.active_main_thread_in_layout(self.dock.read(cx).layout())
+    }
+
+    pub(crate) fn active_main_thread_in_layout(&self, layout: &DockLayout) -> Option<String> {
+        if let Some(group) = layout.group_containing(MAIN) {
+            let sel = group.selected.as_str();
+            if sel != MAIN {
+                if let Some(id) = pinned_thread(sel) {
+                    return Some(id.to_owned());
+                }
+                if draft_tab(sel).is_some() {
+                    return None;
+                }
+            }
         }
-        self.dock.update(cx, |m, cx| {
-            m.show(MAIN, &[], DockDrop::window(DockEdge::Left), cx);
-        });
+        if self.home_page().is_some() || self.projects.open.is_some() {
+            return None;
+        }
+        self.selected.clone()
+    }
+
+    /// The selected panel id in MAIN's tab group, if MAIN is in the layout.
+    pub(crate) fn active_main_tab(&self, cx: &App) -> Option<String> {
+        self.dock
+            .read(cx)
+            .layout()
+            .group_containing(MAIN)
+            .map(|g| g.selected)
+    }
+
+    /// Allocates a fresh draft id that does not collide with any draft tab
+    /// already in the layout (for example, restored from saved settings).
+    pub(crate) fn next_draft_id(&mut self, cx: &App) -> String {
+        let layout = self.dock.read(cx).layout();
+        loop {
+            self.thread_panels.next_draft += 1;
+            let id = self.thread_panels.next_draft.to_string();
+            if !layout.contains(&draft_panel(&id)) && !self.thread_panels.drafts.contains_key(&id) {
+                return id;
+            }
+        }
+    }
+
+    /// New Tab (⌘T): opens a new empty thread tab in the main panel's group.
+    pub(crate) fn new_tab(&mut self, cx: &mut Context<Self>) {
+        self.new_tab_in(None, cx);
+    }
+
+    /// New Tab (+ button on a panel's bar): always adds a fresh empty thread
+    /// tab in that panel's group (falling back to MAIN's group) and selects
+    /// it, leaving every existing tab untouched so multiple empty tabs can sit
+    /// open side by side.
+    pub(crate) fn new_tab_in(&mut self, source_panel: Option<&str>, cx: &mut Context<Self>) {
+        crate::popup_host::close(cx);
+        let draft_id = self.next_draft_id(cx);
+        self.thread_panels.drafts.insert(
+            draft_id.clone(),
+            crate::new_thread::DraftTabState {
+                focus_pending: true,
+                ..Default::default()
+            },
+        );
+        self.apply_default_runner_for(Some(&draft_id), cx);
+        self.warm_new_thread_for(Some(&draft_id), cx);
+        let drop = {
+            let layout = self.dock.read(cx).layout();
+            source_panel
+                .and_then(|panel| layout.group_containing(panel))
+                .or_else(|| layout.group_containing(MAIN))
+                .map(|group| DockDrop::tab(group.id))
+                .unwrap_or_else(|| DockDrop::window(DockEdge::Right))
+        };
+        let panel = draft_panel(&draft_id);
+        self.dock.update(cx, |m, cx| m.open(&panel, drop, cx));
+        self.notify_threads_panel(cx);
         cx.notify();
+    }
+
+    /// The + button for an extra empty new-thread draft tab's bar.
+    pub(crate) fn draft_tab_buttons(
+        &mut self,
+        panel: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let _ = draft_tab(panel)?;
+        Some(self.render_new_tab_button(panel, panel, cx))
+    }
+
+    /// Renders an extra empty new-thread draft tab with the same background
+    /// and composer page as MAIN's new-thread screen.
+    pub(crate) fn draft_tab_view(
+        &mut self,
+        panel: &str,
+        ghost: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(draft_id) = draft_tab(panel).filter(|_| !ghost).map(str::to_owned) else {
+            return div().size_full().into_any_element();
+        };
+        if !self.thread_panels.drafts.contains_key(&draft_id) {
+            self.thread_panels
+                .drafts
+                .insert(draft_id.clone(), Default::default());
+            self.apply_default_runner_for(Some(&draft_id), cx);
+        }
+        let behind = self.main_background();
+        let backdrop = match (&behind.file, behind.on) {
+            (Some(file), true) => {
+                self.render_backdrop(crate::looks::Slot::Main, file, behind.dim, behind.focus, cx)
+            }
+            _ => None,
+        };
+        let page = self.render_new_page_for(Some(&draft_id), window, cx);
+        div()
+            .relative()
+            .size_full()
+            .children(backdrop)
+            .child(page)
+            .into_any_element()
     }
 
     /// Move to Main Panel, and the note's Show it here: the panel closes and
@@ -321,7 +437,7 @@ impl Threadbear {
         if self.selected.as_deref() == Some(id.as_str()) && self.pane.is_none() {
             self.selected = None;
         }
-        self.open_with(id, moved, window, cx);
+        self.open_in_main(id, moved, window, cx);
     }
 
     /// A thread named from anywhere (its row, a link, Back): shown in its
@@ -333,6 +449,7 @@ impl Threadbear {
         if !self.has_thread_panel(id, cx) {
             return false;
         }
+        self.thread_panels.focus_panel = Some(id.to_owned());
         let panel = thread_panel(id);
         self.dock.update(cx, |m, cx| {
             m.show(&panel, &[], DockDrop::window(DockEdge::Right), cx)
@@ -434,7 +551,7 @@ impl Threadbear {
             .threads
             .get(pinned_thread(panel)?)
             .map(|t| (**t).clone())?;
-        let new_tab = self.render_new_tab_button(&thread.id, cx);
+        let new_tab = self.render_new_tab_button(&thread.id, panel, cx);
         let share = self
             .website_url
             .is_some()
@@ -473,11 +590,11 @@ impl Threadbear {
 
     /// The thread a menu command (Archive, Stop, Hibernate, Copy
     /// Transcript) acts on: one in a panel of its own while its box has the
-    /// focus, else the main panel's.
+    /// focus, else the active tab in the main panel's group.
     pub(crate) fn command_thread(&self, window: &Window, cx: &App) -> Option<String> {
         match self.focused_panel_pane(window, cx) {
             Some(pane) => Some(pane.read(cx).summary.id.clone()),
-            None => self.selected.clone(),
+            None => self.active_main_thread_id(cx),
         }
     }
 
@@ -527,6 +644,14 @@ impl Threadbear {
                 pane
             }
         };
+        if self.thread_panels.focus_panel.as_deref() == Some(thread.id.as_str()) {
+            self.thread_panels.focus_panel = None;
+            let target = pane.read(cx).composer.clone();
+            window.defer(cx, move |window, cx| {
+                target.update(cx, |c, cx| c.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
+            });
+        }
         let mut column = v_flex().size_full();
         let (account, remote) = (
             self.sign_in_account(&thread, cx),
@@ -670,11 +795,32 @@ impl Threadbear {
                 self.kept.keep(left.pane, cx);
             }
         }
+        let gone_drafts: Vec<String> = self
+            .thread_panels
+            .drafts
+            .keys()
+            .filter(|id| !layout.contains(&draft_panel(id)))
+            .cloned()
+            .collect();
+        for id in gone_drafts {
+            self.thread_panels.drafts.remove(&id);
+            self.forget_draft(&Self::draft_storage_key(Some(&id)), cx);
+        }
         for (id, panel) in &self.thread_panels.panes {
             let behind = !self.dock.read(cx).is_showing(&thread_panel(id));
             panel.pane.update(cx, |p, _| p.behind = behind);
         }
         self.mark_thread_panels_seen(cx);
+        let active_main = self.active_main_thread_in_layout(layout);
+        if active_main != self.thread_panels.last_active_main_thread {
+            self.thread_panels.last_active_main_thread = active_main.clone();
+            if let Some(id) = active_main {
+                if self.mode == SidebarMode::Inbox {
+                    self.reveal_row(&id, cx);
+                }
+            }
+            self.notify_threads_panel(cx);
+        }
     }
 
     // ---------------------------------------------------------------- tabs for what the main panel shows
@@ -969,6 +1115,29 @@ impl Threadbear {
                     "showing": self.dock.read(cx).is_showing(panel),
                     "inMainGroup": in_main_group,
                     "transcript": pane.map(|p| p.pane.read(cx).dump(cx)),
+                }))
+            })
+            .collect();
+        serde_json::json!(list)
+    }
+
+    /// Extra empty new-thread draft tabs in the layout, for automation checks.
+    #[cfg(feature = "automation")]
+    pub(crate) fn draft_tabs_dump(&self, cx: &App) -> serde_json::Value {
+        let layout = self.dock.read(cx).layout();
+        let main_group = layout.group_containing(MAIN).map(|g| g.id);
+        let list: Vec<serde_json::Value> = layout
+            .panels()
+            .iter()
+            .filter_map(|panel| {
+                let id = draft_tab(panel)?;
+                let group = layout.group_containing(panel).map(|g| g.id);
+                let in_main_group = main_group.is_some() && group == main_group;
+                Some(serde_json::json!({
+                    "id": id,
+                    "panel": panel,
+                    "showing": self.dock.read(cx).is_showing(panel),
+                    "inMainGroup": in_main_group,
                 }))
             })
             .collect();

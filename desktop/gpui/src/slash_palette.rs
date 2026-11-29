@@ -85,12 +85,12 @@ impl Threadbear {
     /// `newThreadCommandsKey`: where a new thread's palette keeps its list,
     /// per runner, login and folder, so changing any of them in the box's
     /// chips asks again.
-    pub(crate) fn new_thread_commands_key(&self) -> String {
-        let logins = self.draft_logins();
-        let (account, cwd) = self.with_draft(&logins, |d| (d.account_id(), d.cwd()));
+    pub(crate) fn new_thread_commands_key_for(&self, draft_id: Option<&str>) -> String {
+        let logins = self.draft_logins_for(draft_id);
+        let (account, cwd) = self.with_draft_for(draft_id, &logins, |d| (d.account_id(), d.cwd()));
         format!(
             "new\0{}\0{account}\0{cwd}",
-            self.new_thread.picks.runner.as_deref().unwrap_or("")
+            self.draft_picks(draft_id).runner.as_deref().unwrap_or("")
         )
     }
 
@@ -98,25 +98,31 @@ impl Threadbear {
     /// box, before there's a thread (`folders.commands`), for the login,
     /// folder and mode it would start with. Another runner's draft isn't
     /// asked yet, as in the Swift app: its palette lists none.
-    pub(crate) fn load_new_thread_slash_commands(&mut self, cx: &mut Context<Self>) {
-        let key = self.new_thread_commands_key();
+    pub(crate) fn load_new_thread_slash_commands_for(
+        &mut self,
+        draft_id: Option<&str>,
+        cx: &mut Context<Self>,
+    ) {
+        let key = self.new_thread_commands_key_for(draft_id);
         if self.slash.fetching.contains(&key) {
             return;
         }
-        if self.new_thread.picks.runner.is_some() {
+        if self.draft_picks(draft_id).runner.is_some() {
             self.slash.commands.entry(key).or_default();
             cx.notify();
             return;
         }
-        let logins = self.draft_logins();
-        let (account, cwd, permission) =
-            self.with_draft(&logins, |d| (d.account_id(), d.cwd(), d.permission()));
+        let logins = self.draft_logins_for(draft_id);
+        let (account, cwd, permission) = self.with_draft_for(draft_id, &logins, |d| {
+            (d.account_id(), d.cwd(), d.permission())
+        });
         let mut params = json!({ "cwd": cwd, "permissionMode": permission });
         if !account.is_empty() {
             params["accountId"] = json!(account);
         }
         self.slash.fetching.insert(key.clone());
         let client = self.client.clone();
+        let draft_owned = draft_id.map(str::to_owned);
         cx.spawn(async move |this, cx| {
             let res = crate::call(client, "folders.commands", params).await;
             this.update(cx, |this, cx| {
@@ -135,10 +141,13 @@ impl Threadbear {
                 // The composer and pane draw by themselves: tell them the
                 // list is here, so an open palette fills in at once.
                 let pane = this.pane.clone();
-                let composer = pane
-                    .as_ref()
-                    .map(|p| p.read(cx).composer.clone())
-                    .or_else(|| this.new_thread.composer.clone());
+                let composer = match draft_owned.as_deref() {
+                    Some(id) => this.draft_composer(id),
+                    None => pane
+                        .as_ref()
+                        .map(|p| p.read(cx).composer.clone())
+                        .or_else(|| this.new_thread.composer.clone()),
+                };
                 cx.defer(move |cx| {
                     if let Some(composer) = composer {
                         composer.update(cx, |_, cx| cx.notify());
@@ -226,7 +235,9 @@ impl Composer {
     pub(crate) fn palette_list_key(&self, cx: &App) -> String {
         match (&self.thread_id, self.app.upgrade()) {
             (Some(id), _) => id.clone(),
-            (None, Some(app)) => app.read(cx).new_thread_commands_key(),
+            (None, Some(app)) => app
+                .read(cx)
+                .new_thread_commands_key_for(self.draft_id.as_deref()),
             (None, None) => String::new(),
         }
     }
@@ -249,9 +260,12 @@ impl Composer {
         }
         self.palette_asked = Some(key);
         if let Some(app) = self.app.upgrade() {
+            let draft_id = self.draft_id.clone();
             match self.thread_id.clone() {
                 Some(id) => app.update(cx, |app, cx| app.load_slash_commands(id, cx)),
-                None => app.update(cx, |app, cx| app.load_new_thread_slash_commands(cx)),
+                None => app.update(cx, |app, cx| {
+                    app.load_new_thread_slash_commands_for(draft_id.as_deref(), cx)
+                }),
             }
         }
     }

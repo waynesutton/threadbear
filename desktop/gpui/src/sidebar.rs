@@ -134,8 +134,8 @@ impl Threadbear {
             }
             let total = section.rows.len();
             let shown = if section.key == "archived" {
-                let selected = self
-                    .selected
+                let active = self.active_main_thread_id(cx);
+                let selected = active
                     .as_ref()
                     .and_then(|id| section.rows.iter().position(|t| &t.id == id));
                 rows::archive_rows(total, self.sidebar.archive_limit, searching, selected).0
@@ -168,7 +168,9 @@ impl Threadbear {
         let order = self.arrow_order(cx);
         // An archived session open in the thread's place counts as where the
         // list is (archive_search.rs).
-        let current = self.selected.clone().or_else(|| self.archive_open_key());
+        let current = self
+            .active_main_thread_id(cx)
+            .or_else(|| self.archive_open_key());
         let next = match current
             .as_ref()
             .and_then(|s| order.iter().position(|id| id == s))
@@ -1463,15 +1465,23 @@ impl Threadbear {
                 cx.notify();
                 return;
             }
-            MenuAction::Runner(runner) => return self.choose_new_thread_runner(runner, true, cx),
+            MenuAction::Runner(runner) => {
+                let draft = self.new_thread.runner_menu_draft.clone();
+                return self.choose_new_thread_runner_for(draft.as_deref(), runner, true, cx);
+            }
             MenuAction::DefaultRunner(runner) => return self.set_default_runner(runner, cx),
-            MenuAction::Service(id) => return self.choose_new_thread_service(id, true, cx),
+            MenuAction::Service(id) => {
+                let draft = self.new_thread.runner_menu_draft.clone();
+                return self.choose_new_thread_service_for(draft.as_deref(), id, true, cx);
+            }
             MenuAction::DefaultService(id) => return self.set_default_service(id, cx),
             MenuAction::DraftFolder(folder) => {
-                return self.change_new_draft(&json!({ "cwd": folder }), cx)
+                let draft = self.new_thread.runner_menu_draft.clone();
+                return self.change_new_draft_for(draft.as_deref(), &json!({ "cwd": folder }), cx);
             }
             MenuAction::TypeDraftFolder => {
-                self.type_remote_folder(window, cx);
+                let draft = self.new_thread.runner_menu_draft.clone();
+                self.type_remote_folder_for(draft, window, cx);
                 return;
             }
             MenuAction::EditSchedule(id) => return self.edit_schedule(&id, window, cx),
@@ -2244,12 +2254,11 @@ impl Threadbear {
             &self.sidebar.scroll,
         );
         let (mut drawn, mut quiet) = (Vec::<String>::new(), HashSet::<String>::new());
-        // The selected row's highlight slides to it from the last one.
-        let open_row = self
-            .selected
-            .as_deref()
-            .filter(|_| self.home_page().is_none() && self.projects.open.is_none());
-        self.sidebar.selection_sliding = motion.selection(open_row, cx.reduce_motion());
+        // The selected row's highlight slides to it from the last one, following
+        // whichever tab is currently active in the main panel's tab group.
+        let active_thread = self.active_main_thread_id(cx);
+        self.sidebar.selection_sliding =
+            motion.selection(active_thread.as_deref(), cx.reduce_motion());
         let mut list = v_flex()
             .px(px(OUTER_INSET))
             .pb(px(32.))
@@ -2284,8 +2293,7 @@ impl Threadbear {
                 let total = section.rows.len();
                 // The Archived section shows the most recent few (`ArchiveRows`).
                 let shown = if section.key == "archived" {
-                    let selected = self
-                        .selected
+                    let selected = active_thread
                         .as_ref()
                         .and_then(|id| section.rows.iter().position(|t| &t.id == id));
                     rows::archive_rows(total, self.sidebar.archive_limit, searching, selected)
@@ -2333,7 +2341,7 @@ impl Threadbear {
                     let wake = (section.key == "hibernating")
                         .then(|| wakes.get(&t.id))
                         .flatten();
-                    let selected = self.selected.as_ref() == Some(&t.id);
+                    let selected = active_thread.as_ref() == Some(&t.id);
                     // Far out of view it's a gap its height (far_rows.rs),
                     // unless it's the open row, which a flight starts from,
                     // or one the pointer or a menu is on.
@@ -2483,7 +2491,8 @@ impl Threadbear {
                 self.sidebar_view.as_ref().map(|v| v.entity_id()),
             ));
         }
-        let new_thread_active = self.selected.is_none();
+        let new_thread_active =
+            active_thread.is_none() && self.home_page().is_none() && self.projects.open.is_none();
         let list_error = self.list_error.clone();
         let red = p.failed;
         v_flex()
@@ -2663,16 +2672,57 @@ impl Threadbear {
         self.close_settings(cx);
         self.close_notes(cx);
         self.close_skills(cx);
+        if let Some(active) = self.active_main_tab(cx) {
+            if let Some(draft_id) = crate::thread_panels::draft_tab(&active).map(str::to_owned) {
+                if let Some(draft) = self.thread_panels.drafts.get_mut(&draft_id) {
+                    draft.picks.project = None;
+                    draft.focus_pending = true;
+                }
+                self.warm_new_thread_for(Some(&draft_id), cx);
+                self.notify_threads_panel(cx);
+                cx.notify();
+                return;
+            }
+            if crate::thread_panels::pinned_thread(&active).is_some()
+                && (self.selected.is_some()
+                    || self.shows_home
+                    || self.projects.open.is_some()
+                    || self.archive.open.is_some())
+            {
+                let draft_id = self.next_draft_id(cx);
+                self.thread_panels.drafts.insert(
+                    draft_id.clone(),
+                    crate::new_thread::DraftTabState {
+                        focus_pending: true,
+                        ..Default::default()
+                    },
+                );
+                self.apply_default_runner_for(Some(&draft_id), cx);
+                self.warm_new_thread_for(Some(&draft_id), cx);
+                let panel = crate::thread_panels::draft_panel(&draft_id);
+                self.dock.update(cx, |m, cx| m.rename(&active, &panel, cx));
+                self.notify_threads_panel(cx);
+                cx.notify();
+                return;
+            }
+        }
         self.leave_pane(cx);
         self.archive.open = None;
         self.selected = None;
         self.shows_home = false;
         self.projects.open = None;
+        self.thread_panels.last_active_main_thread = None;
         self.note_navigation();
         self.new_thread.picks.project = None;
         self.new_thread.focus_pending = true;
+        // Bring MAIN to the front if another tab in its group is showing.
+        if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN) {
+            self.dock
+                .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+        }
         // Its CLI starts now, while the message is written (warm start).
         self.warm_new_thread(cx);
+        self.notify_threads_panel(cx);
         cx.notify();
     }
 
@@ -3077,9 +3127,7 @@ impl Threadbear {
         let job = rows::job_mark(t, &look);
         let id = t.id.clone();
         // Not while a page is in the thread's place: it isn't what's showing.
-        let selected = self.selected.as_deref() == Some(id.as_str())
-            && self.home_page().is_none()
-            && self.projects.open.is_none();
+        let selected = self.active_main_thread_id(cx).as_deref() == Some(id.as_str());
         // A script's hover wins over the real pointer, which on a shared
         // desktop can be resting on another row (`ThreadRowView.pointerOver`).
         let hovered_row = self
@@ -3764,7 +3812,7 @@ impl Threadbear {
         if all.is_empty() {
             return vec![];
         }
-        let selected = self.selected.as_deref() == Some(t.id.as_str());
+        let selected = self.active_main_thread_id(cx).as_deref() == Some(t.id.as_str());
         // Under Inbox and Starred only a running one shows.
         let finished_shown = section != "inbox" && section != "starred";
         let shown =
@@ -3818,7 +3866,7 @@ impl Threadbear {
     pub(crate) fn sidebar_dump(&self, cx: &App) -> Value {
         let now = now_ms();
         let clock: Clock = rows::local_now();
-        let selected_thread = self.selected.clone();
+        let selected_thread = self.active_main_thread_id(cx);
         let selected_sub = self.subagent.as_ref();
         let wakes = threadbear_core::inbox::wakes(&self.scheduled.list);
         let row = |t: &ThreadSummary, section: Option<&str>| -> Value {

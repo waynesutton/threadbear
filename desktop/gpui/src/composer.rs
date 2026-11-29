@@ -61,6 +61,9 @@ pub struct Composer {
     /// GitHub repo): why, set by the app (new_thread.rs). Send waits.
     pub(crate) cloud_block: Option<String>,
     pub(crate) thread_id: Option<String>,
+    /// Draft tab id for extra empty new-thread tabs (`threadbear.new:<id>`).
+    /// None for existing threads and for MAIN's new-thread page.
+    pub(crate) draft_id: Option<String>,
     pub(crate) client: Arc<Client>,
     pub(crate) app: WeakEntity<Threadbear>,
     /// The open thread's pane, once it has one; only ever read, or asked to
@@ -316,12 +319,13 @@ impl Composer {
                         let new_thread = this.thread_id.is_none()
                             && !this.fast_armed
                             && !this.input.read(cx).value().trim().is_empty();
+                        let draft_id = this.draft_id.clone();
                         app.update(cx, |app, cx| {
                             app.drafts_changed(cx);
                             // A new thread's CLI, started again if the box's
                             // settings changed since the page opened (warm start).
                             if new_thread {
-                                app.warm_new_thread_unarmed(cx);
+                                app.warm_new_thread_unarmed_for(draft_id.as_deref(), cx);
                             }
                         });
                     }
@@ -349,6 +353,7 @@ impl Composer {
         );
         Composer {
             thread_id,
+            draft_id: None,
             client,
             app,
             pane: WeakEntity::new_invalid(),
@@ -422,7 +427,7 @@ impl Composer {
             && self
                 .app
                 .upgrade()
-                .is_some_and(|a| a.read(cx).new_thread.creating)
+                .is_some_and(|a| a.read(cx).draft_creating(self.draft_id.as_deref()))
     }
 
     pub(crate) fn can_take_pictures(&self, cx: &App) -> bool {
@@ -1160,9 +1165,10 @@ impl Composer {
             self.fast_in_flight = Some(FastFlight::Dispatching(Instant::now()));
         }
         let stored = self.input.read(cx).value().to_string();
+        let draft_id = self.draft_id.clone();
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app, cx| {
-                app.send_new_thread_with_fast(text, images, stored, fast, window, cx)
+                app.send_new_thread_for(draft_id, text, images, stored, fast, window, cx)
             });
         }
     }

@@ -553,7 +553,7 @@ impl Threadbear {
             .is_some()
             .then(|| self.render_coordinator_bar(cx))
             .flatten();
-        let new_tab = self.render_new_tab_button("main", cx);
+        let new_tab = self.render_new_tab_button("main", crate::shell::MAIN, cx);
         let back = self.render_history_button(true, cx);
         let forward = self.render_history_button(false, cx);
         let share = thread
@@ -576,11 +576,12 @@ impl Threadbear {
             .into_any_element()
     }
 
-    /// The + button: starts a new thread in the main panel and keeps the
-    /// current thread open as a tab beside it.
+    /// The + button: opens a fresh empty new-thread tab in `source_panel`'s
+    /// group, leaving every existing tab untouched.
     pub(crate) fn render_new_tab_button(
         &mut self,
         scope: &str,
+        source_panel: &str,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let tip = match self.shortcuts.key(ShortcutCommand::NewTab) {
@@ -589,6 +590,7 @@ impl Threadbear {
         };
         let secondary = style::secondary_text(cx);
         let hover = style::sidebar_hover(cx);
+        let source = source_panel.to_owned();
         tipped!(
             div()
                 .id(SharedString::from(format!("header-new-tab-{scope}")))
@@ -602,8 +604,8 @@ impl Threadbear {
             tip
         )
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-            this.new_tab(cx);
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.new_tab_in(Some(&source), cx);
         }))
         .child(icon("plus", style::size::LABEL, secondary))
         .into_any_element()

@@ -101,19 +101,21 @@ impl Composer {
         };
         let t = app.read(cx);
         if self.thread_id.is_none() {
-            let away = t.new_thread.picks.runner.clone().map(|runner| AwayRunner {
+            let draft_id = self.draft_id.as_deref();
+            let picks = t.draft_picks(draft_id);
+            let away = picks.runner.clone().map(|runner| AwayRunner {
                 name: t.runner_name_of(&runner),
                 icon: t.runner_icon_symbol(Some(&runner)),
                 place: t.runner_place_of(&runner),
                 logins_known: t.remote.logins.contains_key(&runner),
-                cwd: t.draft_summary().cwd,
+                cwd: t.draft_summary_for(draft_id).cwd,
             });
             return ChipData {
-                summary: Some(t.draft_summary()),
-                logins: t.draft_logins(),
+                summary: Some(t.draft_summary_for(draft_id)),
+                logins: t.draft_logins_for(draft_id),
                 is_new: true,
                 away,
-                runner: t.new_thread.picks.runner.clone(),
+                runner: picks.runner.clone(),
             };
         }
         let summary = self
@@ -191,10 +193,11 @@ impl Composer {
                 t.waiting_for_room = None;
             }
         };
+        let draft_id = self.draft_id.clone();
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app, cx| match thread {
                 Some(id) => app.update_thread_from_box(&id, change, params, cx),
-                None => app.change_new_draft(&params, cx),
+                None => app.change_new_draft_for(draft_id.as_deref(), &params, cx),
             });
         }
     }
@@ -654,7 +657,7 @@ impl Composer {
                 let problem = self
                     .app
                     .upgrade()
-                    .and_then(|a| a.read(cx).new_thread.runner_problem.clone());
+                    .and_then(|a| a.read(cx).draft_runner_problem(self.draft_id.as_deref()));
                 row = row.child(div().ml(px(-7.)).child(self.render_runs_on_chip(cx)));
                 row = match problem {
                     Some(problem) => row.child(
@@ -1158,10 +1161,11 @@ impl Composer {
     /// The machine chip on the new-thread box (`runsOnChip`): which Mac the
     /// thread will run on, its menu opening under the pointer.
     fn render_runs_on_chip(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let draft_id = self.draft_id.clone();
         let (icon, tip) = match self
             .app
             .upgrade()
-            .and_then(|a| a.read(cx).new_thread.picks.runner.clone())
+            .and_then(|a| a.read(cx).draft_picks(draft_id.as_deref()).runner.clone())
         {
             Some(runner) => {
                 let app = self.app.upgrade();
@@ -1180,8 +1184,7 @@ impl Composer {
             }
             None => match self.app.upgrade().and_then(|a| {
                 a.read(cx)
-                    .new_thread
-                    .picks
+                    .draft_picks(draft_id.as_deref())
                     .service
                     .clone()
                     .map(|s| a.read(cx).service_name_of(&s))
@@ -1224,8 +1227,14 @@ impl Composer {
                     .on_click(move |ev: &ClickEvent, window, cx| {
                         if let Some(app) = app.upgrade() {
                             let at = ev.position();
+                            let draft_id = draft_id.clone();
                             app.update(cx, |app, cx| {
-                                app.open_runner_menu(point(at.x, at.y - px(12.)), window, cx)
+                                app.open_runner_menu_for(
+                                    draft_id,
+                                    point(at.x, at.y - px(12.)),
+                                    window,
+                                    cx,
+                                )
                             });
                         }
                     }),

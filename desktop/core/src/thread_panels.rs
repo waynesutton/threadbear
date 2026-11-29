@@ -17,6 +17,19 @@ pub fn pinned_thread(panel: &str) -> Option<&str> {
     panel.strip_prefix(PREFIX).filter(|id| !id.is_empty())
 }
 
+/// The prefix for extra empty new-thread draft tabs (`threadbear.new:<id>`).
+pub const DRAFT_PREFIX: &str = "threadbear.new:";
+
+/// The dock panel id for a new-thread draft tab.
+pub fn draft_panel(draft_id: &str) -> String {
+    format!("{DRAFT_PREFIX}{draft_id}")
+}
+
+/// The draft id of a new-thread tab panel, or None for any other panel.
+pub fn draft_tab(panel: &str) -> Option<&str> {
+    panel.strip_prefix(DRAFT_PREFIX).filter(|id| !id.is_empty())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -29,5 +42,14 @@ mod tests {
         assert_eq!(pinned_thread("threadbear.thread"), None);
         assert_eq!(pinned_thread("threadbear.thread:"), None);
         assert_eq!(pinned_thread("threadbear.highlights"), None);
+    }
+
+    #[test]
+    fn a_draft_tab_panel_is_named_for_its_draft_id() {
+        assert_eq!(draft_panel("1"), "threadbear.new:1");
+        assert_eq!(draft_tab("threadbear.new:1"), Some("1"));
+        assert_eq!(draft_tab("threadbear.new:"), None);
+        assert_eq!(draft_tab("threadbear.thread"), None);
+        assert_eq!(draft_tab("threadbear.thread:abc"), None);
     }
 }

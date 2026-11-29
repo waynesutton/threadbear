@@ -259,6 +259,9 @@ impl DockContent for Panels {
         if crate::thread_panels::pinned_thread(panel).is_some() {
             return app.update(cx, |t, cx| t.thread_panel_header(panel, cx));
         }
+        if crate::thread_panels::draft_tab(panel).is_some() {
+            return Some(div().into_any_element());
+        }
         if panel != MAIN {
             return None;
         }
@@ -269,8 +272,10 @@ impl DockContent for Panels {
     /// the theme's sidebar colour, and the transcript keeps the window's.
     fn fill(&self, panel: &str, cx: &App) -> Option<Hsla> {
         let p = crate::style::themed(cx)?;
-        (panel != MAIN && crate::thread_panels::pinned_thread(panel).is_none())
-            .then(|| crate::style::hex(p.pane))
+        (panel != MAIN
+            && crate::thread_panels::pinned_thread(panel).is_none()
+            && crate::thread_panels::draft_tab(panel).is_none())
+        .then(|| crate::style::hex(p.pane))
     }
 
     fn header_fills(&self, panel: &str, cx: &App) -> bool {
@@ -282,9 +287,13 @@ impl DockContent for Panels {
 
     fn accessory(&self, panel: &str, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
         let app = self.app.upgrade()?;
-        // A thread in a panel of its own: its Share and ... menu (thread_panels.rs).
+        // A thread in a panel of its own: its +, Share and ... menu (thread_panels.rs).
         if crate::thread_panels::pinned_thread(panel).is_some() {
             return app.update(cx, |t, cx| t.thread_panel_buttons(panel, cx));
+        }
+        // An extra empty new-thread draft tab: its + button (thread_panels.rs).
+        if crate::thread_panels::draft_tab(panel).is_some() {
+            return app.update(cx, |t, cx| t.draft_tab_buttons(panel, cx));
         }
         // A GitHub PR panel: Refresh and Open on GitHub (pr_view.rs).
         if let Some(url) = threadbear_core::pull_requests::panel_url(panel) {
@@ -391,8 +400,12 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         BEARS => "pawprint",
         BROWSER => "globe",
         PATCHES => "square.dashed",
-        // A thread in a panel of its own, as the main panel's.
-        _ if crate::thread_panels::pinned_thread(panel).is_some() => "text.alignleft",
+        // A thread in a panel of its own, or an empty new-thread tab, as the main panel's.
+        _ if crate::thread_panels::pinned_thread(panel).is_some()
+            || crate::thread_panels::draft_tab(panel).is_some() =>
+        {
+            "text.alignleft"
+        }
         _ => return None,
     })
 }
@@ -690,6 +703,9 @@ fn standard_keys() -> Vec<(&'static str, Command)> {
 
 impl Threadbear {
     pub(crate) fn panel_title(&self, panel: &str, cx: &App) -> String {
+        if crate::thread_panels::draft_tab(panel).is_some() {
+            return "New thread".into();
+        }
         if let Some(title) = self
             .thread_panel_title(panel)
             .or_else(|| self.pinned_title(panel))
@@ -773,6 +789,7 @@ impl Threadbear {
             panel,
             THREADS | MAIN | USAGE | UPDATES | CONNECTORS | RUNNERS | SETUP | TERMINAL
         ) && crate::thread_panels::pinned_thread(panel).is_none()
+            && crate::thread_panels::draft_tab(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
             && threadbear_core::pull_requests::panel_url(panel).is_none()
             && !threadbear_core::highlights::is_preview_panel(panel)
@@ -793,6 +810,10 @@ impl Threadbear {
         // another machine leaves it nothing to show.
         if let Some(id) = crate::thread_panels::pinned_thread(panel) {
             return self.threads.contains_key(id);
+        }
+        // An extra empty new-thread draft tab is always available while open.
+        if crate::thread_panels::draft_tab(panel).is_some() {
+            return true;
         }
         // A pinned panel while its thread has the panel, whichever is picked
         // (pinned_panels.rs).
@@ -1802,6 +1823,12 @@ impl Threadbear {
             .composers
             .values()
             .chain(self.new_thread.composer.iter())
+            .chain(
+                self.thread_panels
+                    .drafts
+                    .values()
+                    .filter_map(|d| d.composer.as_ref()),
+            )
             .find(|c| {
                 c.read(cx)
                     .input
@@ -2504,6 +2531,10 @@ impl Threadbear {
             // A thread in a panel of its own (thread_panels.rs).
             _ if crate::thread_panels::pinned_thread(panel).is_some() => {
                 self.thread_panel_view(panel, ghost, window, cx)
+            }
+            // An extra empty new-thread draft tab (thread_panels.rs).
+            _ if crate::thread_panels::draft_tab(panel).is_some() => {
+                self.draft_tab_view(panel, ghost, window, cx)
             }
             // A panel pinned to its thread (pinned_panels.rs).
             _ if crate::pinned_panels::pinned(panel).is_some() => {

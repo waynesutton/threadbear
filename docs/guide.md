@@ -1176,12 +1176,17 @@ own panels: Highlights at the top, one for each panel its patches add,
 and Patches at the foot. To open a thread in a panel of its own, beside
 the one you're reading, right-click it in the list and pick Open in New
 Panel. To add a thread as a tab in the main panel's group, right-click it
-and pick Open as Tab. Press the + button in the panel's bar, or ⌘T
-(Thread > New Tab), to start a new thread in the main panel while keeping
-the current thread open as a tab beside it. Thread tabs stay open across
-thread switches, drag and split like any other panel, close with ×, and
-Move to Main Panel, on the right-click menu, brings one back to the main
-panel. Open as Tab and New Tab are in the new desktop app only.
+and pick Open as Tab. Press the + button in a panel's bar, or ⌘T
+(Thread > New Tab), to open a fresh empty New thread tab beside the tabs
+you already have; press it as many times as you like for several empty
+tabs at once, and each turns into its new thread's tab when you send.
+Whichever tab you are on in the main panel's group, clicking a thread in
+the list switches that tab to it (or brings its tab to the front if it is
+already open), and switching between tabs highlights that tab's thread in
+the list. Thread tabs stay open across switches, drag and split like any
+other panel, close with ×, and Move to Main Panel, on the right-click menu,
+brings one back to the main panel. Open as Tab and New Tab are in the new
+desktop app only.
 
 A patch's panel follows the thread you pick, and steps aside for a thread
 that doesn't have it. To keep one in view while you work in another

@@ -1981,12 +1981,26 @@ impl Threadbear {
 
     pub(crate) fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let project = self.coordinator_project_for_thread(&id);
-        self.open_with(id, None, window, cx);
         if let Some(project) = project {
+            self.open_in_main(id, None, window, cx);
             self.projects.open = Some(project);
             self.show_pane(crate::shell::HIGHLIGHTS, cx);
             cx.notify();
+            return;
         }
+        self.open_with(id, None, window, cx);
+    }
+
+    /// `open`, always targeting `MAIN` directly (used by Move to Main Panel,
+    /// MAIN's new-thread send, and coordinator project pages).
+    pub(crate) fn open_in_main(
+        &mut self,
+        id: String,
+        moved: Option<Entity<ThreadPane>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_with_mode(id, moved, true, window, cx);
     }
 
     /// `open`, with the pane of a thread brought back from a panel of its own
@@ -1995,6 +2009,18 @@ impl Threadbear {
         &mut self,
         id: String,
         moved: Option<Entity<ThreadPane>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let force_main = moved.is_some();
+        self.open_with_mode(id, moved, force_main, window, cx);
+    }
+
+    fn open_with_mode(
+        &mut self,
+        id: String,
+        moved: Option<Entity<ThreadPane>>,
+        force_main: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -2018,16 +2044,33 @@ impl Threadbear {
         // A thread in place of an archived session (archive_search.rs).
         self.archive.open = None;
         // A thread open in a panel of its own is shown there.
-        if moved.is_none() && self.open_in_its_panel(&id, cx) {
+        if moved.is_none() && !force_main && self.open_in_its_panel(&id, cx) {
+            self.notify_threads_panel(cx);
+            cx.notify();
             return;
         }
         if self.selected.as_deref() == Some(id.as_str()) {
-            // Open already, behind a page (a schedule's target was clicked,
-            // or a project's page): the page goes.
+            // Open already in MAIN: clear any home/project page and bring MAIN
+            // to the front if another tab in MAIN's group is currently showing.
+            let mut changed = false;
             if self.shows_home || self.projects.open.is_some() {
                 self.shows_home = false;
                 self.projects.open = None;
                 self.note_navigation();
+                changed = true;
+            }
+            if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN) {
+                self.dock
+                    .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+                if let Some(pane) = self.pane.clone() {
+                    let composer = pane.read(cx).composer.clone();
+                    composer.update(cx, |c, cx| c.focus(window, cx));
+                    crate::web_panels::keyboard_to_app(window);
+                }
+                changed = true;
+            }
+            if changed {
+                self.notify_threads_panel(cx);
                 cx.notify();
             }
             return;
@@ -2035,6 +2078,25 @@ impl Threadbear {
         let Some(summary) = self.threads.get(&id).cloned() else {
             return;
         };
+        // If another thread tab or an empty new-thread draft tab is currently
+        // active in MAIN's tab group, switch THAT tab in place to the picked
+        // thread so every tab behaves the same when picking from the sidebar.
+        if !force_main && moved.is_none() {
+            if let Some(active) = self.active_main_tab(cx) {
+                if active != crate::shell::MAIN
+                    && (crate::thread_panels::pinned_thread(&active).is_some()
+                        || crate::thread_panels::draft_tab(&active).is_some())
+                {
+                    let new_panel = crate::thread_panels::thread_panel(&id);
+                    self.thread_panels.focus_panel = Some(id);
+                    self.dock
+                        .update(cx, |m, cx| m.rename(&active, &new_panel, cx));
+                    self.notify_threads_panel(cx);
+                    cx.notify();
+                    return;
+                }
+            }
+        }
         // Another runner's thread: its logins fill the pickers once they've
         // come (`openClient`'s `loadRelayLogins`).
         if let Some(runner) = summary.runner_id.clone() {
@@ -2106,6 +2168,11 @@ impl Threadbear {
             },
         ));
         self.pane = Some(pane);
+        self.thread_panels.last_active_main_thread = self.selected.clone();
+        if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN) {
+            self.dock
+                .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+        }
         self.note_navigation();
         cx.notify();
     }
@@ -2352,9 +2419,23 @@ impl Threadbear {
             .ok_or_else(|| format!("{id} has no message box yet"))
     }
 
-    /// The open thread's message box, or the new-thread page's: ⇧⌘A's, ⌥⌘/'s model picker's, and
+    /// The open thread's message box, or the active tab's (thread tab or
+    /// draft tab), or the new-thread page's: ⇧⌘A's, ⌥⌘/'s model picker's, and
     /// the test driver's.
     pub(crate) fn composer(&self, cx: &App) -> Option<Entity<Composer>> {
+        if let Some(active) = self.active_main_tab(cx) {
+            if active != crate::shell::MAIN {
+                if let Some(id) = crate::thread_panels::pinned_thread(&active) {
+                    if let Some(pane) = self.thread_panel_pane(id) {
+                        return Some(pane.read(cx).composer.clone());
+                    }
+                } else if let Some(draft_id) = crate::thread_panels::draft_tab(&active) {
+                    if let Some(composer) = self.draft_composer(draft_id) {
+                        return Some(composer);
+                    }
+                }
+            }
+        }
         self.pane
             .as_ref()
             .map(|p| p.read(cx).composer.clone())
@@ -2525,6 +2606,8 @@ impl Threadbear {
         dump["tokenCard"] = self.token_card_dump();
         // Panels pinned to their threads (pinned_panels.rs).
         dump["pinnedPanels"] = self.pinned_panels_dump(cx);
+        // Extra empty new-thread draft tabs in the dock (thread_panels.rs).
+        dump["draftTabs"] = self.draft_tabs_dump(cx);
         // GitHub PR panels open in the dock (pr_view.rs).
         dump["prPanels"] = self.pr_panels_dump(cx);
         // File and folder panels open in the dock (files.rs, folders.rs).

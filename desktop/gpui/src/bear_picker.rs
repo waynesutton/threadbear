@@ -20,7 +20,7 @@ impl Composer {
         let app = app.read(cx);
         let local = match &self.thread_id {
             Some(id) => app.threads.get(id).is_some_and(|t| !t.is_remote()),
-            None => app.new_thread.picks.runner.is_none(),
+            None => app.draft_picks(self.draft_id.as_deref()).runner.is_none(),
         };
         let input = self.input.read(cx);
         let selection = input.selected_range();
@@ -50,7 +50,7 @@ impl Composer {
             let app = app.read(cx);
             match &self.thread_id {
                 Some(id) => app.threads.get(id).is_some_and(|t| !t.is_remote()),
-                None => app.new_thread.picks.runner.is_none(),
+                None => app.draft_picks(self.draft_id.as_deref()).runner.is_none(),
             }
         });
         if token.is_some() && local {
