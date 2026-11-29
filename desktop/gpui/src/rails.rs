@@ -813,8 +813,8 @@ impl Threadbear {
     pub(crate) fn render_right_rail(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         // On a project's page, the panels it borrows (`pane_thread`), with no
         // Highlights or Files: they're a thread's.
-        let project_page = self.projects.open.is_some();
-        let thread = self.pane_thread();
+        let project_page = self.active_main_project(cx).is_some();
+        let thread = self.pane_thread(cx);
         let Some(thread) = thread else {
             return div().into_any_element();
         };
@@ -1017,8 +1017,8 @@ impl Threadbear {
         }
         activity.push(json!({ "title": "Updates", "dot": self.updates_dot(), "quietDot": self.updates_quiet_dot(), "nextVersion": format!("{:?}", self.next_version()).to_lowercase(), "active": self.activity_panel_showing(shell::UPDATES, cx) }));
         let mut right = vec![];
-        if let Some(thread) = self.pane_thread() {
-            let project_page = self.projects.open.is_some();
+        if let Some(thread) = self.pane_thread(cx) {
+            let project_page = self.active_main_project(cx).is_some();
             let dock = self.dock.read(cx);
             let showing = |p: &str| dock.is_showing(p);
             let open_ask = thread

@@ -605,7 +605,7 @@ impl SidePane {
     /// on a project's page the one it borrows the project's panels from
     /// (projects.rs, `pane_thread`).
     pub(crate) fn thread(&self, cx: &App) -> Option<ThreadSummary> {
-        self.app.upgrade()?.read(cx).pane_thread()
+        self.app.upgrade()?.read(cx).pane_thread(cx)
     }
 
     /// The runner's list came (or came back): projects and schedules read again.
@@ -663,14 +663,11 @@ impl SidePane {
         // events, below.
         cx.notify();
         let t = app.read(cx);
-        let Some(thread) = t.selected.as_ref().and_then(|id| t.threads.get(id)) else {
+        let Some(thread) = t.pane_thread(cx) else {
+            self.seen = None;
             return;
         };
-        let key = (
-            thread.id.clone(),
-            thread.last_seq,
-            thread.highlights_at.clone(),
-        );
+        let key = (thread.id, thread.last_seq, thread.highlights_at);
         if self.seen.as_ref() == Some(&key) {
             return;
         }
@@ -841,9 +838,11 @@ impl SidePane {
             return false;
         };
         let app = app.read(cx);
-        !app.shows_home
+        let showing_home =
+            app.shows_home && app.active_main_tab(cx).as_deref() == Some(crate::shell::MAIN);
+        !showing_home
             && crate::thread::is_looking()
-            && app.open_thread().is_some_and(|thread| {
+            && app.pane_thread(cx).is_some_and(|thread| {
                 thread.id == id
                     && thread
                         .panel_request

@@ -96,20 +96,20 @@ impl Threadbear {
     /// Whether Pin is offered for this panel: one of the selected thread's
     /// patch panels (not on a project's page, where the panels are borrowed
     /// from whichever of its threads has them).
-    pub(crate) fn can_pin(&self, panel: &str) -> bool {
-        self.projects.open.is_none()
+    pub(crate) fn can_pin(&self, panel: &str, cx: &App) -> bool {
+        self.active_main_project(cx).is_none()
             && pinned(panel).is_none()
             && self
-                .pane_thread()
+                .pane_thread(cx)
                 .is_some_and(|t| t.panels().iter().any(|p| p.id == panel))
     }
 
     /// The item a panel's right-click menu gets: "Unpin" on a pinned panel,
     /// "Pin" on one of the selected thread's patch panels, else none.
-    pub(crate) fn pin_menu_label(&self, panel: &str) -> Option<&'static str> {
+    pub(crate) fn pin_menu_label(&self, panel: &str, cx: &App) -> Option<&'static str> {
         if pinned(panel).is_some() {
             Some("Unpin")
-        } else if self.can_pin(panel) {
+        } else if self.can_pin(panel, cx) {
             Some("Pin")
         } else {
             None
@@ -118,7 +118,7 @@ impl Threadbear {
 
     /// The menu item, chosen.
     pub(crate) fn choose_pin_menu(&mut self, panel: &str, cx: &mut Context<Self>) {
-        match self.pin_menu_label(panel) {
+        match self.pin_menu_label(panel, cx) {
             Some("Unpin") => self.unpin_panel(panel, cx),
             Some(_) => self.pin_panel(panel, cx),
             None => {}
@@ -162,10 +162,10 @@ impl Threadbear {
     /// same place. If that thread's copy is pinned already, it's brought to
     /// the front and the ordinary panel closes.
     pub(crate) fn pin_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
-        if !self.can_pin(panel) {
+        if !self.can_pin(panel, cx) {
             return;
         }
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             return;
         };
         let pin = pinned_panel(&thread.id, panel);
@@ -200,7 +200,7 @@ impl Threadbear {
         // Previews back (13 Nov, pinned-panels.feature).
         let mut threads = vec![owner.clone()];
         if let Some(t) = self
-            .pane_thread()
+            .pane_thread(cx)
             .filter(|t| t.id != owner && t.panels().iter().any(|p| p.id == id))
         {
             threads.push(t.id);
@@ -215,7 +215,7 @@ impl Threadbear {
     /// The selected thread's pinned copy of a panel, while it's in the
     /// layout: what its rail button brings up instead of a second copy.
     pub(crate) fn own_pin(&self, panel: &str, cx: &App) -> Option<String> {
-        let thread = self.pane_thread()?;
+        let thread = self.pane_thread(cx)?;
         let pin = pinned_panel(&thread.id, panel);
         self.dock.read(cx).layout().contains(&pin).then_some(pin)
     }

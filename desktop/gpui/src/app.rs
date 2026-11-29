@@ -422,9 +422,9 @@ impl Threadbear {
             b.watch_pane(move |cx| {
                 let app = watched.upgrade()?;
                 let app = app.read(cx);
-                (app.projects.open.is_none()
+                (app.active_main_project(cx).is_none()
                     && app.dock.read(cx).is_showing(crate::agent_browser::BROWSER))
-                .then(|| app.pane_thread().map(|t| t.id))?
+                .then(|| app.pane_thread(cx).map(|t| t.id))?
             })
         });
         // After a pick with "Open pages beside Threadbear" on: this window to
@@ -439,7 +439,7 @@ impl Threadbear {
                     let _ = back_window.update(cx, |_, window, cx| {
                         window.activate_window();
                         let _ = app.update(cx, |app, cx| {
-                            if app.pane_thread().map(|t| t.id).as_deref() != Some(&thread) {
+                            if app.pane_thread(cx).map(|t| t.id).as_deref() != Some(&thread) {
                                 app.open_thread_link(&thread, window, cx);
                             }
                         });
@@ -914,10 +914,14 @@ impl Threadbear {
     /// front where it is, a pin opened in the pane, and the runner told.
     pub(crate) fn serve_panel_request(&mut self, cx: &mut Context<Self>) {
         use threadbear_core::panel_requests::{self as requests, RequestedPanel, RequestedPlace};
-        if self.shows_home {
+        if self.shows_home && self.active_main_tab(cx).as_deref() == Some(crate::shell::MAIN) {
             return;
         }
-        let Some(thread) = self.open_thread().cloned() else {
+        let Some(thread) = self
+            .active_main_thread_id(cx)
+            .and_then(|id| self.threads.get(&id))
+            .map(|t| (**t).clone())
+        else {
             return;
         };
         let Some(request) = self

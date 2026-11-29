@@ -444,18 +444,18 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let here = |this: &Self| {
-            this.pane_thread().is_some_and(|t| {
+        let here = |this: &Self, cx: &App| {
+            this.pane_thread(cx).is_some_and(|t| {
                 t.panels()
                     .iter()
                     .any(|p| p.id == id && rules::panel_key(p, &t) == key)
             })
         };
-        if !here(self) {
+        if !here(self, cx) {
             if let Some(project) = project.filter(|p| self.project(p).is_some()) {
                 self.open_project_page(&project, cx);
             }
-            if !here(self) {
+            if !here(self, cx) {
                 self.reveal_thread(&thread, cx);
                 self.open(thread, window, cx);
             }
@@ -496,7 +496,7 @@ impl Threadbear {
         layout: &threadbear_dock::DockLayout,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             self.anything_panels_shown.clear();
             return;
         };

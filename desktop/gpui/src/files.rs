@@ -2984,7 +2984,8 @@ impl Threadbear {
     /// showing hidden panels.
     pub(crate) fn reopen_file_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
         if !self.side.read(cx).file_panels.contains_key(panel) {
-            if let (Some(path), Some(thread)) = (core::file_panel_path(panel), self.pane_thread()) {
+            if let (Some(path), Some(thread)) = (core::file_panel_path(panel), self.pane_thread(cx))
+            {
                 self.side.update(cx, |s, cx| {
                     s.open_file_state(path, None, None, false, &thread, cx);
                 });
@@ -3013,7 +3014,7 @@ impl Threadbear {
             .threads
             .get(&meta.thread_id)
             .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread())
+            .or_else(|| self.pane_thread(cx))
         else {
             return;
         };
@@ -3046,7 +3047,7 @@ impl Threadbear {
         layout: &threadbear_dock::DockLayout,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             return;
         };
         let dock = self.dock.read(cx);
@@ -3086,7 +3087,7 @@ impl Threadbear {
     /// Restores the open thread's saved file/folder panels from
     /// `desktop-pane.json` once per launch.
     pub(crate) fn restore_pane_store_panels(&mut self, cx: &mut Context<Self>) {
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             return;
         };
         let saved = self.side.update(cx, |s, _| {
@@ -3143,9 +3144,9 @@ impl Threadbear {
         )
     }
 
-    pub(crate) fn file_panel_tip(&self, panel: &str, _cx: &App) -> Option<String> {
+    pub(crate) fn file_panel_tip(&self, panel: &str, cx: &App) -> Option<String> {
         let path = core::file_panel_path(panel)?;
-        let cwd = self.pane_thread().map(|t| t.cwd);
+        let cwd = self.pane_thread(cx).map(|t| t.cwd);
         let rel = core::text::folder(path, cwd.as_deref(), &home_dir());
         let name = core::last_component(path);
         Some(if rel.is_empty() {

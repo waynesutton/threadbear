@@ -1183,7 +1183,8 @@ tabs at once, and each turns into its new thread's tab when you send.
 Whichever tab you are on in the main panel's group, clicking a thread in
 the list switches that tab to it (or brings its tab to the front if it is
 already open), and switching between tabs highlights that tab's thread in
-the list. Thread tabs stay open across switches, drag and split like any
+the list and switches Highlights, Files, and the right sidebar rail to
+that tab's thread (or clears them on an empty New thread tab). Thread tabs stay open across switches, drag and split like any
 other panel, close with ×, and Move to Main Panel, on the right-click menu,
 brings one back to the main panel. Open as Tab and New Tab are in the new
 desktop app only.

@@ -777,7 +777,11 @@ fn step(
                 .as_str()
                 .ok_or("panel is a panel's id")?
                 .to_owned();
-            let offers: Vec<&str> = app.read(cx).pin_menu_label(&panel).into_iter().collect();
+            let offers: Vec<&str> = app
+                .read(cx)
+                .pin_menu_label(&panel, cx)
+                .into_iter()
+                .collect();
             if let Some(click) = cmd["click"].as_str() {
                 if !offers.contains(&click) {
                     return Err(format!(
@@ -1809,7 +1813,7 @@ fn shell_step(
         }
         "panel" => {
             app.update(cx, |t, cx| {
-                let Some(thread) = t.open_thread().cloned() else {
+                let Some(thread) = t.pane_thread(cx) else {
                     return Err("no thread selected".to_string());
                 };
                 if let Some(id) = cmd["id"].as_str() {
@@ -1850,9 +1854,7 @@ fn shell_step(
             })?;
             // What the pane shows, straight away rather than at the next frame, and
             // only now that the app isn't held, because the pane reads it.
-            if let (Some(id), Some(thread)) =
-                (cmd["id"].as_str(), app.read(cx).open_thread().cloned())
-            {
+            if let (Some(id), Some(thread)) = (cmd["id"].as_str(), app.read(cx).pane_thread(cx)) {
                 let side = app.read(cx).side.clone();
                 side.update(cx, |pane, cx| pane.choose_section(&thread.id, id, cx));
             }

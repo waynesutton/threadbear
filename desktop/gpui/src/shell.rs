@@ -330,7 +330,7 @@ impl DockContent for Panels {
         let Some(app) = self.app.upgrade() else {
             return vec![];
         };
-        let Some(label) = app.read(cx).pin_menu_label(panel) else {
+        let Some(label) = app.read(cx).pin_menu_label(panel, cx) else {
             return vec![];
         };
         let icon = if label == "Unpin" {
@@ -378,7 +378,7 @@ impl Panels {
             let (thread, found) = app.read(cx).pinned_owner(panel)?;
             return Some((found, thread));
         }
-        let thread = app.read(cx).pane_thread()?;
+        let thread = app.read(cx).pane_thread(cx)?;
         let found = thread.panels().into_iter().find(|p| p.id == panel)?;
         Some((found, thread))
     }
@@ -731,7 +731,7 @@ impl Threadbear {
             BROWSER => "Browser".into(),
             PATCHES => "Patches".into(),
             _ => self
-                .pane_thread()
+                .pane_thread(cx)
                 .and_then(|t| {
                     t.panels
                         .iter()
@@ -831,12 +831,12 @@ impl Threadbear {
         }
         // An ordinary project page has only its folders' panels. A
         // coordinator home has a real thread and its living Highlights.
-        let project_page = self.projects.open.is_some()
+        let project_page = self.active_main_project(cx).is_some()
             && self
-                .open_project()
+                .active_main_project(cx)
                 .and_then(|p| self.coordinator_for_project(&p.id))
                 .is_none();
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             return !project_page;
         };
         match panel {
@@ -2371,7 +2371,7 @@ impl Threadbear {
         // On a project's page, the panels it borrows from one of its threads.
         // What the tour and the intros watch for (tour.rs).
         self.tour_watch(window, cx);
-        let has_rail = self.pane_thread().is_some();
+        let has_rail = self.pane_thread(cx).is_some();
         let rail = has_rail.then(|| self.render_right_rail(cx));
         let root = div()
             .id("threadbear-shell")
@@ -2555,7 +2555,7 @@ impl Threadbear {
             // Highlights, Files, Patches and a patch's own panels are sections of
             // the one pane beside the thread (highlights.rs), each its own panel
             // in the dock, as in the Swift app.
-            _ if !ghost && self.is_side_section(panel) => {
+            _ if !ghost && self.is_side_section(panel, cx) => {
                 self.render_side_section(panel, window, cx)
             }
             _ => self.render_pane_placeholder(panel, cx).into_any_element(),
@@ -2701,7 +2701,7 @@ impl Threadbear {
     fn render_pane_placeholder(&mut self, panel: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let name = self.panel_title(panel, cx);
-        let text = if self.open_thread().is_some() {
+        let text = if self.pane_thread(cx).is_some() {
             format!("{name} isn't in this app yet.")
         } else {
             format!("Pick a thread to see its {name}.")
@@ -2719,11 +2719,11 @@ impl Threadbear {
 
     /// Whether a panel is one of the side pane's sections: Highlights, Files,
     /// Patches or one of the thread's patch panels (highlights.rs).
-    fn is_side_section(&self, panel: &str) -> bool {
+    fn is_side_section(&self, panel: &str, cx: &App) -> bool {
         matches!(
             panel,
             HIGHLIGHTS | FILES | PATCHES | BROWSER | PRINTS | BEARS
-        ) || self.pane_thread().is_some_and(|t| {
+        ) || self.pane_thread(cx).is_some_and(|t| {
             t.panels
                 .iter()
                 .flatten()
@@ -2740,7 +2740,7 @@ impl Threadbear {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         if section == HIGHLIGHTS {
-            if let Some(project) = self.open_project().cloned() {
+            if let Some(project) = self.active_main_project(cx).cloned() {
                 if let Some(coordinator) = self.coordinator_for_project(&project.id).cloned() {
                     let previewing = self
                         .side
@@ -2770,7 +2770,7 @@ impl Threadbear {
                 cx.new(|cx| crate::side_sections::SectionView::new(side, section.to_owned(), cx))
             })
             .clone();
-        if let Some(thread) = self.pane_thread() {
+        if let Some(thread) = self.pane_thread(cx) {
             // A page panel draws its page itself, every frame, so the page
             // follows its slot (web_panels.rs); a preview over it is the pane's.
             let previewing = self

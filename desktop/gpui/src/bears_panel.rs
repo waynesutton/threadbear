@@ -647,7 +647,7 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.pane_thread().filter(|t| !t.is_remote()) else {
+        let Some(thread) = self.pane_thread(cx).filter(|t| !t.is_remote()) else {
             return;
         };
         let section = self.side.read(cx).section_for(&thread);

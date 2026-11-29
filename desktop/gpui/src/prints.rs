@@ -612,7 +612,7 @@ impl Threadbear {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(thread) = self.pane_thread().filter(|t| !t.is_remote()) else {
+        let Some(thread) = self.pane_thread(cx).filter(|t| !t.is_remote()) else {
             return self.open_print_window(id, None, cx);
         };
         let title = self.print(id).map(|p| p.title.clone());
@@ -1624,7 +1624,7 @@ pub(crate) fn automation(
     if what == "link" {
         let url = cmd["url"].as_str().ok_or("give the link's url")?.to_owned();
         let side = app.read(cx).side.clone();
-        let thread = app.read(cx).pane_thread().ok_or("no thread open")?;
+        let thread = app.read(cx).pane_thread(cx).ok_or("no thread open")?;
         let file = side
             .read(cx)
             .previews

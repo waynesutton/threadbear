@@ -1710,11 +1710,11 @@ impl crate::app::Threadbear {
     pub(crate) fn browser_changed(&mut self, cx: &mut Context<Self>) {
         // A project's page isn't a thread: coming back from it counts as
         // coming back to the thread, as Swift's rail appearing again does.
-        if self.projects.open.is_some() {
+        if self.active_main_project(cx).is_some() {
             self.browser_handoff_seen = None;
             return;
         }
-        let Some(thread) = self.pane_thread() else {
+        let Some(thread) = self.pane_thread(cx) else {
             return;
         };
         let Some(model) = model(cx) else { return };

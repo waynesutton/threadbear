@@ -444,10 +444,7 @@ impl ThreadPane {
             return false;
         };
         let app = app.read(cx);
-        self.subagent_id.is_none()
-            && app.selected.as_deref() == Some(self.summary.id.as_str())
-            && (app.projects.open.is_none()
-                || app.pane_thread().is_some_and(|t| t.id == self.summary.id))
+        self.subagent_id.is_none() && app.pane_thread(cx).is_some_and(|t| t.id == self.summary.id)
     }
 
     // ---------------------------------------------------------------- clicks

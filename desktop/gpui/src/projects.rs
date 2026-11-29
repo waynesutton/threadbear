@@ -137,12 +137,33 @@ impl Threadbear {
             .and_then(|id| self.project(id))
     }
 
-    /// The thread the pane and the right rail are for (`paneThread`): the open
-    /// one, or on a project's page the one it borrows the project's panels
-    /// from (`ProjectPane.standIn`), keeping only what came from the project:
-    /// only threads have panels, as the runner works them out per thread.
-    /// None on a page whose threads have nothing from it.
-    pub(crate) fn pane_thread(&self) -> Option<ThreadSummary> {
+    /// The project open in MAIN, only while MAIN itself is the active tab in
+    /// its group: another thread tab or empty draft tab in MAIN's group is not
+    /// on that project page.
+    pub(crate) fn active_main_project(&self, cx: &App) -> Option<&Project> {
+        if let Some(active) = self.active_main_tab(cx) {
+            if active != crate::shell::MAIN {
+                return None;
+            }
+        }
+        self.open_project()
+    }
+
+    /// The thread the pane and the right rail are for (`paneThread`): the
+    /// active tab's thread in MAIN's tab group (none on an empty new-thread
+    /// draft tab), or on a project's page in MAIN the one it borrows the
+    /// project's panels from (`ProjectPane.standIn`), keeping only what came
+    /// from the project: only threads have panels, as the runner works them
+    /// out per thread. None on a page whose threads have nothing from it.
+    pub(crate) fn pane_thread(&self, cx: &App) -> Option<ThreadSummary> {
+        if let Some(active) = self.active_main_tab(cx) {
+            if let Some(id) = crate::thread_panels::pinned_thread(&active) {
+                return self.threads.get(id).map(|t| (**t).clone());
+            }
+            if crate::thread_panels::draft_tab(&active).is_some() {
+                return None;
+            }
+        }
         let Some(project) = self.open_project() else {
             return self.open_thread().cloned();
         };

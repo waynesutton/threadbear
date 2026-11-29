@@ -2880,7 +2880,8 @@ impl Threadbear {
 
     pub(crate) fn reopen_folder_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
         if !self.side.read(cx).folder_panels.contains_key(panel) {
-            if let (Some(path), Some(thread)) = (core::folder_panel_path(panel), self.pane_thread())
+            if let (Some(path), Some(thread)) =
+                (core::folder_panel_path(panel), self.pane_thread(cx))
             {
                 self.side.update(cx, |s, cx| {
                     s.open_folder_panel_state(panel, path, None, &thread, cx);
@@ -2914,7 +2915,7 @@ impl Threadbear {
                 _ => None,
             })
             .unwrap_or_else(|| root.to_owned());
-        let cwd = self.pane_thread().map(|t| t.cwd);
+        let cwd = self.pane_thread(cx).map(|t| t.cwd);
         let rel = core::text::folder(&current, cwd.as_deref(), &crate::files::home_dir());
         let name = core_folders_name(&current);
         Some(if rel.is_empty() {

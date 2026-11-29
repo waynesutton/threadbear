@@ -1260,7 +1260,7 @@ fn open_button(open: &Opener, _p: Palette, cx: &App) -> AnyElement {
 pub(crate) fn bar_buttons(app: &Threadbear, panel_id: &str, cx: &mut App) -> Option<AnyElement> {
     let (thread, panel_id, pinned) = match threadbear_core::pinned_panels::pinned(panel_id) {
         Some((thread, id)) => ((**app.threads.get(thread)?).clone(), id, true),
-        None => (app.pane_thread()?, panel_id, false),
+        None => (app.pane_thread(cx)?, panel_id, false),
     };
     let panel = thread
         .panels()
@@ -2496,8 +2496,8 @@ pub(crate) async fn convex_command(
     cx: &mut AsyncApp,
 ) -> Result<Value, String> {
     let (thread, panel, configured, client) = app
-        .read_with(cx, |app, _| {
-            let thread = app.open_thread()?;
+        .read_with(cx, |app, cx| {
+            let thread = app.pane_thread(cx)?;
             let panel = thread.panels().into_iter().find(|p| p.convex.is_some())?;
             Some((
                 thread.id.clone(),

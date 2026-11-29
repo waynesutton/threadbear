@@ -840,7 +840,23 @@ impl Threadbear {
             .update(cx, |m, cx| m.open(panel, DockDrop::tab(main.id), cx));
     }
 
-    pub(crate) fn current_main_context(&self) -> MainContext {
+    pub(crate) fn current_main_context(&self, cx: &App) -> MainContext {
+        if let Some(active) = self.active_main_tab(cx) {
+            if let Some(id) = pinned_thread(&active) {
+                return MainContext {
+                    thread: Some(id.to_owned()),
+                    project: None,
+                    page: None,
+                };
+            }
+            if draft_tab(&active).is_some() {
+                return MainContext {
+                    thread: None,
+                    project: None,
+                    page: None,
+                };
+            }
+        }
         MainContext {
             thread: self.selected.clone(),
             project: self.projects.open.clone(),
@@ -865,7 +881,7 @@ impl Threadbear {
             return;
         }
         if self.thread_panels.context.is_none() {
-            self.thread_panels.context = Some(self.current_main_context());
+            self.thread_panels.context = Some(self.current_main_context(cx));
         }
         // Prefer the requested section (e.g. Files when opened from Files),
         // then Highlights, then another open side panel or per-thread tab, so
@@ -1010,16 +1026,16 @@ impl Threadbear {
     /// on first visit after launch). Run whenever the app changes, as that's
     /// every way the main panel can move on.
     pub(crate) fn main_context_maybe_changed(&mut self, cx: &mut Context<Self>) {
-        let now = self.current_main_context();
+        let now = self.current_main_context(cx);
         let before = self.thread_panels.context.replace(now.clone());
         let Some(prev) = before else {
-            if self.pane_thread().is_some() {
+            if self.pane_thread(cx).is_some() {
                 self.restore_pane_store_panels(cx);
             }
             return;
         };
         if prev == now {
-            if self.pane_thread().is_some() {
+            if self.pane_thread(cx).is_some() {
                 self.restore_pane_store_panels(cx);
             }
             return;
@@ -1071,7 +1087,9 @@ impl Threadbear {
             .retain(|p| !closing_tabs.contains(p) && !hidden_tabs.contains(p));
         let restore = self.thread_panels.saved_thread_tabs.remove(&now);
 
-        let needs_main_select = main.as_ref().is_some_and(|g| g.selected != MAIN);
+        let needs_main_select = main
+            .as_ref()
+            .is_some_and(|g| stale.iter().any(|p| p == &g.selected));
         if !stale.is_empty() || !closing_tabs.is_empty() || needs_main_select {
             self.thread_panels.switching_context = true;
             self.dock.update(cx, |m, cx| {
