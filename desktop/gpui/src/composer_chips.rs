@@ -1942,8 +1942,10 @@ impl ModelPickerView {
         let active_provider = settings.resolve_picker_provider(&pool, self.provider.as_deref());
         let query = self.search.read(cx).value().to_string();
         let mut sections = settings.sections_for(&pool, active_provider.as_deref(), &query);
+        // The starred default (Settings > Models > Default models) leads its
+        // section, so it's the first thing you see and what Return picks.
         for section in &mut sections {
-            section.rows.sort_by_key(|r| r.is_older);
+            section.rows.sort_by_key(|r| (!r.is_default, r.is_older));
         }
         Some(PickerListing {
             pool,
@@ -2437,8 +2439,10 @@ impl ModelPickerView {
                     cx,
                 ));
             }
-            let (main, older): (Vec<_>, Vec<_>) =
-                section.rows.into_iter().partition(|r| !r.is_older);
+            let (main, older): (Vec<_>, Vec<_>) = section
+                .rows
+                .into_iter()
+                .partition(|r| r.is_default || !r.is_older);
             list = list.children(main.into_iter().map(|r| row_view(r, &section.provider, cx)));
             if !older.is_empty() {
                 list = list.child(heading("Older".into(), None, 8., cx)).children(

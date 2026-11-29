@@ -395,7 +395,7 @@ const devicesRefusal = () => {
 let mockInstructions = { text: '' };
 let instructionsFailNext = false;
 const settings = {
-  defaultCwd: defaults.cwd, defaultModels: {}, defaultEfforts: {}, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true,
+  defaultCwd: defaults.cwd, defaultModels: { ...defaults.models }, defaultEfforts: { ...defaults.efforts }, idleMinutes: 30, maxLiveCLIs: 6, followMain: true, bulletReplies: true, oneReply: true, labReview: true, labReviewers: [{ provider: 'codex', model: 'gpt-6.1-sol' }, { provider: 'claude', effort: 'xhigh' }], labPanel: [], labPanelLines: 150, keepAwake: true, fullSync: false, spareWeek: true,
   // Prints' "Only make Prints when I ask" (Settings > General > Prints),
   // shown while the pages experiment below is on.
   printsWhenAsked: false,
