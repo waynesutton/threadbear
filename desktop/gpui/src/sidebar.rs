@@ -411,6 +411,7 @@ impl MenuRow {
 #[derive(Clone, Debug)]
 pub(crate) enum MenuAction {
     Star(bool),
+    ToggleCoordinatorPause,
     Archive,
     /// Archive with his answer from the done card's menu, whether he needed
     /// to see the thread (`threads.update`'s `verdict`; inboxGuess).
@@ -1073,6 +1074,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_active_coordinator_thread(&id) {
+            self.show_error(
+                "Pause this project’s coordinator before archiving or hibernating its conversation."
+                    .into(),
+                cx,
+            );
+            return;
+        }
         let next = self.neighbour_of(&id, cx, now_ms());
         let from_inbox = self.in_inbox(&id, cx);
         // The open thread's page drops into the Archived heading, before the
@@ -1123,6 +1132,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_active_coordinator_thread(&id) {
+            self.show_error(
+                "Pause this project’s coordinator before archiving or hibernating its conversation."
+                    .into(),
+                cx,
+            );
+            return;
+        }
         let next = self.neighbour_of(&id, cx, now_ms());
         let from_inbox = self.in_inbox(&id, cx);
         // The open thread's page sinks into the moon (archive_flight.rs).
@@ -1195,6 +1212,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_active_coordinator_thread(&id) {
+            self.show_error(
+                "Pause this project’s coordinator before archiving or hibernating its conversation."
+                    .into(),
+                cx,
+            );
+            return;
+        }
         let next = self.neighbour_of(&id, cx, now_ms());
         self.launch_flight(&id, crate::archive_flight::Destination::Hibernate, cx);
         self.update_thread(
@@ -1221,6 +1246,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_active_coordinator_thread(&id) {
+            self.show_error(
+                "Pause this project’s coordinator before archiving or hibernating its conversation."
+                    .into(),
+                cx,
+            );
+            return;
+        }
         let next = self.neighbour_of(&id, cx, now_ms());
         self.launch_flight(&id, crate::archive_flight::Destination::Hibernate, cx);
         self.update_thread(
@@ -1247,6 +1280,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.is_active_coordinator_thread(&id) {
+            self.show_error(
+                "Pause this project’s coordinator before archiving or hibernating its conversation."
+                    .into(),
+                cx,
+            );
+            return;
+        }
         let next = self.neighbour_of(&id, cx, now_ms());
         self.launch_flight(&id, crate::archive_flight::Destination::Hibernate, cx);
         let before = self.threads.get(&id).cloned();
@@ -1282,6 +1323,14 @@ impl Threadbear {
     /// A row button's tip, as drawn and as `dump` lists it. A greyed-out
     /// Delete on another runner's thread names the Mac to delete it on.
     pub(crate) fn row_action_tip(&self, action: RowAction, t: &ThreadSummary) -> String {
+        if self.is_active_coordinator_thread(&t.id) {
+            if action == RowAction::Snooze {
+                return "Pause this project's coordinator to hibernate".to_owned();
+            }
+            if action == RowAction::Archive {
+                return "Pause this project's coordinator to archive".to_owned();
+            }
+        }
         match t.runner_id.as_deref() {
             Some(runner) if !action.enabled_on(t, self.on_box(t)) => {
                 format!("Delete it on {}", self.runner_name_of(runner))
@@ -1465,6 +1514,11 @@ impl Threadbear {
     ) {
         match action {
             MenuAction::Star(on) => self.star_row(&id, on, cx),
+            MenuAction::ToggleCoordinatorPause => {
+                if let Some(coordinator) = self.coordinator_for_thread(&id).cloned() {
+                    self.pause_coordinator(&coordinator, cx);
+                }
+            }
             MenuAction::Archive => self.archive_row_sliding(id, window, cx),
             MenuAction::ArchiveAs(verdict) => self.archive_row_as(id, Some(verdict), window, cx),
             MenuAction::Unarchive => self.unarchive_row(&id, cx),
@@ -1535,6 +1589,9 @@ impl Threadbear {
 
     /// `ThreadMenu`: the row's right-click menu.
     pub(crate) fn thread_menu_rows(&self, t: &ThreadSummary, cx: &App) -> Vec<MenuRow> {
+        let coordinator = self.coordinator_for_thread(&t.id);
+        let active_coordinator =
+            coordinator.is_some_and(|c| c.state == threadbear_core::coordinators::State::Active);
         let mut rows = vec![
             // So several threads can be open at once (thread_panels.rs).
             if self.has_thread_panel(&t.id, cx) {
@@ -1557,8 +1614,33 @@ impl Threadbear {
             } else {
                 MenuRow::item("Star", "star", MenuAction::Star(true))
             },
-            MenuRow::submenu("Hibernate", "moon.zzz", self.snooze_menu_rows(Some(t))),
         ];
+        if let Some(c) = coordinator {
+            if c.state == threadbear_core::coordinators::State::Paused {
+                rows.push(MenuRow::item(
+                    "Resume Coordinator",
+                    "play",
+                    MenuAction::ToggleCoordinatorPause,
+                ));
+            } else {
+                rows.push(MenuRow::item(
+                    "Pause Coordinator",
+                    "pause.circle",
+                    MenuAction::ToggleCoordinatorPause,
+                ));
+            }
+        }
+        if active_coordinator {
+            rows.push(
+                MenuRow::item("Hibernate (pause first)", "moon.zzz", MenuAction::Wake).disabled(),
+            );
+        } else {
+            rows.push(MenuRow::submenu(
+                "Hibernate",
+                "moon.zzz",
+                self.snooze_menu_rows(Some(t)),
+            ));
+        }
         if t.snoozed_until.is_some() {
             rows.push(MenuRow::item("Wake", "sun.max", MenuAction::Wake));
         }
@@ -1590,6 +1672,11 @@ impl Threadbear {
                 ),
                 None => rows.push(MenuRow::item("Delete…", "trash", MenuAction::Delete)),
             }
+        } else if active_coordinator {
+            rows.push(
+                MenuRow::item("Archive (pause first)", "archivebox", MenuAction::Archive)
+                    .disabled(),
+            );
         } else {
             rows.push(MenuRow::item("Archive", "archivebox", MenuAction::Archive));
         }
@@ -3499,47 +3586,81 @@ impl Threadbear {
                         .into_any_element()
                 }
                 RowAction::Snooze => {
-                    let id = id.clone();
-                    let anchor = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
-                    let measured = anchor.clone();
-                    let listener = cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                        let at = anchor
-                            .get()
-                            .map(|b| point(b.left(), b.bottom() + px(4.)))
-                            .unwrap_or_else(|| below(ev.position()));
-                        this.open_hibernate_menu(id.clone(), at, window, cx);
-                    });
-                    div()
-                        .relative()
-                        .flex_none()
-                        .size(px(22.))
-                        .child(
-                            canvas(
-                                move |bounds, _, _| measured.set(Some(bounds)),
-                                |_, _, _, _| {},
-                            )
-                            .absolute()
-                            .size_full(),
-                        )
-                        .child(icon_button(
+                    if self.is_active_coordinator_thread(&t.id) {
+                        tipped!(
+                            div()
+                                .flex_none()
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .opacity(0.35),
                             key,
-                            icon(symbol, 13., p.secondary),
-                            tip,
-                            &p,
-                            listener,
-                        ))
+                            self.row_action_tip(*action, t)
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(icon(symbol, 13., p.secondary))
                         .into_any_element()
+                    } else {
+                        let id = id.clone();
+                        let anchor = std::rc::Rc::new(std::cell::Cell::new(None::<Bounds<Pixels>>));
+                        let measured = anchor.clone();
+                        let listener = cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                            let at = anchor
+                                .get()
+                                .map(|b| point(b.left(), b.bottom() + px(4.)))
+                                .unwrap_or_else(|| below(ev.position()));
+                            this.open_hibernate_menu(id.clone(), at, window, cx);
+                        });
+                        div()
+                            .relative()
+                            .flex_none()
+                            .size(px(22.))
+                            .child(
+                                canvas(
+                                    move |bounds, _, _| measured.set(Some(bounds)),
+                                    |_, _, _, _| {},
+                                )
+                                .absolute()
+                                .size_full(),
+                            )
+                            .child(icon_button(
+                                key,
+                                icon(symbol, 13., p.secondary),
+                                tip,
+                                &p,
+                                listener,
+                            ))
+                            .into_any_element()
+                    }
                 }
                 RowAction::Archive => {
-                    let id = id.clone();
-                    let listener = cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        let confirmed_id = id.clone();
-                        this.confirm_if_busy(&id, true, window, cx, move |this, window, cx| {
-                            this.archive_row_sliding(confirmed_id.clone(), window, cx)
-                        });
-                    });
-                    icon_button(key, icon(symbol, 13., p.secondary), tip, &p, listener)
+                    if self.is_active_coordinator_thread(&t.id) {
+                        tipped!(
+                            div()
+                                .flex_none()
+                                .size(px(22.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .opacity(0.35),
+                            key,
+                            self.row_action_tip(*action, t)
+                        )
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(icon(symbol, 13., p.secondary))
                         .into_any_element()
+                    } else {
+                        let id = id.clone();
+                        let listener = cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            let confirmed_id = id.clone();
+                            this.confirm_if_busy(&id, true, window, cx, move |this, window, cx| {
+                                this.archive_row_sliding(confirmed_id.clone(), window, cx)
+                            });
+                        });
+                        icon_button(key, icon(symbol, 13., p.secondary), tip, &p, listener)
+                            .into_any_element()
+                    }
                 }
                 RowAction::Unsnooze => {
                     let id = id.clone();

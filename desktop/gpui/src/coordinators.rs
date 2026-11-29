@@ -103,11 +103,20 @@ impl Threadbear {
             .flatten()
     }
 
-    pub(crate) fn coordinator_project_for_thread(&self, id: &str) -> Option<String> {
+    pub(crate) fn coordinator_for_thread(&self, id: &str) -> Option<&Coordinator> {
         self.coordinators_on()
             .then(|| self.coordinators.list.iter().find(|c| c.thread_id == id))
             .flatten()
+    }
+
+    pub(crate) fn coordinator_project_for_thread(&self, id: &str) -> Option<String> {
+        self.coordinator_for_thread(id)
             .map(|c| c.project_id.clone())
+    }
+
+    pub(crate) fn is_active_coordinator_thread(&self, id: &str) -> bool {
+        self.coordinator_for_thread(id)
+            .is_some_and(|c| c.state == State::Active)
     }
 
     pub(crate) fn load_coordinators(&mut self, cx: &mut Context<Self>) {
