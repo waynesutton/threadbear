@@ -250,11 +250,7 @@ impl TasksPage {
         let digit = |i: usize| char::from_digit(i as u32, 10);
         match kind {
             PickKind::Status => {
-                let order = if self.view_name() == "list" {
-                    self.list_order()
-                } else {
-                    self.board_order()
-                };
+                let order = self.picker_columns(self.view_name() == "list", Some(column_id(row)));
                 order
                     .into_iter()
                     .enumerate()

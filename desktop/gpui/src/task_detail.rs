@@ -1473,7 +1473,7 @@ impl TasksPage {
         }
 
         // Properties.
-        let statuses = self.board_order();
+        let statuses = self.picker_columns(false, Some(column_id(row)));
         let labels: Vec<String> = statuses.iter().map(|s| self.column_name(s)).collect();
         let (p, sid, current) = (page.clone(), row.id.clone(), column_id(row).to_string());
         let status = Button::new("task-status")

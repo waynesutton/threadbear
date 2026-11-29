@@ -334,6 +334,9 @@ impl Threadbear {
                 "priority":t.priority,"dueDate":t.due_date,"dueTime":t.due_time,"parentId":t.parent_id,"links":t.links,"commentCount":t.comment_count})).collect::<Vec<_>>()),
             "topLevel":page.map(|p| p.visible().iter().map(|t| t.title.clone()).collect::<Vec<_>>()),
             "wrapColumns":page.map(|p| p.wrap_columns),
+            "scrollMaxY":page.map(|p| f32::from(p.scroll.max_offset().y)),
+            "archivedColumns":page.map(|p| p.archived_columns()),
+            "showArchived":page.map(|p| p.show_archived),
             "linearReady":page.map(|p| p.linear_ready),
             "linear":page.map(|p| p.rows.iter().filter_map(|t| t.linear.as_ref().map(|l| json!({"id":t.id,"linear":l}))).collect::<Vec<_>>()),
             "detail":page.filter(|p| p.editor_open && p.editing_baseline.is_some()).map(|p| json!({"task":p.editing,"picker":p.detail.picker,"commentsOnly":p.detail.comments_only,
@@ -469,6 +472,7 @@ pub(crate) struct TasksPage {
     // A save from the task's page keeps it open.
     keep_open: bool,
     wrap_columns: bool,
+    show_archived: bool,
     // linear.status: whether Linear is offered at all. Off, nothing of it shows
     // but a linked task's chip, as a plain link.
     linear_ready: bool,
@@ -497,6 +501,55 @@ fn place_name(value: f32) -> &'static str {
     } else {
         "center"
     }
+}
+
+fn archived_badge(cx: &App) -> AnyElement {
+    div()
+        .px(px(5.))
+        .py(px(1.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(style::card_border(cx))
+        .bg(style::card_background(cx))
+        .text_size(px(11.))
+        .text_color(style::tertiary_label(cx))
+        .child("Archived".test_text("Archived"))
+        .into_any_element()
+}
+
+fn archived_columns_submenu(
+    menu: PopupMenu,
+    page: WeakEntity<TasksPage>,
+    archived: Vec<(String, String, usize)>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    menu.submenu_with_icon(
+        Some(icons::symbol("archivebox")),
+        "Archived Columns",
+        window,
+        cx,
+        move |sub, _, _| {
+            let mut sub = sub;
+            for (id, name, count) in &archived {
+                let (p, id) = (page.clone(), id.clone());
+                let label = if *count == 0 {
+                    format!("Unarchive {name}")
+                } else {
+                    format!("Unarchive {name} ({count})")
+                };
+                sub = sub.item(
+                    PopupMenuItem::new(label)
+                        .icon(icons::symbol("tray.and.arrow.up"))
+                        .on_click(move |_, _, cx| {
+                            p.update(cx, |p, cx| p.set_column_archived(&id, false, cx))
+                                .ok();
+                        }),
+                );
+            }
+            sub
+        },
+    )
 }
 
 impl TasksPage {
@@ -723,6 +776,7 @@ impl TasksPage {
             print_search,
             keep_open: false,
             wrap_columns: false,
+            show_archived: false,
             linear_ready: false,
             linear_asking: false,
             linear_again: false,
@@ -760,16 +814,78 @@ impl TasksPage {
         status_icon(&self.canonical(id), cx)
     }
     /// Where a deleted column's tasks go, as tasks:deleteColumn picks it: the
-    /// status's own built-in column, else the first with that status, else Building.
+    /// status's own active built-in column, else the first active column with
+    /// that status, else an archived done column so done tasks stay done, else Building.
     fn delete_target(&self, id: &str) -> String {
         let status = self.canonical(id);
         let left: Vec<String> = self.board_order().into_iter().filter(|c| c != id).collect();
-        if status != id && left.contains(&status) {
+        let active: Vec<String> = left
+            .iter()
+            .filter(|c| !self.column_archived(c))
+            .cloned()
+            .collect();
+        if status != id && active.contains(&status) {
             return status;
         }
-        left.into_iter()
-            .find(|c| self.canonical(c) == status)
-            .unwrap_or_else(|| "todo".into())
+        if let Some(found) = active.into_iter().find(|c| self.canonical(c) == status) {
+            return found;
+        }
+        if status == "done" {
+            if status != id && left.contains(&status) {
+                return status;
+            }
+            if let Some(found) = left.into_iter().find(|c| self.canonical(c) == status) {
+                return found;
+            }
+        }
+        "todo".into()
+    }
+    fn column_archived(&self, id: &str) -> bool {
+        self.definitions()
+            .iter()
+            .find(|c| c["id"] == id)
+            .and_then(|c| c["archived"].as_bool())
+            .unwrap_or(false)
+    }
+    fn archived_columns(&self) -> Vec<String> {
+        self.board_order()
+            .into_iter()
+            .filter(|id| self.column_archived(id))
+            .collect()
+    }
+    fn set_column_archived(&mut self, id: &str, archived: bool, cx: &mut Context<Self>) {
+        if self.busy || (archived && id == "todo") {
+            return;
+        }
+        let before = self.definitions();
+        let mut columns = before.clone();
+        let Some(col) = columns.iter_mut().find(|c| c["id"] == id) else {
+            return;
+        };
+        let was = col["archived"].as_bool().unwrap_or(false);
+        if was == archived {
+            return;
+        }
+        if let Some(obj) = col.as_object_mut() {
+            if archived {
+                obj.insert("archived".into(), json!(true));
+            } else {
+                obj.remove("archived");
+            }
+        }
+        let name = self.column_name(id);
+        self.set_pref("columns", json!(columns), cx);
+        let label = if archived {
+            format!("Archived: {name}")
+        } else {
+            format!("Unarchived: {name}")
+        };
+        self.show_toast(
+            label,
+            "tasks.setPreferences",
+            json!({"columns": before}),
+            cx,
+        );
     }
     fn ask_delete_column(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || id == "todo" {
@@ -857,6 +973,28 @@ impl TasksPage {
     }
     fn list_order(&self) -> Vec<String> {
         self.column_order(true)
+    }
+    fn visible_board_order(&self) -> Vec<String> {
+        self.board_order()
+            .into_iter()
+            .filter(|id| self.show_archived || !self.column_archived(id))
+            .collect()
+    }
+    fn visible_list_order(&self) -> Vec<String> {
+        self.list_order()
+            .into_iter()
+            .filter(|id| self.show_archived || !self.column_archived(id))
+            .collect()
+    }
+    fn picker_columns(&self, list: bool, current: Option<&str>) -> Vec<String> {
+        let base = if list {
+            self.list_order()
+        } else {
+            self.board_order()
+        };
+        base.into_iter()
+            .filter(|id| !self.column_archived(id) || current == Some(id.as_str()))
+            .collect()
     }
     fn edit_column(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
@@ -1203,6 +1341,8 @@ impl TasksPage {
             let mut patch = args;
             patch.as_object_mut().map(|o| o.remove("id"));
             self.patch(&id, patch, None, cx);
+        } else if method == "tasks.setPreferences" && args["columns"].is_array() {
+            self.set_pref("columns", args["columns"].clone(), cx);
         } else {
             self.change(method, args, cx);
         }
@@ -1902,9 +2042,9 @@ impl TasksPage {
         let rows = self.visible();
         let board = self.view_name() == "board";
         let order = if board {
-            self.board_order()
+            self.visible_board_order()
         } else {
-            self.list_order()
+            self.visible_list_order()
         };
         let mut visible = Vec::new();
         for group in self.groups(&rows) {
@@ -2069,11 +2209,7 @@ impl TasksPage {
         let page = cx.entity().downgrade();
         let t = task.clone();
         let projects = self.project_choices();
-        let statuses = if self.view_name() == "list" {
-            self.list_order()
-        } else {
-            self.board_order()
-        };
+        let statuses = self.picker_columns(self.view_name() == "list", Some(column_id(task)));
         let labels: Vec<String> = statuses.iter().map(|s| self.column_name(s)).collect();
         let linear_ready = self.linear_ready;
         Button::new(SharedString::from(format!("task-more-{}", task.id)))
@@ -2636,11 +2772,15 @@ impl TasksPage {
         let key = format!("status:{group}:{status}");
         let (accent, soft) = (style::accent(cx), style::accent(cx).opacity(0.08));
         let (s1, g1, s2) = (status.to_string(), group.to_string(), status.to_string());
-        let label = h_flex()
+        let archived = self.column_archived(status);
+        let mut label_row = h_flex()
             .gap(px(8.))
             .child(self.column_icon(status, cx))
-            .child(self.column_name(status))
-            .into_any_element();
+            .child(self.column_name(status));
+        if archived {
+            label_row = label_row.child(archived_badge(cx));
+        }
+        let label = label_row.into_any_element();
         let drag_name = self.column_name(status);
         let header = h_flex()
             .id(SharedString::from(format!("section-{key}")))
@@ -2664,7 +2804,9 @@ impl TasksPage {
                 label,
                 items.len(),
                 cx,
-            ));
+            ))
+            .child(div().flex_1())
+            .child(self.column_menu(group, status, cx));
         let mut section = v_flex()
             .id(SharedString::from(key.clone()))
             .mb(px(14.))
@@ -2787,7 +2929,7 @@ impl TasksPage {
                 .into_any_element();
         }
         let statuses: Vec<String> = self
-            .list_order()
+            .visible_list_order()
             .into_iter()
             .filter(|s| self.canonical(s) != "done" || self.show_done)
             .collect();
@@ -2838,10 +2980,11 @@ impl TasksPage {
         out.into_any_element()
     }
     fn column_menu(&self, group: &str, id: &str, cx: &mut Context<Self>) -> AnyElement {
-        let (page, id, name) = (
+        let (page, id, name, archived) = (
             cx.entity().downgrade(),
             id.to_string(),
             self.column_name(id),
+            self.column_archived(id),
         );
         Button::new(SharedString::from(format!("column-more-{group}-{id}")))
             .icon(icons::symbol("ellipsis"))
@@ -2858,6 +3001,26 @@ impl TasksPage {
                             p.update(cx, |p, cx| p.edit_column(Some(rename.clone()), window, cx))
                                 .ok();
                         }),
+                );
+                let (p, archive_id) = (page.clone(), id.clone());
+                let menu = menu.item(
+                    PopupMenuItem::new(if archived {
+                        "Unarchive Column"
+                    } else {
+                        "Archive Column"
+                    })
+                    .icon(icons::symbol(if archived {
+                        "tray.and.arrow.up"
+                    } else {
+                        "archivebox"
+                    }))
+                    .disabled(!archived && id == "todo")
+                    .on_click(move |_, _, cx| {
+                        p.update(cx, |p, cx| {
+                            p.set_column_archived(&archive_id, !archived, cx)
+                        })
+                        .ok();
+                    }),
                 );
                 let (p, delete) = (page.clone(), id.clone());
                 let menu = menu.item(
@@ -2900,13 +3063,14 @@ impl TasksPage {
         if group == "all" {
             columns = columns.children(self.favorites_column(rows, cx));
         }
-        for status in self.board_order() {
+        for status in self.visible_board_order() {
             let items: Vec<&TaskRow> = rows
                 .iter()
                 .filter(|r| {
                     column_id(r) == status && (group == "all" || project_key(&r.project) == group)
                 })
                 .collect();
+            let archived = self.column_archived(&status);
             let (accent, soft) = (style::accent(cx), style::accent(cx).opacity(0.08));
             let (s1, g1, s2, s3, g3) = (
                 status.clone(),
@@ -2952,6 +3116,7 @@ impl TasksPage {
                         .text_color(style::tertiary_label(cx))
                         .child(items.len().to_string()),
                 )
+                .when(archived, |d| d.child(archived_badge(cx)))
                 .child(div().flex_1())
                 .child(self.column_menu(group, &status, cx))
                 .child(
@@ -3058,8 +3223,11 @@ impl TasksPage {
     }
     fn board_view(&self, rows: &[TaskRow], cx: &mut Context<Self>) -> AnyElement {
         if !self.by_project() {
+            // Wrapped columns sit inside tasks-scroll (overflow_y_scroll): giving this
+            // wrapper h_full() locks its height to the viewport so vertical scrolling stops.
             return div()
-                .size_full()
+                .w_full()
+                .when(!self.wrap_columns, |d| d.h_full())
                 .min_w_0()
                 .child(self.board_columns("all", rows, cx))
                 .into_any_element();
@@ -3082,13 +3250,23 @@ impl TasksPage {
     }
     fn display_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = cx.entity().downgrade();
-        let (prefs, filter, view, show_done, wrap) = (
+        let (prefs, filter, view, show_done, wrap, show_archived) = (
             self.prefs.clone(),
             self.filter.clone(),
             self.view_name(),
             self.show_done,
             self.wrap_columns,
+            self.show_archived,
         );
+        let archived: Vec<(String, String, usize)> = self
+            .archived_columns()
+            .into_iter()
+            .map(|id| {
+                let name = self.column_name(&id);
+                let count = self.rows.iter().filter(|r| column_id(r) == id).count();
+                (id, name, count)
+            })
+            .collect();
         let mut filters = vec![("All Projects".to_string(), json!("all"))];
         filters.extend(self.project_choices());
         Button::new("tasks-display")
@@ -3203,6 +3381,27 @@ impl TasksPage {
                             p.update(cx, |p, cx| p.set_wrap(!p.wrap_columns, cx)).ok();
                         },
                     ));
+                }
+                if !archived.is_empty() || show_archived {
+                    let p = page.clone();
+                    let label = if archived.is_empty() {
+                        "Show Archived Columns".to_string()
+                    } else {
+                        format!("Show Archived Columns ({})", archived.len())
+                    };
+                    menu = menu.item(PopupMenuItem::new(label).checked(show_archived).on_click(
+                        move |_, _, cx| {
+                            p.update(cx, |p, cx| {
+                                p.show_archived = !p.show_archived;
+                                cx.notify();
+                            })
+                            .ok();
+                        },
+                    ));
+                }
+                if !archived.is_empty() {
+                    menu =
+                        archived_columns_submenu(menu, page.clone(), archived.clone(), window, cx);
                 }
                 let (p, v) = (page.clone(), view.clone());
                 let is_default = prefs["defaultView"].as_str().unwrap_or("list") == view;
@@ -3597,7 +3796,7 @@ impl TasksPage {
     fn editor_sheet(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = cx.entity().downgrade();
         let status = self.status.clone();
-        let statuses = self.board_order();
+        let statuses = self.picker_columns(false, Some(&status));
         let labels: Vec<String> = statuses.iter().map(|s| self.column_name(s)).collect();
         let status_button = Button::new("task-status")
             .label(self.column_name(&status))
@@ -4332,7 +4531,12 @@ impl Render for TasksPage {
         self.viewport_height = f32::from(window.viewport_size().height) / style::zoomed(1.);
         let view = self.view_name();
         let rows = self.visible();
-        let open = rows.iter().filter(|r| r.status != "done").count();
+        let open = rows
+            .iter()
+            .filter(|r| {
+                r.status != "done" && (self.show_archived || !self.column_archived(column_id(r)))
+            })
+            .count();
         let title = if self.filter.is_object() {
             self.project_name(&self.filter)
         } else {
@@ -4805,6 +5009,26 @@ pub(crate) fn automation(
         }
         if let Some(on) = cmd["wrap"].as_bool() {
             p.set_wrap(on, cx);
+        }
+        if let Some(on) = cmd["showArchived"].as_bool() {
+            p.show_archived = on;
+        }
+        for (field, archived) in [("archiveColumn", true), ("unarchiveColumn", false)] {
+            if let Some(target) = cmd[field].as_str() {
+                let found = p
+                    .definitions()
+                    .into_iter()
+                    .find(|c| {
+                        c["id"] == target
+                            || c["name"]
+                                .as_str()
+                                .is_some_and(|n| n.eq_ignore_ascii_case(target))
+                    })
+                    .and_then(|c| c["id"].as_str().map(String::from));
+                if let Some(id) = found {
+                    p.set_column_archived(&id, archived, cx);
+                }
+            }
         }
         // The task's page: `task` names one (title or id), else the open one.
         let target = cmd["task"]

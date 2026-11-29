@@ -10,7 +10,7 @@ export function fullColumnOrder(order: readonly TaskStatus[] | undefined, fallba
   for (const s of taskStatuses) if (!out.includes(s)) out.splice(s === 'doing' ? Math.max(0, out.indexOf('todo') + 1) : out.length, 0, s);
   return out;
 }
-export type TaskColumn = { id: string; name: string; status: TaskStatus };
+export type TaskColumn = { id: string; name: string; status: TaskStatus; archived?: boolean };
 // API 89: the board a deployment starts with, until its owner saves columns.
 // status is what a column means for completion and the agent tools; the four
 // built-in ids keep their status. Todo (named Building) is where new tasks
@@ -134,7 +134,7 @@ export const taskPreferenceFields = {
   defaultView: v.optional(taskView),
   boardColumnOrder: v.optional(v.array(v.string())),
   sectionOrder: v.optional(v.array(v.string())),
-  columns: v.optional(v.array(v.object({ id: v.string(), name: v.string(), status: taskStatus }))),
+  columns: v.optional(v.array(v.object({ id: v.string(), name: v.string(), status: taskStatus, archived: v.optional(v.boolean()) }))),
   columnOrder: v.optional(v.array(taskStatus)),
   // The list's own section order: most active first, unlike the board.
   listOrder: v.optional(v.array(taskStatus)),

@@ -238,6 +238,26 @@ When('I turn on Wrap Columns', async function (this: ThreadbearWorld) {
 Then('the Tasks board wraps its columns', async function (this: ThreadbearWorld) {
   await this.until('columns wrapped', (d) => (tasks(d) as { wrapColumns?: boolean } | undefined)?.wrapColumns === true && tasks(d)?.view === 'board');
 });
+Then('the Tasks board can scroll vertically', async function (this: ThreadbearWorld) {
+  await this.until('wrapped board scrolls vertically', (d) => ((tasks(d) as { scrollMaxY?: number } | undefined)?.scrollMaxY ?? 0) > 0);
+});
+When('I archive the column {string}', async function (this: ThreadbearWorld, column: string) {
+  await this.app.do({ cmd: 'tasks', archiveColumn: column });
+});
+When('I unarchive the column {string}', async function (this: ThreadbearWorld, column: string) {
+  await this.app.do({ cmd: 'tasks', unarchiveColumn: column });
+});
+When('I show archived columns in Tasks', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'tasks', showArchived: true });
+});
+Then('the column {string} is archived', async function (this: ThreadbearWorld, column: string) {
+  const key = column.toLowerCase();
+  await this.until(`column ${column} archived`, (d) => ((tasks(d) as { archivedColumns?: string[] } | undefined)?.archivedColumns ?? []).includes(key));
+});
+Then('the column {string} is active', async function (this: ThreadbearWorld, column: string) {
+  const key = column.toLowerCase();
+  await this.until(`column ${column} active`, (d) => !((tasks(d) as { archivedColumns?: string[] } | undefined)?.archivedColumns ?? []).includes(key));
+});
 Then('the app says {string}', async function (this: ThreadbearWorld, words: string) {
   await this.until(`the note "${words}"`, (d) => (d as unknown as { importNote?: string | null }).importNote === words);
 });

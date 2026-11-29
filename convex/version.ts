@@ -588,4 +588,8 @@
 // 125: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
 //    uses it only from 125.
-export const API_VERSION = 125;
+// 126: (this copy's) Tasks column archiving. Columns in taskPreferences take
+//    an optional `archived` boolean; Building (id todo) cannot be archived, and
+//    columnForStatus prefers active columns first. A runner sends archived
+//    columns only from 126.
+export const API_VERSION = 126;

@@ -4165,11 +4165,17 @@ title, the priority, the due date (red once it's passed, amber on the day), a
 sub-task count like 1/3, a note mark and the project; drag a card to move it, or use + on a column
 to add one there. Add a task at the foot of a column does the same. Click a
 column name to rename it, or Add column to make another. Renaming keeps its
-tasks and completion behavior. Delete a column from its ⋯ menu on the Mac, or
-from its rename box on the web. Its tasks move to another column that means the
+tasks and completion behavior. Archive or delete a column from its ⋯ menu on the
+Mac (in both Board and List views), or from its rename box on the web. Archiving
+hides the column from the board and list while keeping its tasks intact;
+Display > Show Archived Columns reveals archived columns, and Display > Archived
+Columns unarchives one directly. Deleting a column moves its tasks to another
+column that means the
 same thing (Canceled's go to Done), or to Building if none is left, and the
-confirm says where. Every column can be renamed or deleted except Building,
-because new tasks land there. Drag column headings, list sections and project
+confirm says where. Every column can be renamed, archived or deleted except
+Building (which can be renamed but stays active because new tasks land there)
+and Favorites (which shows starred tasks). Drag column headings, list sections
+and project
 groups to reorder them; the board and list keep their own orders. Narrow
 windows and phones scroll columns sideways within the board. In the Mac app,
 Display > Wrap Columns puts the columns on as many rows as they need instead, so

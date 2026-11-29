@@ -238,3 +238,15 @@ test('related lists this runner\'s threads and prints for a task in one of its p
   assert.deepEqual(await tasks.call('related', { id: 't', project: null }), { threads: [], prints: [] });
   assert.deepEqual(asked, ['p1']);
 });
+
+test('Tasks bridge rejects archiving columns on a backend before API 126', async () => {
+  const old = new Tasks(
+    () => ({ key: 'owner', apiVersion: 125, post: async () => { throw new Error('Must not reach old backend'); } }),
+    () => true,
+    () => {},
+  );
+  await assert.rejects(
+    old.call('setPreferences', { columns: [{ id: 'todo', name: 'Building', status: 'todo' }, { id: 'paused', name: 'Paused', status: 'backlog', archived: true }] }),
+    /Update the Threadbear backend to archive task columns/,
+  );
+});

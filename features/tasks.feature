@@ -227,11 +227,30 @@ Feature: Tasks
     Then the task's page is open on "Second stepped task"
 
   @tasks.page
-  Scenario: The board can wrap its columns onto new rows
+  Scenario: The board can wrap its columns onto new rows and scroll vertically
+    Given the window is the size GitHub's Mac runner gives it
     When I open Tasks
+    And I add the task "Scroll card 1"
+    And I add the task "Scroll card 2"
+    And I add the task "Scroll card 3"
+    And I add the task "Scroll card 4"
+    And I add the task "Scroll card 5"
+    And I add the task "Scroll card 6"
     And I choose the Tasks Board view
     And I turn on Wrap Columns
     Then the Tasks board wraps its columns
+    And the Tasks board can scroll vertically
+
+  @tasks.page
+  Scenario: Archiving a column hides it without losing its tasks and lets you unarchive it
+    When I open Tasks
+    And I choose the Tasks Board view
+    And I archive the column "Backlog"
+    Then the column "Backlog" is archived
+    When I show archived columns in Tasks
+    Then Tasks shows "Archived"
+    When I unarchive the column "Backlog"
+    Then the column "Backlog" is active
 
   @tasks.page
   Scenario: Add to Tasks from a highlight makes a task that links back to it

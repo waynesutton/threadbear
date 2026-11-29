@@ -106,6 +106,7 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
     return () => previous?.focus();
   }, [pendingDelete]);
   const [showDone, setShowDone] = useState(() => localStorage.getItem('tasks.showDone') === '1');
+  const [showArchived, setShowArchived] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [draft, setDraft] = useState('');
   const [columnDraft, setColumnDraft] = useState<{ group: string; status: string; text: string } | null>(null);
@@ -119,6 +120,8 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
   const disabled = !online || saving > 0;
   const definitions = columnDefinitions(prefs?.columns);
   const names = Object.fromEntries(definitions.map(c => [c.id, c.name]));
+  const archivedOf = (id: string) => Boolean(definitions.find(c => c.id === id)?.archived);
+  const archivedCount = definitions.filter(c => c.archived).length;
   const canonical = (id: string): Status => definitions.find(c => c.id === id)?.status ?? 'todo';
   const membership = (t: Task) => taskColumn(t, definitions);
   const columns = orderedColumns(definitions, prefs?.boardColumnOrder ?? fullOrder(prefs?.columnOrder));
@@ -127,7 +130,7 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
   const columnReturnFocus = useRef<HTMLElement | null>(null);
   function closeColumnEditor() { setColumnEditor(null); requestAnimationFrame(() => columnReturnFocus.current?.focus()); }
 
-  const order = view === 'list' ? listOrder : columns;
+  const order = (view === 'list' ? listOrder : columns).filter(id => showArchived || !archivedOf(id));
   const manual = (prefs?.sort ?? 'manual') === 'manual';
   const byProject = prefs?.grouping === 'project';
 
@@ -792,6 +795,18 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
                       />
                     </label>
                   )}
+                  {(archivedCount > 0 || showArchived) && (
+                    <label className="tasks-switch">
+                      <span>{archivedCount > 0 ? `Show archived columns (${archivedCount})` : 'Show archived columns'}</span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        title="Show archived columns"
+                        checked={showArchived}
+                        onChange={(e) => setShowArchived(e.target.checked)}
+                      />
+                    </label>
+                  )}
                   <button className="tasks-wide" title="Open Tasks in this view next time" disabled={disabled || view === prefs?.defaultView} onClick={() => preference({ defaultView: view })}>
                     {view === prefs?.defaultView ? `${view === 'list' ? 'List' : 'Board'} is the default` : `Make ${view === 'list' ? 'List' : 'Board'} the default`}
                   </button>
@@ -1023,13 +1038,19 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
       }} onSubmit={e => {
         e.preventDefault();
         if (!columnEditor.name.trim() || disabled) return;
-        const column = { id: columnEditor.id, name: columnEditor.name.trim(), status: canonical(columnEditor.id) };
+        const wasArchived = archivedOf(columnEditor.id);
+        const column = { id: columnEditor.id, name: columnEditor.name.trim(), status: canonical(columnEditor.id), ...(wasArchived ? { archived: true } : {}) };
         const next = columnEditor.fresh ? [...definitions, column] : definitions.map(c => c.id === column.id ? column : c);
         void write(() => setPrefs({ auth, columns: next })).then(ok => { if (ok) closeColumnEditor(); });
       }}><h2>{columnEditor.fresh ? 'Add column' : 'Rename column'}</h2>{error && <p role="alert">{error}</p>}<input autoFocus aria-label="Column name" maxLength={80} value={columnEditor.name} onChange={e => setColumnEditor({ ...columnEditor, name: e.target.value, deleting: false })} />
         {columnEditor.deleting && <p role="status">{(() => { const n = tasks.filter(t => membership(t) === columnEditor.id).length; const to = names[deleteTarget(columnEditor.id, definitions, columns)]; return n === 0 ? 'It has no tasks.' : n === 1 ? `Its task moves to ${to}.` : `Its ${n} tasks move to ${to}.`; })()}</p>}
-        {!columnEditor.fresh && columnEditor.id === 'todo' && <p className="task-column-note">New tasks land here, so you can rename it but not delete it.</p>}
+        {!columnEditor.fresh && columnEditor.id === 'todo' && <p className="task-column-note">New tasks land here, so you can rename it but not archive or delete it.</p>}
         <footer>
+          {!columnEditor.fresh && columnEditor.id !== 'todo' && <button type="button" disabled={disabled} title={archivedOf(columnEditor.id) ? 'Restore this column to the board and list.' : 'Hide this column while keeping its tasks.'} onClick={() => {
+            const nextArchived = !archivedOf(columnEditor.id);
+            const next = definitions.map(c => c.id === columnEditor.id ? (nextArchived ? { ...c, archived: true } : { id: c.id, name: c.name, status: c.status }) : c);
+            void write(() => setPrefs({ auth, columns: next })).then(ok => { if (ok) closeColumnEditor(); });
+          }}>{archivedOf(columnEditor.id) ? 'Unarchive column' : 'Archive column'}</button>}
           {!columnEditor.fresh && columnEditor.id !== 'todo' && <button type="button" className="is-danger" disabled={disabled} title="Delete this column. Its tasks move to another column." onClick={() => {
             if (!columnEditor.deleting) return setColumnEditor({ ...columnEditor, deleting: true });
             void write(() => deleteColumn({ auth, id: columnEditor.id })).then(ok => { if (ok) closeColumnEditor(); });

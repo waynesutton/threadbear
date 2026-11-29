@@ -177,13 +177,13 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 125 in this copy's backend: Mike's 81 to 113, then this copy's own 114 to
-// 125 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
-// favorites, removing a cloud runner; convex/version.ts). This copy's were
-// 98 to 109 until Mike's release took 98 and 99 (25 Nov 2026), then 100 to
-// 111 until his took 100 to 105 (27 Nov 2026), then 106 to 117 until his
-// took 106 to 113 (28 Nov 2026).
-export const BACKEND_API_VERSION = 125;
+// 126 in this copy's backend: Mike's 81 to 113, then this copy's own 114 to
+// 126 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// favorites, removing a cloud runner, Tasks column archiving; convex/version.ts).
+// This copy's were 98 to 109 until Mike's release took 98 and 99 (25 Nov 2026),
+// then 100 to 111 until his took 100 to 105 (27 Nov 2026), then 106 to 117
+// until his took 106 to 113 (28 Nov 2026).
+export const BACKEND_API_VERSION = 126;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // moved to 100 when Mike's release took 81 to 95, 20 Nov 2026, to 102
 // when his took 96 and 97, 21 Nov, to 104 when his took 98 and 99,

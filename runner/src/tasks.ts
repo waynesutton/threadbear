@@ -158,6 +158,13 @@ export class Tasks {
       throw new Error('Update the Threadbear backend to delete task columns.');
     if (source.apiVersion !== undefined && source.apiVersion < 124 && 'favorite' in args)
       throw new Error('Update the Threadbear backend to use task favorites.');
+    if (
+      source.apiVersion !== undefined &&
+      source.apiVersion < 126 &&
+      Array.isArray(args.columns) &&
+      args.columns.some((c) => c && typeof c === 'object' && 'archived' in c && Boolean((c as { archived?: unknown }).archived))
+    )
+      throw new Error('Update the Threadbear backend to archive task columns.');
     if (operation === 'related') {
       const local = this.local();
       const empty: TaskRelated = { threads: [], prints: [] };

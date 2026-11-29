@@ -525,3 +525,26 @@ test('a deleted column with many tasks keeps moving them in batches', async () =
   const raw = await b.ctx.db.query('tasks').withIndex('by_column_status', (q: any) => q.eq('columnId', 'paused')).take(10);
   assert.equal(raw.length, 0);
 });
+test('archiving a column keeps its tasks, skips it as a status fallback, and Building cannot be archived', async () => {
+  const b = await setup();
+  await b.run('create', { id: 'obs', title: 'Watch rollout', columnId: 'observing' });
+  const prefs = await b.run('preferences');
+  const archived = prefs.columns.map((c: { id: string; name: string; status: string }) => (c.id === 'observing' ? { ...c, archived: true } : c));
+  await b.run('setPreferences', { columns: archived });
+  const after = await b.run('preferences');
+  assert.equal(after.columns.find((c: { id: string }) => c.id === 'observing')?.archived, true);
+  // Existing tasks stay in the archived column until moved or unarchived.
+  assert.equal((await b.run('get', { id: 'obs' })).columnId, 'observing');
+  // Deleting Shaping skips archived Observing and moves its tasks to Building.
+  await b.run('create', { id: 'shape', title: 'Draft scope', columnId: 'doing' });
+  assert.deepEqual(await b.run('deleteColumn', { id: 'doing' }), { movedTo: 'todo' });
+  assert.equal((await b.run('get', { id: 'shape' })).columnId, 'todo');
+  // Unarchiving clears the archived flag cleanly.
+  const restored = after.columns.map((c: { id: string; name: string; status: string; archived?: boolean }) => (c.id === 'observing' ? { id: c.id, name: c.name, status: c.status, archived: false } : c));
+  await b.run('setPreferences', { columns: restored });
+  const unarchived = (await b.run('preferences')).columns.find((c: { id: string }) => c.id === 'observing');
+  assert.equal('archived' in unarchived, false);
+  // Building (id todo) cannot be archived.
+  const badCols = after.columns.map((c: { id: string; name: string; status: string }) => (c.id === 'todo' ? { ...c, archived: true } : c));
+  assert.equal(await outcome(b.run('setPreferences', { columns: badCols })), 'badArgs');
+});

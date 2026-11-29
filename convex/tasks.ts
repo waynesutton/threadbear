@@ -384,10 +384,20 @@ export async function boardOf(ctx: Ctx): Promise<Board> {
   return { columns, order: boardOrder(row, columns) };
 }
 const building = (columns: TaskColumn[]): TaskColumn => columns.find((c) => c.id === BUILDING) ?? defaultColumns.find((c) => c.id === BUILDING)!;
-// Where a status goes when no column is named: its built-in column if it's
-// still there, else the first on the board with that status, else Building.
+// Where a status goes when no column is named: its active built-in column if
+// it's still there, else the first active column on the board with that status,
+// else an archived done column so completed tasks stay done, else Building.
 export function columnForStatus({ columns, order }: Board, status: TaskStatus): TaskColumn {
-  return columns.find((c) => c.id === status) ?? order.map((id) => columns.find((c) => c.id === id)).find((c) => c?.status === status) ?? building(columns);
+  const active = columns.filter((c) => !c.archived);
+  return (
+    active.find((c) => c.id === status) ??
+    order.map((id) => active.find((c) => c.id === id)).find((c) => c?.status === status) ??
+    (status === 'done'
+      ? (columns.find((c) => c.id === status) ??
+        order.map((id) => columns.find((c) => c.id === id)).find((c) => c?.status === status))
+      : undefined) ??
+    building(columns)
+  );
 }
 // A task whose column was deleted shows where its tasks are being moved, so
 // no client ever draws one in a column it can't find.
@@ -458,6 +468,8 @@ export const setPreferences = mutation({
         c.name = c.name.trim();
         if (!c.name || c.name.length > 80) bad('Use a column name under 81 characters');
         if (taskStatuses.includes(c.id as TaskStatus) && c.status !== c.id) bad('Keep built-in completion behavior');
+        if (c.id === BUILDING && c.archived) bad(`Keep the ${building(existing).name} column active: new tasks go there`);
+        if (!c.archived) delete c.archived;
       }
       if (!ids.has(BUILDING)) bad(`Keep the ${building(existing).name} column: new tasks go there`);
       // Deleting goes through deleteColumn, which moves the column's tasks first.

@@ -25,4 +25,10 @@ test('a deleted column stays gone and its tasks go where the backend sends them'
   assert.equal(deleteTarget('observing', defs, order), 'todo');
   // An older row in a deleted Doing column shows in the first doing column.
   assert.equal(taskColumn({ status: 'doing' }, defs), 'observing');
+  // Deleting Shaping skips an archived Observing column and lands in Building.
+  const withArchived = [
+    ...columns,
+    { id: 'doing', name: 'Shaping', status: 'doing' as const },
+  ].map(c => (c.id === 'observing' ? { ...c, archived: true } : c));
+  assert.equal(deleteTarget('doing', withArchived, [...order, 'doing']), 'todo');
 });
