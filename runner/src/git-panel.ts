@@ -32,7 +32,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import type { Action, Panel } from './protocol.ts';
-import { liveCommandEnv } from './shell-allowlist.ts';
+import { gitProgram, untrustedGit } from './safe-git.ts';
 
 export const GIT_PATCH = 'git';
 export const GIT_ICON = 'arrow.triangle.branch';
@@ -182,16 +182,22 @@ ${rules}`;
 
 type Ran = { ok: boolean; out: string; err: string };
 
-// A read the panel makes by itself: the repo's own config can't make it
-// run anything (liveCommandEnv).
-const readEnv = () => ({ ...process.env, ...liveCommandEnv(process.env), GIT_OPTIONAL_LOCKS: '0' });
 // Something you pressed: git as in a terminal, hooks included, but never
 // waiting on a prompt or an editor.
-const writeEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true' });
+const writeEnv = () => ({ ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_EDITOR: 'true', GIT_SEQUENCE_EDITOR: 'true', ...(process.platform === 'win32' ? { NoDefaultCurrentDirectoryInExePath: '1' } : {}) });
 
 function git(top: string, args: string[], opts: { write?: boolean; input?: string; timeoutMs?: number } = {}): Promise<Ran> {
+  if (!opts.write) {
+    // A read the panel makes by itself goes through safe-git.ts so the
+    // repo's own .git/config cannot run programs.
+    return untrustedGit(top, args, { env: { GIT_OPTIONAL_LOCKS: '0' }, timeoutMs: opts.timeoutMs ?? 30_000, ...(opts.input !== undefined ? { input: opts.input } : {}) }).then((r) => ({
+      ok: r.ok,
+      out: r.stdout,
+      err: r.stderr,
+    }));
+  }
   return new Promise((resolve) => {
-    const child = execFile('git', ['-C', top, ...args], { env: opts.write ? writeEnv() : readEnv(), timeout: opts.timeoutMs ?? 30_000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
+    const child = execFile(gitProgram(), ['-C', top, ...args], { env: writeEnv(), timeout: opts.timeoutMs ?? 30_000, maxBuffer: 20 * 1024 * 1024 }, (err, stdout, stderr) => {
       resolve({ ok: !err, out: String(stdout), err: String(stderr) });
     });
     if (opts.input !== undefined) child.stdin?.end(opts.input);

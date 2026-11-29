@@ -186,7 +186,7 @@ export function copyVerifiedLauncher(runner, dest) {
   try { fs.writeFileSync(temp, rows[0][2], { flag: 'wx', mode: 0o600 }); fs.renameSync(temp, dest); } finally { fs.rmSync(temp, { force: true }); }
 }
 
-export const RELEASE_PATHS = ['src', 'bin', 'package.json', 'package-lock.json', '.npmrc'];
+export const RELEASE_PATHS = ['src', 'bin', 'skills', 'package.json', 'package-lock.json', '.npmrc'];
 
 export function releaseMatches(runner, release, commit) {
   try {

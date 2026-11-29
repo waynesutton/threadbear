@@ -19,6 +19,7 @@ import { execFileSync } from 'node:child_process';
 import { renderAvatarSvg, validateAvatar, type AvatarDefinition } from 'open-bot-avatar';
 import { ErrorCode, isEffortLevel, isPermissionMode, RpcError, type EffortLevel, type PermissionMode, type Schedule } from './protocol.ts';
 import { expandHome } from './config.ts';
+import { gitProgram, untrustedGitEnv } from './safe-git.ts';
 import { raises } from './threadbear-mcp.ts';
 
 export const EXPERIMENT = 'bears';
@@ -519,7 +520,7 @@ export class Bears {
     fs.writeFileSync(path.join(folder, 'bear.json'), `${JSON.stringify(file, null, 2)}\n`);
     if (this.d.git !== false) {
       try {
-        execFileSync('git', ['init', '-q'], { cwd: folder, stdio: 'ignore', timeout: 10_000 });
+        execFileSync(gitProgram(), ['-c', 'init.templateDir=', 'init', '-q'], { cwd: folder, env: untrustedGitEnv(), stdio: 'ignore', timeout: 10_000 });
       } catch {
         /* no git: memory still works, just without history */
       }
