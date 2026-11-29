@@ -1219,12 +1219,18 @@ impl Threadbear {
                     self.open_wake_when(id, window, cx);
                 }
             }
-            Command::Stop => match self.focused_panel_pane(window, cx) {
+            Command::Stop => match self
+                .focused_panel_pane(window, cx)
+                .or_else(|| self.active_main_pane(cx))
+            {
                 Some(pane) => pane.update(cx, |p, cx| p.stop(cx)),
                 None => self.stop_open(cx),
             },
             Command::CopyTranscript => {
-                if let Some(pane) = self.focused_panel_pane(window, cx).or(self.pane.clone()) {
+                if let Some(pane) = self
+                    .focused_panel_pane(window, cx)
+                    .or_else(|| self.active_main_pane(cx))
+                {
                     pane.update(cx, |p, cx| p.copy_transcript(cx));
                 }
             }
@@ -1235,9 +1241,12 @@ impl Threadbear {
                 }
             }
             // Only from outside a thread (a thread's pane and a file in the
-            // pane take ⌘F themselves): the main panel's thread.
+            // pane take ⌘F themselves): the active tab's thread.
             Command::FindInThread => {
-                if let Some(pane) = self.focused_panel_pane(window, cx).or(self.pane.clone()) {
+                if let Some(pane) = self
+                    .focused_panel_pane(window, cx)
+                    .or_else(|| self.active_main_pane(cx))
+                {
                     pane.update(cx, |p, cx| p.open_find(window, cx));
                 }
             }
@@ -1984,8 +1993,11 @@ impl Threadbear {
     }
 
     /// The window's title (Window menu, Mission Control), as `windowTitle`.
-    pub(crate) fn sync_window_title(&mut self, window: &mut Window) {
-        let mut title = self.main_panel_title();
+    pub(crate) fn sync_window_title(&mut self, window: &mut Window, cx: &App) {
+        let mut title = match self.active_main_tab(cx) {
+            Some(panel) if panel != MAIN => self.panel_title(&panel, cx),
+            _ => self.main_panel_title(),
+        };
         // A scripted copy anyone can see says so wherever macOS names the
         // window (Mission Control, the Window menu, Activity Monitor's
         // windows): someone running a fork found one with the mock's demo
@@ -2000,7 +2012,11 @@ impl Threadbear {
     }
 
     fn menu_model(&self, cx: &App) -> Vec<TopMenu> {
-        let t = self.open_thread();
+        let active_id = self.active_main_thread_id(cx);
+        let t = active_id
+            .as_deref()
+            .and_then(|id| self.threads.get(id))
+            .map(|t| &**t);
         let has_thread = t.is_some();
         let zoom_now = style::zoom_percent();
         let panels_shown = !self.open_panes(cx).is_empty();
@@ -2349,7 +2365,7 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
-        self.sync_window_title(window);
+        self.sync_window_title(window, cx);
         // The Updates icon's ring turns in that layer too (rails.rs).
         crate::spinner::view_drawing(window);
         // The layer the sidebar's arcs turn in (spinner.rs), which looks at

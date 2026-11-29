@@ -330,6 +330,20 @@ impl Threadbear {
             .map(|g| g.selected)
     }
 
+    /// The thread pane currently at the front of MAIN's tab group: the active
+    /// thread tab's pane, None on an empty draft tab, otherwise MAIN's pane.
+    pub(crate) fn active_main_pane(&self, cx: &App) -> Option<Entity<ThreadPane>> {
+        if let Some(active) = self.active_main_tab(cx) {
+            if let Some(id) = pinned_thread(&active) {
+                return self.thread_panel_pane(id);
+            }
+            if draft_tab(&active).is_some() {
+                return None;
+            }
+        }
+        self.pane.clone()
+    }
+
     /// Allocates a fresh draft id that does not collide with any draft tab
     /// already in the layout (for example, restored from saved settings).
     pub(crate) fn next_draft_id(&mut self, cx: &App) -> String {

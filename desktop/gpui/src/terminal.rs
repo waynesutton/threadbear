@@ -205,7 +205,7 @@ pub(crate) fn toggle(app: &mut Threadbear, window: &mut Window, cx: &mut Context
         return;
     }
     bring_up(app, cx);
-    let target = target_of(app);
+    let target = target_of(app, cx);
     if let Some(terminals) = terminals(cx) {
         terminals.update(cx, |t, cx| {
             t.set_target(target.clone(), cx);
@@ -269,8 +269,12 @@ fn split_around<'a>(panel: &str, node: &'a DockNode) -> Option<&'a DockSplit> {
 }
 
 /// The shell the open thread's Terminal is (`TerminalTarget.for`).
-fn target_of(app: &Threadbear) -> Target {
-    let thread = app.open_thread();
+fn target_of(app: &Threadbear, cx: &App) -> Target {
+    let active_id = app.active_main_thread_id(cx);
+    let thread = active_id
+        .as_deref()
+        .and_then(|id| app.threads.get(id))
+        .map(|t| &**t);
     let runner = thread
         .and_then(|t| t.runner_id.as_deref())
         .map(|id| app.runner_name_of(id));
@@ -336,8 +340,13 @@ fn stop(key: &TerminalKey, cx: &mut App) {
 
 /// Whether a shell block in `block_thread`'s transcript may put its command in
 /// the Terminal (`canPutInTerminal(from:)`).
-pub(crate) fn can_put(app: &Threadbear, block_thread: &str) -> bool {
-    rules::can_put(Some(block_thread), app.selected.as_deref(), &target_of(app))
+pub(crate) fn can_put(app: &Threadbear, block_thread: &str, cx: &App) -> bool {
+    let active_id = app.active_main_thread_id(cx);
+    rules::can_put(
+        Some(block_thread),
+        active_id.as_deref(),
+        &target_of(app, cx),
+    )
 }
 
 /// The same for drawing a play icon, from the target the panel last worked
@@ -350,11 +359,8 @@ pub(crate) fn shows_put(block_thread: &str, cx: &App) -> bool {
     let Some(app) = t.app.upgrade() else {
         return false;
     };
-    rules::can_put(
-        Some(block_thread),
-        app.read(cx).selected.as_deref(),
-        &t.target,
-    )
+    let active_id = app.read(cx).active_main_thread_id(cx);
+    rules::can_put(Some(block_thread), active_id.as_deref(), &t.target)
 }
 
 /// The app, for a shell block's icons, which are drawn where there's none to hand.
@@ -384,10 +390,10 @@ pub(crate) fn put_in_terminal(
     window: &mut Window,
     cx: &mut Context<Threadbear>,
 ) -> Option<Task<Option<PutOutcome>>> {
-    if !can_put(app, block_thread) {
+    if !can_put(app, block_thread, cx) {
         return None;
     }
-    let target = target_of(app);
+    let target = target_of(app, cx);
     if !app.dock.read(cx).is_showing(crate::shell::TERMINAL) {
         bring_up(app, cx);
     }
@@ -455,15 +461,19 @@ impl Terminals {
         // Not read here: the app is still being made.
         let watching = cx.observe(app, |this: &mut Terminals, app, cx| {
             let a = app.read(cx);
-            let thread = a.open_thread();
+            let active_id = a.active_main_thread_id(cx);
+            let thread = active_id
+                .as_deref()
+                .and_then(|id| a.threads.get(id))
+                .map(|t| &**t);
             let seen = (
-                a.selected.clone(),
+                active_id,
                 thread.map(|t| t.cwd.clone()).unwrap_or_default(),
                 thread.is_some_and(|t| t.is_archived()),
                 thread.and_then(|t| t.runner_id.clone()),
             );
             if this.seen.as_ref() != Some(&seen) {
-                let target = target_of(a);
+                let target = target_of(a, cx);
                 this.seen = Some(seen);
                 this.set_target(target, cx);
             }
@@ -3500,7 +3510,7 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
         return Value::Null;
     };
     let t = terminals.read(cx);
-    let target = target_of(app);
+    let target = target_of(app, cx);
     let session = t.current(&target.key).map(|s| s.read(cx));
     let mut shells: Vec<String> = t.all().map(|s| s.read(cx).summary()).collect();
     let tabs: Vec<Value> = t.sessions.get(&target.key).map(|tabs| {
@@ -3753,7 +3763,7 @@ pub(crate) fn automation(
     if cmd["show"].as_bool() == Some(true) {
         app.update(cx, show_panel);
     }
-    let target = target_of(app.read(cx));
+    let target = target_of(app.read(cx), cx);
     terminals.update(cx, |t, cx| t.set_target(target.clone(), cx));
     // `{"new": true}` is the tabs' +, as the Swift driver's: another shell
     // in the same folder, showing.

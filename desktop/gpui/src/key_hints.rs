@@ -146,7 +146,12 @@ impl Threadbear {
             add("New thread", C::NewThread);
         }
         // The composer's Stop, while its thread runs with nothing typed.
-        let stop = self.open_thread().is_some_and(|t| t.busy()) && self.composer_is_empty(cx);
+        let active_id = self.active_main_thread_id(cx);
+        let stop = active_id
+            .as_deref()
+            .and_then(|id| self.threads.get(id))
+            .is_some_and(|t| t.busy())
+            && self.composer_is_empty(cx);
         if stop {
             add("Stop", C::Stop);
         }
@@ -155,8 +160,9 @@ impl Threadbear {
 
     #[cfg(feature = "automation")]
     fn composer_is_empty(&self, cx: &App) -> bool {
+        let active_id = self.active_main_thread_id(cx);
         self.composers
-            .get(self.selected.as_deref().unwrap_or_default())
+            .get(active_id.as_deref().unwrap_or_default())
             .is_some_and(|c| {
                 c.read(cx).draft_text(cx).trim().is_empty() && c.read(cx).draft_images(cx) == 0
             })
