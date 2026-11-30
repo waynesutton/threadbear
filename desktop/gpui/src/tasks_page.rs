@@ -2963,14 +2963,14 @@ impl TasksPage {
         div()
             .id("tasks-search")
             .tip("Search tasks in list and board views")
-            .w_full()
-            .max_w(px(320.))
-            .h(px(30.))
-            .pl(px(10.))
-            .pr(px(8.))
+            .w(px(172.))
+            .flex_none()
+            .h(px(26.))
+            .pl(px(8.))
+            .pr(px(6.))
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(5.))
             .rounded(px(7.))
             .bg(style::primary_opacity(cx, 0.035))
             .border(gpui_kit::px(0.5))
@@ -2984,9 +2984,11 @@ impl TasksPage {
                 }
             }))
             .child(
-                icons::symbol("magnifyingglass")
-                    .with_size(px(12.))
-                    .text_color(faint),
+                div().flex_none().child(
+                    icons::symbol("magnifyingglass")
+                        .with_size(px(11.5))
+                        .text_color(faint),
+                ),
             )
             .child(
                 div().flex_1().min_w_0().child(
@@ -2994,7 +2996,8 @@ impl TasksPage {
                         .appearance(false)
                         .small()
                         .cleanable(true)
-                        .pl(px(0.)),
+                        .pl(px(0.))
+                        .text_size(px(style::size::LABEL)),
                 ),
             )
             .into_any_element()
@@ -4778,12 +4781,7 @@ impl Render for TasksPage {
                     })),
             );
         }
-        let mut actions = h_flex()
-            .flex_1()
-            .min_w_0()
-            .flex_wrap()
-            .justify_end()
-            .gap(px(6.));
+        let mut actions = h_flex().ml_auto().flex_wrap().justify_end().gap(px(6.));
         if self.linear_ready {
             actions = actions.child(
                 Button::new("tasks-add-linear")
@@ -4864,27 +4862,32 @@ impl Render for TasksPage {
                     .ok();
                 }),
         );
-        let header = h_flex()
+        let header_left = h_flex()
+            .flex_none()
             .gap(px(10.))
-            .mb(px(12.))
-            .when(view == "list", |d| d.w_full().max_w(px(880.)).mx_auto())
             .child(
                 div()
+                    .flex_none()
                     .text_size(px(20.))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title.clone().test_text(title)),
             )
             .child(
                 div()
+                    .flex_none()
                     .text_size(px(13.))
                     .text_color(style::tertiary_label(cx))
                     .child(count_label.clone().test_text(count_label)),
             )
-            .child(actions);
-        let search_row = h_flex()
-            .mb(px(14.))
-            .when(view == "list", |d| d.w_full().max_w(px(880.)).mx_auto())
             .child(self.search_box(cx));
+        let header = h_flex()
+            .flex_wrap()
+            .gap_x(px(10.))
+            .gap_y(px(8.))
+            .mb(px(18.))
+            .when(view == "list", |d| d.w_full().max_w(px(880.)).mx_auto())
+            .child(header_left)
+            .child(actions);
 
         // An existing task opens on a page of its own in place of the list or
         // board (task_detail.rs); a new one is still the small sheet.
@@ -4905,7 +4908,7 @@ impl Render for TasksPage {
         if let Some(row) = &open_row {
             page = page.child(self.detail_view(row, window, cx));
         } else {
-            page = page.child(header).child(search_row);
+            page = page.child(header);
         }
         if let Some(error) = self.error.clone().filter(|_| !self.editor_open) {
             page = page.child(

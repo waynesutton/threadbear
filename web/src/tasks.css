@@ -102,7 +102,7 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 18px;
 }
 .tasks-header h1 {
   margin: 0;
@@ -120,17 +120,15 @@
   align-items: center;
   flex-wrap: wrap;
 }
-.tasks-search-row {
-  margin-bottom: 14px;
-}
 .tasks-search {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 30px;
-  width: 100%;
-  max-width: 320px;
-  padding: 0 6px 0 10px;
+  gap: 5px;
+  height: 28px;
+  flex: 0 1 180px;
+  min-width: 120px;
+  max-width: 100%;
+  padding: 0 6px 0 8px;
   border: 1px solid var(--line);
   border-radius: 7px;
   background: var(--fill);
@@ -141,8 +139,8 @@
   background: var(--raised);
 }
 .tasks-search > svg {
-  width: 12px;
-  height: 12px;
+  width: 11.5px;
+  height: 11.5px;
   flex: none;
 }
 .tasks-search input {
@@ -151,7 +149,7 @@
   border: 0;
   background: transparent;
   outline: none;
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--text);
   padding: 0;
 }

@@ -774,6 +774,41 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
         <header className="tasks-header">
           <h1>{filter ? projectName(filter) : 'Tasks'}</h1>
           <span className="tasks-count">{searching ? `${shown.length} ${shown.length === 1 ? 'match' : 'matches'}` : `${open.length} open`}</span>
+          <label className="tasks-search" title="Search tasks in list and board views">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d="m10.7 10.7 3.1 3.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              aria-label="Search tasks"
+              placeholder="Search tasks"
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearch('');
+                }
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                className="tasks-search-clear"
+                title="Clear search"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch('');
+                  searchRef.current?.focus();
+                }}
+              >
+                ×
+              </button>
+            )}
+          </label>
           <div className="tasks-actions">
             <div className="tasks-segment" role="group" aria-label="Task view">
               {(['list', 'board'] as const).map((v) => (
@@ -911,44 +946,6 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
             </div>
           </div>
         </header>
-
-        <div className="tasks-search-row">
-          <label className="tasks-search" title="Search tasks in list and board views">
-            <svg viewBox="0 0 16 16" aria-hidden="true">
-              <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
-              <path d="m10.7 10.7 3.1 3.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-            <input
-              ref={searchRef}
-              type="text"
-              value={search}
-              aria-label="Search tasks"
-              placeholder="Search tasks"
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Escape' && search) {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setSearch('');
-                }
-              }}
-            />
-            {search && (
-              <button
-                type="button"
-                className="tasks-search-clear"
-                title="Clear search"
-                aria-label="Clear search"
-                onClick={() => {
-                  setSearch('');
-                  searchRef.current?.focus();
-                }}
-              >
-                ×
-              </button>
-            )}
-          </label>
-        </div>
 
         {view === 'list' && (
           <form className="tasks-composer" onSubmit={(e) => void submitComposer(e)}>
