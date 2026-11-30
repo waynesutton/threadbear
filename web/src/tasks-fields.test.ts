@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, dueLabel, monthGrid, overdue, priorityName, quickDues, shiftMonth, subTaskProgress } from './tasks-fields.ts';
+import { cleanUrl, dueLabel, matchesTaskQuery, monthGrid, overdue, priorityName, quickDues, shiftMonth, subTaskProgress } from './tasks-fields.ts';
 
 test('due shortcuts: end of this week is the coming Sunday, or today on a Sunday', () => {
   const wednesday = new Date(2026, 10, 18);
@@ -40,4 +40,13 @@ test('priority names, sub-task progress and links', () => {
   assert.equal(cleanUrl('http://x.test'), 'http://x.test');
   assert.equal(cleanUrl('javascript:alert(1)'), null);
   assert.equal(cleanUrl('not a link'), null);
+});
+
+test('task search matches every word across title, notes, project, Linear key and sub-tasks', () => {
+  const fields = ['Reward Cal Hacks winners', 'Send gift cards Friday', 'Threadbear', 'ENG-42', 'Confirm address'];
+  assert.equal(matchesTaskQuery('', fields), true);
+  assert.equal(matchesTaskQuery('   ', fields), true);
+  assert.equal(matchesTaskQuery('cal friday', fields), true);
+  assert.equal(matchesTaskQuery('eng-42 address', fields), true);
+  assert.equal(matchesTaskQuery('cal nonexistent', fields), false);
 });

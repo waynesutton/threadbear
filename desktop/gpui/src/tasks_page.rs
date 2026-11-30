@@ -27,9 +27,9 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-use threadbear_core::task_order;
+use threadbear_core::{task_order, task_search};
 
-actions!(tasks_page, [CloseTasks]);
+actions!(tasks_page, [CloseTasks, FocusTaskSearch]);
 
 #[path = "task_detail.rs"]
 mod detail;
@@ -336,6 +336,8 @@ impl Threadbear {
             "tasks":page.map(|p| p.rows.iter().map(|t| json!({"id":t.id,"title":t.title,"status":t.status,"columnId":column_id(t),"thread":t.thread,"notes":t.notes,"project":project_key(&t.project),
                 "priority":t.priority,"dueDate":t.due_date,"dueTime":t.due_time,"parentId":t.parent_id,"links":t.links,"commentCount":t.comment_count})).collect::<Vec<_>>()),
             "topLevel":page.map(|p| p.visible().iter().map(|t| t.title.clone()).collect::<Vec<_>>()),
+            "searchQuery":page.map(|p| p.search_query(cx)),
+            "shownTopLevel":page.map(|p| p.shown_rows(cx).iter().map(|t| t.title.clone()).collect::<Vec<_>>()),
             "wrapColumns":page.map(|p| p.wrap_columns),
             "scrollMaxY":page.map(|p| f32::from(p.scroll.max_offset().y)),
             "boardScrollX":page.map(|p| p.scrolls.borrow().get("board:all").map(|s| f32::from(s.offset().x)).unwrap_or(0.)),
@@ -431,6 +433,7 @@ pub(crate) struct TasksPage {
     notes: Entity<TextareaState>,
     composer: Entity<TextareaState>,
     column_input: Entity<TextareaState>,
+    search: Entity<InputState>,
     adding_in: Option<(String, String)>,
     projects: Vec<Value>,
     filter: Value,
@@ -577,8 +580,17 @@ impl TasksPage {
         cx: &mut Context<Self>,
     ) -> Self {
         static BOUND: std::sync::Once = std::sync::Once::new();
-        BOUND
-            .call_once(|| cx.bind_keys([KeyBinding::new("escape", CloseTasks, Some("TasksPage"))]));
+        BOUND.call_once(|| {
+            let find = if cfg!(target_os = "macos") {
+                "cmd-f"
+            } else {
+                "ctrl-f"
+            };
+            cx.bind_keys([
+                KeyBinding::new("escape", CloseTasks, Some("TasksPage")),
+                KeyBinding::new(find, FocusTaskSearch, Some("TasksPage")),
+            ]);
+        });
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         crate::web_panels::keyboard_to_app(window);
@@ -619,6 +631,7 @@ impl TasksPage {
         let link_url = cx.new(|cx| InputState::new(window, cx).placeholder("https://"));
         let link_title = cx.new(|cx| InputState::new(window, cx).placeholder("Title (optional)"));
         let print_search = cx.new(|cx| InputState::new(window, cx).placeholder("Search Prints"));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search tasks"));
         let place_slider = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -724,6 +737,14 @@ impl TasksPage {
                     }
                 },
             ),
+            cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                } else if let InputEvent::PressEnter { .. } = ev {
+                    window.focus(&this.focus, cx);
+                    crate::web_panels::keyboard_to_app(window);
+                }
+            }),
             cx.subscribe_in(
                 &column_input,
                 window,
@@ -746,6 +767,7 @@ impl TasksPage {
             notes,
             composer,
             column_input,
+            search,
             adding_in: None,
             projects: vec![],
             filter: json!("all"),
@@ -2016,6 +2038,59 @@ impl TasksPage {
         );
         rows
     }
+    fn search_query(&self, cx: &App) -> String {
+        self.search.read(cx).value().trim().to_string()
+    }
+    pub(super) fn focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editor_open {
+            return;
+        }
+        self.search.update(cx, |input, cx| input.focus(window, cx));
+        crate::web_panels::keyboard_to_app(window);
+        cx.notify();
+    }
+    fn clear_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search
+            .update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+    fn matches_search(&self, row: &TaskRow, query: &str) -> bool {
+        if query.is_empty() {
+            return true;
+        }
+        let project = row.project.as_ref().map(|p| self.project_name(p));
+        let mut fields: Vec<&str> = Vec::with_capacity(6);
+        fields.push(&row.title);
+        fields.push(&row.notes);
+        if let Some(name) = project.as_deref() {
+            fields.push(name);
+        }
+        if let Some(id) = row.linear.as_ref().and_then(|l| l.identifier.as_deref()) {
+            fields.push(id);
+        }
+        for sub in self
+            .rows
+            .iter()
+            .filter(|r| r.parent_id.as_deref() == Some(row.id.as_str()))
+        {
+            fields.push(&sub.title);
+            fields.push(&sub.notes);
+        }
+        task_search::matches_task_query(query, fields)
+    }
+    fn shown_rows(&self, cx: &App) -> Vec<TaskRow> {
+        let rows = self.visible();
+        let query = self.search_query(cx);
+        if query.is_empty() {
+            return rows;
+        }
+        rows.into_iter()
+            .filter(|row| {
+                (self.show_archived || !self.column_archived(column_id(row)))
+                    && self.matches_search(row, &query)
+            })
+            .collect()
+    }
     // Navigate in the same group/column order that is drawn, skipping folded sections.
     fn pane_scroll(&self, key: &str) -> ScrollHandle {
         self.scrolls
@@ -2059,8 +2134,9 @@ impl TasksPage {
         scroll.set_offset(offset);
     }
     /// The tasks in the order they're drawn, skipping folded sections.
-    fn nav_order(&self) -> Vec<TaskRow> {
-        let rows = self.visible();
+    fn nav_order(&self, cx: &App) -> Vec<TaskRow> {
+        let searching = !self.search_query(cx).is_empty();
+        let rows = self.shown_rows(cx);
         let board = self.view_name() == "board";
         let order = if board {
             self.visible_board_order()
@@ -2074,7 +2150,7 @@ impl TasksPage {
             }
             for column in &order {
                 if !board
-                    && ((!self.show_done && self.canonical(column) == "done")
+                    && ((!self.show_done && !searching && self.canonical(column) == "done")
                         || self.collapsed.contains(&format!("status:{group}:{column}")))
                 {
                     continue;
@@ -2093,7 +2169,7 @@ impl TasksPage {
     }
     fn navigate_task(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
         let board = self.view_name() == "board";
-        let visible = self.nav_order();
+        let visible = self.nav_order(cx);
         if visible.is_empty() {
             return;
         }
@@ -2880,7 +2956,84 @@ impl TasksPage {
             ))
             .into_any_element()
     }
-    fn list_view(&self, rows: &[TaskRow], cx: &mut Context<Self>) -> AnyElement {
+    fn search_box(&self, cx: &mut Context<Self>) -> AnyElement {
+        let faint = style::faint_text(cx);
+        let clear = self.search.clone();
+        let focus = self.focus.clone();
+        div()
+            .id("tasks-search")
+            .tip("Search tasks in list and board views")
+            .w_full()
+            .max_w(px(320.))
+            .h(px(30.))
+            .pl(px(10.))
+            .pr(px(8.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(7.))
+            .bg(style::primary_opacity(cx, 0.035))
+            .border(gpui_kit::px(0.5))
+            .border_color(cx.theme().border)
+            .capture_key_down(cx.listener(move |_, ev: &KeyDownEvent, window, cx| {
+                if ev.keystroke.key == "escape" {
+                    clear.update(cx, |s, cx| s.set_value("", window, cx));
+                    window.focus(&focus, cx);
+                    crate::web_panels::keyboard_to_app(window);
+                    cx.stop_propagation();
+                }
+            }))
+            .child(
+                icons::symbol("magnifyingglass")
+                    .with_size(px(12.))
+                    .text_color(faint),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search)
+                        .appearance(false)
+                        .small()
+                        .cleanable(true)
+                        .pl(px(0.)),
+                ),
+            )
+            .into_any_element()
+    }
+    fn empty_search_view(&self, query: &str, cx: &mut Context<Self>) -> AnyElement {
+        let message = format!("No tasks match \"{query}\".");
+        v_flex()
+            .id("tasks-search-empty")
+            .w_full()
+            .items_center()
+            .gap(px(10.))
+            .py(px(64.))
+            .text_color(style::tertiary_label(cx))
+            .child(
+                icons::symbol("magnifyingglass")
+                    .with_size(px(18.))
+                    .text_color(style::tertiary_label(cx)),
+            )
+            .child(message.clone().test_text(message))
+            .child(
+                Button::new("tasks-clear-search")
+                    .label("Clear search")
+                    .small()
+                    .outline()
+                    .tooltip("Clear the task search")
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.clear_search(window, cx);
+                        this.focus_search(window, cx);
+                    })),
+            )
+            .into_any_element()
+    }
+    fn list_view(
+        &self,
+        rows: &[TaskRow],
+        searching: bool,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let dragging = cx.has_active_drag();
         let mut out = v_flex().w_full().max_w(px(880.)).mx_auto();
         // The quick-add box: type, Return, next.
@@ -2921,6 +3074,11 @@ impl TasksPage {
                 ),
         );
         if rows.is_empty() && !self.loading {
+            if searching {
+                return out
+                    .child(self.empty_search_view(query, cx))
+                    .into_any_element();
+            }
             return out
                 .child(
                     v_flex()
@@ -2952,9 +3110,9 @@ impl TasksPage {
         let statuses: Vec<String> = self
             .visible_list_order()
             .into_iter()
-            .filter(|s| self.canonical(s) != "done" || self.show_done)
+            .filter(|s| self.canonical(s) != "done" || self.show_done || searching)
             .collect();
-        if let Some(favorites) = self.favorites_section(rows, cx) {
+        if let Some(favorites) = self.favorites_section(rows, searching, cx) {
             out = out.child(favorites);
         }
         for group in self.groups(rows) {
@@ -2963,7 +3121,8 @@ impl TasksPage {
                 let count = rows
                     .iter()
                     .filter(|r| {
-                        project_key(&r.project) == group && (self.show_done || r.status != "done")
+                        project_key(&r.project) == group
+                            && (self.show_done || searching || r.status != "done")
                     })
                     .count();
                 block = block.child(self.project_header(&group, count, cx));
@@ -2980,7 +3139,7 @@ impl TasksPage {
             out = out.child(block);
         }
         let done = rows.iter().filter(|r| r.status == "done").count();
-        if done > 0 && !self.show_done {
+        if !searching && done > 0 && !self.show_done {
             out = out.child(
                 h_flex()
                     .id("tasks-show-done")
@@ -3062,7 +3221,13 @@ impl TasksPage {
             })
             .into_any_element()
     }
-    fn board_columns(&self, group: &str, rows: &[TaskRow], cx: &mut Context<Self>) -> AnyElement {
+    fn board_columns(
+        &self,
+        group: &str,
+        rows: &[TaskRow],
+        searching: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // Wrapped, every column shows on rows of their own and the page scrolls
         // down; otherwise one row that scrolls sideways.
         let wrap = self.wrap_columns;
@@ -3091,6 +3256,9 @@ impl TasksPage {
                     column_id(r) == status && (group == "all" || project_key(&r.project) == group)
                 })
                 .collect();
+            if searching && items.is_empty() {
+                continue;
+            }
             let archived = self.column_archived(&status);
             let (accent, soft) = (style::accent(cx), style::accent(cx).opacity(0.08));
             let (s1, g1, s2, s3, g3) = (
@@ -3228,8 +3396,8 @@ impl TasksPage {
             }
             columns = columns.child(column);
         }
-        columns
-            .child(
+        if !searching {
+            columns = columns.child(
                 Button::new(SharedString::from(format!("new-column-{group}")))
                     .label("Add column")
                     .small()
@@ -3239,10 +3407,20 @@ impl TasksPage {
                     .on_click(
                         cx.listener(|this, _, window, cx| this.edit_column(None, window, cx)),
                     ),
-            )
-            .into_any_element()
+            );
+        }
+        columns.into_any_element()
     }
-    fn board_view(&self, rows: &[TaskRow], cx: &mut Context<Self>) -> AnyElement {
+    fn board_view(
+        &self,
+        rows: &[TaskRow],
+        searching: bool,
+        query: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        if searching && rows.is_empty() && !self.loading {
+            return self.empty_search_view(query, cx);
+        }
         if !self.by_project() {
             // Wrapped columns sit inside tasks-scroll (overflow_y_scroll): giving this
             // wrapper h_full() locks its height to the viewport so vertical scrolling stops.
@@ -3250,7 +3428,7 @@ impl TasksPage {
                 .w_full()
                 .when(!self.wrap_columns, |d| d.h_full())
                 .min_w_0()
-                .child(self.board_columns("all", rows, cx))
+                .child(self.board_columns("all", rows, searching, cx))
                 .into_any_element();
         }
         let mut out = v_flex();
@@ -3264,7 +3442,7 @@ impl TasksPage {
                 .count();
             out = out.child(self.project_header(&group, count, cx));
             if !self.collapsed.contains(&format!("project:{group}")) {
-                out = out.child(self.board_columns(&group, rows, cx));
+                out = out.child(self.board_columns(&group, rows, searching, cx));
             }
         }
         out.into_any_element()
@@ -4551,13 +4729,24 @@ impl Render for TasksPage {
         }
         self.viewport_height = f32::from(window.viewport_size().height) / style::zoomed(1.);
         let view = self.view_name();
-        let rows = self.visible();
+        let query = self.search_query(cx);
+        let searching = !query.is_empty();
+        let rows = self.shown_rows(cx);
         let open = rows
             .iter()
             .filter(|r| {
                 r.status != "done" && (self.show_archived || !self.column_archived(column_id(r)))
             })
             .count();
+        let count_label = if searching {
+            if rows.len() == 1 {
+                "1 match".to_string()
+            } else {
+                format!("{} matches", rows.len())
+            }
+        } else {
+            format!("{open} open")
+        };
         let title = if self.filter.is_object() {
             self.project_name(&self.filter)
         } else {
@@ -4582,7 +4771,9 @@ impl Render for TasksPage {
                     })
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.view = Some(name.into());
-                        this.focus_composer(window, cx);
+                        if this.search_query(cx).is_empty() {
+                            this.focus_composer(window, cx);
+                        }
                         cx.notify();
                     })),
             );
@@ -4675,7 +4866,7 @@ impl Render for TasksPage {
         );
         let header = h_flex()
             .gap(px(10.))
-            .mb(px(18.))
+            .mb(px(12.))
             .when(view == "list", |d| d.w_full().max_w(px(880.)).mx_auto())
             .child(
                 div()
@@ -4687,9 +4878,13 @@ impl Render for TasksPage {
                 div()
                     .text_size(px(13.))
                     .text_color(style::tertiary_label(cx))
-                    .child(format!("{open} open")),
+                    .child(count_label.clone().test_text(count_label)),
             )
             .child(actions);
+        let search_row = h_flex()
+            .mb(px(14.))
+            .when(view == "list", |d| d.w_full().max_w(px(880.)).mx_auto())
+            .child(self.search_box(cx));
 
         // An existing task opens on a page of its own in place of the list or
         // board (task_detail.rs); a new one is still the small sheet.
@@ -4710,7 +4905,7 @@ impl Render for TasksPage {
         if let Some(row) = &open_row {
             page = page.child(self.detail_view(row, window, cx));
         } else {
-            page = page.child(header);
+            page = page.child(header).child(search_row);
         }
         if let Some(error) = self.error.clone().filter(|_| !self.editor_open) {
             page = page.child(
@@ -4724,9 +4919,9 @@ impl Render for TasksPage {
         let body = if open_row.is_some() {
             div().into_any_element()
         } else if view == "list" {
-            self.list_view(&rows, cx)
+            self.list_view(&rows, searching, &query, cx)
         } else {
-            self.board_view(&rows, cx)
+            self.board_view(&rows, searching, &query, cx)
         };
         // One board fills the pane itself, so a sideways swipe anywhere under the
         // columns scrolls them, not only over a column (the page's vertical
@@ -4818,6 +5013,11 @@ impl Render for TasksPage {
                     cx.stop_propagation();
                 }
             }))
+            .on_action(cx.listener(|this, _: &FocusTaskSearch, window, cx| {
+                if !this.editor_open {
+                    this.focus_search(window, cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &CloseTasks, window, cx| {
                 if this.quick_pick.is_some() {
                     this.close_quick_pick(window, cx);
@@ -4833,6 +5033,12 @@ impl Render for TasksPage {
                 if this.editor_open {
                     this.leave_detail(window, cx);
                     cx.notify();
+                    return;
+                }
+                if !this.search_query(cx).is_empty() {
+                    this.clear_search(window, cx);
+                    window.focus(&this.focus, cx);
+                    crate::web_panels::keyboard_to_app(window);
                     return;
                 }
                 let app = this.app.clone();
@@ -5039,6 +5245,10 @@ pub(crate) fn automation(
         }
         if let Some(view) = cmd["view"].as_str() {
             p.view = Some(view.into());
+        }
+        if let Some(query) = cmd["search"].as_str() {
+            p.search
+                .update(cx, |f, cx| f.set_value(query.to_owned(), window, cx));
         }
         if let Some(on) = cmd["wrap"].as_bool() {
             p.set_wrap(on, cx);

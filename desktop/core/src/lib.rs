@@ -96,6 +96,7 @@ pub mod starting_moves;
 pub mod swift_import;
 pub mod task_dates;
 pub mod task_order;
+pub mod task_search;
 pub mod terminal;
 pub mod text_file;
 pub mod thread_find;

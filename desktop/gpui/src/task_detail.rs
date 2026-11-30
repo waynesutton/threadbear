@@ -349,7 +349,7 @@ impl TasksPage {
         let Some(current) = self.editing.clone() else {
             return;
         };
-        let order = self.nav_order();
+        let order = self.nav_order(cx);
         let Some(index) = order.iter().position(|r| r.id == current) else {
             return;
         };
@@ -1345,7 +1345,7 @@ impl TasksPage {
         let _ = window;
         let page = cx.entity().downgrade();
         let (secondary, tertiary) = (style::secondary_label(cx), style::tertiary_label(cx));
-        let order = self.nav_order();
+        let order = self.nav_order(cx);
         let index = order.iter().position(|r| r.id == row.id);
         let parent = row
             .parent_id

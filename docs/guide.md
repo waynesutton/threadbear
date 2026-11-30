@@ -4172,6 +4172,13 @@ Show Done Tasks in Display (or the "done" link at the bottom) shows them again.
 The list runs Building, Shaping, Observing, On Deck, Backlog and Paused, each a
 section you can fold, with Done and Canceled after them.
 
+Use the Search tasks box in the Tasks toolbar (or press Command-F or `/` while
+viewing Tasks) to filter tasks in both List and Board views by title, notes,
+project, Linear issue key or sub-tasks. Switching between List and Board keeps
+the search active, and empty board columns hide while searching so matches jump
+into view. Escape clears the search before closing Tasks. Other app search
+features stay as they are.
+
 Switch to Board for columns. A new board has eight:
 
 | Column | What goes there |

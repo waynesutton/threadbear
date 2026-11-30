@@ -86,3 +86,12 @@ export function cleanUrl(text: string): string | null {
     return null;
   }
 }
+
+// Whether every whitespace-separated term in query appears (case-insensitive)
+// in at least one of the task's searchable text fields. Matches desktop/core/src/task_search.rs.
+export function matchesTaskQuery(query: string, fields: (string | null | undefined)[]): boolean {
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const lowered = fields.filter((f): f is string => !!f).map((f) => f.toLowerCase());
+  return terms.every((term) => lowered.some((field) => field.includes(term)));
+}

@@ -304,3 +304,22 @@ Feature: Tasks
     And I search the task's Prints for "Launch notes"
     And I choose the matching Print "Launch notes"
     Then the task "Attach a launch Print" links to "Launch notes"
+
+  @tasks.page
+  Scenario: Searching tasks filters both the list and board views
+    When I open Tasks
+    And I add the task "Cal Hacks prizes"
+    And I add the task "Tinyfish follow up"
+    Then Tasks contains "Cal Hacks prizes"
+    And Tasks contains "Tinyfish follow up"
+    When I search Tasks for "cal"
+    Then Tasks shows "Cal Hacks prizes"
+    And Tasks hides "Tinyfish follow up"
+    When I choose the Tasks Board view
+    Then Tasks shows "Cal Hacks prizes"
+    And Tasks hides "Tinyfish follow up"
+    When I search Tasks for "unmatched-zebra"
+    Then Tasks shows "No tasks match \"unmatched-zebra\"."
+    When I search Tasks for ""
+    Then Tasks shows "Cal Hacks prizes"
+    And Tasks shows "Tinyfish follow up"

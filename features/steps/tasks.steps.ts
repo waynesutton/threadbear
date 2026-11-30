@@ -287,3 +287,12 @@ Then('the Print search offers {string}', async function (this: ThreadbearWorld, 
 Then('the Print search remains open', async function (this: ThreadbearWorld) {
   await this.until('attached result does not dismiss search', d => detail(d)?.picker === 'print');
 });
+
+When('I search Tasks for {string}', async function (this: ThreadbearWorld, query: string) {
+  await this.app.do({ cmd: 'tasks', search: query });
+  await this.until(`Tasks search "${query}"`, (d) => (tasks(d) as { searchQuery?: string } | undefined)?.searchQuery === query.trim());
+});
+
+Then('Tasks hides {string}', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`Tasks hides ${title}`, (d) => !drawn(d).includes(title));
+});

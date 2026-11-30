@@ -9,6 +9,7 @@ import { go } from './route';
 import { applyTheme, readTheme } from './theme';
 import { taskDraftChanges } from './tasks-draft';
 import { LIST_STATUSES, fullOrder, groupOrder, moveTo, positionAt, splitDraft, splitList } from './tasks-order';
+import { matchesTaskQuery } from './tasks-fields';
 import { DueChip, DuePicker, IssueSections, PriorityIcon, PriorityPicker, SubTaskChip } from './tasks-issue';
 
 type Task = FunctionReturnType<typeof api.tasks.list>['items'][number];
@@ -91,6 +92,8 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
   const [saving, setSaving] = useState(0);
   const [currentView, setView] = useState<'list' | 'board' | null>(null);
   const [filter, setFilter] = useState(projectFilter || '');
+  const [search, setSearch] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
   // The task as it was when the editor opened, for the save's diff.
   const [editingBaseline, setEditingBaseline] = useState<Task | null>(null);
   const [editing, setEditing] = useState<(Partial<Task> & { focusNotes?: boolean }) | null>(null);
@@ -250,7 +253,22 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
   );
   const doneCount = visible.filter((t) => t.status === 'done').length;
   const open = visible.filter((t) => t.status !== 'done');
-  const groups = byProject ? groupOrder(prefs?.projectOrder, visible.map((t) => projectKey(t.project)), filter) : ['all'];
+  const query = search.trim();
+  const searching = query.length > 0;
+  const shown = searching
+    ? visible.filter((t) => {
+        if (!showArchived && archivedOf(membership(t))) return false;
+        const subs = childrenOf.get(t.id) ?? [];
+        return matchesTaskQuery(query, [
+          t.title,
+          t.notes,
+          t.project ? projectName(projectKey(t.project)) : null,
+          t.linear?.identifier,
+          ...subs.flatMap((s) => [s.title, s.notes]),
+        ]);
+      })
+    : visible;
+  const groups = byProject ? groupOrder(prefs?.projectOrder, shown.map((t) => projectKey(t.project)), filter) : ['all'];
   const inGroup = (t: Task, group: string) => group === 'all' || projectKey(t.project) === group;
 
   function addTask(text: string, columnId = 'todo', group = 'all') {
@@ -595,8 +613,18 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
       return next;
     });
 
+  function emptySearchView() {
+    return (
+      <div className="tasks-empty">
+        <p>No tasks match &ldquo;{query}&rdquo;.</p>
+        <button title="Clear the task search" onClick={() => { setSearch(''); searchRef.current?.focus(); }}>
+          Clear search
+        </button>
+      </div>
+    );
+  }
   function listSection(status: string, group: string) {
-    const items = visible.filter((t) => membership(t) === status && inGroup(t, group));
+    const items = shown.filter((t) => membership(t) === status && inGroup(t, group));
     if (!items.length && !(drag?.kind === 'task' && status !== 'done')) return null;
     const key = `status:${group}:${status}`;
     const folded = collapsed.has(key);
@@ -615,16 +643,18 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
     );
   }
   function listView() {
-    if (!visible.length)
-      return (
+    if (!shown.length)
+      return searching ? (
+        emptySearchView()
+      ) : (
         <div className="tasks-empty">
           <StatusIcon status="todo" />
           <p>Nothing here yet. Type a task above and press Enter.</p>
         </div>
       );
     return groups.map((group) => {
-      const statuses = order.filter((s) => canonical(s) !== 'done' || showDone);
-      const count = (showDone ? visible : open).filter((t) => inGroup(t, group)).length;
+      const statuses = order.filter((s) => canonical(s) !== 'done' || showDone || searching);
+      const count = (showDone || searching ? shown : shown.filter((t) => t.status !== 'done')).filter((t) => inGroup(t, group)).length;
       const body = statuses.map((s) => listSection(s, group));
       if (group === 'all') return <div key="all">{body}</div>;
       return (
@@ -636,10 +666,13 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
     });
   }
   function boardColumns(group: string) {
+    const visibleStatuses = searching
+      ? order.filter((status) => shown.some((t) => membership(t) === status && inGroup(t, group)))
+      : order;
     return (
       <div className="tasks-columns">
-        {order.map((status) => {
-          const items = visible.filter((t) => membership(t) === status && inGroup(t, group));
+        {visibleStatuses.map((status) => {
+          const items = shown.filter((t) => membership(t) === status && inGroup(t, group));
           const key = `column:${group}:${status}`;
           const adding = columnDraft?.group === group && columnDraft.status === status;
           return (
@@ -692,15 +725,18 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
             </section>
           );
         })}
-        <button className="tasks-add-column" title="Add a column" disabled={disabled || definitions.length >= 32} onClick={e => { columnReturnFocus.current = e.currentTarget; setColumnEditor({ id: crypto.randomUUID(), name: '', fresh: true }); }}>Add column</button>
+        {!searching && (
+          <button className="tasks-add-column" title="Add a column" disabled={disabled || definitions.length >= 32} onClick={e => { columnReturnFocus.current = e.currentTarget; setColumnEditor({ id: crypto.randomUUID(), name: '', fresh: true }); }}>Add column</button>
+        )}
       </div>
     );
   }
   function boardView() {
+    if (searching && !shown.length) return emptySearchView();
     if (!byProject) return boardColumns('all');
     return groups.map((group) => (
       <div key={group} className="tasks-group tasks-lane">
-        {groupHeader(group, visible.filter((t) => inGroup(t, group)).length)}
+        {groupHeader(group, shown.filter((t) => inGroup(t, group)).length)}
         {!collapsed.has(`project:${group}`) && boardColumns(group)}
       </div>
     ));
@@ -737,7 +773,7 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
       <div className="tasks-inner">
         <header className="tasks-header">
           <h1>{filter ? projectName(filter) : 'Tasks'}</h1>
-          <span className="tasks-count">{open.length} open</span>
+          <span className="tasks-count">{searching ? `${shown.length} ${shown.length === 1 ? 'match' : 'matches'}` : `${open.length} open`}</span>
           <div className="tasks-actions">
             <div className="tasks-segment" role="group" aria-label="Task view">
               {(['list', 'board'] as const).map((v) => (
@@ -876,6 +912,44 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
           </div>
         </header>
 
+        <div className="tasks-search-row">
+          <label className="tasks-search" title="Search tasks in list and board views">
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <circle cx="7" cy="7" r="4.8" fill="none" stroke="currentColor" strokeWidth="1.5" />
+              <path d="m10.7 10.7 3.1 3.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+            </svg>
+            <input
+              ref={searchRef}
+              type="text"
+              value={search}
+              aria-label="Search tasks"
+              placeholder="Search tasks"
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && search) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setSearch('');
+                }
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                className="tasks-search-clear"
+                title="Clear search"
+                aria-label="Clear search"
+                onClick={() => {
+                  setSearch('');
+                  searchRef.current?.focus();
+                }}
+              >
+                ×
+              </button>
+            )}
+          </label>
+        </div>
+
         {view === 'list' && (
           <form className="tasks-composer" onSubmit={(e) => void submitComposer(e)}>
             <textarea
@@ -917,7 +991,7 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
 
         <div className="tasks-body" aria-busy={saving > 0}>
           {!loaded ? <p className="tasks-note" role="status">Loading tasks…</p> : view === 'list' ? listView() : boardView()}
-          {loaded && view === 'list' && !showDone && doneCount > 0 && (
+          {loaded && view === 'list' && !searching && !showDone && doneCount > 0 && (
             <button
               className="tasks-show-done"
               title="Show done tasks"

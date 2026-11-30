@@ -33,6 +33,8 @@ pub(super) enum TaskKey {
     Description,
     /// Option-F
     Favorite,
+    /// /
+    Search,
 }
 
 pub(super) fn task_key(key: &str, m: &Modifiers) -> Option<TaskKey> {
@@ -49,6 +51,7 @@ pub(super) fn task_key(key: &str, m: &Modifiers) -> Option<TaskKey> {
         ("r", false, false, false, true) => TaskKey::Rename,
         ("i", false, true, false, true) => TaskKey::Description,
         ("f", false, false, true, false) => TaskKey::Favorite,
+        ("/", false, false, false, false) => TaskKey::Search,
         _ => return None,
     })
 }
@@ -145,6 +148,10 @@ impl TasksPage {
             self.new_task_key(window, cx);
             return true;
         }
+        if key == TaskKey::Search {
+            self.focus_search(window, cx);
+            return true;
+        }
         let Some(row) = self.key_target() else {
             return false;
         };
@@ -164,7 +171,7 @@ impl TasksPage {
             }
             TaskKey::Description => self.open_editor(&row, true, window, cx),
             TaskKey::Favorite => self.toggle_favorite(&row, cx),
-            TaskKey::NewTask => {}
+            TaskKey::NewTask | TaskKey::Search => {}
         }
         cx.notify();
         true
@@ -581,10 +588,10 @@ impl TasksPage {
 
     // MARK: Favorites
 
-    /// Favorite tasks, in the page's sort, done ones only while done shows.
-    pub(super) fn favorite_rows(&self, rows: &[TaskRow], board: bool) -> Vec<TaskRow> {
+    /// Favorite tasks, in the page's sort, done ones only while done shows or while searching.
+    pub(super) fn favorite_rows(&self, rows: &[TaskRow], include_done: bool) -> Vec<TaskRow> {
         rows.iter()
-            .filter(|r| r.favorite && (board || self.show_done || r.status != "done"))
+            .filter(|r| r.favorite && (include_done || self.show_done || r.status != "done"))
             .cloned()
             .collect()
     }
@@ -594,9 +601,10 @@ impl TasksPage {
     pub(super) fn favorites_section(
         &self,
         rows: &[TaskRow],
+        searching: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let items = self.favorite_rows(rows, false);
+        let items = self.favorite_rows(rows, searching);
         if items.is_empty() {
             return None;
         }
@@ -743,6 +751,7 @@ mod tests {
             task_key("f", &mods(false, false, true, false)),
             Some(TaskKey::Favorite)
         );
+        assert_eq!(task_key("/", &none), Some(TaskKey::Search));
     }
 
     #[test]
@@ -781,6 +790,7 @@ mod tests {
             ("r", mods(false, false, false, true)),
             ("i", mods(false, true, false, true)),
             ("f", mods(false, false, true, false)),
+            ("/", mods(false, false, false, false)),
         ];
         for command in ShortcutCommand::ALL {
             let Some(key) = command.default_key() else {
