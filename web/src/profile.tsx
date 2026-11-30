@@ -358,7 +358,15 @@ function ContributionsCard({
       <div className="pf-cl-body pf-contrib-body">
         {snapshot ? (
           <>
-            <p className="pf-contrib-updated">Last updated {longDayFromMs(snapshot.updatedAt)}</p>
+            <p className="pf-contrib-updated">
+              Last updated {longDayFromMs(snapshot.updatedAt)}
+              {canRefresh && (
+                <>
+                  <br />
+                  The badge only changes when you press refresh. It never updates on its own.
+                </>
+              )}
+            </p>
             <div className="pf-contrib-stage">
               <ContributionBadge ref={svgRef} data={snapshot} />
             </div>
@@ -375,7 +383,7 @@ function ContributionsCard({
             </div>
           </>
         ) : (
-          <p className="pf-note">No snapshot saved yet. Press refresh to compute it from GitHub.</p>
+          <p className="pf-note">No snapshot saved yet. Press refresh to compute it from GitHub. The badge only changes when you press refresh.</p>
         )}
         {problem && <p className="pf-note">{problem}</p>}
       </div>

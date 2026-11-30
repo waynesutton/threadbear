@@ -1818,7 +1818,7 @@ a badge of your pull requests, issues, outcomes and six-week activity on
 mikecann/threadbear. The card stays hidden from visitors until you save
 a first snapshot. Signed in to your own site, press the refresh button
 in the card's summary row to recompute it from GitHub and save the
-snapshot to your backend. Visitors never hit GitHub for the badge: they
+snapshot to your backend. The badge never updates on its own, only when you press refresh, and the card says so under the saved date. Visitors never hit GitHub for the badge: they
 see the last saved date, the badge and a Download PNG button for a
 1080x1080 copy. Every part starts off. The cards go
 in the order the Librarian page has its numbers, Threadbear activity and GitHub activity. Until
