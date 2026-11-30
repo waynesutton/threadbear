@@ -29,6 +29,34 @@ const activity = v.object({ start: v.string(), counts: v.array(v.number()) });
 // The changelog: whose commits, on which public GitHub repo. The visitor's
 // browser lists them from GitHub itself, so nothing about them is kept here.
 const changelog = v.object({ repo: v.string(), author: v.string() });
+// Saved snapshot for the upstream contributions badge on /profile: computed
+// only when the signed-in owner presses refresh, so page views never hit GitHub.
+const contributionsFields = {
+  author: v.string(),
+  prs: v.number(),
+  issues: v.number(),
+  landed: v.number(),
+  contributions: v.number(),
+  rate: v.number(),
+  merged: v.number(),
+  ported: v.number(),
+  swiftRetired: v.number(),
+  passedOn: v.number(),
+  withdrawn: v.number(),
+  open: v.number(),
+  activeDays: v.number(),
+  busiestDay: v.number(),
+  from: v.string(),
+  to: v.string(),
+  gridStart: v.string(),
+  gridCounts: v.array(v.number()),
+};
+export const contributionsInput = v.object(contributionsFields);
+const contributions = v.object({ ...contributionsFields, updatedAt: v.number() });
+type ContributionsInput = Infer<typeof contributionsInput>;
+const COUNT_MAX = 1_000_000;
+const GRID_COUNT_MAX = 10_000;
+const GRID_DAYS_MAX = 56;
 
 export const profileInput = v.object({
   // Sent by runners from before 9 Nov; kept, never needed.
@@ -107,6 +135,58 @@ export function isRepo(repo: string): boolean {
   return rest.length === 0 && !!owner && !!name && GITHUB.test(owner) && REPO_NAME.test(name) && name !== '.' && name !== '..';
 }
 
+function whole(n: number, max: number, label: string): number {
+  if (!Number.isSafeInteger(n) || n < 0 || n > max) throw bad(`${label} must be a whole number between 0 and ${max}.`);
+  return n;
+}
+
+/** Validates and normalizes the fixed-size upstream contribution snapshot. */
+export function cleanContributions(c: ContributionsInput): ContributionsInput {
+  if (!GITHUB.test(c.author)) throw bad('The contribution badge author is not a GitHub user name.');
+  if (!DAY.test(c.from) || !DAY.test(c.to) || !DAY.test(c.gridStart)) throw bad('Badge dates must be YYYY-MM-DD.');
+  if (c.from > c.to) throw bad('Badge start date must not be after its end date.');
+  if (c.gridCounts.length < 7 || c.gridCounts.length > GRID_DAYS_MAX || c.gridCounts.length % 7 !== 0) {
+    throw bad(`Grid counts must be whole weeks up to ${GRID_DAYS_MAX} days.`);
+  }
+  const prs = whole(c.prs, COUNT_MAX, 'Pull requests');
+  const issues = whole(c.issues, COUNT_MAX, 'Issues');
+  const merged = whole(c.merged, COUNT_MAX, 'Merged');
+  const ported = whole(c.ported, COUNT_MAX, 'Ported');
+  const swiftRetired = whole(c.swiftRetired, COUNT_MAX, 'Swift retired');
+  const passedOn = whole(c.passedOn, COUNT_MAX, 'Passed on');
+  const withdrawn = whole(c.withdrawn, COUNT_MAX, 'Withdrawn');
+  const open = whole(c.open, COUNT_MAX, 'Open');
+  const landed = whole(c.landed, COUNT_MAX, 'Landed');
+  const total = whole(c.contributions, COUNT_MAX, 'Contributions');
+  const rate = whole(c.rate, 100, 'Rate');
+  const activeDays = whole(c.activeDays, COUNT_MAX, 'Active days');
+  const busiestDay = whole(c.busiestDay, COUNT_MAX, 'Busiest day');
+  if (merged + ported + swiftRetired + passedOn + withdrawn + open !== prs) throw bad('PR outcome counts must add up to total PRs.');
+  if (landed !== merged + ported) throw bad('Landed count must equal merged plus ported.');
+  if (total !== prs + issues) throw bad('Total contributions must equal PRs plus issues.');
+  const gridCounts = c.gridCounts.map((n) => whole(n, GRID_COUNT_MAX, 'Grid count'));
+  return {
+    author: c.author,
+    prs,
+    issues,
+    landed,
+    contributions: total,
+    rate,
+    merged,
+    ported,
+    swiftRetired,
+    passedOn,
+    withdrawn,
+    open,
+    activeDays,
+    busiestDay,
+    from: c.from,
+    to: c.to,
+    gridStart: c.gridStart,
+    gridCounts,
+  };
+}
+
 async function theRow(ctx: QueryCtx | MutationCtx): Promise<Doc<'profile'> | null> {
   return ctx.db.query('profile').first();
 }
@@ -144,7 +224,12 @@ export const publish = mutation({
       }
       return null;
     }
-    const row = { ...cleanProfile(profile), updatedAt: Date.now() };
+    const row = {
+      ...cleanProfile(profile),
+      // Keep the saved upstream badge snapshot across hourly profile refreshes.
+      ...(old?.contributions ? { contributions: old.contributions } : {}),
+      updatedAt: Date.now(),
+    };
     for (const id of [row.pictureId, row.backgroundId]) if (id && !(await ctx.db.system.get("_storage", id))) throw bad('A picture it names was never uploaded.');
     if (old) {
       const was = [old.pictureId, old.backgroundId];
@@ -157,9 +242,25 @@ export const publish = mutation({
   },
 });
 
+/** Saves the upstream contributions badge snapshot. Owner browser token only. */
+export const saveContributions = mutation({
+  args: { token: v.string(), contributions: contributionsInput },
+  returns: v.null(),
+  handler: async (ctx, { token, contributions: input }) => {
+    await checkPhoneToken(ctx, token);
+    const row = await theRow(ctx);
+    if (!row) throw bad('There is no profile page yet.');
+    const clean = cleanContributions(input);
+    await ctx.db.patch('profile', row._id, { contributions: { ...clean, updatedAt: Date.now() } });
+    return null;
+  },
+});
+
 const page = v.object({
   // Not published: only Mike's own signed-in browser gets the page.
   preview: v.boolean(),
+  // True when the caller presented a valid owner browser token (isMike).
+  owner: v.boolean(),
   // Shown at the site's front page to visitors.
   home: v.boolean(),
   name: v.string(),
@@ -175,6 +276,7 @@ const page = v.object({
   github: v.optional(v.string()),
   projects: v.optional(v.array(project)),
   changelog: v.optional(changelog),
+  contributions: v.optional(contributions),
 });
 
 async function isMike(ctx: QueryCtx, token?: string): Promise<boolean> {
@@ -198,13 +300,15 @@ export const view = query({
   handler: async (ctx, { token }) => {
     const row = await theRow(ctx);
     if (!row) return null;
-    if (!row.published && !(await isMike(ctx, token))) return null;
+    const owner = await isMike(ctx, token);
+    if (!row.published && !owner) return null;
     const picture = row.pictureId ? await ctx.storage.getUrl(row.pictureId) : null;
     const background = row.backgroundId ? await ctx.storage.getUrl(row.backgroundId) : null;
     const { _id, _creationTime, handle, pictureId, backgroundId, backgroundDim, updatedAt, published, home, ...rest } = row;
     return {
       ...rest,
       preview: !published,
+      owner,
       home: published && home === true,
       ...(picture ? { picture } : {}),
       ...(background ? { background, ...(backgroundDim === undefined ? {} : { backgroundDim }) } : {}),

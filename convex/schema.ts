@@ -1639,6 +1639,31 @@ export const appSchema = defineSchema({
     // Whose public commits the page's changelog lists, and on which repo
     // ('owner/name'); the visitor's browser reads them from GitHub.
     changelog: v.optional(v.object({ repo: v.string(), author: v.string() })),
+    // Saved snapshot of the owner's contributions to mikecann/threadbear,
+    // recomputed only when the signed-in owner presses refresh on /profile.
+    contributions: v.optional(
+      v.object({
+        author: v.string(),
+        prs: v.number(),
+        issues: v.number(),
+        landed: v.number(),
+        contributions: v.number(),
+        rate: v.number(),
+        merged: v.number(),
+        ported: v.number(),
+        swiftRetired: v.number(),
+        passedOn: v.number(),
+        withdrawn: v.number(),
+        open: v.number(),
+        activeDays: v.number(),
+        busiestDay: v.number(),
+        from: v.string(),
+        to: v.string(),
+        gridStart: v.string(),
+        gridCounts: v.array(v.number()),
+        updatedAt: v.number(),
+      }),
+    ),
     updatedAt: v.number(),
   }),
 

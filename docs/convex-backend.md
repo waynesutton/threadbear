@@ -540,6 +540,10 @@ has changed, so a day costs at most 24 writes and usually one. Its picture
 and background are two files in storage, deleted when replaced or turned
 off. The changelog is only `{ repo, author }`: the visitor's browser
 lists the commits from GitHub, so none are stored or counted here.
+`profile:saveContributions` (owner browser token only, validated by
+`checkPhoneToken`) saves a small fixed-size snapshot of upstream
+contributions on the same `profile` row, kept across hourly
+`profile:publish` updates and returned by `profile:view` once saved.
 `profile:view` is public: the row when published, or for a valid
 phone token (Mike's own browser) when not; it reads one row and no thread,
 however many people open the page. `/profile` and `/` are exact GET routes

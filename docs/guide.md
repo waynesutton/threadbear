@@ -1813,7 +1813,14 @@ section at the bottom of the page that opens when clicked. It lists the
 commits of your GitHub user name (under GitHub activity) on
 `<that name>/threadbear` unless you type another repository, and the
 visitor's browser reads them from GitHub, so only public commits ever
-show. Every part starts off. The cards go
+show. Below the Changelog, a closed Contributions to Mike card can show
+a badge of your pull requests, issues, outcomes and six-week activity on
+mikecann/threadbear. The card stays hidden from visitors until you save
+a first snapshot. Signed in to your own site, press the refresh button
+in the card's summary row to recompute it from GitHub and save the
+snapshot to your backend. Visitors never hit GitHub for the badge: they
+see the last saved date, the badge and a Download PNG button for a
+1080x1080 copy. Every part starts off. The cards go
 in the order the Librarian page has its numbers, Threadbear activity and GitHub activity. Until
 Publish my profile page is on, only you can see it, in a browser signed in
 to your Threadbear site, with a line saying so. Published, Show it on my

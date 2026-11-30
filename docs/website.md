@@ -149,7 +149,14 @@ cards and patches), light only, under `.pf` in styles.css. Its link
 previews come the same way as a shared thread's, from `profile:card`. The
 Changelog at the bottom is a closed `<details>` that, when opened, lists the
 owner's public commits from api.github.com in the visitor's browser
-(`src/profile-changelog.ts`), a hundred at a time.
+(`src/profile-changelog.ts`), a hundred at a time. Below it sits a closed
+Contributions to Mike badge card (`src/profile-contributions.ts`,
+`src/contribution-badge.tsx`) that stays hidden from visitors until a
+first snapshot is saved. Signed in as the owner, pressing the refresh
+button in the summary row fetches public PRs, issues and comments on
+mikecann/threadbear from GitHub and saves the fixed-size snapshot with
+`profile:saveContributions`; visitors see only the saved date, the SVG
+badge and a 1080x1080 PNG download without calling GitHub.
 
 Pictures are in file storage (`shareImages`), uploaded by the runner only
 while the thread is shared and dropped when it stops, and served to

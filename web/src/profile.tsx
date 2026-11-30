@@ -10,11 +10,14 @@
 // it means something, and faint sewn patches behind. Light only, as the
 // site is. Styles are under .pf in styles.css.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMutation } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import type { FunctionReturnType } from 'convex/server';
 import { useLiveQuery } from './live';
 import { level, weeks, type Day } from './profile-grid';
 import { byDay, commitsUrl, hasNext, readCommits, trouble, type Change } from './profile-changelog';
+import { fetchContributions, UPSTREAM_REPO, type ContributionSnapshot } from './profile-contributions';
+import { ContributionBadge, downloadBadgePng } from './contribution-badge';
 
 type Page = NonNullable<FunctionReturnType<typeof api.profile.view>>;
 
@@ -36,14 +39,14 @@ export function ProfilePage({ token }: { token: string | null }) {
       </Paper>
     );
   }
-  return <Profile page={page} signedIn={!!token} />;
+  return <Profile page={page} signedIn={!!token} token={token} />;
 }
 
 /** The front page for someone not signed in: the profile when it's shown there, or `otherwise`. */
 export function FrontPage({ otherwise }: { otherwise: ReactNode }) {
   const page = useLiveQuery(api.profile.view, {});
   if (page === undefined) return <Paper />;
-  return page?.home ? <Profile page={page} signedIn={false} /> : <>{otherwise}</>;
+  return page?.home ? <Profile page={page} signedIn={false} token={null} /> : <>{otherwise}</>;
 }
 
 /** The site's paper, on the whole window while a profile is up. */
@@ -60,7 +63,7 @@ function Paper({ children }: { children?: ReactNode }) {
   );
 }
 
-export function Profile({ page, signedIn }: { page: Page; signedIn: boolean }) {
+export function Profile({ page, signedIn, token = null }: { page: Page; signedIn: boolean; token?: string | null }) {
   const title = page.name || 'Profile';
   useEffect(() => {
     document.title = `${title} · Threadbear`;
@@ -111,6 +114,12 @@ export function Profile({ page, signedIn }: { page: Page; signedIn: boolean }) {
           })}
         </div>
         {page.changelog && <Changelog repo={page.changelog.repo} author={page.changelog.author} />}
+        <ContributionsCard
+          snapshot={page.contributions}
+          author={page.changelog?.author ?? page.contributions?.author}
+          canRefresh={page.owner && !!token && !!(page.changelog?.author ?? page.contributions?.author)}
+          token={token}
+        />
         <footer className="pf-foot">
           <span>
             Made with <a href={SITE}>Threadbear</a>
@@ -266,6 +275,114 @@ function Changelog({ repo, author }: { repo: string; author: string }) {
   );
 }
 
+/**
+ * Upstream contributions badge card (mikecann/threadbear), below Changelog.
+ * Closed by default; visitors only ever read the saved snapshot from Convex
+ * (never calling GitHub on page view). Only the signed-in owner sees the
+ * refresh icon button in the summary row to recompute and save a new snapshot.
+ */
+function ContributionsCard({
+  snapshot,
+  author,
+  canRefresh,
+  token,
+}: {
+  snapshot?: ContributionSnapshot;
+  author?: string;
+  canRefresh: boolean;
+  token: string | null;
+}) {
+  const save = useMutation(api.profile.saveContributions);
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+  const [problem, setProblem] = useState<string>();
+
+  if (!snapshot && !canRefresh) return null;
+
+  const refresh = async () => {
+    if (refreshing || !token || !author) return;
+    setRefreshing(true);
+    setProblem(undefined);
+    try {
+      const next = await fetchContributions(author);
+      await save({ token, contributions: next });
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Contributions couldn’t be refreshed.');
+      if (detailsRef.current) detailsRef.current.open = true;
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const download = async () => {
+    if (downloading || !svgRef.current || !snapshot) return;
+    setDownloading(true);
+    setProblem(undefined);
+    try {
+      await downloadBadgePng(svgRef.current, snapshot.author);
+    } catch (err) {
+      setProblem(err instanceof Error ? err.message : 'Could not prepare the PNG download.');
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  return (
+    <details ref={detailsRef} className="pf-card pf-changelog pf-contrib">
+      <summary>
+        <span className="pf-cl-title">Contributions to Mike</span>
+        <span className="pf-cl-sub">PRs and issues on {UPSTREAM_REPO}</span>
+        {canRefresh && (
+          <button
+            type="button"
+            className={`pf-contrib-refresh${refreshing ? ' spinning' : ''}`}
+            disabled={refreshing}
+            aria-label="Refresh contributions from GitHub"
+            title={refreshing ? 'Refreshing from GitHub…' : 'Refresh from GitHub'}
+            onClick={(e) => {
+              // Keep clicking the refresh icon from toggling the disclosure row.
+              e.preventDefault();
+              e.stopPropagation();
+              void refresh();
+            }}
+          >
+            <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.65" />
+              <path d="M13.5 2.75v2.75h-2.75" />
+            </svg>
+          </button>
+        )}
+      </summary>
+      <div className="pf-cl-body pf-contrib-body">
+        {snapshot ? (
+          <>
+            <p className="pf-contrib-updated">Last updated {longDayFromMs(snapshot.updatedAt)}</p>
+            <div className="pf-contrib-stage">
+              <ContributionBadge ref={svgRef} data={snapshot} />
+            </div>
+            <div className="pf-contrib-actions">
+              <button
+                type="button"
+                className="pf-cl-more"
+                disabled={downloading}
+                title="Download 1080x1080 PNG"
+                onClick={() => void download()}
+              >
+                {downloading ? 'Preparing PNG…' : 'Download PNG'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="pf-note">No snapshot saved yet. Press refresh to compute it from GitHub.</p>
+        )}
+        {problem && <p className="pf-note">{problem}</p>}
+      </div>
+    </details>
+  );
+}
+
 function Projects({ projects }: { projects: NonNullable<Page['projects']> }) {
   return (
     <section className="pf-card pf-section">
@@ -356,6 +473,10 @@ function addDays(start: string, n: number): string {
 
 function longDay(date: string): string {
   return new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function longDayFromMs(ms: number): string {
+  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 }
 
 function monthYear(date: string): string {

@@ -115,3 +115,66 @@ test('the front page shows it only when published with home on', async () => {
   await s.publish({ ...base, published: false, home: true });
   assert.equal(s.b.rows('profile')[0].home, false, 'home needs it published');
 });
+
+test('the signed-in owner saves the contribution badge snapshot and publish keeps it', async () => {
+  const s = await setup();
+  const sample = {
+    author: 'waynesutton',
+    prs: 52,
+    issues: 23,
+    landed: 20,
+    contributions: 75,
+    rate: 43,
+    merged: 14,
+    ported: 6,
+    swiftRetired: 13,
+    passedOn: 13,
+    withdrawn: 4,
+    open: 2,
+    activeDays: 21,
+    busiestDay: 9,
+    from: '2026-11-06',
+    to: '2026-11-29',
+    gridStart: '2026-10-25',
+    gridCounts: Array.from({ length: 42 }, (_, i) => (i === 12 ? 9 : 0)),
+  };
+  await s.publish(base);
+  const visitorBefore = await s.view();
+  assert.equal(visitorBefore.owner, false);
+  assert.equal(visitorBefore.contributions, undefined);
+
+  // Bad or missing token is refused.
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token: 'bad-token', contributions: sample })), 'auth');
+
+  // Owner browser token succeeds.
+  const { code } = await call(s.b.ctx, sync.issuePairingCode, { key: OWNER, name: 'browser' });
+  const { token } = await call(s.b.ctx, tokens.claim, { code });
+  await call(s.b.ctx, profile.saveContributions, { token, contributions: sample });
+
+  const ownerView = await s.view(token);
+  assert.equal(ownerView.owner, true);
+  assert.equal(ownerView.contributions.rate, 43);
+  assert.equal(ownerView.contributions.author, 'waynesutton');
+  assert.equal(typeof ownerView.contributions.updatedAt, 'number');
+
+  const visitorAfter = await s.view();
+  assert.equal(visitorAfter.owner, false);
+  assert.equal(visitorAfter.contributions.landed, 20);
+
+  // Hourly runner publish replaces profile fields without wiping the saved badge.
+  await s.publish({ ...base, name: 'Wayne Updated' });
+  const afterRepublish = await s.view();
+  assert.equal(afterRepublish.name, 'Wayne Updated');
+  assert.equal(afterRepublish.contributions.contributions, 75);
+
+  // Bad snapshot payloads are refused.
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: { ...sample, author: 'not valid' } })), 'badProfile');
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: { ...sample, rate: 101 } })), 'badProfile');
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: { ...sample, merged: 99 } })), 'badProfile');
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: { ...sample, from: '2026-12-01', to: '2026-11-01' } })), 'badProfile');
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: { ...sample, gridCounts: [1, 2, 3] } })), 'badProfile');
+
+  // Taking the page down removes the row and its saved snapshot.
+  await s.publish(undefined);
+  assert.equal(await outcome(call(s.b.ctx, profile.saveContributions, { token, contributions: sample })), 'badProfile');
+});
