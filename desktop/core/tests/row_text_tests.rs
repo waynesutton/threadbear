@@ -1886,5 +1886,7 @@ fn testApprovalRemoteOnlyNote() {
         "input": {"command": "ls"},
         "options": ["deny"]
     }));
-    assert!(!ApprovalText::remote_only_note(&hidden).unwrap().contains('\u{2028}'));
+    assert!(!ApprovalText::remote_only_note(&hidden)
+        .unwrap()
+        .contains('\u{2028}'));
 }
