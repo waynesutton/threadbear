@@ -436,7 +436,13 @@ impl Composer {
         let rows = live
             .into_iter()
             .take(SHOWN)
-            .map(|p| (p.id.clone(), p.title.clone(), picked.as_deref() == Some(p.id.as_str())))
+            .map(|p| {
+                (
+                    p.id.clone(),
+                    p.title.clone(),
+                    picked.as_deref() == Some(p.id.as_str()),
+                )
+            })
             .collect();
         (rows, more)
     }
@@ -974,7 +980,10 @@ impl Composer {
                                         popover.update(cx, |s, cx| s.dismiss(window, cx));
                                         if let Some(app) = app.upgrade() {
                                             app.update(cx, |app, cx| {
-                                                app.set_mode(crate::shell::SidebarMode::Projects, cx)
+                                                app.set_mode(
+                                                    crate::shell::SidebarMode::Projects,
+                                                    cx,
+                                                )
                                             });
                                         }
                                     },
