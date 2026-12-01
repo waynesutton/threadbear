@@ -559,6 +559,10 @@ export class AcpSession implements AgentSession {
   // AcpMcpServer unwraps. Direct ACP end_turn rows are suppressed so the runner
   // sees each call once, with its parsed input and exact handler result.
   private mcpOwnsEndTurn = false;
+  // The model a fresh session opened on, before the thread's pick: where
+  // "Default" goes back to on a login with no defaultModel of its own
+  // (OpenCode reads its own config, so Threadbear has none to send).
+  private sessionDefaultModel?: string;
   private openMcpCalls = new Map<string, Turn>();
   private suppressedToolIds = new Set<string>();
   // Live background shells reported by OpenCode (shellID -> pid + label),
@@ -707,6 +711,7 @@ export class AcpSession implements AgentSession {
     this.sessionId = this.sessionId ?? res.sessionId;
     if (typeof this.sessionId !== 'string' || !this.sessionId) throw new Error(`${name} started a session without an id`);
     this.noteOptions(res);
+    if (!opts.resume) this.sessionDefaultModel = this.modelNow();
     this.ownEfforts = modelEfforts(res.models, res.configOptions, !opts.resume);
     if (!opts.resume) {
       const isHelper = opts.coordinator?.role === 'helper';
@@ -1843,7 +1848,11 @@ export class AcpSession implements AgentSession {
       const modelChanged = this.modelChanged;
       if (this.modelChanged) {
         this.modelChanged = false;
-        await this.applyModel(this.model ?? this.opts.account.defaultModel ?? '');
+        // Never an empty id: OpenCode refuses it ("model not found:") and the
+        // note would name no model. With nowhere known to go back to, the
+        // session stays on the model it has.
+        const want = this.model || this.opts.account.defaultModel || this.sessionDefaultModel;
+        if (want && want !== this.modelNow()) await this.applyModel(want);
       }
       // Again after a new model, which may start at its own level.
       if (this.effortChanged || (modelChanged && this.effort)) {

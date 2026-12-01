@@ -2197,6 +2197,24 @@ test('OpenCode: models probe per-model thought_level options and turns apply and
 });
 
 
+test('OpenCode: switching back to Default returns to the session\'s own model, never an empty id', async () => {
+  const r = rig({ mode: 'full' });
+  const before = r.log().length;
+  const s = r.start();
+  await turn(r, s, 'hello');
+  const sets = () => r.log().slice(before).flatMap((l) => (l.set ? [l.set] : []));
+  await s.setModel('fake/two');
+  await turn(r, s, 'hello');
+  assert.deepEqual(sets().at(-1), { model: 'fake/two' });
+  // The account has no defaultModel: Default goes back to fake/one, where
+  // the session opened, and no "couldn't be picked" note shows.
+  await s.setModel(undefined);
+  await turn(r, s, 'hello');
+  assert.deepEqual(sets().at(-1), { model: 'fake/one' });
+  assert.ok(!sets().some((x) => (x as { model?: string }).model === ''));
+  assert.ok(!r.outputs.some((o: any) => o.kind === 'event' && o.event.type === 'system.note' && /couldn't be picked/.test(o.event.text)));
+});
+
 test('card reviewer inputs: Antigravity shell and MCP cards pass full context and stay reviewable; opaque ACP edits and commands set noReview', async () => {
   const r = agy({ deny: true });
   const s = r.start();
