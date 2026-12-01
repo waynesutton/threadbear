@@ -2212,7 +2212,7 @@ test('OpenCode: switching back to Default returns to the session\'s own model, n
   await turn(r, s, 'hello');
   assert.deepEqual(sets().at(-1), { model: 'fake/one' });
   assert.ok(!sets().some((x) => (x as { model?: string }).model === ''));
-  assert.ok(!r.outputs.some((o: any) => o.kind === 'event' && o.event.type === 'system.note' && /couldn't be picked/.test(o.event.text)));
+  assert.ok(!r.outputs.some((o) => o.kind === 'event' && o.event.type === 'system.note' && /couldn't be picked/.test(o.event.text)));
 });
 
 test('card reviewer inputs: Antigravity shell and MCP cards pass full context and stay reviewable; opaque ACP edits and commands set noReview', async () => {
