@@ -1556,9 +1556,12 @@ back as it ships and keeps your changes; Reset to the standard page
 clears them.
 
 To start a thread in a project, press New Thread at the top of its page
-(or New thread… by its Threads). The message box opens with the project's
-folder picked and an "In" chip naming the project (its x starts the thread
-outside it instead). The thread is in the project from its first message,
+(or New thread… by its Threads), or pick it under Project in the new-thread
+box's + menu, which lists the one picked and your busiest projects (All
+projects… opens the Projects page). Either way the message box gets the
+project's folder and an "In" chip naming the project (its x, or picking the
+project again, starts the thread outside it instead); from the + menu,
+what you've typed stays. The thread is in the project from its first message,
 so its agent starts with the project's goals, state and notes; it shows
 in your Inbox like any other, and under the project's Threads.
 

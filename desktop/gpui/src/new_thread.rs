@@ -721,6 +721,31 @@ impl Threadbear {
         cx.notify();
     }
 
+    /// A project picked from the new-thread box's + menu: the thread joins it
+    /// as it's made and moves to its first folder, as New Thread on the
+    /// project's page does, but without starting the box over, so what's
+    /// typed stays. Picking the one already chosen takes the draft back out.
+    pub(crate) fn toggle_draft_project(
+        &mut self,
+        draft_id: Option<&str>,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) {
+        if self.draft_picks(draft_id).project.as_deref() == Some(id) {
+            self.draft_picks_mut(draft_id).project = None;
+        } else {
+            let folder = self.project(id).and_then(|p| p.folders.first().cloned());
+            self.draft_picks_mut(draft_id).project = Some(id.to_owned());
+            if let Some(folder) = folder {
+                self.change_new_draft_for(draft_id, &json!({ "cwd": folder }), cx);
+            }
+        }
+        // The warm start follows the new folder and project. Call this from
+        // outside the composer's update: it reads the composer.
+        self.warm_new_thread_for(draft_id, cx);
+        cx.notify();
+    }
+
     /// A chip's change to the draft (`AppModel.newThread*` setters), from the
     /// same params a thread's chip would send to `threads.update`.
     pub(crate) fn change_new_draft_for(

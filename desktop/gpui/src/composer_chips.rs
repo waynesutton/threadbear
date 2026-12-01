@@ -411,6 +411,36 @@ impl Composer {
         out
     }
 
+    /// The "+" menu's projects for a new thread: the one picked, then the
+    /// most recently busy, five in all, as (id, title, picked), and whether
+    /// there are more than fit (All projects… opens the Projects page).
+    fn recent_projects(
+        app: &WeakEntity<Threadbear>,
+        draft_id: Option<&str>,
+        cx: &App,
+    ) -> (Vec<(String, String, bool)>, bool) {
+        const SHOWN: usize = 5;
+        let Some(app) = app.upgrade() else {
+            return (Vec::new(), false);
+        };
+        let app = app.read(cx);
+        let picked = app.draft_picks(draft_id).project.clone();
+        let mut live = threadbear_core::projects::live_by_title(&app.projects.list);
+        live.sort_by_key(|p| {
+            (
+                picked.as_deref() != Some(p.id.as_str()),
+                std::cmp::Reverse(p.last_activity_ms.unwrap_or(p.updated_ms)),
+            )
+        });
+        let more = live.len() > SHOWN;
+        let rows = live
+            .into_iter()
+            .take(SHOWN)
+            .map(|p| (p.id.clone(), p.title.clone(), picked.as_deref() == Some(p.id.as_str())))
+            .collect();
+        (rows, more)
+    }
+
     /// The "+" menu's folders for `composer-menu` (`plus`), or a click on one.
     #[cfg(feature = "automation")]
     pub(crate) fn plus_command(
@@ -804,6 +834,12 @@ impl Composer {
             .unwrap_or_default();
         let default_folder = data.logins.defaults.cwd.clone();
         let app = self.app.clone();
+        // A new thread on this Mac can start in a project from here, not
+        // just from the project's page. Projects are this Mac's, so not for
+        // another Mac's draft, and a thread already made joins one from its
+        // right-click menu instead.
+        let pick_project = data.is_new && data.away.is_none();
+        let draft_id = self.draft_id.clone();
         // Not for another Mac's thread or a new one for another Mac: its
         // schedules are made there (the Swift app's Send menu says the same).
         let can_schedule = data.away.is_none()
@@ -818,7 +854,12 @@ impl Composer {
             kind: TriggerKind::Plus,
             title: SharedString::default(),
             icon: None,
-            tip: "Attach images or Markdown, change the folder or schedule the message".into(),
+            tip: if pick_project {
+                "Attach images or Markdown, change the folder or project, or schedule the message"
+            } else {
+                "Attach images or Markdown, change the folder or schedule the message"
+            }
+            .into(),
             selected: false,
         };
         // Spinning while a folder change lands, and no menu till then.
@@ -830,6 +871,11 @@ impl Composer {
             .trigger(trigger)
             .content(move |_, window, cx| {
                 let folders = Self::recent_folders(&app, &current, &default_folder, cx);
+                let projects = if pick_project {
+                    Self::recent_projects(&app, draft_id.as_deref(), cx)
+                } else {
+                    (Vec::new(), false)
+                };
                 let popover = cx.entity();
                 let c1 = composer.clone();
                 let (popover2, c2) = (popover.clone(), composer.clone());
@@ -887,6 +933,53 @@ impl Composer {
                                 }
                             },
                         )
+                    })
+                    .when(!projects.0.is_empty(), |menu| {
+                        let (rows, more) = projects;
+                        menu.child(style::menu::heading("Project", cx))
+                            .children(rows.into_iter().enumerate().map(|(i, (id, title, on))| {
+                                let (popover, app, draft) =
+                                    (popover2.clone(), app.clone(), draft_id.clone());
+                                menu_row(
+                                    ("project", i),
+                                    Some(IconName::Layers),
+                                    &title,
+                                    None,
+                                    on,
+                                    window,
+                                    cx,
+                                    move |window, cx| {
+                                        popover.update(cx, |s, cx| s.dismiss(window, cx));
+                                        // Straight to the app, not through the
+                                        // composer: the warm start reads it.
+                                        if let Some(app) = app.upgrade() {
+                                            app.update(cx, |app, cx| {
+                                                app.toggle_draft_project(draft.as_deref(), &id, cx)
+                                            });
+                                        }
+                                    },
+                                )
+                            }))
+                            .when(more, |menu| {
+                                let (popover, app) = (popover2.clone(), app.clone());
+                                menu.child(menu_row(
+                                    "project-all",
+                                    Some(IconName::Layers),
+                                    "All projects…",
+                                    None,
+                                    false,
+                                    window,
+                                    cx,
+                                    move |window, cx| {
+                                        popover.update(cx, |s, cx| s.dismiss(window, cx));
+                                        if let Some(app) = app.upgrade() {
+                                            app.update(cx, |app, cx| {
+                                                app.set_mode(crate::shell::SidebarMode::Projects, cx)
+                                            });
+                                        }
+                                    },
+                                ))
+                            })
                     })
                     // Sending the message later, from what's in the box.
                     .when(can_schedule, |menu| {
