@@ -108,6 +108,7 @@ mod look_cards;
 mod looks;
 mod mac_switch;
 mod media_view;
+mod memory_vault;
 mod milestones;
 mod move_sheet;
 mod native_text;
@@ -117,6 +118,7 @@ mod notify;
 mod open_anything;
 mod open_gate;
 mod open_motion;
+mod page_data;
 mod palettes;
 mod pane_cache;
 mod pane_store;
@@ -132,6 +134,7 @@ mod print_select;
 mod prints;
 mod profile_page;
 mod project_page;
+mod project_tasks;
 mod projects;
 mod projects_list;
 mod projects_look;
@@ -396,6 +399,9 @@ fn initial_bounds(settings: &Settings, cx: &App) -> Bounds<Pixels> {
 static ALLOCATOR: svg_worker::Capped = svg_worker::Capped;
 
 fn main() {
+    // make-bundle.sh asking for the web runtime in a bundle: does that and
+    // exits (web_runtime.rs).
+    web_runtime::put_in_bundle_if_asked();
     // Started again to draw one picture's SVG: does that and exits, before
     // anything else (svg_worker.rs).
     svg_worker::serve_if_asked();
@@ -441,6 +447,13 @@ fn main() {
                 .with_idle_timeout(std::time::Duration::from_secs(10));
         });
         native_text::init(cx);
+        // Up on a text box's first line goes to the start and Down on its
+        // last line to the end, as every Mac text view does; the kit leaves
+        // the caret where it is, as Windows edit boxes do (vendor/gpui-base,
+        // movement.rs).
+        cx.set_global(gpui_kit::base::input::ArrowsReachEnds(cfg!(
+            target_os = "macos"
+        )));
         // Every window's colours as sRGB, before the first opens (colour_space.rs).
         colour_space::install(cx);
         composer_media::install(cx);

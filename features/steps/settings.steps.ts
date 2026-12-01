@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import type { ThreadbearWorld } from '../support/world.ts';
 
 /** The Settings window while it's open, from either app's dump. */
-type SettingsInfo = { tab: string; generalSearch?: string; instructions?: string; instructionsStatus?: string; accent?: string; compact?: boolean; keepAwake?: boolean | null; fullSync?: boolean | null; printsWhenAsked?: boolean | null; spareWeek?: boolean | null; modelWeeks?: { switch: string; on: boolean } | null; privateFolders?: string[] | null; labReviewers?: string[] | null; labPanel?: string[] | null; experiments?: Array<{ id: string; name: string; on: boolean }> | null };
+type SettingsInfo = { tab: string; generalSearch?: string; instructions?: string; instructionsStatus?: string; accent?: string; compact?: boolean; keepAwake?: boolean | null; fullSync?: boolean | null; printsWhenAsked?: boolean | null; spareWeek?: boolean | null; quietInbox?: boolean | null; modelWeeks?: { switch: string; on: boolean } | null; privateFolders?: string[] | null; labReviewers?: string[] | null; labPanel?: string[] | null; experiments?: Array<{ id: string; name: string; on: boolean }> | null };
 const shown = (d: unknown) => (d as { settingsWindow?: SettingsInfo | null }).settingsWindow;
 
 Then('Settings is inside the main window', async function (this: ThreadbearWorld) {
@@ -69,6 +69,14 @@ Then('Settings says Prints are made without asking', async function (this: Threa
 
 Then('Settings says Prints are only made when I ask', async function (this: ThreadbearWorld) {
   await this.until('Only make Prints when I ask on', (d) => shown(d)?.printsWhenAsked === true);
+});
+
+Then('Settings says Quiet inbox is off', async function (this: ThreadbearWorld) {
+  await this.until('Quiet inbox off', (d) => shown(d)?.quietInbox === false);
+});
+
+Then('Settings says Quiet inbox is on', async function (this: ThreadbearWorld) {
+  await this.until('Quiet inbox on', (d) => shown(d)?.quietInbox === true);
 });
 
 Then('Settings lists the private folder {string}', async function (this: ThreadbearWorld, folder: string) {

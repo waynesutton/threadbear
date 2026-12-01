@@ -44,8 +44,8 @@ function relay(box: boolean) {
 test("a box's thread offers this Mac's login its cloud token is for, with its models", async () => {
   const { r, asked } = relay(true);
   const got = await r.logins(BOX);
-  // The pools read is Mike's (backend 101+): Usage follows the box's own pools.
-  assert.deepEqual(asked, [`relay:remoteAccounts:${MAC}`, `relay:remotePools:${BOX}`]);
+  // A box has no pools of its own (relay.ts skips relay:remotePools for boxes).
+  assert.deepEqual(asked, [`relay:remoteAccounts:${MAC}`]);
   assert.deepEqual((got.accounts as { id: string }[]).map((a) => a.id), ['claude-main']);
   assert.deepEqual((got.accounts as { models: { id: string }[] }[])[0]!.models.map((m) => m.id), ['opus', 'fable']);
 });

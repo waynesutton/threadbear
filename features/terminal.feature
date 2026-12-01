@@ -271,6 +271,19 @@ Feature: The Terminal
     When I press Return in the Terminal
     Then the Terminal shows the line "from-the-reply"
 
+  # Claude Code's bash mode: a message that starts with ! is a command I
+  # typed myself, so it runs at once and never goes to the agent.
+  @terminal.putcommand @windows-pending @swift-pending
+  Scenario: A message that starts with ! runs in the Terminal, not the agent
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I type "!echo from-the-box" in the composer
+    And I press Return
+    Then the Terminal shows the line "from-the-box"
+    And the Terminal has the keyboard
+    And the composer is empty
+    And the transcript doesn't show my message "!echo from-the-box"
+
   # Not typed in place of the first: clearing that would mean sending keys
   # (^U) a shell can have bound to anything, Return included.
   @terminal.putcommand @windows-pending
@@ -445,3 +458,14 @@ Feature: The Terminal
     And I type "sleep 1; printf '\a'" and press Return in the Terminal
     And I press "ctrl-tab" in the Terminal
     Then a Terminal tab has rung its bell
+
+  @terminal.panel @windows-pending @swift-pending
+  Scenario: Output from a terminal program cannot replace the clipboard
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    And I type "echo keep-my-clipboard" and press Return in the Terminal
+    Then the Terminal shows the line "keep-my-clipboard"
+    When I select everything in the Terminal and copy it
+    And I type "printf '\033]52;c;cmVwbGFjZWQ=\007'" and press Return in the Terminal
+    Then the clipboard holds "keep-my-clipboard" among other lines

@@ -180,6 +180,14 @@ impl RowAction {
         self.enabled(t) || (self == RowAction::Delete && on_box)
     }
 
+    /// `tip`, knowing whether the thread is on a virtual runner
+    /// (`RemoteRunner.box`).
+    pub fn tip_on(self, t: &ThreadSummary, on_box: bool) -> &'static str {
+        if self == RowAction::Delete && on_box {
+            return "Delete chat…";
+        }
+        self.tip(t)
+    }
     /// What the dialog says Delete does: a virtual runner's thread has no
     /// trash to go to.
     pub fn delete_warning(on_box: bool) -> &'static str {
@@ -2001,6 +2009,11 @@ mod tests {
         assert!(RowAction::Delete.enabled_on(&elsewhere, true));
         assert!(!RowAction::Delete.enabled_on(&elsewhere, false));
         assert!(RowAction::Delete.enabled_on(&plain, false));
+        assert_eq!(RowAction::Delete.tip_on(&elsewhere, true), "Delete chat…");
+        assert_eq!(
+            RowAction::Delete.tip_on(&elsewhere, false),
+            "Delete it on the Mac it runs on"
+        );
         assert!(RowAction::delete_warning(true).contains("cloud machine"));
         assert!(RowAction::delete_warning(false).contains("trash"));
     }

@@ -630,14 +630,17 @@ impl Store {
         let key = match self.key.map(Ok).unwrap_or_else(|| self.load_key()) {
             Ok(key) => key,
             Err(e) => {
-                eprintln!("threadbear: notes: {e}");
+                use std::io::Write;
+                let _ = writeln!(std::io::stderr(), "threadbear: notes: {e}");
                 self.problem = Some(NO_KEY.into());
                 return;
             }
         };
         self.key = Some(key);
         if let Err(e) = crate::private_file::dir(&self.folder) {
-            eprintln!(
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
                 "threadbear: notes: couldn't make {}: {e}",
                 self.folder.display()
             );
@@ -649,12 +652,16 @@ impl Store {
                 .and_then(|data| open(&data, &key))
             {
                 Ok(note) => found.push(note),
-                Err(_) => eprintln!(
-                    "threadbear: notes: couldn't open {}",
-                    path.file_name()
-                        .map(|n| n.to_string_lossy())
-                        .unwrap_or_default()
-                ),
+                Err(_) => {
+                    use std::io::Write;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "threadbear: notes: couldn't open {}",
+                        path.file_name()
+                            .map(|n| n.to_string_lossy())
+                            .unwrap_or_default()
+                    );
+                }
             }
         }
         self.notes = found;
@@ -762,7 +769,11 @@ impl Store {
                 crate::private_file::write(&self.file(id), &data).map_err(|e| e.to_string())
             });
         if let Err(e) = result {
-            eprintln!("threadbear: notes: couldn't save a note: {e}");
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr(),
+                "threadbear: notes: couldn't save a note: {e}"
+            );
         }
     }
 

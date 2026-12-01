@@ -17,7 +17,7 @@ function relayFor(box: boolean, del?: (threadId: string) => Promise<unknown>) {
     threads: [{ runnerId: 'r1', threadId: T, title: 'A thread', cwd: '/work/x', accountId: 'claude-main', provider: 'claude', status: 'idle', needsYou: false, unread: false, preview: '', createdAt: at, lastActivityAt: at, archivedAt: at }],
   };
   return new Relay({
-    source: () => undefined,
+    source: () => ({ key: 'owner', apiVersion: 136, upload: async () => '', download: async () => new Uint8Array(), post: async () => [] }),
     remote: () => remote,
     publish: () => undefined,
     subscribed: () => false,

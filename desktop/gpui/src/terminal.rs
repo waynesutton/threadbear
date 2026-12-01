@@ -383,10 +383,13 @@ pub(crate) enum PutOutcome {
 /// A shell block's play icon (`putInTerminal`): the command at its thread's
 /// prompt, checked again here against the thread it came from, with the panel
 /// brought up for it. None when it can't go there (or one is on its way).
+/// `run` presses Return too, only ever for a `!` command typed in the
+/// message box: one out of a reply waits for a person to read it.
 pub(crate) fn put_in_terminal(
     app: &mut Threadbear,
     block: ShellBlock,
     block_thread: &str,
+    run: bool,
     window: &mut Window,
     cx: &mut Context<Threadbear>,
 ) -> Option<Task<Option<PutOutcome>>> {
@@ -400,7 +403,7 @@ pub(crate) fn put_in_terminal(
     let terminals = terminals(cx)?;
     Some(terminals.update(cx, |t, cx| {
         t.set_target(target.clone(), cx);
-        t.put(block, target, window, cx)
+        t.put(block, target, run, window, cx)
     }))
 }
 
@@ -925,12 +928,14 @@ impl Terminals {
     }
 
     /// Types `block` at the target's prompt, starting a shell if it needs one,
-    /// and gives it the keyboard (`Terminals.put`). Never presses Return: the
-    /// command came out of a reply, so a person gets to read it first.
+    /// and gives it the keyboard (`Terminals.put`). Presses Return only with
+    /// `run`, for a `!` command typed in the message box: one out of a reply
+    /// waits there, so a person gets to read it first.
     fn put(
         &mut self,
         block: ShellBlock,
         target: Target,
+        run: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Task<Option<PutOutcome>> {
@@ -952,6 +957,10 @@ impl Terminals {
                     let step = s.put_step(&block);
                     if step == Step::Type {
                         s.put(&block.command, cx);
+                    }
+                    // In the same go, so nothing typed comes between.
+                    if run && matches!(step, Step::Type | Step::AlreadyThere) {
+                        s.press_return(cx);
                     }
                     step
                 });
@@ -1359,8 +1368,6 @@ enum Note {
     Wakeup,
     Exited,
     Title(String),
-    /// A program put this on the clipboard (OSC 52; reading it back is off).
-    Copy(String),
     /// A program rang the bell (^G).
     Bell,
     /// A program asked what colour one of its numbered colours is.
@@ -1419,16 +1426,15 @@ impl EventListener for Listener {
             TermEvent::ResetTitle => {
                 let _ = shared.notes.send(Note::Title(String::new()));
             }
-            TermEvent::ClipboardStore(_, text) => {
-                let _ = shared.notes.send(Note::Copy(text));
-            }
             TermEvent::ColorRequest(index, format) => {
                 let _ = shared.notes.send(Note::Colour(index, format));
             }
             TermEvent::Bell => {
                 let _ = shared.notes.send(Note::Bell);
             }
-            TermEvent::ClipboardLoad(..) => {}
+            // PTY output is untrusted, including output from remote shells.
+            // Only the user's Copy action may change the OS clipboard.
+            TermEvent::ClipboardStore(..) | TermEvent::ClipboardLoad(..) => {}
         }
     }
 }
@@ -1711,7 +1717,6 @@ impl Session {
                 }
             }
             Note::Title(title) => self.title = title,
-            Note::Copy(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
             Note::Bell => self.ring(cx),
             Note::Colour(index, format) => {
                 let colours = crate::terminal_element::Colours::current(cx);
@@ -1853,6 +1858,12 @@ impl Session {
         self.scroll_to_bottom();
         self.write(rules::paste_bytes(command, true));
         self.set_line(Line::Put(command.to_owned()), cx);
+    }
+
+    /// Runs what's at the prompt, as Return pressed there would.
+    fn press_return(&mut self, cx: &mut Context<Self>) {
+        self.write(b"\r".to_vec());
+        self.set_line(Line::Empty, cx);
     }
 
     fn set_line(&mut self, line: Line, cx: &mut Context<Self>) {
@@ -4072,4 +4083,43 @@ pub(crate) async fn menu_command(
         "ok {}",
         serde_json::to_string(&titles).unwrap_or_default()
     )))
+}
+
+#[cfg(test)]
+mod clipboard_output_tests {
+    use super::{Listener, Shared};
+    use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
+    use std::sync::{atomic::AtomicBool, Arc, Mutex, OnceLock};
+
+    #[test]
+    fn terminal_output_never_gets_a_clipboard_capability() {
+        let (notes, mut incoming) = tokio::sync::mpsc::unbounded_channel();
+        let shared = Arc::new(Shared {
+            dirty: AtomicBool::new(false),
+            exited: AtomicBool::new(false),
+            #[cfg(not(unix))]
+            reader_closed: AtomicBool::new(false),
+            sender: OnceLock::new(),
+            size: Mutex::new(WindowSize {
+                num_lines: 24,
+                num_cols: 80,
+                cell_width: 8,
+                cell_height: 16,
+            }),
+            notes,
+        });
+        let listener = Listener(shared);
+        for text in ["replace clipboard".to_owned(), "x".repeat(1024 * 1024)] {
+            listener.send_event(TermEvent::ClipboardStore(
+                alacritty_terminal::term::ClipboardType::Clipboard,
+                text,
+            ));
+        }
+        listener.send_event(TermEvent::ClipboardLoad(
+            alacritty_terminal::term::ClipboardType::Clipboard,
+            Arc::new(|_| panic!("terminal output must not read the clipboard")),
+        ));
+        assert!(incoming.try_recv().is_err());
+        // A background terminal has exactly the same listener and no clipboard note exists.
+    }
 }

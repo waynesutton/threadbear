@@ -17,6 +17,7 @@ import type { LooseEnd } from '../protocol.ts';
 import { sentByAgent } from '../protocol.ts';
 import { completionOpen } from '../completion.ts';
 import { experimentOn } from '../experiments.ts';
+import { turnVisualOrPinWhy } from './inbox-guess.ts';
 
 export const HELPER_ARCHIVED_NOTE = 'Archived: another thread started this one, and it finished with nothing left for you.';
 
@@ -38,6 +39,7 @@ export const quietInboxPart = {
     if (next || !this.helperNobodyTouched(st, quietBear)) return;
     const seq = this.looseEndsCard(st);
     if (seq === undefined) return;
+    if (turnVisualOrPinWhy(this, st, seq, '')) return;
     let ends: LooseEnd[];
     try {
       // The done card's own check of this card, if it's going (looseEnds).
@@ -61,7 +63,7 @@ export const quietInboxPart = {
       rt.quietOnceChildrenDone = seq;
       return;
     }
-    if (!this.helperNobodyTouched(st, quietBear)) return;
+    if (!this.helperNobodyTouched(st, quietBear) || rec.panelRequest) return;
     this.emit(st, { type: 'system.note', text: quietBear ? 'Archived: this bear finished its unattended run with nothing new to report.' : HELPER_ARCHIVED_NOTE });
     this.update({ threadId: rec.id, archived: true, archivedBy: 'threadbear', noted: true });
     this.log.info('quiet inbox: archived a finished helper thread', { threadId: rec.id, startedBy: rec.startedBy?.threadId });

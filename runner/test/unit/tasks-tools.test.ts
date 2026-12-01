@@ -21,7 +21,7 @@ test('task tools are absent while disabled and use the shared task bridge when e
     () => true,
     () => {},
   );
-  const on = buildThreadbearTools(control, 'self', Date.now, undefined, undefined, undefined, { tasks: () => tasks });
+  const on = buildThreadbearTools(control, 'self', Date.now, undefined, undefined, undefined, { nativeTasks: () => tasks });
   for (const name of ['list_tasks', 'create_task', 'update_task', 'delete_task']) assert.ok(on.some((t) => t.name === name));
   const invoke = async (name: string, args: Record<string, unknown>) => on.find((t) => t.name === name)!.handler(args as never, {});
   await invoke('list_tasks', {});
@@ -38,9 +38,9 @@ test('task tools are absent while disabled and use the shared task bridge when e
 
 test('task tools take priority and due dates, and update_task comments as the agent', async () => {
   const calls: [string, Record<string, unknown>][] = [];
-  const tasks = new Tasks(() => ({ key: 'owner', apiVersion: 120, post: async (_kind, fn, args) => { calls.push([fn, args]); return null; } }), () => true, () => {});
+  const tasks = new Tasks(() => ({ key: 'owner', apiVersion: 130, post: async (_kind, fn, args) => { calls.push([fn, args]); return null; } }), () => true, () => {});
   const named = new Proxy({}, { get: (_, p) => (p === 'get' ? () => ({ title: '  Fix  the login ' }) : () => undefined) }) as ThreadControl;
-  const on = buildThreadbearTools(named, 'self', Date.now, undefined, undefined, undefined, { tasks: () => tasks });
+  const on = buildThreadbearTools(named, 'self', Date.now, undefined, undefined, undefined, { nativeTasks: () => tasks });
   const invoke = async (name: string, args: Record<string, unknown>) => on.find((t) => t.name === name)!.handler(args as never, {});
   const agent = { kind: 'agent', name: 'Fix the login' };
   await invoke('create_task', { id: 'a', title: 'Ship', priority: 'urgent', dueDate: '2026-11-20' });

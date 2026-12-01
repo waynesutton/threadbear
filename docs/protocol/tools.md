@@ -17,7 +17,18 @@ drive Threadbear itself: `list_threads`, `read_thread`, `list_accounts`,
 and `list_projects`, `read_project`, `create_project`, `update_project`,
 `join_project` and `leave_project` (see Projects), and `pin` and
 `unpin` (see Highlights), `show_panel` (see Showing panels), and
-`wait_for_app_restart` (see App restarts).
+`wait_for_app_restart` (see App restarts). With the memoryVault experiment
+on, also `remember` (saves a topic to the memory vault: `scope` `repo`,
+`project` or `global`, `project`, `topic`, `type`, `hook`, `text`) and
+`propose_rule` (`scope` `global` or `project`, `project`, `topic`, an
+existing topic's name or a new lowercase one, for a global rule topic once
+a `RULES.md` is approved,
+`rule`, one line: only ever a proposal the user approves, which appends just that line; its answer says when he gets
+an Add or Skip card for it under the reply, which the runner adds, so the
+agent doesn't ask about it itself: needs-you.md, "Rule asks"; one already in
+the rules isn't proposed again), neither for coordinators or their helpers
+(runner/src/experiments/memoryVault.md has who reaches live memory and who
+only `memory-offers/`).
 `list_accounts` shows each account's provider, note and room left, then
 the pools with their logins and room, and which pool a new thread starts
 on; `create_thread` and `move_thread` take Codex accounts, and
@@ -124,3 +135,87 @@ still gets the release this Mac runs now; a runner run from source, and any
 runner on Windows, gives its own `bin/`. Like every variable here, the
 value is from when the CLI started: `THREADBEAR_RUNNER_VERSION` is the
 version of the runner that started it, which may since have updated.
+
+## Agent plugins
+
+Experimental support for local [agent-plugins.org](https://agent-plugins.org/)
+v1.0.0 folders (`runner/src/agent-plugins.ts`, `agentPlugins` experiment). Off
+by default; turn on `experiments.agentPlugins` in `runner.json` (or Settings >
+General > Experiments) to show Settings > Plugins.
+
+- **`plugins.list`** `{}` -> `{ enabled: boolean, plugins: PluginView[] }`.
+  Each entry carries `id`, `dir`, `name`, optional `version` and
+  `description`, `enabled`, `valid`, `trustState` (`"not-needed"`,
+  `"untrusted"`, `"changed"`, `"trusted"`), `mcpCommands`, `skills`,
+  `mcpServers`, `ignoredExtensions`, `warnings` and `errors`.
+- **`plugins.add`** `{ dir }` -> `{ plugin, list }`. Validates `plugin.json`,
+  `skills/` and `mcp.json` under v1.0.0. Skills-only plugins start enabled;
+  plugins declaring MCP servers start disabled until trusted.
+- **`plugins.trust`** `{ id, enable? }` -> `PluginsListResponse`. Records a
+  SHA-256 digest over `mcp.json` and referenced local plugin files, and turns
+  the plugin on unless `enable` is `false`. Editing `mcp.json` or a bundled
+  script moves `trustState` to `"changed"` and stops MCP injection until
+  trusted again.
+- **`plugins.setEnabled`** `{ id, enabled }` -> `PluginsListResponse`. Refuses
+  enabling an invalid, untrusted or changed plugin.
+- **`plugins.remove`** `{ id }` -> `PluginsListResponse`. Unlinks managed
+  skill symlinks and removes the plugin from `agent-plugins.json`.
+- **`plugins.reload`** `{}` -> `PluginsListResponse`. Re-reads every plugin
+  folder from disk and re-syncs skill symlinks.
+- **Notification:** `plugins.updated` carries the same payload as
+  `plugins.list`.
+- **Access:** `plugins.list` is readable by thread callers (`rpc-gate.ts`).
+  All mutating `plugins.*` methods are refused to thread callers (even on Full
+  access) so only the user in Settings > Plugins can add, trust or toggle
+  plugins. Read-only project coordinators never receive plugin MCP servers.
+
+Restricted schedule updates include an expected authority snapshot (revision,
+thread, runner, folder, effective mode and check). Scheduler compares it inside its
+serialized mutation slot and rejects a concurrent change without applying any part
+of the requested update.
+
+The same serialization protects restricted delete/run requests and binds the target
+thread's current authority. A draining runner advertises `scheduleMutationGuard: 1`
+in its owner hello before forwarding schedule mutations; older drains wait until
+their current turn finishes instead of forwarding an unbound permission decision.
+
+## Clearer completion
+
+Experiment `clearerCompletion` adds an optional `completion` to `end_turn`,
+`turn.completed` and thread summaries. It contains `tasks`, at most 30
+`{ id, title, status }` entries. IDs are stable nonempty strings (64 chars),
+titles are nonempty (120 chars), and status is `completed`, `pending` or
+`blocked`. These are agent reports, shown separately from runner-checked
+loose ends. This feature never archives a thread automatically.
+
+An end_turn without `completion` is refused once a turn, with an error result
+that starts `Not ended: this turn has no task list` (`completionNudge`), when
+the thread has open tasks or the turn made 5 or more of its own tool calls
+outside Threadbear's. Called again, it's taken as it is. A review's verdict and
+a quiet bear run are left out. The description asks for the list too.
+
+The tool takes task updates, merging by ID in first-seen order. Omitted
+tasks retain their state; omitting completion preserves the whole ledger.
+`completion.removeIds` explicitly removes tasks no longer in scope (tool
+input only). The runner emits the merged snapshot, never removeIds. Empty
+ledgers are omitted. A merge that would hold more than 30 tasks drops the
+oldest completed ones (tasks this update didn't name first) until it fits;
+only when the open tasks alone are over 30 is the update refused and the
+ledger left as it was. Failed or interrupted turns cannot update the ledger.
+With the experiment off the tool field and summary are absent; old callers
+remain valid. Stored progress survives restart. Incomplete tasks prevent a
+thread from being treated as finished by automatic helper archiving.
+
+The composer shows completed/total and task status on both Done and Needs
+you cards without replacing asks. Neutral action buttons have an amber left
+edge. Existing fonts and manual Archive remain. A missing loose-end check
+never means no loose ends; only a successful empty check makes that claim.
+API 128 mirrors the optional snapshot for other Macs, website and phone.
+
+`threads.highlights` carries the ledger too, as `completion` (see
+Highlights), whenever the experiment is on and the thread has one: unlike
+the summary's copy it isn't limited to while the card is open, and it stays
+after archiving. The GPUI app draws it as Highlights' **Task list** under
+Needs you: blocked then pending first, completed folded under an "N
+completed" row, read only. It's refetched as `lastSeq` moves, so it follows
+each turn's end; mid-turn it's still the last turn's list.

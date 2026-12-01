@@ -142,7 +142,7 @@ impl ApprovalText {
             || note
                 .strip_prefix(NAMED_PREFIX)
                 .and_then(|rest| rest.strip_suffix(NAMED_SUFFIX))
-                .is_some_and(|runner| !runner.trim().is_empty());
+                .is_some_and(|runner| !runner.trim().is_empty() && !runner.contains(['\n', '\r']));
         valid.then(|| Self::shown(note))
     }
 

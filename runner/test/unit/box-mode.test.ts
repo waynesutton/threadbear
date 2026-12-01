@@ -387,7 +387,6 @@ test("the backend's save command goes to the box's save and finishes; a runner t
         markSeen: () => undefined,
         create: () => ({ thread: t }),
         share: () => undefined,
-        quickAsk: () => ({ thread: t }),
         ...(isBox ? { save: async (id: string) => (saved.push(id), { bytes: 123 }) } : {}),
       },
       ...(isBox ? { box: { superseded: () => {}, taken: (kind: string) => void (kind !== 'save' && awake++) } } : {}),
@@ -645,7 +644,7 @@ test("while a save holds the box, its heartbeats and its save's finish say `held
       return null;
     }),
     subscriber: { subscribe: (fn, _a, onUpdate) => ((fn === 'sync:pendingCommands' && (push = onUpdate)), () => {}), close: () => {} },
-    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined, quickAsk: () => ({ thread: t }), save: async () => ({ bytes: 1 }) },
+    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined, save: async () => ({ bytes: 1 }) },
     box: { superseded: () => {}, held: () => held },
   });
   sync.start();
@@ -788,7 +787,7 @@ test("a box with logins and projects listed sends neither, so its thread's messa
     log: nullLogger,
     post: onlyBoxCalls(async (_kind, fn) => {
       calls.push(fn);
-      if (fn === 'sync:heartbeat') return { apiVersion: 117 };
+      if (fn === 'sync:heartbeat') return { apiVersion: 136 };
       if (fn === 'sync:messageHeads') return [];
       return null;
     }),
@@ -899,7 +898,7 @@ test("while a box's save goes, any other command's finish waits; ones from befor
       return null;
     }),
     subscriber: { subscribe: (fn, _a, onUpdate) => ((fn === 'sync:pendingCommands' && (push = onUpdate)), () => {}), close: () => {} },
-    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined, quickAsk: () => ({ thread: t }) },
+    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined },
     box: { superseded: () => {}, saving: () => saving },
   });
   sync.start();
@@ -964,7 +963,7 @@ test("a command's finish goes once at a time: the save's barrier waits for one a
       return null;
     }),
     subscriber: { subscribe: (fn, _a, onUpdate) => ((fn === 'sync:pendingCommands' && (push = onUpdate)), () => {}), close: () => {} },
-    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined, quickAsk: () => ({ thread: t }) },
+    commands: { send: () => undefined, respondApproval: () => undefined, answerSecret: () => undefined, update: () => undefined, markSeen: () => undefined, create: () => ({ thread: t }), share: () => undefined },
     box: { superseded: () => {} },
   });
   sync.start();

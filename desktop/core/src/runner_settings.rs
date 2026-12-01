@@ -267,6 +267,10 @@ pub struct RunnerSettings {
     /// (runner.json `spareWeek`). None from a runner from before it, and
     /// Settings then hides the switch.
     pub spare_week: Option<bool>,
+    /// Quiet inbox for your own threads (runner.json `quietInbox`, off unless
+    /// true): a strong model archives finished threads you didn't need to see.
+    /// None from a runner from before it, and Settings then hides the switch.
+    pub quiet_inbox: Option<bool>,
     pub bring_in: BringIn,
     pub bring_in_supported: bool,
     /// The pool whose logins answer small jobs (titles, the librarian);
@@ -338,6 +342,7 @@ impl RunnerSettings {
             prints_when_asked: v["printsWhenAsked"].as_bool(),
             progress_prints: v["progressPrints"].as_bool(),
             spare_week: v["spareWeek"].as_bool(),
+            quiet_inbox: v["quietInbox"].as_bool(),
             bring_in_supported: bring_in.is_some(),
             bring_in: bring_in.unwrap_or(BringIn::STANDARD),
             pool: models["pool"]
@@ -838,7 +843,7 @@ mod tests {
     #[test]
     fn settings_read_leniently() {
         let s = RunnerSettings::decode(&json!({
-            "defaultCwd": "/Users/alex/code/misc", "labReview": false, "keepAwake": true, "fullSync": false, "spareWeek": false, "bringIn": "important",
+            "defaultCwd": "/Users/alex/code/misc", "labReview": false, "keepAwake": true, "fullSync": false, "spareWeek": false, "quietInbox": true, "bringIn": "important",
             "models": { "pool": "claude", "privateFolders": ["~/private"] },
             "experiments": [{ "id": "gpuiApp", "name": "GPUI app", "does": "The `GPUI`  app.", "on": true }, { "id": "bare" }],
         }));
@@ -854,6 +859,7 @@ mod tests {
         );
         assert_eq!(s.full_sync, Some(false));
         assert_eq!(s.spare_week, Some(false));
+        assert_eq!(s.quiet_inbox, Some(true));
         assert_eq!(s.bring_in, BringIn::Important);
         assert_eq!(s.pool.as_deref(), Some("claude"));
         assert_eq!(s.private_folders, vec!["~/private"]);
@@ -875,6 +881,10 @@ mod tests {
         assert!(
             old.spare_week.is_none(),
             "an older runner shows no spare week switch"
+        );
+        assert!(
+            old.quiet_inbox.is_none(),
+            "an older runner shows no Quiet inbox switch"
         );
         let none = RunnerSettings::decode(&json!({ "models": { "pool": null } }));
         assert!(

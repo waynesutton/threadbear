@@ -119,6 +119,21 @@ impl Threadbear {
             .is_some_and(|c| c.state == State::Active)
     }
 
+    pub(crate) fn guard_active_coordinator_archive(
+        &mut self,
+        id: &str,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if !self.is_active_coordinator_thread(id) {
+            return false;
+        }
+        self.show_error(
+            "Pause this project’s coordinator before archiving its conversation.".into(),
+            cx,
+        );
+        true
+    }
+
     pub(crate) fn load_coordinators(&mut self, cx: &mut Context<Self>) {
         if !self.coordinators_on() {
             if self.coordinators.setup.is_some() {

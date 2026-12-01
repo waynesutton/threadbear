@@ -282,7 +282,8 @@ pub(crate) fn register_palettes(cx: &mut App) {
     {
         // The JSON is bundled and tested (palette_tests), so this is a build
         // gone wrong. The app still runs, on Stock.
-        eprintln!("the bundled themes didn't load: {error}");
+        use std::io::Write;
+        let _ = writeln!(std::io::stderr(), "the bundled themes didn't load: {error}");
     }
 }
 
@@ -593,6 +594,9 @@ pub mod size {
 
 /// Widest the reading column gets; wider windows centre it.
 pub const MAX_CONTENT_WIDTH: f32 = 780.;
+/// Widest a wide block (table, wide Mermaid diagram) breaks out symmetrically
+/// past the reading column when the window has room.
+pub const MAX_WIDE_WIDTH: f32 = 1160.;
 pub const SIDE_INSET: f32 = 28.;
 
 /// The composer's card (ComposerView).
