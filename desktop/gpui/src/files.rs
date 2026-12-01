@@ -3215,7 +3215,9 @@ impl Threadbear {
 
     pub(crate) fn file_panel_tip(&self, panel: &str, cx: &App) -> Option<String> {
         let path = core::file_panel_path(panel)?;
-        let cwd = self.pane_thread(cx).map(|t| t.cwd);
+        let cwd = self
+            .pane_thread(cx)
+            .map(|t| self.effective_cwd_for_thread(&t));
         let rel = core::text::folder(path, cwd.as_deref(), &home_dir());
         let name = core::last_component(path);
         Some(if rel.is_empty() {
@@ -3775,10 +3777,11 @@ pub(crate) fn preview_command(
     Ok(json!(format!("ok {shown}")))
 }
 
-/// The Files panel has no preview stored: its section shows the thread's folder.
-pub(crate) fn files_section_preview(thread: &ThreadSummary) -> PanePreview {
+/// The Files panel has no preview stored: its section shows the thread's
+/// effective folder (for a coordinator thread, its project's folder).
+pub(crate) fn files_section_preview(root: &str) -> PanePreview {
     PanePreview::new(
-        Target::Folder(thread.cwd.clone()),
+        Target::Folder(root.to_owned()),
         "Files".into(),
         FILES.to_owned(),
     )

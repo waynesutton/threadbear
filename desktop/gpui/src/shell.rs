@@ -831,11 +831,7 @@ impl Threadbear {
         }
         // An ordinary project page has only its folders' panels. A
         // coordinator home has a real thread and its living Highlights.
-        let project_page = self.active_main_project(cx).is_some()
-            && self
-                .active_main_project(cx)
-                .and_then(|p| self.coordinator_for_project(&p.id))
-                .is_none();
+        let project_page = self.is_plain_project_page(cx);
         let Some(thread) = self.pane_thread(cx) else {
             return !project_page;
         };

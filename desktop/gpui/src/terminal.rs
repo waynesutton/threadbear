@@ -35,8 +35,9 @@ use alacritty_terminal::term::search::{Match, RegexSearch};
 use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::tty;
 use alacritty_terminal::vte::ansi::{CursorShape, CursorStyle};
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::input::{Input, InputEvent as FieldEvent, InputState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -268,25 +269,99 @@ fn split_around<'a>(panel: &str, node: &'a DockNode) -> Option<&'a DockSplit> {
     None
 }
 
-/// The shell the open thread's Terminal is (`TerminalTarget.for`).
+/// Whether `path` exists as a local directory on this Mac.
+fn local_is_dir(path: &str) -> bool {
+    threadbear_core::open_policy::local_metadata(std::path::Path::new(path))
+        .is_ok_and(|m| m.is_dir())
+}
+
+/// The shell the open thread or project's Terminal is (`TerminalTarget.for`).
 fn target_of(app: &Threadbear, cx: &App) -> Target {
+    let folders = terminals(cx)
+        .map(|t| t.read(cx).project_folders.clone())
+        .unwrap_or_default();
+    target_of_with_folders(app, &folders, cx)
+}
+
+/// Same as `target_of`, using `project_folders` directly (safe when `Terminals`
+/// is already borrowed).
+fn target_of_with_folders(
+    app: &Threadbear,
+    project_folders: &HashMap<String, String>,
+    cx: &App,
+) -> Target {
+    let home = crate::files::home_dir();
     let active_id = app.active_main_thread_id(cx);
-    let thread = active_id
+    if let Some(thread) = active_id
         .as_deref()
         .and_then(|id| app.threads.get(id))
-        .map(|t| &**t);
-    let runner = thread
-        .and_then(|t| t.runner_id.as_deref())
-        .map(|id| app.runner_name_of(id));
-    rules::target_for(
-        thread,
-        &crate::files::home_dir(),
-        runner.as_deref(),
-        |path| {
-            threadbear_core::open_policy::local_metadata(std::path::Path::new(path))
-                .is_ok_and(|m| m.is_dir())
-        },
-    )
+        .map(|t| &**t)
+    {
+        // A coordinator thread opened directly (e.g. in a pinned tab) runs in
+        // an internal runner directory (`coordinators/<projectId>`), not the
+        // project's code folder: resolve it through its project instead.
+        if let Some(project) = app.coordinator_project_of(thread) {
+            let remote_runner = thread.is_remote().then(|| {
+                thread
+                    .runner_id
+                    .as_deref()
+                    .map(|id| app.runner_name_of(id))
+                    .unwrap_or_default()
+            });
+            return rules::target_for_project(
+                &project.id,
+                &project.title,
+                &project.folders,
+                project.archived,
+                project_folders.get(&project.id).map(String::as_str),
+                &home,
+                remote_runner.as_deref(),
+                local_is_dir,
+            );
+        }
+        let runner = thread.runner_id.as_deref().map(|id| app.runner_name_of(id));
+        return rules::target_for(Some(thread), &home, runner.as_deref(), local_is_dir);
+    }
+    if let Some(project) = app.active_main_project(cx) {
+        let remote_runner = app
+            .coordinator_for_project(&project.id)
+            .and_then(|c| app.threads.get(&c.thread_id))
+            .filter(|t| t.is_remote())
+            .map(|t| {
+                t.runner_id
+                    .as_deref()
+                    .map(|id| app.runner_name_of(id))
+                    .unwrap_or_default()
+            });
+        return rules::target_for_project(
+            &project.id,
+            &project.title,
+            &project.folders,
+            project.archived,
+            project_folders.get(&project.id).map(String::as_str),
+            &home,
+            remote_runner.as_deref(),
+            local_is_dir,
+        );
+    }
+    rules::target_for(None, &home, None, local_is_dir)
+}
+
+/// The runner's project list changed: stop shells belonging to any project that
+/// was archived or deleted.
+pub(crate) fn projects_loaded(projects: &[threadbear_core::projects::Project], cx: &mut App) {
+    let Some(terminals) = terminals(cx) else {
+        return;
+    };
+    let keys: Vec<TerminalKey> = terminals.read(cx).sessions.keys().cloned().collect();
+    let live: HashSet<&str> = projects
+        .iter()
+        .filter(|p| !p.archived)
+        .map(|p| p.id.as_str())
+        .collect();
+    for key in rules::gone_or_archived_projects(&keys, &live) {
+        stop(&key, cx);
+    }
 }
 
 /// The runner said a thread changed (`thread.updated`): an archive it's agreed
@@ -341,7 +416,7 @@ fn stop(key: &TerminalKey, cx: &mut App) {
 /// Whether a shell block in `block_thread`'s transcript may put its command in
 /// the Terminal (`canPutInTerminal(from:)`).
 pub(crate) fn can_put(app: &Threadbear, block_thread: &str, cx: &App) -> bool {
-    let active_id = app.active_main_thread_id(cx);
+    let active_id = app.active_terminal_thread_id(cx);
     rules::can_put(
         Some(block_thread),
         active_id.as_deref(),
@@ -359,7 +434,7 @@ pub(crate) fn shows_put(block_thread: &str, cx: &App) -> bool {
     let Some(app) = t.app.upgrade() else {
         return false;
     };
-    let active_id = app.read(cx).active_main_thread_id(cx);
+    let active_id = app.read(cx).active_terminal_thread_id(cx);
     rules::can_put(Some(block_thread), active_id.as_deref(), &t.target)
 }
 
@@ -438,18 +513,32 @@ struct Renaming {
     _sub: Subscription,
 }
 
-/// Every shell the app has, by thread (`Terminals`), and the panel that shows
-/// the open thread's.
+/// What `Terminals::target` was worked out from, so the folder is only looked
+/// for on disk when the open thread, project, or selected project folder changes.
+#[derive(PartialEq, Eq)]
+struct SeenTarget {
+    thread_id: Option<String>,
+    thread_cwd: String,
+    thread_archived: bool,
+    thread_runner_id: Option<String>,
+    project_id: Option<String>,
+    project_title: String,
+    project_folders: Vec<String>,
+    project_archived: bool,
+    selected_folder: Option<String>,
+}
+
+/// Every shell the app has, by thread or project folder (`Terminals`), and the
+/// panel that shows the open one's.
 pub(crate) struct Terminals {
     pub(crate) app: WeakEntity<Threadbear>,
     sessions: HashMap<TerminalKey, Tabs>,
+    /// Selected folder per project ID, for projects with more than one folder.
+    project_folders: HashMap<String, String>,
     renaming: Option<Renaming>,
-    /// The open thread's shell, as of the app's last change.
+    /// The open thread or project's shell, as of the app's last change.
     pub(crate) target: Target,
-    /// What the target was worked out from (the open thread, its folder, and
-    /// whether it's archived or another machine's), so the folder is only
-    /// looked for on disk when one of those changes, not at every event.
-    seen: Option<(Option<String>, String, bool, Option<String>)>,
+    seen: Option<SeenTarget>,
     /// Shells with a command on its way, so a second click while one is still
     /// starting doesn't queue another.
     putting: HashSet<TerminalKey>,
@@ -469,14 +558,34 @@ impl Terminals {
                 .as_deref()
                 .and_then(|id| a.threads.get(id))
                 .map(|t| &**t);
-            let seen = (
-                active_id,
-                thread.map(|t| t.cwd.clone()).unwrap_or_default(),
-                thread.is_some_and(|t| t.is_archived()),
-                thread.and_then(|t| t.runner_id.clone()),
-            );
+            let project = thread
+                .and_then(|t| a.coordinator_project_of(t))
+                .or_else(|| {
+                    if thread.is_none() {
+                        a.active_main_project(cx)
+                    } else {
+                        None
+                    }
+                });
+            let runner_id = thread.and_then(|t| t.runner_id.clone()).or_else(|| {
+                project
+                    .and_then(|p| a.coordinator_for_project(&p.id))
+                    .and_then(|c| a.threads.get(&c.thread_id))
+                    .and_then(|t| t.runner_id.clone())
+            });
+            let seen = SeenTarget {
+                thread_id: active_id,
+                thread_cwd: thread.map(|t| t.cwd.clone()).unwrap_or_default(),
+                thread_archived: thread.is_some_and(|t| t.is_archived()),
+                thread_runner_id: runner_id,
+                project_id: project.map(|p| p.id.clone()),
+                project_title: project.map(|p| p.title.clone()).unwrap_or_default(),
+                project_folders: project.map(|p| p.folders.clone()).unwrap_or_default(),
+                project_archived: project.is_some_and(|p| p.archived),
+                selected_folder: project.and_then(|p| this.project_folders.get(&p.id).cloned()),
+            };
             if this.seen.as_ref() != Some(&seen) {
-                let target = target_of(a, cx);
+                let target = target_of_with_folders(a, &this.project_folders, cx);
                 this.seen = Some(seen);
                 this.set_target(target, cx);
             }
@@ -530,11 +639,13 @@ impl Terminals {
         Terminals {
             app: app.downgrade(),
             sessions: HashMap::new(),
+            project_folders: HashMap::new(),
             renaming: None,
             target: Target {
                 key: TerminalKey::Home,
                 cwd: home,
                 note: None,
+                project: None,
             },
             seen: None,
             putting: HashSet::new(),
@@ -548,6 +659,29 @@ impl Terminals {
             self.target = target;
             cx.notify();
         }
+    }
+
+    /// Switches the active folder for a multi-folder project, refreshing the
+    /// target immediately (and focusing any existing shell for that folder).
+    fn select_project_folder(
+        &mut self,
+        project_id: &str,
+        folder: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.project_folders.insert(project_id.to_owned(), folder);
+        self.seen = None;
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let target = target_of_with_folders(app.read(cx), &self.project_folders, cx);
+        let key = target.key.clone();
+        self.set_target(target, cx);
+        if let Some(session) = self.current(&key).cloned() {
+            self.focus(&session, window, cx);
+        }
+        cx.notify();
     }
 
     /// Every shell, in every thread's tabs.
@@ -1009,6 +1143,21 @@ impl Render for Terminals {
         }
         if session.is_some() {
             panel = panel.child(self.render_tabs(&target, &folder, cx));
+        } else if let Some(context) = self.render_project_context(&target, &folder, cx) {
+            panel = panel.child(
+                v_flex()
+                    .flex_none()
+                    .w_full()
+                    .child(
+                        h_flex()
+                            .h(px(30.))
+                            .px(px(6.))
+                            .gap(px(4.))
+                            .items_center()
+                            .child(context),
+                    )
+                    .child(div().h(px(1.)).w_full().bg(style::hairline(cx))),
+            );
         }
         let body = match session {
             Some(session) => div()
@@ -1017,12 +1166,27 @@ impl Render for Terminals {
                 .w_full()
                 .child(session)
                 .into_any_element(),
-            // No shell for this thread yet: one starts on a click here or ⌘J,
-            // not just from looking.
+            // No shell for this thread or project folder yet: one starts on a
+            // click here or ⌘J, not just from looking.
             None => {
                 let key = target.key;
                 // Its tip is what a spec presses it by, as in the Swift app.
                 let tip = format!("Start your login shell in {folder}");
+                let context_line = target.project.as_ref().map(|project| {
+                    let subtitle = if matches!(key, TerminalKey::Project { .. }) {
+                        format!("{} · {folder}", project.title)
+                    } else {
+                        project.title.clone()
+                    };
+                    div()
+                        .text_size(px(style::size::DETAIL))
+                        .line_height(px(style::natural_line(style::size::DETAIL)))
+                        .text_color(style::secondary_text(cx))
+                        .opacity(0.8)
+                        .max_w(px(360.))
+                        .truncate()
+                        .child(subtitle)
+                });
                 let start = div()
                     .id("terminal-start")
                     .role(Role::Button)
@@ -1030,8 +1194,10 @@ impl Render for Terminals {
                     .min_h_0()
                     .w_full()
                     .flex()
+                    .flex_col()
                     .items_center()
                     .justify_center()
+                    .gap(px(4.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let target = this.target.clone();
@@ -1053,7 +1219,8 @@ impl Render for Terminals {
                                     .text_color(style::secondary_text(cx)),
                             )
                             .child("Start a shell"),
-                    );
+                    )
+                    .children(context_line);
                 crate::highlights::tipped(start, tip).into_any_element()
             }
         };
@@ -1062,6 +1229,108 @@ impl Render for Terminals {
 }
 
 impl Terminals {
+    /// Shows which project and folder the terminal belongs to when inside a
+    /// project (and lets the user pick between folders if the project has more
+    /// than one).
+    fn render_project_context(
+        &self,
+        target: &Target,
+        folder: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let project = target.project.as_ref()?;
+        if !matches!(target.key, TerminalKey::Project { .. }) {
+            return None;
+        }
+        let home = crate::files::home_dir();
+        let short_folder = std::path::Path::new(&target.cwd)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .filter(|n| !n.is_empty())
+            .unwrap_or(folder);
+        let label = format!("{} · {short_folder}", project.title);
+        if project.folders.len() > 1 {
+            let project_id = project.id.clone();
+            let folders = project.folders.clone();
+            let current_cwd = target.cwd.clone();
+            let terminals = cx.entity().downgrade();
+            let tip = format!(
+                "Project {} in {folder}. Click to switch project folder",
+                project.title
+            );
+            let button = Button::new("terminal-project-folder")
+                .icon(crate::icons::symbol("folder"))
+                .label(label)
+                .xsmall()
+                .ghost()
+                .dropdown_caret(true)
+                .tooltip(tip);
+            return Some(
+                crate::popup_host::dropdown_button(
+                    "terminal-project-folder",
+                    button,
+                    px(220.),
+                    move |menu: PopupMenu, parent, _, _| {
+                        let mut menu = menu;
+                        for raw_folder in &folders {
+                            let expanded = rules::expand_home(raw_folder, &home);
+                            let is_current = expanded == current_cwd;
+                            let display =
+                                threadbear_core::new_thread::abbreviate_home(&expanded, &home);
+                            let pid = project_id.clone();
+                            let picked = raw_folder.clone();
+                            let terminals = terminals.clone();
+                            menu = menu.item(
+                                PopupMenuItem::new(display).checked(is_current).on_click(
+                                    move |_, _, cx| {
+                                        let Some(terminals) = terminals.upgrade() else {
+                                            return;
+                                        };
+                                        let pid = pid.clone();
+                                        let picked = picked.clone();
+                                        let _ = parent.update(cx, |_, window, cx| {
+                                            terminals.update(cx, |this, cx| {
+                                                this.select_project_folder(
+                                                    &pid, picked, window, cx,
+                                                );
+                                            });
+                                        });
+                                    },
+                                ),
+                            );
+                        }
+                        menu
+                    },
+                )
+                .into_any_element(),
+            );
+        }
+        let tip = format!("Project {} in {folder}", project.title);
+        Some(
+            crate::highlights::tipped_as(
+                h_flex()
+                    .id("terminal-project-badge")
+                    .flex_none()
+                    .h(px(22.))
+                    .px(px(6.))
+                    .gap(px(4.))
+                    .items_center()
+                    .rounded(px(5.))
+                    .text_size(px(style::size::SMALL))
+                    .text_color(style::secondary_text(cx))
+                    .child(
+                        crate::icons::symbol("folder")
+                            .with_size(px(11.))
+                            .text_color(style::secondary_text(cx)),
+                    )
+                    .child(div().max_w(px(200.)).truncate().child(label)),
+                tip,
+                gpui_kit::Role::GenericContainer,
+            )
+            .into_any_element(),
+        )
+    }
+
     /// The tabs above the terminal (`TerminalTabStrip`): one per shell, ✕ to
     /// close one, + for another, then a line under them.
     fn render_tabs(&self, target: &Target, folder: &str, cx: &mut Context<Self>) -> AnyElement {
@@ -1078,6 +1347,7 @@ impl Terminals {
                 self.render_tab(&target.key, ix, &tab.session, ix == current, closable, cx)
             })
             .collect();
+        let project_context = self.render_project_context(target, folder, cx);
         let add_target = target.clone();
         let hover = style::hover_fill(cx);
         let add = crate::highlights::tipped(
@@ -1124,6 +1394,7 @@ impl Terminals {
                             .overflow_x_scroll()
                             .children(buttons),
                     )
+                    .children(project_context)
                     .child(add),
             )
             .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
@@ -1647,7 +1918,17 @@ impl Session {
     fn spawn_shell(&mut self) -> std::io::Result<()> {
         let shell = std::env::var("SHELL").ok();
         let lang = std::env::var("LANG").ok();
-        let launch = rules::launch(rules::Os::current(), shell.as_deref(), lang.as_deref());
+        let project = matches!(self.target.key, TerminalKey::Project { .. })
+            .then(|| self.target.project.as_ref())
+            .flatten();
+        let project_folder = project.map(|_| self.target.cwd.as_str());
+        let launch = rules::launch_for_project(
+            rules::Os::current(),
+            shell.as_deref(),
+            lang.as_deref(),
+            project,
+            project_folder,
+        );
         #[allow(
             clippy::needless_update,
             reason = "Windows' tty::Options has a field more than the others"
@@ -3521,7 +3802,7 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
         return Value::Null;
     };
     let t = terminals.read(cx);
-    let target = target_of(app, cx);
+    let target = target_of_with_folders(app, &t.project_folders, cx);
     let session = t.current(&target.key).map(|s| s.read(cx));
     let mut shells: Vec<String> = t.all().map(|s| s.read(cx).summary()).collect();
     let tabs: Vec<Value> = t.sessions.get(&target.key).map(|tabs| {
@@ -3533,10 +3814,18 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
         .as_ref()
         .map(|r| r.field.read(cx).value().to_string());
     shells.sort();
+    let project = target.project.as_ref().map(|p| {
+        json!({
+            "id": p.id,
+            "title": p.title,
+            "folders": p.folders,
+        })
+    });
     json!({
         "shown": app.dock.read(cx).is_showing(crate::shell::TERMINAL),
         "cwd": target.cwd,
         "note": target.note,
+        "project": project,
         "shell": session.map_or("none", |s| if s.exited { "exited" } else { "running" }),
         "waitingForReturn": session.is_some_and(|s| s.waiting_for_return()),
         "pastesMarked": session.is_some_and(|s| !s.exited && s.mode().contains(TermMode::BRACKETED_PASTE)),
@@ -3774,6 +4063,15 @@ pub(crate) fn automation(
     if cmd["show"].as_bool() == Some(true) {
         app.update(cx, show_panel);
     }
+    if let Some(folder) = cmd["folder"].as_str() {
+        let current_target = target_of(app.read(cx), cx);
+        if let Some(project) = current_target.project {
+            let folder = folder.to_owned();
+            terminals.update(cx, |t, cx| {
+                t.select_project_folder(&project.id, folder, window, cx)
+            });
+        }
+    }
     let target = target_of(app.read(cx), cx);
     terminals.update(cx, |t, cx| t.set_target(target.clone(), cx));
     // `{"new": true}` is the tabs' +, as the Swift driver's: another shell
@@ -3827,7 +4125,10 @@ pub(crate) fn automation(
     // What a shell block's play icon does, the copy when the shell's busy
     // included (shell_blocks.rs).
     if let Some(command) = cmd["put"].as_str() {
-        let id = app.read(cx).selected.clone().unwrap_or_default();
+        let id = app
+            .read(cx)
+            .active_terminal_thread_id(cx)
+            .unwrap_or_default();
         crate::shell_blocks::put(command, &id, window, cx);
     }
     // A tab by its title, through a real click (two for `"clicks": 2`,

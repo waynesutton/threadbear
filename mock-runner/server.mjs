@@ -3258,10 +3258,17 @@ async function dispatch(client, method, p) {
       return { count };
     }
     case 'mock.terminal': {
-      // A thread for the Terminal's specs: `cwd` makes its folder a real one
-      // (a temp folder the spec made, as the demo threads' are Mike's), and
-      // a finished turn after it with a reply holding a ```bash block of
-      // `block`.
+      // A thread or project for the Terminal's specs: `cwd` makes a thread's
+      // folder a real one, `projectTitle` + `folders` gives a project real
+      // temp folders, and `block` adds a reply holding a ```bash block.
+      if (p.projectTitle && Array.isArray(p.folders)) {
+        const project = projects.find((x) => x.title === p.projectTitle);
+        if (!project) throw rpcError(-32602, `no project called ${p.projectTitle}`);
+        project.folders = p.folders.map(String);
+        project.updatedAt = iso();
+        broadcastProjects();
+        return { project: projectView(project) };
+      }
       const t = need(p.threadId);
       const id = t.summary.id;
       if (p.cwd) t.summary.cwd = p.cwd;

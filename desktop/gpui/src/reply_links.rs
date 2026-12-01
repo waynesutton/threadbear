@@ -331,7 +331,7 @@ enum LinkTarget {
 impl ThreadPane {
     /// What `url` names, for a click, a menu or a card. `work:`, `thread:`
     /// and Threadbear's other links name neither.
-    fn link_target(&self, url: &str) -> Option<LinkTarget> {
+    fn link_target(&self, url: &str, cx: &App) -> Option<LinkTarget> {
         let scheme = url
             .split_once(':')
             .map(|(s, _)| s.to_ascii_lowercase())
@@ -345,12 +345,12 @@ impl ThreadPane {
                 let rest = &url["tbpath:".len()..];
                 let text =
                     crate::rows::markdown::percent_decode(rest.strip_prefix("?p=").unwrap_or(rest));
-                Some(LinkTarget::File(self.find_file(&text)))
+                Some(LinkTarget::File(self.find_file(&text, cx)))
             }
             Some("work" | "thread" | "review" | "tbchip" | "button" | "print") => None,
             // `Foo.swift:12` reads as a scheme, but it's a file and a line.
             Some(s) if s.contains('.') && file_refs::strip_line(url) != url => {
-                Some(LinkTarget::File(self.find_file(url)))
+                Some(LinkTarget::File(self.find_file(url, cx)))
             }
             _ => match policy::link_kind(url) {
                 LinkKind::Web(web) => Some(LinkTarget::Web(web)),
@@ -362,7 +362,7 @@ impl ThreadPane {
                 {
                     Some(LinkTarget::File(Some(self.whole_path_link(path))))
                 }
-                LinkKind::File(path) => Some(LinkTarget::File(self.find_file(&path))),
+                LinkKind::File(path) => Some(LinkTarget::File(self.find_file(&path, cx))),
                 _ => None,
             },
         }
@@ -402,17 +402,44 @@ impl ThreadPane {
         }
     }
 
-    /// The file a path in a reply names: from the thread's folder and what
-    /// its tools touched (`transcriptLinkFile`). Another Mac's paths are
-    /// that Mac's, so nothing is looked for here: the path as written or
-    /// from the thread's folder there, and its runner says whether it's
-    /// there when it's read.
-    fn find_file(&self, text: &str) -> Option<FileLink> {
+    /// Folders to resolve relative file references against: for a coordinator
+    /// thread, its project's folders rather than the internal runner directory.
+    fn working_folders(&self, cx: &App) -> Vec<String> {
+        if let Some(app) = self.composer.read(cx).app.upgrade() {
+            let folders = app.read(cx).working_folders_for_thread(&self.summary);
+            if !folders.is_empty() {
+                return folders;
+            }
+        }
+        if self.summary.cwd.is_empty() {
+            Vec::new()
+        } else {
+            vec![self.summary.cwd.clone()]
+        }
+    }
+
+    /// The primary folder for git/PR/link context on this thread.
+    fn effective_cwd(&self, cx: &App) -> String {
+        self.composer
+            .read(cx)
+            .app
+            .upgrade()
+            .map(|app| app.read(cx).effective_cwd_for_thread(&self.summary))
+            .unwrap_or_else(|| self.summary.cwd.clone())
+    }
+
+    /// The file a path in a reply names: from the thread's folder (or its
+    /// project's folders for a coordinator) and what its tools touched
+    /// (`transcriptLinkFile`). Another Mac's paths are that Mac's, so nothing
+    /// is looked for here: the path as written or from the thread's folder
+    /// there, and its runner says whether it's there when it's read.
+    fn find_file(&self, text: &str, cx: &App) -> Option<FileLink> {
         let local_home = threadbear_core::reducer::text::home_directory();
-        let cwd = self.summary.cwd.clone();
-        let root = (!cwd.is_empty()).then_some(cwd.as_str());
+        let folders = self.working_folders(cx);
         if self.summary.is_remote() {
-            let home = file_refs::remote_home(&cwd, &local_home);
+            let cwd = folders.first().map(String::as_str).unwrap_or("");
+            let root = (!cwd.is_empty()).then_some(cwd);
+            let home = file_refs::remote_home(cwd, &local_home);
             let known = file_refs::tool_paths(self.feed.model().items(), &home);
             return file_refs::file_link(
                 text,
@@ -424,14 +451,29 @@ impl ThreadPane {
             );
         }
         let known = file_refs::tool_paths(self.feed.model().items(), &local_home);
-        file_refs::file_link(
-            text,
-            root,
-            &known,
-            &local_home,
-            &|p| policy::local_metadata(Path::new(p)).is_ok(),
-            &file_refs::search,
-        )
+        if folders.is_empty() {
+            return file_refs::file_link(
+                text,
+                None,
+                &known,
+                &local_home,
+                &|p| policy::local_metadata(Path::new(p)).is_ok(),
+                &file_refs::search,
+            );
+        }
+        for folder in &folders {
+            if let Some(found) = file_refs::file_link(
+                text,
+                Some(folder.as_str()),
+                &known,
+                &local_home,
+                &|p| policy::local_metadata(Path::new(p)).is_ok(),
+                &file_refs::search,
+            ) {
+                return Some(found);
+            }
+        }
+        None
     }
 
     /// Whether the pane beside the transcript is this thread's: it is for
@@ -479,7 +521,7 @@ impl ThreadPane {
             Some(rules::ThreadLink::Print(id)) => return self.open_print_link(&id, window, cx),
             Some(rules::ThreadLink::Button(_)) | None => {}
         }
-        match self.link_target(url) {
+        match self.link_target(url, cx) {
             Some(LinkTarget::File(Some(file))) => self.open_file_link(file, None, command, cx),
             Some(LinkTarget::File(None)) => {
                 let name =
@@ -506,7 +548,10 @@ impl ThreadPane {
             Some(LinkTarget::Web(web)) => {
                 self.open_web_link(&web, WebLinkAction::for_click(command, web_click()), cx)
             }
-            None => open_gate::open_link(url, self.origin(), &self.summary.cwd, cx),
+            None => {
+                let cwd = self.effective_cwd(cx);
+                open_gate::open_link(url, self.origin(), &cwd, cx)
+            }
         }
     }
 
@@ -566,7 +611,7 @@ impl ThreadPane {
     /// A PR's panel beside this thread (tabbed with Highlights if open, else
     /// down the right).
     fn open_pr_link(&mut self, url: &str, cx: &mut Context<Self>) {
-        let cwd = Some(self.summary.cwd.clone());
+        let cwd = Some(self.effective_cwd(cx));
         let Some(app) = self.composer.read(cx).app.upgrade() else {
             return;
         };
@@ -601,7 +646,8 @@ impl ThreadPane {
             }
             return;
         }
-        open_gate::open_link(url, self.origin(), &self.summary.cwd, cx);
+        let cwd = self.effective_cwd(cx);
+        open_gate::open_link(url, self.origin(), &cwd, cx);
     }
 
     /// A file or folder in a normal panel beside the transcript, with the
@@ -738,7 +784,7 @@ fn link_pressed(pane: &WeakEntity<ThreadPane>, event: &MouseDownEvent, cx: &mut 
     if event.click_count != 1 || event.modifiers.modified() || pane.read(cx).summary.is_remote() {
         return;
     }
-    let Some(LinkTarget::File(Some(file))) = pane.read(cx).link_target(&url) else {
+    let Some(LinkTarget::File(Some(file))) = pane.read(cx).link_target(&url, cx) else {
         return;
     };
     if policy::local_metadata(Path::new(&file.path)).is_err() {
@@ -793,7 +839,9 @@ fn link_menu(
     let Some(entity) = pane.upgrade() else {
         return menu;
     };
-    let target = url.as_deref().and_then(|u| entity.read(cx).link_target(u));
+    let target = url
+        .as_deref()
+        .and_then(|u| entity.read(cx).link_target(u, cx));
     match target {
         None => {
             let open = entity.read(cx).row_open(row);
@@ -1134,7 +1182,7 @@ fn rested(
                 return;
             }
             let Some(card) = pane
-                .read_with(cx, |pane, _| pane.peek_card(&url, &row))
+                .read_with(cx, |pane, cx| pane.peek_card(&url, &row, cx))
                 .ok()
                 .flatten()
             else {
@@ -1327,8 +1375,8 @@ fn first_lines_of(path: &Path) -> Option<Vec<String>> {
 impl ThreadPane {
     /// The card for the link `url` in `row`, or None for one with no card:
     /// another Mac's file, which isn't here to look at.
-    fn peek_card(&self, url: &str, row: &str) -> Option<Card> {
-        match self.link_target(url)? {
+    fn peek_card(&self, url: &str, row: &str, cx: &App) -> Option<Card> {
+        match self.link_target(url, cx)? {
             LinkTarget::Web(web) => {
                 let words = self.link_words(row, url).unwrap_or_default();
                 let words = rules::page_peek(&web, &words);
@@ -1380,7 +1428,7 @@ impl ThreadPane {
         if !has_card(url) {
             return None;
         }
-        Some(match self.peek_card_named(url, title)? {
+        Some(match self.peek_card_named(url, title, cx)? {
             Card::Page { title, detail } => crate::chips::words_card(&title, &detail, cx),
             Card::File { words, picture } => file_card(&words, &picture, cx),
         })
@@ -1388,16 +1436,21 @@ impl ThreadPane {
 
     /// The card's title and detail, for the dump (`peek` on a card's link).
     #[cfg(feature = "automation")]
-    pub(crate) fn ask_link_words(&self, title: &str, url: &str) -> Option<(String, String)> {
+    pub(crate) fn ask_link_words(
+        &self,
+        title: &str,
+        url: &str,
+        cx: &App,
+    ) -> Option<(String, String)> {
         has_card(url).then_some(())?;
-        Some(match self.peek_card_named(url, title)? {
+        Some(match self.peek_card_named(url, title, cx)? {
             Card::Page { title, detail } => (title, detail),
             Card::File { words, .. } => (words.title, words.detail),
         })
     }
 
-    fn peek_card_named(&self, url: &str, words: &str) -> Option<Card> {
-        match self.link_target(url)? {
+    fn peek_card_named(&self, url: &str, words: &str, cx: &App) -> Option<Card> {
+        match self.link_target(url, cx)? {
             LinkTarget::Web(web) => {
                 let words = rules::page_peek(&web, words);
                 Some(Card::Page {
@@ -1679,7 +1732,7 @@ pub(crate) fn peek_command(
     }
     let links = reply_links_in(&source);
     let named = |url: &str| -> Option<String> {
-        match pane.read(cx).link_target(url)? {
+        match pane.read(cx).link_target(url, cx)? {
             LinkTarget::Web(web) => Some(web),
             LinkTarget::File(Some(file))
                 if !pane.read(cx).summary.is_remote()
@@ -1768,7 +1821,7 @@ pub(crate) fn peek_command(
     }
     let picture_key =
         if cmd["picture"].as_bool() == Some(true) && !pane.read(cx).summary.is_remote() {
-            match pane.read(cx).link_target(&url) {
+            match pane.read(cx).link_target(&url, cx) {
                 Some(LinkTarget::File(Some(file))) => policy::local_metadata(Path::new(&file.path))
                     .ok()
                     .and_then(|meta| policy::media_version(&meta))
@@ -1782,7 +1835,7 @@ pub(crate) fn peek_command(
     // started, as the rest starts it.
     hide_peek(cx);
     preload_pr(&pane.downgrade(), &url, cx);
-    let Some(card) = pane.read(cx).peek_card(&url, &row.id) else {
+    let Some(card) = pane.read(cx).peek_card(&url, &row.id, cx) else {
         return Some(Err(format!("{words} has no card")));
     };
     let card = match card {

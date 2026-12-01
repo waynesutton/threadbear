@@ -469,3 +469,15 @@ Feature: The Terminal
     When I select everything in the Terminal and copy it
     And I type "printf '\033]52;c;cmVwbGFjZWQ=\007'" and press Return in the Terminal
     Then the clipboard holds "keep-my-clipboard" among other lines
+
+  @terminal.panel @windows-pending @swift-pending
+  Scenario: A project coordinator's Terminal opens in the project's folder and knows its project
+    Given the project "Threadbear" works in 2 folders of its own
+    When I open the project "Threadbear"
+    And I press ⌘J
+    Then the Terminal is showing a shell in folder 1 of the project "Threadbear"
+    When I type "printf 'proj=%s folder=%s\n' \"$THREADBEAR_PROJECT_TITLE\" \"$THREADBEAR_PROJECT_FOLDER\"" and press Return in the Terminal
+    Then the Terminal shows the project "Threadbear" and folder 1
+    When I switch the Terminal to folder 2 of the project "Threadbear"
+    And I start a shell from the empty Terminal
+    Then the Terminal is showing a shell in folder 2 of the project "Threadbear"

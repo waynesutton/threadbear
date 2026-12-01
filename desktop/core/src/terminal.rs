@@ -9,13 +9,15 @@ use std::collections::{HashMap, HashSet};
 
 // ---------------------------------------------------------------- which shell
 
-/// Which shell: the one shared home-folder shell, or a thread's own. Two kinds
-/// rather than one string, so no thread id (another runner's included) can
-/// ever name the home shell (Daybreak, 10 Nov).
+/// Which shell: the one shared home-folder shell, a thread's own, or a
+/// project's own (per folder, when a project has several). Separate variants
+/// rather than one string, so no thread or project id (another runner's
+/// included) can ever name the home shell (Daybreak, 10 Nov).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum TerminalKey {
     Home,
     Thread(String),
+    Project { id: String, folder: String },
 }
 
 impl std::fmt::Display for TerminalKey {
@@ -23,17 +25,44 @@ impl std::fmt::Display for TerminalKey {
         match self {
             TerminalKey::Home => write!(f, "home"),
             TerminalKey::Thread(id) => write!(f, "thread:{id}"),
+            TerminalKey::Project { id, .. } => write!(f, "project:{id}"),
         }
     }
 }
 
-/// Where a terminal runs: its key (the thread, or home) and folder, and what
-/// the panel says over it when its folder isn't the thread's.
+/// The project a terminal belongs to and its existing local folders.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProjectContext {
+    pub id: String,
+    pub title: String,
+    pub folders: Vec<String>,
+}
+
+/// Where a terminal runs: its key (the thread, project folder, or home) and
+/// folder, what the panel says over it when its folder isn't here, and the
+/// project it belongs to when opened from a project or coordinator.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Target {
     pub key: TerminalKey,
     pub cwd: String,
     pub note: Option<String>,
+    pub project: Option<ProjectContext>,
+}
+
+/// Expands a leading `~` or `~/` against `home`.
+pub fn expand_home(path: &str, home: &str) -> String {
+    let trimmed = path.trim();
+    if home.is_empty() {
+        return trimmed.to_owned();
+    }
+    let home = home.trim_end_matches('/');
+    if trimmed == "~" {
+        return home.to_owned();
+    }
+    if let Some(rest) = trimmed.strip_prefix("~/") {
+        return format!("{home}/{rest}");
+    }
+    trimmed.to_owned()
 }
 
 /// `TerminalTarget.for`: a thread's own shell in its folder (its worktree when
@@ -52,6 +81,7 @@ pub fn target_for(
         key: TerminalKey::Home,
         cwd: home.to_owned(),
         note,
+        project: None,
     };
     let Some(thread) = thread else {
         return home_shell(None);
@@ -77,6 +107,100 @@ pub fn target_for(
         key: TerminalKey::Thread(thread.id.clone()),
         cwd: thread.cwd.clone(),
         note: None,
+        project: None,
+    }
+}
+
+/// A project's (or its coordinator's) terminal target: runs in the selected
+/// existing folder of the project (or its first existing folder), carrying
+/// the project's identity and folder list so the terminal and its shell know
+/// what project and folder are active. Falls back to the home shell with a
+/// clear note when the project is archived, remote, has no folders, or none
+/// of its folders exist on this Mac.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "pure rule taking project fields and predicates without UI dependencies"
+)]
+pub fn target_for_project(
+    project_id: &str,
+    project_title: &str,
+    folders: &[String],
+    archived: bool,
+    selected_folder: Option<&str>,
+    home: &str,
+    remote_runner: Option<&str>,
+    is_dir: impl Fn(&str) -> bool,
+) -> Target {
+    let make_context = |existing: Vec<String>| {
+        Some(ProjectContext {
+            id: project_id.to_owned(),
+            title: project_title.to_owned(),
+            folders: existing,
+        })
+    };
+    let home_shell = |note: String, existing: Vec<String>| Target {
+        key: TerminalKey::Home,
+        cwd: home.to_owned(),
+        note: Some(note),
+        project: make_context(existing),
+    };
+    if let Some(runner) = remote_runner {
+        let place = if runner.is_empty() {
+            "on another machine".to_owned()
+        } else {
+            format!("on {runner}")
+        };
+        return home_shell(
+            format!(
+                "This thread runs {place}, so this terminal is on this Mac, in your home folder."
+            ),
+            Vec::new(),
+        );
+    }
+    if archived {
+        return home_shell(
+            "This project is archived, so this terminal is in your home folder.".to_owned(),
+            Vec::new(),
+        );
+    }
+    let mut expanded = Vec::new();
+    for raw in folders {
+        let path = expand_home(raw, home);
+        if !path.is_empty() && !expanded.contains(&path) {
+            expanded.push(path);
+        }
+    }
+    if expanded.is_empty() {
+        return home_shell(
+            format!("{project_title} has no folders yet, so this terminal is in your home folder."),
+            Vec::new(),
+        );
+    }
+    let existing: Vec<String> = expanded.iter().filter(|p| is_dir(p)).cloned().collect();
+    if existing.is_empty() {
+        let note = if expanded.len() == 1 {
+            format!(
+                "{project_title}'s folder isn't on this Mac any more, so this terminal is in your home folder."
+            )
+        } else {
+            format!(
+                "None of {project_title}'s folders are on this Mac any more, so this terminal is in your home folder."
+            )
+        };
+        return home_shell(note, Vec::new());
+    }
+    let chosen = selected_folder
+        .map(|s| expand_home(s, home))
+        .filter(|s| existing.contains(s))
+        .unwrap_or_else(|| existing[0].clone());
+    Target {
+        key: TerminalKey::Project {
+            id: project_id.to_owned(),
+            folder: chosen.clone(),
+        },
+        cwd: chosen,
+        note: None,
+        project: make_context(existing),
     }
 }
 
@@ -94,7 +218,7 @@ pub fn archived<'a, T: std::borrow::Borrow<ThreadSummary>>(
                 .get(id)
                 .map(crate::inbox::summary)
                 .is_some_and(|t| !t.is_remote() && t.is_archived()),
-            TerminalKey::Home => false,
+            TerminalKey::Home | TerminalKey::Project { .. } => false,
         })
         .cloned()
         .collect()
@@ -113,6 +237,18 @@ pub fn gone<'a>(
         .collect()
 }
 
+/// Which of `keys` are project shells whose project is no longer live
+/// (archived or deleted).
+pub fn gone_or_archived_projects<'a>(
+    keys: impl IntoIterator<Item = &'a TerminalKey>,
+    live_projects: &HashSet<&str>,
+) -> Vec<TerminalKey> {
+    keys.into_iter()
+        .filter(|key| matches!(key, TerminalKey::Project { id, .. } if !live_projects.contains(id.as_str())))
+        .cloned()
+        .collect()
+}
+
 /// Whether a shell block in `block_thread`'s transcript may put its command in
 /// the Terminal (`canPutInTerminal(from:)`): only when that thread is the one
 /// the main panel shows, so the Terminal panel is its shell, in front of Mike,
@@ -120,12 +256,18 @@ pub fn gone<'a>(
 /// block is in, never the selection alone: a block in another runner's thread
 /// open in a panel of its own got a play icon from a local thread being
 /// selected, then pasted into that thread's shell (Daybreak, 10 Nov).
+/// For a project coordinator conversation shown on its project home, the
+/// target is that project's local shell (`TerminalKey::Project`).
 pub fn can_put(block_thread: Option<&str>, selected: Option<&str>, target: &Target) -> bool {
     match (block_thread, selected) {
         (Some(block), Some(selected)) => {
             block == selected
                 && target.note.is_none()
-                && target.key == TerminalKey::Thread(block.to_owned())
+                && match &target.key {
+                    TerminalKey::Thread(id) => id == block,
+                    TerminalKey::Project { .. } => true,
+                    TerminalKey::Home => false,
+                }
         }
         _ => false,
     }
@@ -160,6 +302,14 @@ pub const UNSET: &[&str] = &[
     "WINDOWID",
 ];
 
+/// Project context variables passed to shells opened in a project, and unset
+/// for shells outside a project so stale values from a parent process never leak.
+pub const PROJECT_ENV: &[&str] = &[
+    "THREADBEAR_PROJECT_ID",
+    "THREADBEAR_PROJECT_TITLE",
+    "THREADBEAR_PROJECT_FOLDER",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Mac,
@@ -186,6 +336,19 @@ impl Os {
 /// `lang` is the app's own LANG, which the shell gets a UTF-8 one in place of
 /// when it has none.
 pub fn launch(os: Os, shell: Option<&str>, lang: Option<&str>) -> Launch {
+    launch_for_project(os, shell, lang, None, None)
+}
+
+/// Same as `launch`, and sets `THREADBEAR_PROJECT_ID`, `THREADBEAR_PROJECT_TITLE`
+/// and `THREADBEAR_PROJECT_FOLDER` when the shell belongs to a project (or unsets
+/// them on Unix when it does not).
+pub fn launch_for_project(
+    os: Os,
+    shell: Option<&str>,
+    lang: Option<&str>,
+    project: Option<&ProjectContext>,
+    folder: Option<&str>,
+) -> Launch {
     let mut env = vec![
         ("TERM".to_owned(), "xterm-256color".to_owned()),
         ("COLORTERM".to_owned(), "truecolor".to_owned()),
@@ -193,6 +356,13 @@ pub fn launch(os: Os, shell: Option<&str>, lang: Option<&str>) -> Launch {
     ];
     if lang.is_none_or(str::is_empty) {
         env.push(("LANG".to_owned(), "en_US.UTF-8".to_owned()));
+    }
+    if let Some(project) = project {
+        env.push(("THREADBEAR_PROJECT_ID".to_owned(), project.id.clone()));
+        env.push(("THREADBEAR_PROJECT_TITLE".to_owned(), project.title.clone()));
+        if let Some(folder) = folder.filter(|f| !f.is_empty()) {
+            env.push(("THREADBEAR_PROJECT_FOLDER".to_owned(), folder.to_owned()));
+        }
     }
     if os == Os::Windows {
         return Launch {
@@ -208,6 +378,13 @@ pub fn launch(os: Os, shell: Option<&str>, lang: Option<&str>) -> Launch {
         .iter()
         .flat_map(|name| ["-u".to_owned(), (*name).to_owned()])
         .collect();
+    if project.is_none() {
+        args.extend(
+            PROJECT_ENV
+                .iter()
+                .flat_map(|name| ["-u".to_owned(), (*name).to_owned()]),
+        );
+    }
     // `-l` is a login shell in zsh, bash, fish and the rest, as the "-zsh"
     // Terminal and the Swift app start is.
     args.extend([shell.to_owned(), "-l".to_owned()]);
@@ -1327,6 +1504,17 @@ pub struct SavedTab {
     pub text: String,
 }
 
+/// Stable 64-bit FNV-1a hash for turning a project folder path into a safe,
+/// collision-resistant filename suffix without leaking path separators.
+fn folder_hash(folder: &str) -> u64 {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in folder.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h
+}
+
 /// The file a thread's saved shells go in: one per thread under the folder
 /// given, named for the key so a thread id can't reach outside it.
 pub fn saved_file_name(key: &TerminalKey) -> String {
@@ -1339,6 +1527,14 @@ pub fn saved_file_name(key: &TerminalKey) -> String {
                 .take(80)
                 .collect();
             format!("thread-{safe}.json")
+        }
+        TerminalKey::Project { id, folder } => {
+            let safe: String = id
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .take(60)
+                .collect();
+            format!("project-{safe}-{:016x}.json", folder_hash(folder))
         }
     }
 }
@@ -1438,7 +1634,8 @@ mod tests {
             Target {
                 key: TerminalKey::Thread("t1".into()),
                 cwd: "/work/repo".into(),
-                note: None
+                note: None,
+                project: None,
             }
         );
         assert_eq!(
@@ -1446,8 +1643,174 @@ mod tests {
             Target {
                 key: TerminalKey::Home,
                 cwd: "/Users/me".into(),
-                note: None
+                note: None,
+                project: None,
             }
+        );
+    }
+
+    #[test]
+    fn a_project_gets_a_shell_in_its_folder_and_remembers_selected_folder() {
+        let folders = vec!["~/repo-a".into(), "/work/repo-b".into()];
+        let exists = |p: &str| p == "/Users/me/repo-a" || p == "/work/repo-b";
+        let target = target_for_project(
+            "p_1",
+            "Threadbear",
+            &folders,
+            false,
+            None,
+            "/Users/me",
+            None,
+            exists,
+        );
+        assert_eq!(
+            target,
+            Target {
+                key: TerminalKey::Project {
+                    id: "p_1".into(),
+                    folder: "/Users/me/repo-a".into(),
+                },
+                cwd: "/Users/me/repo-a".into(),
+                note: None,
+                project: Some(ProjectContext {
+                    id: "p_1".into(),
+                    title: "Threadbear".into(),
+                    folders: vec!["/Users/me/repo-a".into(), "/work/repo-b".into()],
+                }),
+            }
+        );
+        // Picking the second folder runs there under its own project-folder key.
+        let picked = target_for_project(
+            "p_1",
+            "Threadbear",
+            &folders,
+            false,
+            Some("/work/repo-b"),
+            "/Users/me",
+            None,
+            exists,
+        );
+        assert_eq!(picked.cwd, "/work/repo-b");
+        assert_eq!(
+            picked.key,
+            TerminalKey::Project {
+                id: "p_1".into(),
+                folder: "/work/repo-b".into(),
+            }
+        );
+        // Missing first folder skips to the next existing folder.
+        let skipped = target_for_project(
+            "p_1",
+            "Threadbear",
+            &folders,
+            false,
+            None,
+            "/Users/me",
+            None,
+            |p| p == "/work/repo-b",
+        );
+        assert_eq!(skipped.cwd, "/work/repo-b");
+        assert_eq!(
+            skipped.project.as_ref().unwrap().folders,
+            vec!["/work/repo-b".to_owned()]
+        );
+    }
+
+    #[test]
+    fn a_project_without_a_local_folder_falls_back_to_home_and_says_why() {
+        let no_folders = target_for_project(
+            "p_1",
+            "Threadbear",
+            &[],
+            false,
+            None,
+            "/Users/me",
+            None,
+            |_| true,
+        );
+        assert_eq!(no_folders.key, TerminalKey::Home);
+        assert!(no_folders.note.unwrap().contains("has no folders yet"));
+
+        let missing_one = target_for_project(
+            "p_1",
+            "Threadbear",
+            &["/gone".into()],
+            false,
+            None,
+            "/Users/me",
+            None,
+            |_| false,
+        );
+        assert_eq!(missing_one.key, TerminalKey::Home);
+        assert!(missing_one
+            .note
+            .unwrap()
+            .contains("folder isn't on this Mac any more"));
+
+        let missing_many = target_for_project(
+            "p_1",
+            "Threadbear",
+            &["/gone-a".into(), "/gone-b".into()],
+            false,
+            None,
+            "/Users/me",
+            None,
+            |_| false,
+        );
+        assert_eq!(missing_many.key, TerminalKey::Home);
+        assert!(missing_many
+            .note
+            .unwrap()
+            .contains("None of Threadbear's folders"));
+
+        let archived = target_for_project(
+            "p_1",
+            "Threadbear",
+            &["/work/repo".into()],
+            true,
+            None,
+            "/Users/me",
+            None,
+            |_| true,
+        );
+        assert_eq!(archived.key, TerminalKey::Home);
+        assert!(archived.note.unwrap().contains("archived"));
+
+        let remote = target_for_project(
+            "p_1",
+            "Threadbear",
+            &["/work/repo".into()],
+            false,
+            None,
+            "/Users/me",
+            Some("Mac mini"),
+            |_| true,
+        );
+        assert_eq!(remote.key, TerminalKey::Home);
+        assert!(remote.note.unwrap().contains("on Mac mini"));
+    }
+
+    #[test]
+    fn archived_or_deleted_projects_stop_their_shells() {
+        let keys = [
+            TerminalKey::Home,
+            TerminalKey::Thread("t1".into()),
+            TerminalKey::Project {
+                id: "p_live".into(),
+                folder: "/a".into(),
+            },
+            TerminalKey::Project {
+                id: "p_gone".into(),
+                folder: "/b".into(),
+            },
+        ];
+        let live: HashSet<&str> = ["p_live"].into_iter().collect();
+        assert_eq!(
+            gone_or_archived_projects(&keys, &live),
+            vec![TerminalKey::Project {
+                id: "p_gone".into(),
+                folder: "/b".into(),
+            }]
         );
     }
 
@@ -1513,6 +1876,7 @@ mod tests {
             key: TerminalKey::Thread("t1".into()),
             cwd: "/w".into(),
             note: None,
+            project: None,
         };
         assert!(can_put(Some("t1"), Some("t1"), &own));
         // A block in a thread open in a panel of its own, not the main panel.
@@ -1522,8 +1886,70 @@ mod tests {
             key: TerminalKey::Home,
             cwd: "/h".into(),
             note: Some("This thread runs on Mac mini…".into()),
+            project: None,
         };
         assert!(!can_put(Some("t1"), Some("t1"), &home));
+        // A project coordinator conversation puts into the project's local shell,
+        // never another thread's block.
+        let project = Target {
+            key: TerminalKey::Project {
+                id: "p_1".into(),
+                folder: "/w".into(),
+            },
+            cwd: "/w".into(),
+            note: None,
+            project: Some(ProjectContext {
+                id: "p_1".into(),
+                title: "Threadbear".into(),
+                folders: vec!["/w".into()],
+            }),
+        };
+        assert!(can_put(Some("coord1"), Some("coord1"), &project));
+        assert!(!can_put(Some("other"), Some("coord1"), &project));
+        assert!(!can_put(Some("coord1"), None, &project));
+    }
+
+    #[test]
+    fn a_project_shell_sets_project_env_and_non_project_unsets_it() {
+        let ctx = ProjectContext {
+            id: "p_1".into(),
+            title: "Threadbear".into(),
+            folders: vec!["/work/repo".into()],
+        };
+        let with_project = launch_for_project(
+            Os::Mac,
+            Some("/bin/zsh"),
+            Some("en_US.UTF-8"),
+            Some(&ctx),
+            Some("/work/repo"),
+        );
+        assert!(with_project
+            .env
+            .contains(&("THREADBEAR_PROJECT_ID".into(), "p_1".into())));
+        assert!(with_project
+            .env
+            .contains(&("THREADBEAR_PROJECT_TITLE".into(), "Threadbear".into())));
+        assert!(with_project
+            .env
+            .contains(&("THREADBEAR_PROJECT_FOLDER".into(), "/work/repo".into())));
+        for name in PROJECT_ENV {
+            assert!(
+                !with_project
+                    .args
+                    .windows(2)
+                    .any(|w| w[0] == "-u" && w[1] == *name),
+                "project shell must not unset {name}"
+            );
+        }
+
+        let plain = launch_for_project(Os::Mac, Some("/bin/zsh"), Some("en_US.UTF-8"), None, None);
+        for name in PROJECT_ENV {
+            assert!(
+                plain.args.windows(2).any(|w| w[0] == "-u" && w[1] == *name),
+                "non-project shell should unset {name}"
+            );
+            assert!(!plain.env.iter().any(|(k, _)| k == name));
+        }
     }
 
     #[test]
@@ -2381,6 +2807,18 @@ mod tests {
             saved_file_name(&TerminalKey::Thread("../../etc/x".into())),
             "thread-etcx.json"
         );
+        let proj_a = saved_file_name(&TerminalKey::Project {
+            id: "../p_1".into(),
+            folder: "/work/a".into(),
+        });
+        let proj_b = saved_file_name(&TerminalKey::Project {
+            id: "../p_1".into(),
+            folder: "/work/b".into(),
+        });
+        assert!(proj_a.starts_with("project-p_1-"));
+        assert!(proj_a.ends_with(".json"));
+        assert!(!proj_a.contains('/'));
+        assert_ne!(proj_a, proj_b);
         assert_eq!(saved_file_name(&TerminalKey::Home), "home.json");
     }
 }

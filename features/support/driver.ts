@@ -182,6 +182,7 @@ export type Dump = {
     shown: boolean;
     cwd: string;
     note?: string | null;
+    project?: { id: string; title: string; folders: string[] } | null;
     shell: 'running' | 'exited' | 'none';
     waitingForReturn: boolean;
     /** The program has asked for pastes to be marked (bracketed paste): a shell at its prompt. */

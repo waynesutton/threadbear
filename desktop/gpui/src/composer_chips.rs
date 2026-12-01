@@ -389,8 +389,15 @@ impl Composer {
     ) -> Vec<String> {
         let mut folders: Vec<String> = vec![current.to_owned(), default_folder.to_owned()];
         if let Some(app) = app.upgrade() {
-            let mut threads: Vec<&ThreadSummary> =
-                app.read(cx).threads.values().map(|t| &**t).collect();
+            let mut threads: Vec<&ThreadSummary> = app
+                .read(cx)
+                .threads
+                .values()
+                .map(|t| &**t)
+                // Coordinator threads live in internal runner state dirs, not
+                // user workspaces.
+                .filter(|t| !t.is_coordinator())
+                .collect();
             threads.sort_by_cached_key(|t| std::cmp::Reverse(t.activity_ms()));
             folders.extend(threads.into_iter().map(|t| t.cwd.clone()));
         }

@@ -446,17 +446,28 @@ impl SidePane {
 // ---------------------------------------------------------------- reading
 
 impl SidePane {
+    /// The folder to show in Files or pass to git/PR helpers for `thread`:
+    /// for a coordinator thread, its project's folder instead of the runner's
+    /// internal `coordinators/<id>` directory.
+    pub(crate) fn files_root(&self, thread: &ThreadSummary, cx: &App) -> String {
+        self.app
+            .upgrade()
+            .map(|app| app.read(cx).effective_cwd_for_thread(thread))
+            .unwrap_or_else(|| thread.cwd.clone())
+    }
+
     /// The thread's Files panel: its folder, read again each time it's shown,
     /// so what the agent has made since is there.
     pub(crate) fn load_folder_for_files(&mut self, thread_id: &str, cx: &mut Context<Self>) {
         let Some(thread) = self.thread(cx).filter(|t| t.id == thread_id) else {
             return;
         };
-        let key = view_key(thread_id, &thread.cwd);
+        let root = self.files_root(&thread, cx);
+        let key = view_key(thread_id, &root);
         if self.folders.views.contains_key(&key) {
             self.refresh_folder(&key, cx);
         } else {
-            self.ensure_folder(&thread, &thread.cwd, &thread.cwd, cx);
+            self.ensure_folder(&thread, &root, &root, cx);
         }
     }
 
@@ -728,8 +739,8 @@ impl SidePane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let preview = crate::files::files_section_preview(thread);
-        let root = thread.cwd.clone();
+        let root = self.files_root(thread, cx);
+        let preview = crate::files::files_section_preview(&root);
         self.render_folder(thread, &root, &preview, window, cx)
     }
 
@@ -2290,7 +2301,10 @@ impl SidePane {
             .get(&thread.id)
             .filter(|p| matches!(p.target, Target::Folder(_)))
             .cloned()
-            .unwrap_or_else(|| crate::files::files_section_preview(thread))
+            .unwrap_or_else(|| {
+                let root = self.files_root(thread, cx);
+                crate::files::files_section_preview(&root)
+            })
     }
 
     /// The bar's button over a folder: the other view (`FolderModeButton`).
@@ -2347,7 +2361,10 @@ impl SidePane {
                 _ => None,
             };
         }
-        (section == FILES).then(|| view_key(&thread.id, &thread.cwd))
+        (section == FILES).then(|| {
+            let root = self.files_root(thread, cx);
+            view_key(&thread.id, &root)
+        })
     }
 
     /// What the path bar shows and has behind its "…", as the Swift
@@ -2915,7 +2932,9 @@ impl Threadbear {
                 _ => None,
             })
             .unwrap_or_else(|| root.to_owned());
-        let cwd = self.pane_thread(cx).map(|t| t.cwd);
+        let cwd = self
+            .pane_thread(cx)
+            .map(|t| self.effective_cwd_for_thread(&t));
         let rel = core::text::folder(&current, cwd.as_deref(), &crate::files::home_dir());
         let name = core_folders_name(&current);
         Some(if rel.is_empty() {

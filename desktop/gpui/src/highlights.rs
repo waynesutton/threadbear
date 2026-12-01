@@ -1025,7 +1025,7 @@ impl SidePane {
         }
         // A PR opens as its own panel beside Highlights, unless Settings says otherwise.
         if crate::reply_links::prs_in_pane() && crate::pr_view::pr_url(url).is_some() {
-            let cwd = self.thread(cx).map(|t| t.cwd);
+            let cwd = self.thread(cx).map(|t| self.files_root(&t, cx));
             let url = url.to_owned();
             if let Some(app) = self.app.upgrade() {
                 cx.defer(move |cx| {

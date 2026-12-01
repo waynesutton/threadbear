@@ -11,12 +11,12 @@ import { tempFolder } from '../support/temp.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
 /** Each scenario's folders, by thread id, the threads' ids by title, and what it noted. */
-const scenario = new WeakMap<ThreadbearWorld, { folders: Map<string, string>; ids: Map<string, string>; width?: number; cols?: number }>();
+const scenario = new WeakMap<ThreadbearWorld, { folders: Map<string, string>; projectFolders: Map<string, string[]>; ids: Map<string, string>; width?: number; cols?: number }>();
 
 function state(world: ThreadbearWorld) {
   let s = scenario.get(world);
   if (!s) {
-    s = { folders: new Map(), ids: new Map() };
+    s = { folders: new Map(), projectFolders: new Map(), ids: new Map() };
     scenario.set(world, s);
   }
   return s;
@@ -423,4 +423,37 @@ Then('the Terminal has {string} selected', async function (this: ThreadbearWorld
 });
 Then('a Terminal tab has rung its bell', async function (this: ThreadbearWorld) {
   await this.until('a tab with the bell\'s dot', (d) => (d.terminal?.rang ?? 0) > 0);
+});
+
+Given('the project {string} works in {int} folders of its own', async function (this: ThreadbearWorld, title: string, count: number) {
+  const folders = Array.from({ length: count }, (_, i) => tempFolder(`tb-project-${i + 1}-`));
+  state(this).projectFolders.set(title, folders);
+  await this.app.do({ cmd: 'mock', method: 'terminal', params: { projectTitle: title, folders } });
+});
+
+When('I switch the Terminal to folder {int} of the project {string}', async function (this: ThreadbearWorld, index: number, title: string) {
+  const folder = state(this).projectFolders.get(title)?.[index - 1];
+  assert.ok(folder, `project "${title}" has no folder ${index}`);
+  await this.app.do({ cmd: 'terminal', folder });
+});
+
+Then('the Terminal is showing a shell in folder {int} of the project {string}', async function (this: ThreadbearWorld, index: number, title: string) {
+  const folder = state(this).projectFolders.get(title)?.[index - 1];
+  assert.ok(folder, `project "${title}" has no folder ${index}`);
+  await this.until(
+    `a shell running in project "${title}" folder ${index} (${folder})`,
+    (d) =>
+      d.terminal?.shown === true &&
+      d.terminal.shell === 'running' &&
+      d.terminal.cwd === folder &&
+      !d.terminal.note &&
+      d.terminal.project?.title === title,
+  );
+});
+
+Then('the Terminal shows the project {string} and folder {int}', async function (this: ThreadbearWorld, title: string, index: number) {
+  const folder = state(this).projectFolders.get(title)?.[index - 1];
+  assert.ok(folder, `project "${title}" has no folder ${index}`);
+  const expected = `proj=${title} folder=${folder}`;
+  await untilScreen(this, `"${expected}"`, (lines) => lines.join('').includes(expected));
 });

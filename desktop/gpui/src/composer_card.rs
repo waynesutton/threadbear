@@ -2562,7 +2562,7 @@ impl Composer {
                 self.pane
                     .upgrade()?
                     .read(cx)
-                    .ask_link_words(&link.title, &target)
+                    .ask_link_words(&link.title, &target, cx)
             });
         if self.done_card_empty(&card, cx) {
             return None;
