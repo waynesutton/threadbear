@@ -95,8 +95,14 @@ pub struct Threadbear {
     /// The experiments with keys (`ShortcutCommand::experiment`) that were on
     /// when the keys were bound, so turning one on or off binds them again.
     pub(crate) bound_experiments: Vec<&'static str>,
+    /// shortcuts.json's watch (`watch_shortcuts`): its folder's, or a poll
+    /// where that can't be watched.
+    pub(crate) shortcuts_files: Option<crate::file_watch::FolderWatch>,
     pub(crate) shortcuts_watch: Option<Task<()>>,
     pub(crate) shortcuts_path: Option<PathBuf>,
+    /// shortcuts.json as last read, so a write to its folder that left it
+    /// as it was changes nothing.
+    pub(crate) shortcuts_text: Option<String>,
     /// What the menu bar says, so it's rebuilt only when that changes.
     pub(crate) menu_signature: String,
     /// Something changed since the menu bar was last worked out. It's
@@ -650,8 +656,10 @@ impl Threadbear {
             shortcuts: ShortcutBindings::default(),
             bound_keys: HashMap::new(),
             bound_experiments: Vec::new(),
+            shortcuts_files: None,
             shortcuts_watch: None,
             shortcuts_path: None,
+            shortcuts_text: None,
             menu_signature: String::new(),
             menus_stale: true,
             failed_on_account: HashMap::new(),
@@ -1513,6 +1521,8 @@ impl Threadbear {
                 _ => {}
             },
         }
+        // News may have started something ticking in the sidebar.
+        self.sidebar.wake_tick();
         self.consider_milestone(cx);
         cx.notify();
     }
@@ -2791,12 +2801,6 @@ impl Threadbear {
             cx,
         );
         Ok(())
-    }
-
-    pub(crate) fn stop_open(&mut self, cx: &mut Context<Self>) {
-        if let Some(pane) = &self.pane {
-            pane.update(cx, |p, cx| p.stop(cx));
-        }
     }
 
     /// A script's command's box: with `thread` (its id, or its start), that
