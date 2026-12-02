@@ -1205,7 +1205,10 @@ impl Threadbear {
                         .disabled(removing)
                         .tooltip("More recipe actions"),
                     px(176.),
-                    move |mut menu: PopupMenu, _, _, _| {
+                    // Route Remove recipe through `owner_handle` inside `cx.defer`:
+                    // the floating popup window has no gpui_component::Root, so
+                    // opening an alert dialog on the popup's `window` panics.
+                    move |mut menu: PopupMenu, owner_handle, _, _| {
                         if let Some(path) = folder.clone() {
                             menu = menu.item(
                                 PopupMenuItem::new("Open folder")
@@ -1223,10 +1226,16 @@ impl Threadbear {
                         menu.item(
                             PopupMenuItem::new("Remove recipe")
                                 .icon(icons::symbol("trash"))
-                                .on_click(move |_, window, cx| {
-                                    let id = remove_id.clone();
-                                    app.update(cx, |this, cx| this.remove_recipe(id, window, cx))
-                                        .ok();
+                                .on_click(move |_, _, cx| {
+                                    let (app, id) = (app.clone(), remove_id.clone());
+                                    cx.defer(move |cx| {
+                                        let _ = owner_handle.update(cx, |_, owner_window, cx| {
+                                            app.update(cx, |this, cx| {
+                                                this.remove_recipe(id, owner_window, cx)
+                                            })
+                                            .ok();
+                                        });
+                                    });
                                 }),
                         )
                     },

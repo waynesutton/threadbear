@@ -1283,16 +1283,18 @@ impl Terminals {
                             menu = menu.item(
                                 PopupMenuItem::new(display).checked(is_current).on_click(
                                     move |_, _, cx| {
-                                        let Some(terminals) = terminals.upgrade() else {
-                                            return;
-                                        };
-                                        let pid = pid.clone();
-                                        let picked = picked.clone();
-                                        let _ = parent.update(cx, |_, window, cx| {
-                                            terminals.update(cx, |this, cx| {
-                                                this.select_project_folder(
-                                                    &pid, picked, window, cx,
-                                                );
+                                        let (terminals, pid, picked) =
+                                            (terminals.clone(), pid.clone(), picked.clone());
+                                        cx.defer(move |cx| {
+                                            let Some(terminals) = terminals.upgrade() else {
+                                                return;
+                                            };
+                                            let _ = parent.update(cx, |_, window, cx| {
+                                                terminals.update(cx, |this, cx| {
+                                                    this.select_project_folder(
+                                                        &pid, picked, window, cx,
+                                                    );
+                                                });
                                             });
                                         });
                                     },
