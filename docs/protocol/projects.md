@@ -674,8 +674,9 @@ set up (its `TASK.md`, its `memory.md`), so a subfolder without a `RECIPE.md`
 is just that and isn't listed.
 
 What the runner remembers about each, in `recipes.json` in the data dir:
-whether it's on, the thread that set it up, the schedules that are its, and
-which recipe ids the user has hidden from the gallery.
+whether it's on, the thread that set it up, the schedules that are its,
+which recipe ids the user has hidden from the gallery (`hidden`), and which
+built-in ones they deleted (`deleted`).
 A schedule made by its setup thread (`createdBy`) becomes its own when the
 runner next looks, so the setup agent needs no tool of its own. A recipe with
 `experiment: <id>` is on while that experiment is: its switch is the
@@ -761,6 +762,7 @@ given from then while it's on.
 | `recipes.remove` | `{ id }` | `{ removed: true }`: deletes its schedules, stops its habit, turns its experiment off and forgets it, so it's `add` again. Its files stay |
 | `recipes.hide` | `{ id }` | `{ hidden: true }`: deletes its schedules, stops its habit, turns its experiment off, forgets its added state and hides it from `recipes.list`'s `recipes` (moving it to `hidden`). Works for built-in and user recipes, added or not. Its files stay |
 | `recipes.unhide` | `{ id }` | `{ restored: true }`: brings a hidden recipe back into `recipes.list`'s `recipes` |
+| `recipes.delete` | `{ id }` | `{ deleted: true }`: cleans up as `recipes.hide` does, then moves its folder in the recipes folder (the user's `RECIPE.md`, its notes and memory) to the runner's `trash/` as `recipe-<id>-<ms>`. A built-in is remembered as deleted and left out of `recipes.list`'s `recipes` and `hidden` and every other method, until the user writes a recipe of their own with that id |
 | `recipes.link` | `{ id, scheduleIds: string[] }` | `{ recipe }`: makes schedules the user already runs this recipe's own, as they are, so it isn't set up a second time beside them: it's added (or keeps the ones it has), `on` unless they're all paused, and their threads count as its runs. `-32602` for a schedule that isn't there or is another recipe's, an empty list, or a recipe that's a habit or an experiment's. `tb rpc` and a setup thread on Full access use it; the app doesn't yet |
 | `recipes.create` | `{ text?, fromThreadId?, editId? }` | `{ threadId, thread }`: starts a thread in the recipes folder whose agent writes a new recipe with the user (from `text`, or from what went well in `fromThreadId`), and a header picture if it can make one. A new recipe shows as `add` until it's added. With `editId` the agent changes that recipe instead, writing a built-in's changed copy into the recipes folder as the user's own |
 

@@ -1120,7 +1120,9 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   with your standing instructions. Adding a recipe makes its
   folder there and starts a thread in it; the schedules that thread makes are
   ordinary schedules. Switching one off pauses them, and for the email
-  watcher's recipe turns that experiment off.
+  watcher's recipe turns that experiment off. Deleting a recipe moves its folder there to
+  the runner's `trash/` (emptied with deleted threads), and for one that
+  comes with Threadbear records it as deleted in `recipes.json`.
 - **Your changes to the old Mac app** (`runner/src/swift-changes.ts`): a
   couple of minutes after the runner starts, then hourly, after each
   release check and when the new desktop app connects, it reads your

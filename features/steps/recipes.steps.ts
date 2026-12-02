@@ -86,9 +86,31 @@ Then('the gallery is showing', async function (this: ThreadbearWorld) {
   await this.until('the gallery', (d) => Boolean(recipes(d)?.loaded) && recipes(d)?.open === null);
 });
 
-When('I remove the un-added recipe {string} from its card menu', async function (this: ThreadbearWorld, name: string) {
+When('I hide the un-added recipe {string} from its card menu', async function (this: ThreadbearWorld, name: string) {
   await this.app.do({ cmd: 'click', tip: `More actions for ${name}` });
-  await this.app.do({ cmd: 'context-menus', click: 'Remove recipe' });
+  await this.app.do({ cmd: 'context-menus', click: 'Hide' });
+});
+
+When('I delete the recipe {string} from its card menu, confirming the warning', async function (this: ThreadbearWorld, name: string) {
+  await this.app.do({ cmd: 'click', tip: `More actions for ${name}` });
+  await this.app.do({ cmd: 'context-menus', click: 'Delete recipe' });
+  // The warning opens on the window a moment after the menu closes, and its
+  // buttons take clicks once it has faded in: click Delete until it closes.
+  const up = async () => (JSON.parse(await this.app.do({ cmd: 'dialogs' })) as string[]).some((d) => d.includes('Delete'));
+  const deadline = Date.now() + 5_000;
+  while (!(await up())) {
+    if (Date.now() > deadline) throw new Error("the delete warning didn't open");
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  while (await up()) {
+    if (Date.now() > deadline + 5_000) throw new Error("the delete warning didn't close on Delete");
+    await this.app.do({ cmd: 'click', title: 'Delete' }).catch(() => '');
+    await new Promise((r) => setTimeout(r, 250));
+  }
+});
+
+Then("the hidden recipes list doesn't have {string}", async function (this: ThreadbearWorld, name: string) {
+  await this.until(`"${name}" not in hidden recipes`, (d) => Boolean(recipes(d)?.loaded) && !recipes(d)?.hidden?.some((r) => r.name === name));
 });
 
 Then("the gallery doesn't have a card {string}", async function (this: ThreadbearWorld, name: string) {

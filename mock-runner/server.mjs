@@ -861,6 +861,13 @@ async function recipeRequest(client, method, p) {
       broadcast('recipes.updated', {});
       return { hidden: true };
     }
+    case 'recipes.delete': {
+      const r = needRecipe(p.id);
+      recipes.delete(r.id);
+      hiddenRecipes.delete(r.id);
+      broadcast('recipes.updated', {});
+      return { deleted: true };
+    }
     case 'recipes.unhide': {
       const r = needRecipe(p.id);
       hiddenRecipes.delete(r.id);
@@ -2605,6 +2612,7 @@ async function dispatch(client, method, p) {
     case 'recipes.remove':
     case 'recipes.hide':
     case 'recipes.unhide':
+    case 'recipes.delete':
       if (oldRunner) throw rpcError(-32601, `Unknown method ${method}`);
       return recipeRequest(client, method, p);
     // Agent Archive in the sidebar's search, with TB_MOCK_ARCHIVE.

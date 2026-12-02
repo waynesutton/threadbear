@@ -67,7 +67,7 @@ pub(crate) struct RecipesState {
     pub(crate) open: Option<String>,
     /// `recipes.get` answers, for the pages.
     pub(crate) details: HashMap<String, RecipeDetail>,
-    /// "add:<id>", "on:<id>", "remove:<id>", "hide:<id>", "unhide:<id>",
+    /// "add:<id>", "on:<id>", "delete:<id>", "hide:<id>", "unhide:<id>",
     /// "change:<id>", "new" while on their way.
     pub(crate) busy: HashSet<String>,
     list_scroll: ScrollHandle,
@@ -312,39 +312,48 @@ impl Threadbear {
     }
 
     /// Remove, after asking: its schedules go, its files stay.
-    fn remove_recipe(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Delete a recipe for good, after a warning: its schedules and habit
+    /// stop, and its folder (your copy of the recipe, its notes and memory)
+    /// goes to the runner's trash. A built-in one stops showing anywhere.
+    fn delete_recipe(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(recipe) = self.recipes.recipe(&id) else {
             return;
         };
-        let title = format!("Remove \u{201C}{}\u{201D}?", recipe.name);
+        let title = format!("Delete \u{201C}{}\u{201D}?", recipe.name);
         let entity = cx.entity().downgrade();
         window.open_alert_dialog(cx, move |alert, _, _| {
             let (entity, id) = (entity.clone(), id.clone());
             alert
                 .title(title.clone())
-                .description("Its schedules are deleted, agents stop being told its habit if it has one, and it goes back to the gallery, ready to add again. Its files stay where they are.")
-                .button_props(DialogButtonProps::default().ok_text("Remove").show_cancel(true))
+                .description("This can't be undone from Threadbear. Its schedules are deleted, agents stop being told its habit, and its folder with its notes and memory goes to the trash. It won't be in Browse recipes or Hidden recipes again. To keep it for later, use Hide instead.")
+                .button_props(DialogButtonProps::default().ok_text("Delete").show_cancel(true))
                 .on_ok(move |_, _, cx| {
                     let id = id.clone();
-                    entity.update(cx, move |this, cx| this.confirmed_remove_recipe(id, cx)).ok();
+                    entity.update(cx, move |this, cx| this.confirmed_delete_recipe(id, cx)).ok();
                     true
                 })
         });
     }
 
-    fn confirmed_remove_recipe(&mut self, id: String, cx: &mut Context<Self>) {
-        let key = format!("remove:{id}");
+    fn confirmed_delete_recipe(&mut self, id: String, cx: &mut Context<Self>) {
+        let key = format!("delete:{id}");
         if !self.recipes.busy.insert(key.clone()) {
             return;
         }
         cx.notify();
-        let going = crate::call_action(self.client.clone(), "recipes.remove", json!({ "id": id }));
+        let going = crate::call_action(self.client.clone(), "recipes.delete", json!({ "id": id }));
         cx.spawn(async move |this, cx| {
             let res = going.await;
             this.update(cx, |this, cx| {
                 this.recipes.busy.remove(&key);
                 match res {
-                    Ok(_) => this.load_recipes(cx),
+                    Ok(_) => {
+                        if this.recipes.open.as_deref() == Some(id.as_str()) {
+                            this.recipes.open = None;
+                        }
+                        this.recipes.details.remove(&id);
+                        this.load_recipes(cx);
+                    }
                     Err(e) => this.show_error(e.message, cx),
                 }
                 cx.notify();
@@ -1345,7 +1354,7 @@ impl Threadbear {
     }
 
     /// Top action cluster right beside the recipe title: Customise, On/Off (or
-    /// Add), and More (Open folder, Remove, Hide from gallery).
+    /// Add), and More (Open folder, Hide, Delete recipe).
     fn render_recipe_page_actions(
         &mut self,
         recipe: &Recipe,
@@ -1452,7 +1461,7 @@ impl Threadbear {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = recipe.id.clone();
-        let busy = self.recipes.busy.contains(&format!("remove:{id}"))
+        let busy = self.recipes.busy.contains(&format!("delete:{id}"))
             || self.recipes.busy.contains(&format!("hide:{id}"));
         let is_add = recipe.state == RecipeState::Add;
         let wrapper_id = if on_card {
@@ -1520,51 +1529,44 @@ impl Threadbear {
                                 }),
                         );
                     }
-                    if is_add {
-                        let (app, hide_id) = (app.clone(), id.clone());
-                        menu = menu.item(
-                            PopupMenuItem::new("Remove recipe")
-                                .icon(icons::symbol("trash"))
-                                .on_click(move |_, _, cx| {
-                                    let id = hide_id.clone();
+                    let (app_hide, hide_id) = (app.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new("Hide")
+                            .icon(icons::symbol("eye.slash"))
+                            .on_click(move |_, _, cx| {
+                                let (app, id) = (app_hide.clone(), hide_id.clone());
+                                if is_add {
+                                    // Nothing to stop: hide at once, restorable.
                                     app.update(cx, |this, cx| this.confirmed_hide_recipe(id, cx))
                                         .ok();
-                                }),
-                        );
-                    } else {
-                        let (app_rm, remove_id) = (app.clone(), id.clone());
-                        menu = menu.item(
-                            PopupMenuItem::new("Remove recipe")
-                                .icon(icons::symbol("trash"))
-                                .on_click(move |_, _, cx| {
-                                    let (app, id) = (app_rm.clone(), remove_id.clone());
-                                    cx.defer(move |cx| {
-                                        let _ = owner_handle.update(cx, |_, owner_w, cx| {
-                                            app.update(cx, |this, cx| {
-                                                this.remove_recipe(id, owner_w, cx)
-                                            })
-                                            .ok();
-                                        });
+                                    return;
+                                }
+                                cx.defer(move |cx| {
+                                    let _ = owner_handle.update(cx, |_, owner_w, cx| {
+                                        app.update(cx, |this, cx| {
+                                            this.hide_recipe(id, owner_w, cx)
+                                        })
+                                        .ok();
                                     });
-                                }),
-                        );
-                        let (app_hide, hide_id) = (app.clone(), id.clone());
-                        menu = menu.item(
-                            PopupMenuItem::new("Hide from gallery")
-                                .icon(icons::symbol("eye.slash"))
-                                .on_click(move |_, _, cx| {
-                                    let (app, id) = (app_hide.clone(), hide_id.clone());
-                                    cx.defer(move |cx| {
-                                        let _ = owner_handle.update(cx, |_, owner_w, cx| {
-                                            app.update(cx, |this, cx| {
-                                                this.hide_recipe(id, owner_w, cx)
-                                            })
-                                            .ok();
-                                        });
+                                });
+                            }),
+                    );
+                    let (app_del, delete_id) = (app.clone(), id.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new("Delete recipe")
+                            .icon(icons::symbol("trash"))
+                            .on_click(move |_, _, cx| {
+                                let (app, id) = (app_del.clone(), delete_id.clone());
+                                cx.defer(move |cx| {
+                                    let _ = owner_handle.update(cx, |_, owner_w, cx| {
+                                        app.update(cx, |this, cx| {
+                                            this.delete_recipe(id, owner_w, cx)
+                                        })
+                                        .ok();
                                     });
-                                }),
-                        );
-                    }
+                                });
+                            }),
+                    );
                     menu
                 },
             ))

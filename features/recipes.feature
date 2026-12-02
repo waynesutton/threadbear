@@ -61,12 +61,20 @@ Feature: Recipes
     Then the gallery is showing
 
   @recipes.hide @recipes @swift-pending
-  Scenario: Removing an un-added default recipe hides it from the gallery until restored
+  Scenario: Hiding an un-added default recipe takes it out of the gallery until restored
     When I open the Recipes view
-    And I remove the un-added recipe "Docs freshness" from its card menu
+    And I hide the un-added recipe "Docs freshness" from its card menu
     Then the gallery doesn't have a card "Docs freshness"
     And the hidden recipes list has "Docs freshness"
     And nothing in the Recipes view is waiting on the runner
     When I restore the hidden recipe "Docs freshness"
     Then the gallery has a card "Docs freshness" tagged "+ Add"
+    And nothing in the Recipes view is waiting on the runner
+
+  @recipes.hide @recipes @swift-pending
+  Scenario: Deleting a default recipe takes it out of the gallery and Hidden recipes for good
+    When I open the Recipes view
+    And I delete the recipe "Docs freshness" from its card menu, confirming the warning
+    Then the gallery doesn't have a card "Docs freshness"
+    And the hidden recipes list doesn't have "Docs freshness"
     And nothing in the Recipes view is waiting on the runner

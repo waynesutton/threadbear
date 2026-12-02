@@ -312,6 +312,9 @@ export class Recipes {
   // at what's paused, or a late pause would undo its On.
   private pausing = new Map<string, Promise<unknown>>();
   private hidden: Set<string>;
+  // Built-in recipes the user deleted: they ship with Threadbear, so they
+  // can't go to the trash, and are left out of everything instead.
+  private deleted: Set<string>;
   private seen = '';
   private timer?: ReturnType<typeof setInterval>;
 
@@ -320,6 +323,7 @@ export class Recipes {
     const loaded = this.load();
     this.kept = loaded.recipes;
     this.hidden = loaded.hidden;
+    this.deleted = loaded.deleted;
   }
 
   start(): void {
@@ -506,6 +510,35 @@ export class Recipes {
     return { hidden: true };
   }
 
+  /**
+   * Deletes a recipe for good: cleans up as hide does, then moves its folder
+   * in the recipes folder (the user's RECIPE.md, its notes and memory) to the
+   * runner's trash, where housekeeping empties it later. A built-in has no
+   * file of the user's to delete, so it's remembered as deleted and left out.
+   */
+  async delete(id: string): Promise<{ deleted: true }> {
+    const f = this.file(id);
+    await this.clearAdded(id, f);
+    const dir = path.join(this.deps.folder(), id);
+    if (fs.existsSync(dir)) {
+      const bin = path.join(this.deps.home, 'trash');
+      fs.mkdirSync(bin, { recursive: true });
+      const to = path.join(bin, `recipe-${id}-${this.deps.now()}`);
+      try {
+        fs.renameSync(dir, to);
+      } catch {
+        // Another volume: copy, then remove.
+        fs.cpSync(dir, to, { recursive: true });
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    this.hidden.delete(id);
+    // A built-in still there once the user's copy has gone.
+    if (readRecipes(this.deps.builtinDir ?? BUILTIN_RECIPES_DIR, undefined).some((r) => r.id === id)) this.deleted.add(id);
+    this.changed();
+    return { deleted: true };
+  }
+
   /** Restores a hidden recipe back to the gallery. */
   unhide(id: string): { restored: true } {
     this.file(id);
@@ -537,7 +570,8 @@ export class Recipes {
   // ------------------------------------------------------------- inside
 
   private files(): RecipeFile[] {
-    return readRecipes(this.deps.builtinDir ?? BUILTIN_RECIPES_DIR, this.deps.folder(), this.deps.log);
+    return readRecipes(this.deps.builtinDir ?? BUILTIN_RECIPES_DIR, this.deps.folder(), this.deps.log)
+      .filter((f) => !(f.source === 'builtin' && this.deleted.has(f.id)));
   }
 
   private file(id: string): RecipeFile {
@@ -693,19 +727,24 @@ export class Recipes {
     this.deps.publish();
   }
 
-  private load(): { recipes: Record<string, Kept>; hidden: Set<string> } {
+  private load(): { recipes: Record<string, Kept>; hidden: Set<string>; deleted: Set<string> } {
     try {
-      const json = JSON.parse(fs.readFileSync(path.join(this.deps.home, STATE_FILE), 'utf8')) as { recipes?: Record<string, Kept>; hidden?: unknown };
+      const json = JSON.parse(fs.readFileSync(path.join(this.deps.home, STATE_FILE), 'utf8')) as { recipes?: Record<string, Kept>; hidden?: unknown; deleted?: unknown };
       const recipes = json.recipes && typeof json.recipes === 'object' ? json.recipes : {};
-      const hidden = new Set(Array.isArray(json.hidden) ? json.hidden.filter((x): x is string => typeof x === 'string' && x.length > 0) : []);
-      return { recipes, hidden };
+      const ids = (v: unknown) => new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.length > 0) : []);
+      return { recipes, hidden: ids(json.hidden), deleted: ids(json.deleted) };
     } catch {
-      return { recipes: {}, hidden: new Set() };
+      return { recipes: {}, hidden: new Set(), deleted: new Set() };
     }
   }
 
   private save(): void {
-    const payload = this.hidden.size ? { version: 1, recipes: this.kept, hidden: [...this.hidden].sort() } : { version: 1, recipes: this.kept };
+    const payload = {
+      version: 1,
+      recipes: this.kept,
+      ...(this.hidden.size ? { hidden: [...this.hidden].sort() } : {}),
+      ...(this.deleted.size ? { deleted: [...this.deleted].sort() } : {}),
+    };
     atomicWriteFileSync(path.join(this.deps.home, STATE_FILE), JSON.stringify(payload, null, 2) + '\n');
   }
 }
@@ -779,6 +818,7 @@ export function recipeMethods(r: Recipes): Record<string, (p: Record<string, unk
     'recipes.remove': (p) => r.remove(id(p)),
     'recipes.hide': (p) => r.hide(id(p)),
     'recipes.unhide': (p) => r.unhide(id(p)),
+    'recipes.delete': (p) => r.delete(id(p)),
     'recipes.link': (p) => {
       if (!Array.isArray(p.scheduleIds) || !p.scheduleIds.every((s) => typeof s === 'string')) throw new RpcError(ErrorCode.badParams, 'scheduleIds must be a list of schedule ids');
       return { recipe: r.link(id(p), p.scheduleIds as string[]) };

@@ -2820,13 +2820,14 @@ open that thread.
   page.
 
 The switch on a card pauses and resumes a scheduled recipe's schedule, or
-stops and starts a habit. Each card and recipe page has a **More** (`…`) menu:
-on an added recipe, **Remove recipe** deletes its schedule and forgets it
-(leaving its folder and notes in place), and **Hide from gallery** also hides
-it from Browse recipes. On a recipe you have not added, **Remove recipe**
-hides it from Browse recipes straight away without starting a setup thread.
-Hidden recipes can be brought back anytime from **Hidden recipes** at the
-bottom of **Browse recipes**.
+stops and starts a habit. Each card and recipe page has a **More** (`…`) menu
+with **Hide** and **Delete recipe**. **Hide** takes it out of Browse recipes
+(on an added recipe it asks first, then deletes its schedules and stops its
+habit), and **Hidden recipes** at the bottom of Browse recipes brings it back
+with **Restore**. **Delete recipe** warns you first, then deletes it for good:
+its schedules, its habit, and its folder with its notes and memory, which goes
+to the runner's trash. A deleted recipe that comes with Threadbear doesn't come
+back.
 
 Each run is an ordinary thread on your logins, so a scheduled recipe uses
 tokens each time it runs, and a habit adds its few lines to every thread.

@@ -453,6 +453,47 @@ test('recipes: hiding an active recipe cleans up its schedules, habit and experi
   assert.deepEqual(w.recipes.hiddenList(), []);
 });
 
+test('recipes: deleting a recipe trashes its folder, and a deleted built-in stays gone across restarts', async () => {
+  const w = world();
+  writeRecipe(w.builtin, 'daily-brief', { name: 'Daily brief', icon: '☀️', description: 'Built in.' });
+  writeRecipe(w.builtin, 'birthday-reminders', { name: 'Birthday reminders', icon: '🎂', description: 'Built in.' });
+  writeRecipe(w.folder, 'mine', { name: 'Mine', icon: '🧪', description: 'Yours.' });
+  const m = recipeMethods(w.recipes);
+
+  // A built-in that was added: its schedules go, its working folder goes to the trash.
+  w.recipes.add('birthday-reminders');
+  w.schedules.push(schedule('s1', { createdBy: 't1' }));
+  fs.writeFileSync(path.join(w.folder, 'birthday-reminders', 'memory.md'), 'notes');
+  await w.recipes.hide('birthday-reminders');
+  assert.deepEqual(await m['recipes.delete']({ id: 'birthday-reminders' }), { deleted: true });
+  assert.deepEqual(w.schedules, [], 'its schedules are deleted');
+  assert.equal(fs.existsSync(path.join(w.folder, 'birthday-reminders')), false, 'its folder is gone from the recipes folder');
+  const trashed = fs.readdirSync(path.join(w.home, 'trash'));
+  assert.deepEqual(trashed, [`recipe-birthday-reminders-${NOW}`]);
+  assert.equal(fs.readFileSync(path.join(w.home, 'trash', trashed[0], 'memory.md'), 'utf8'), 'notes');
+  assert.ok(!w.recipes.list().some((r) => r.id === 'birthday-reminders'));
+  assert.deepEqual(w.recipes.hiddenList(), [], 'a deleted recipe is not in Hidden recipes');
+  assert.throws(() => w.recipes.add('birthday-reminders'), /no recipe/);
+
+  // The user's own recipe: its RECIPE.md goes with its folder.
+  await w.recipes.delete('mine');
+  assert.equal(fs.existsSync(path.join(w.folder, 'mine')), false);
+  assert.deepEqual(w.recipes.list().map((r) => r.id), ['daily-brief']);
+
+  // Stays deleted after a restart; only the built-in is remembered.
+  const again = new Recipes(w.deps);
+  assert.deepEqual(again.list().map((r) => r.id), ['daily-brief']);
+  const saved = JSON.parse(fs.readFileSync(path.join(w.home, 'recipes.json'), 'utf8')) as { deleted?: string[]; hidden?: string[] };
+  assert.deepEqual(saved.deleted, ['birthday-reminders']);
+  assert.equal(saved.hidden, undefined);
+
+  // Writing a new recipe of your own with that id shows it again.
+  writeRecipe(w.folder, 'birthday-reminders', { name: 'My birthdays', icon: '🎂', description: 'Mine now.' });
+  assert.ok(again.list().some((r) => r.id === 'birthday-reminders' && r.name === 'My birthdays'));
+
+  await assert.rejects(async () => m['recipes.delete']({ id: 'nope' }), /no recipe/);
+});
+
 test('recipes: the list says when it has changed, on a look as well as after its own changes', () => {
   const w = world();
   w.recipes.look();
