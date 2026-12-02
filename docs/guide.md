@@ -2820,9 +2820,13 @@ open that thread.
   page.
 
 The switch on a card pauses and resumes a scheduled recipe's schedule, or
-stops and starts a habit. **More > Remove recipe** on its page deletes the
-schedule it made and forgets it, leaving its folder and notes in place in
-case you add it again.
+stops and starts a habit. Each card and recipe page has a **More** (`…`) menu:
+on an added recipe, **Remove recipe** deletes its schedule and forgets it
+(leaving its folder and notes in place), and **Hide from gallery** also hides
+it from Browse recipes. On a recipe you have not added, **Remove recipe**
+hides it from Browse recipes straight away without starting a setup thread.
+Hidden recipes can be brought back anytime from **Hidden recipes** at the
+bottom of **Browse recipes**.
 
 Each run is an ordinary thread on your logins, so a scheduled recipe uses
 tokens each time it runs, and a habit adds its few lines to every thread.

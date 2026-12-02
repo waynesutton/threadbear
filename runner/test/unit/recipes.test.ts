@@ -385,6 +385,74 @@ test('recipes: rpc methods list recipes directly', async () => {
   assert.deepEqual(await m['recipes.list']({}), { recipes: [] });
 });
 
+test('recipes: hiding a default recipe omits it from the list, persists across restart, and unhide restores it', async () => {
+  const w = world();
+  writeRecipe(w.builtin, 'daily-brief', { name: 'Daily brief', icon: '☀️', description: 'Built in.' });
+  writeRecipe(w.builtin, 'birthday-reminders', { name: 'Birthday reminders', icon: '🎂', description: 'Built in.' });
+  const m = recipeMethods(w.recipes);
+
+  assert.deepEqual(await m['recipes.hide']({ id: 'birthday-reminders' }), { hidden: true });
+  assert.deepEqual(w.recipes.list().map((r) => r.id), ['daily-brief']);
+  assert.deepEqual(w.recipes.hiddenList().map((r) => r.id), ['birthday-reminders']);
+  const listed = await m['recipes.list']({}) as { recipes: { id: string }[]; hidden?: { id: string }[] };
+  assert.deepEqual(listed.recipes.map((r) => r.id), ['daily-brief']);
+  assert.deepEqual(listed.hidden?.map((r) => r.id), ['birthday-reminders']);
+
+  // Persists across restart.
+  const again = new Recipes(w.deps);
+  assert.deepEqual(again.list().map((r) => r.id), ['daily-brief']);
+  assert.deepEqual(again.hiddenList().map((r) => r.id), ['birthday-reminders']);
+
+  // Restore via RPC.
+  const m2 = recipeMethods(again);
+  assert.deepEqual(await m2['recipes.unhide']({ id: 'birthday-reminders' }), { restored: true });
+  assert.deepEqual(again.list().map((r) => r.id), ['birthday-reminders', 'daily-brief']);
+  assert.deepEqual(again.hiddenList(), []);
+  const afterRestore = await m2['recipes.list']({}) as { recipes: { id: string }[]; hidden?: { id: string }[] };
+  assert.equal(afterRestore.hidden, undefined, 'hidden is omitted when empty');
+
+  await assert.rejects(async () => m2['recipes.hide']({ id: 'nope' }), /no recipe/);
+  assert.throws(() => m2['recipes.unhide']({ id: 'nope' }), /no recipe/);
+});
+
+test('recipes: hiding an active recipe cleans up its schedules, habit and experiment, and adding or editing unhides it', async () => {
+  const w = world();
+  writeRecipe(w.builtin, 'daily-brief', { name: 'Daily brief', icon: '☀️', description: 'A short note.' });
+  writeRecipe(w.builtin, 'options', { name: 'Options', icon: '🔀', description: 'Three options.' }, HABIT);
+  writeRecipe(w.builtin, 'email-watcher', { name: 'Email watcher', icon: '✉️', description: 'Wakes threads.', experiment: 'mailWatch' }, { About: 'Why.' });
+
+  w.recipes.add('daily-brief');
+  w.schedules.push(schedule('s1', { createdBy: 't1' }), schedule('s2'));
+  w.recipes.add('options', SEEN);
+  w.recipes.add('email-watcher');
+  assert.notEqual(w.recipes.habits(), '');
+  assert.equal(w.experiments.mailWatch, true);
+
+  await w.recipes.hide('daily-brief');
+  await w.recipes.hide('options');
+  await w.recipes.hide('email-watcher');
+
+  assert.deepEqual(w.schedules.map((s) => s.id), ['s2'], 'its schedules are deleted');
+  assert.equal(w.recipes.habits(), '', 'its habit is no longer given');
+  assert.equal(w.experiments.mailWatch, false, 'its experiment is switched off');
+  assert.deepEqual(w.recipes.list(), []);
+  assert.deepEqual(w.recipes.hiddenList().map((r) => r.id), ['daily-brief', 'email-watcher', 'options']);
+
+  // Adding a hidden recipe unhides it automatically.
+  w.recipes.add('options', SEEN);
+  assert.deepEqual(w.recipes.list().map((r) => r.id), ['options']);
+  assert.deepEqual(w.recipes.hiddenList().map((r) => r.id), ['daily-brief', 'email-watcher']);
+
+  // Linking a schedule to a hidden recipe unhides it.
+  w.recipes.link('daily-brief', ['s2']);
+  assert.ok(w.recipes.list().some((r) => r.id === 'daily-brief'));
+
+  // Editing a hidden recipe unhides it.
+  w.recipes.create({ editId: 'email-watcher' });
+  assert.ok(w.recipes.list().some((r) => r.id === 'email-watcher'));
+  assert.deepEqual(w.recipes.hiddenList(), []);
+});
+
 test('recipes: the list says when it has changed, on a look as well as after its own changes', () => {
   const w = world();
   w.recipes.look();

@@ -698,6 +698,7 @@ async function archiveRequest(method, p) {
 // header pictures from runner/src/recipes; the rest have colours only.
 const RECIPES_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '../runner/src/recipes');
 const recipes = new Map();
+const hiddenRecipes = new Set();
 function addRecipesDemo() {
   const day = 86_400_000;
   const header = (id) => {
@@ -799,8 +800,11 @@ async function recipeRequest(client, method, p) {
   // A moment's wait, as a busy runner's, so the spinners show.
   await new Promise((r) => setTimeout(r, Number(process.env.TB_MOCK_RECIPES_MS ?? 400)));
   switch (method) {
-    case 'recipes.list':
-      return { recipes: [...recipes.values()].map(recipeSummary).sort(recipeOrder) };
+    case 'recipes.list': {
+      const visible = [...recipes.values()].filter((r) => !hiddenRecipes.has(r.id)).map(recipeSummary).sort(recipeOrder);
+      const hidden = [...recipes.values()].filter((r) => hiddenRecipes.has(r.id)).map(recipeSummary).sort(recipeOrder);
+      return hidden.length ? { recipes: visible, hidden } : { recipes: visible };
+    }
     case 'recipes.get': {
       const r = needRecipe(p.id);
       const examples = r.examples ?? (r.example ? [{ reply: r.example }] : []);
@@ -809,6 +813,7 @@ async function recipeRequest(client, method, p) {
     case 'recipes.setOn': {
       const r = needRecipe(p.id);
       if (process.env.TB_MOCK_RECIPES_REFUSE) throw rpcError(-32000, 'The runner could not reach your backend to pause its schedule.');
+      if (p.on) hiddenRecipes.delete(r.id);
       if (r.state !== 'add' || r.instant) r.state = r.state === 'settingUp' && p.on ? 'settingUp' : p.on ? 'on' : 'off';
       if (r.habit) r.habit = { text: r.habit.text, bytes: r.habit.bytes, given: Boolean(p.on) };
       r.schedules = r.schedules.map((s) => ({ ...s, paused: !p.on }));
@@ -817,6 +822,7 @@ async function recipeRequest(client, method, p) {
     }
     case 'recipes.add': {
       const r = needRecipe(p.id);
+      hiddenRecipes.delete(r.id);
       if (r.instant) {
         r.state = 'on';
         r.habit = { ...r.habit, given: true };
@@ -831,6 +837,7 @@ async function recipeRequest(client, method, p) {
     }
     case 'recipes.create': {
       const edit = p.editId ? needRecipe(p.editId) : undefined;
+      if (edit) hiddenRecipes.delete(edit.id);
       const text = edit ? `Change the recipe "${edit.name}" with me.` : p.text || 'Write a new recipe with me.';
       const made = await dispatch(client, 'threads.create', { text, title: edit ? `Change ${edit.name}` : 'A new recipe', cwd: `${os.homedir()}/ThreadbearThreads/recipes` });
       return { threadId: made.thread.id, thread: made.thread };
@@ -843,6 +850,22 @@ async function recipeRequest(client, method, p) {
       delete r.setupThreadId;
       broadcast('recipes.updated', {});
       return { removed: true };
+    }
+    case 'recipes.hide': {
+      const r = needRecipe(p.id);
+      r.state = 'add';
+      if (r.habit) r.habit = { text: r.habit.text, bytes: r.habit.bytes, given: false };
+      r.schedules = [];
+      delete r.setupThreadId;
+      hiddenRecipes.add(r.id);
+      broadcast('recipes.updated', {});
+      return { hidden: true };
+    }
+    case 'recipes.unhide': {
+      const r = needRecipe(p.id);
+      hiddenRecipes.delete(r.id);
+      broadcast('recipes.updated', {});
+      return { restored: true };
     }
   }
   throw rpcError(-32601, `Unknown method ${method}`);
@@ -2580,6 +2603,8 @@ async function dispatch(client, method, p) {
     case 'recipes.add':
     case 'recipes.create':
     case 'recipes.remove':
+    case 'recipes.hide':
+    case 'recipes.unhide':
       if (oldRunner) throw rpcError(-32601, `Unknown method ${method}`);
       return recipeRequest(client, method, p);
     // Agent Archive in the sidebar's search, with TB_MOCK_ARCHIVE.

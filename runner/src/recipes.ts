@@ -311,12 +311,15 @@ export class Recipes {
   // Pauses on their way (adopt): a switch waits for them before it looks
   // at what's paused, or a late pause would undo its On.
   private pausing = new Map<string, Promise<unknown>>();
+  private hidden: Set<string>;
   private seen = '';
   private timer?: ReturnType<typeof setInterval>;
 
   constructor(deps: RecipesDeps) {
     this.deps = deps;
-    this.kept = this.load();
+    const loaded = this.load();
+    this.kept = loaded.recipes;
+    this.hidden = loaded.hidden;
   }
 
   start(): void {
@@ -336,7 +339,7 @@ export class Recipes {
 
   /** Says recipes.updated when what the list shows has changed. */
   look(): void {
-    const now = JSON.stringify(this.list());
+    const now = this.snapshotSeen();
     if (now !== this.seen) {
       const first = this.seen === '';
       this.seen = now;
@@ -348,8 +351,18 @@ export class Recipes {
     const threads = this.recentThreads();
     const order: Record<RecipeState, number> = { on: 0, settingUp: 1, off: 2, add: 3 };
     return this.files()
+      .filter((f) => !this.hidden.has(f.id))
       .map((f) => this.summary(f, threads))
       .sort((a, b) => order[a.state] - order[b.state] || a.name.localeCompare(b.name));
+  }
+
+  hiddenList(): RecipeSummary[] {
+    if (!this.hidden.size) return [];
+    const threads = this.recentThreads();
+    return this.files()
+      .filter((f) => this.hidden.has(f.id))
+      .map((f) => this.summary(f, threads))
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
   get(id: string): RecipeDetail {
@@ -380,6 +393,7 @@ export class Recipes {
     const parts: string[] = [];
     // Only recipes whose file is still there and still has a habit.
     for (const f of this.files().sort((a, b) => a.id.localeCompare(b.id))) {
+      if (this.hidden.has(f.id)) continue;
       if (!f.habit) continue;
       if (f.experiment && !this.deps.experimentOn(f.experiment)) continue;
       const given = this.givenHabit(f.id, this.kept[f.id]);
@@ -396,6 +410,7 @@ export class Recipes {
     sameHabit(f, seen);
     const current = this.summary(f, []);
     if (current.state !== 'add') throw new RpcError(ErrorCode.badParams, `${f.name} is already added`);
+    this.hidden.delete(id);
     if (instant(f)) {
       this.kept[id] = { on: true, schedules: [], addedAt: new Date(this.deps.now()).toISOString(), ...this.snapshot(f) };
       this.changed();
@@ -412,7 +427,10 @@ export class Recipes {
 
   async setOn(id: string, on: boolean, seen?: SeenHabit): Promise<RecipeSummary> {
     const f = this.file(id);
-    if (on) sameHabit(f, seen);
+    if (on) {
+      sameHabit(f, seen);
+      this.hidden.delete(id);
+    }
     if (f.experiment) {
       this.deps.setExperiment(f.experiment, on);
       const { habit: _was, ...rest } = this.kept[id] ?? { schedules: [], addedAt: new Date(this.deps.now()).toISOString() };
@@ -464,22 +482,36 @@ export class Recipes {
     k.schedules = [...new Set([...k.schedules, ...scheduleIds])];
     k.on = all.some((s) => k.schedules.includes(s.id) && !s.paused);
     this.kept[id] = k;
+    this.hidden.delete(id);
     this.changed();
     return this.summary(f, this.recentThreads());
   }
 
   async remove(id: string): Promise<{ removed: true }> {
     const f = this.file(id);
-    const k = this.kept[id];
-    if (k) {
-      this.adopt(id, k, { pause: false });
-      await Promise.allSettled([...this.pausing.values()]);
-      for (const s of this.deps.schedules.list()) if (k.schedules.includes(s.id)) await this.deps.schedules.delete(s.id);
-    }
-    if (f.experiment) this.deps.setExperiment(f.experiment, false);
-    delete this.kept[id];
+    await this.clearAdded(id, f);
     this.changed();
     return { removed: true };
+  }
+
+  /**
+   * Hides a recipe from the gallery (built-in or user's, added or not),
+   * cleaning up any active schedules, habit or experiment first. Files stay.
+   */
+  async hide(id: string): Promise<{ hidden: true }> {
+    const f = this.file(id);
+    await this.clearAdded(id, f);
+    this.hidden.add(id);
+    this.changed();
+    return { hidden: true };
+  }
+
+  /** Restores a hidden recipe back to the gallery. */
+  unhide(id: string): { restored: true } {
+    this.file(id);
+    this.hidden.delete(id);
+    this.changed();
+    return { restored: true };
   }
 
   create(p: { text?: string; fromThreadId?: string; editId?: string }): { threadId: string; thread: ThreadSummary } {
@@ -488,6 +520,7 @@ export class Recipes {
     const format = path.join(BUILTIN_RECIPES_DIR, 'FORMAT.md');
     if (p.editId) {
       const f = this.file(p.editId);
+      if (this.hidden.delete(f.id)) this.changed();
       const target = path.join(folder, f.id, 'RECIPE.md');
       const where = f.source === 'builtin'
         ? `It comes with Threadbear, so don't edit it there: write your changed copy to ${target} (copy its header picture too, if it has one), and that copy is used in its place.`
@@ -639,23 +672,41 @@ export class Recipes {
     return f.habit ? { habit: { name: f.name, text: f.habit, sig: this.deps.sign(habitSigned(f.id, f.name, f.habit)) } } : {};
   }
 
+  private async clearAdded(id: string, f: RecipeFile): Promise<void> {
+    const k = this.kept[id];
+    if (k) {
+      this.adopt(id, k, { pause: false });
+      await Promise.allSettled([...this.pausing.values()]);
+      for (const s of this.deps.schedules.list()) if (k.schedules.includes(s.id)) await this.deps.schedules.delete(s.id);
+    }
+    if (f.experiment) this.deps.setExperiment(f.experiment, false);
+    delete this.kept[id];
+  }
+
+  private snapshotSeen(): string {
+    return JSON.stringify({ recipes: this.list(), hidden: this.hiddenList() });
+  }
+
   private changed(): void {
     this.save();
-    this.seen = JSON.stringify(this.list());
+    this.seen = this.snapshotSeen();
     this.deps.publish();
   }
 
-  private load(): Record<string, Kept> {
+  private load(): { recipes: Record<string, Kept>; hidden: Set<string> } {
     try {
-      const json = JSON.parse(fs.readFileSync(path.join(this.deps.home, STATE_FILE), 'utf8')) as { recipes?: Record<string, Kept> };
-      return json.recipes && typeof json.recipes === 'object' ? json.recipes : {};
+      const json = JSON.parse(fs.readFileSync(path.join(this.deps.home, STATE_FILE), 'utf8')) as { recipes?: Record<string, Kept>; hidden?: unknown };
+      const recipes = json.recipes && typeof json.recipes === 'object' ? json.recipes : {};
+      const hidden = new Set(Array.isArray(json.hidden) ? json.hidden.filter((x): x is string => typeof x === 'string' && x.length > 0) : []);
+      return { recipes, hidden };
     } catch {
-      return {};
+      return { recipes: {}, hidden: new Set() };
     }
   }
 
   private save(): void {
-    atomicWriteFileSync(path.join(this.deps.home, STATE_FILE), JSON.stringify({ version: 1, recipes: this.kept }, null, 2) + '\n');
+    const payload = this.hidden.size ? { version: 1, recipes: this.kept, hidden: [...this.hidden].sort() } : { version: 1, recipes: this.kept };
+    atomicWriteFileSync(path.join(this.deps.home, STATE_FILE), JSON.stringify(payload, null, 2) + '\n');
   }
 }
 
@@ -715,7 +766,10 @@ export function recipeMethods(r: Recipes): Record<string, (p: Record<string, unk
     return v;
   };
   return {
-    'recipes.list': () => ({ recipes: r.list() }),
+    'recipes.list': () => {
+      const hidden = r.hiddenList();
+      return hidden.length ? { recipes: r.list(), hidden } : { recipes: r.list() };
+    },
     'recipes.get': (p) => ({ recipe: r.get(id(p)) }),
     'recipes.add': (p) => r.add(id(p), { name: optStr(p, 'name'), habit: optStr(p, 'habit') }),
     'recipes.setOn': async (p) => {
@@ -723,6 +777,8 @@ export function recipeMethods(r: Recipes): Record<string, (p: Record<string, unk
       return { recipe: await r.setOn(id(p), p.on, { name: optStr(p, 'name'), habit: optStr(p, 'habit') }) };
     },
     'recipes.remove': (p) => r.remove(id(p)),
+    'recipes.hide': (p) => r.hide(id(p)),
+    'recipes.unhide': (p) => r.unhide(id(p)),
     'recipes.link': (p) => {
       if (!Array.isArray(p.scheduleIds) || !p.scheduleIds.every((s) => typeof s === 'string')) throw new RpcError(ErrorCode.badParams, 'scheduleIds must be a list of schedule ids');
       return { recipe: r.link(id(p), p.scheduleIds as string[]) };

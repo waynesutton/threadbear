@@ -653,6 +653,27 @@ fn step(
         // that accidentally opened behind a row's. No menu handlers called.
         "context-menus" => {
             window.render_frame(cx);
+            if let Some(click) = cmd["click"].as_str() {
+                for index in 0..16 {
+                    let items = crate::reply_links::open_menu_items(window, index);
+                    if items.is_empty() {
+                        break;
+                    }
+                    if let Some((_, bounds)) = items.iter().find(|(t, _)| t == click) {
+                        let at = bounds.center();
+                        crate::thread::scripted_input(|| {
+                            window.pointer_move(at, None, cx);
+                            window.pointer_down(at, MouseButton::Left, cx);
+                            window.pointer_up(at, MouseButton::Left, cx);
+                        });
+                        return Ok(json!("ok"));
+                    }
+                }
+                if crate::popup_host::click_menu_item(click, cx)? {
+                    return Ok(json!("ok"));
+                }
+                return Err(format!("no open menu item called {click:?}"));
+            }
             let mut menus = Vec::new();
             for index in 0..16 {
                 let items: Vec<String> = crate::reply_links::open_menu_items(window, index)

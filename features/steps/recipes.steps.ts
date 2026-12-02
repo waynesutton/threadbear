@@ -3,7 +3,7 @@ import { Then, When } from '@cucumber/cucumber';
 import type { ThreadbearWorld } from '../support/world.ts';
 
 type Row = { id: string; name: string; state: string; tag: string; stat: string; habit: string | null };
-type Recipes = { loaded: boolean; sidebar: Row[]; cards: Row[]; busy: string[]; open: string | null; page: { id: string; runs: number; example: boolean; examples: number; exampleAt: number } | null };
+type Recipes = { loaded: boolean; sidebar: Row[]; cards: Row[]; hidden?: Row[]; busy: string[]; open: string | null; page: { id: string; runs: number; example: boolean; examples: number; exampleAt: number } | null };
 const recipes = (d: unknown): Recipes | undefined => (d as { sidebar?: { recipes?: Recipes } }).sidebar?.recipes;
 
 When('I open the Recipes view', async function (this: ThreadbearWorld) {
@@ -84,4 +84,22 @@ When('I go back to all recipes', async function (this: ThreadbearWorld) {
 
 Then('the gallery is showing', async function (this: ThreadbearWorld) {
   await this.until('the gallery', (d) => Boolean(recipes(d)?.loaded) && recipes(d)?.open === null);
+});
+
+When('I remove the un-added recipe {string} from its card menu', async function (this: ThreadbearWorld, name: string) {
+  await this.app.do({ cmd: 'click', tip: `More actions for ${name}` });
+  await this.app.do({ cmd: 'context-menus', click: 'Remove recipe' });
+});
+
+Then("the gallery doesn't have a card {string}", async function (this: ThreadbearWorld, name: string) {
+  await this.until(`"${name}" removed from gallery`, (d) => Boolean(recipes(d)?.loaded) && !recipes(d)?.cards.some((r) => r.name === name));
+});
+
+Then('the hidden recipes list has {string}', async function (this: ThreadbearWorld, name: string) {
+  await this.until(`"${name}" in hidden recipes`, (d) => Boolean(recipes(d)?.hidden?.some((r) => r.name === name)));
+});
+
+When('I restore the hidden recipe {string}', async function (this: ThreadbearWorld, name: string) {
+  await this.app.do({ cmd: 'click', tip: 'Show hidden recipes' });
+  await this.app.do({ cmd: 'click', tip: `Restore ${name} to Browse recipes` });
 });

@@ -59,12 +59,16 @@ thread_local! {
 pub(crate) struct RecipesState {
     /// Once `recipes.list` has answered.
     pub(crate) list: Option<Vec<Recipe>>,
+    /// Recipes hidden from the gallery, restorable from the bottom of Browse recipes.
+    pub(crate) hidden: Vec<Recipe>,
+    /// Whether the Hidden recipes section at the bottom of Browse recipes is expanded.
+    hidden_expanded: bool,
     /// The recipe whose page is in the main panel; None for the gallery.
     pub(crate) open: Option<String>,
     /// `recipes.get` answers, for the pages.
     pub(crate) details: HashMap<String, RecipeDetail>,
-    /// "add:<id>", "on:<id>", "remove:<id>", "change:<id>", "new" while on
-    /// their way.
+    /// "add:<id>", "on:<id>", "remove:<id>", "hide:<id>", "unhide:<id>",
+    /// "change:<id>", "new" while on their way.
     pub(crate) busy: HashSet<String>,
     list_scroll: ScrollHandle,
     /// The gallery and the page; a scripted click scrolls it to what it's after.
@@ -82,6 +86,8 @@ impl RecipesState {
     pub(crate) fn new() -> Self {
         RecipesState {
             list: None,
+            hidden: Vec::new(),
+            hidden_expanded: false,
             open: None,
             details: HashMap::new(),
             busy: HashSet::new(),
@@ -122,6 +128,10 @@ impl Threadbear {
             };
             this.update(cx, |this, cx| {
                 this.recipes.list = Some(Recipe::decode_list(&v["recipes"]));
+                this.recipes.hidden = Recipe::decode_list(&v["hidden"]);
+                if this.recipes.hidden.is_empty() {
+                    this.recipes.hidden_expanded = false;
+                }
                 if let Some(open) = this.recipes.open.clone() {
                     this.load_recipe(open, cx);
                 }
@@ -329,6 +339,82 @@ impl Threadbear {
         }
         cx.notify();
         let going = crate::call_action(self.client.clone(), "recipes.remove", json!({ "id": id }));
+        cx.spawn(async move |this, cx| {
+            let res = going.await;
+            this.update(cx, |this, cx| {
+                this.recipes.busy.remove(&key);
+                match res {
+                    Ok(_) => this.load_recipes(cx),
+                    Err(e) => this.show_error(e.message, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Hide a recipe from the gallery. Un-added recipes hide immediately (and
+    /// are restorable from Hidden recipes); added ones confirm first because
+    /// their schedules and habit stop.
+    fn hide_recipe(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(recipe) = self.recipes.recipe(&id) else {
+            return;
+        };
+        if !recipe.state.added() {
+            self.confirmed_hide_recipe(id, cx);
+            return;
+        }
+        let title = format!("Hide \u{201C}{}\u{201D}?", recipe.name);
+        let entity = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (entity, id) = (entity.clone(), id.clone());
+            alert
+                .title(title.clone())
+                .description("Its schedules are deleted, agents stop being told its habit if it has one, and it is hidden from Browse recipes. You can restore it anytime from Hidden recipes. Its files stay where they are.")
+                .button_props(DialogButtonProps::default().ok_text("Hide").show_cancel(true))
+                .on_ok(move |_, _, cx| {
+                    let id = id.clone();
+                    entity.update(cx, move |this, cx| this.confirmed_hide_recipe(id, cx)).ok();
+                    true
+                })
+        });
+    }
+
+    fn confirmed_hide_recipe(&mut self, id: String, cx: &mut Context<Self>) {
+        let key = format!("hide:{id}");
+        if !self.recipes.busy.insert(key.clone()) {
+            return;
+        }
+        cx.notify();
+        let going = crate::call_action(self.client.clone(), "recipes.hide", json!({ "id": id }));
+        cx.spawn(async move |this, cx| {
+            let res = going.await;
+            this.update(cx, |this, cx| {
+                this.recipes.busy.remove(&key);
+                match res {
+                    Ok(_) => {
+                        if this.recipes.open.as_deref() == Some(id.as_str()) {
+                            this.recipes.open = None;
+                        }
+                        this.load_recipes(cx);
+                    }
+                    Err(e) => this.show_error(e.message, cx),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn unhide_recipe(&mut self, id: String, cx: &mut Context<Self>) {
+        let key = format!("unhide:{id}");
+        if !self.recipes.busy.insert(key.clone()) {
+            return;
+        }
+        cx.notify();
+        let going = crate::call_action(self.client.clone(), "recipes.unhide", json!({ "id": id }));
         cx.spawn(async move |this, cx| {
             let res = going.await;
             this.update(cx, |this, cx| {
@@ -713,6 +799,7 @@ impl Threadbear {
                     )),
             );
         let list = self.recipes.list.clone().unwrap_or_default();
+        let hidden = self.recipes.hidden.clone();
         let body: AnyElement = if self.recipes.list.is_none() {
             div()
                 .text_size(px(style::size::LABEL))
@@ -723,16 +810,153 @@ impl Threadbear {
             div()
                 .text_size(px(style::size::LABEL))
                 .text_color(secondary)
-                .child("No recipes yet. Write one with New recipe.")
+                .child(if hidden.is_empty() {
+                    "No recipes yet. Write one with New recipe."
+                } else {
+                    "All recipes are hidden. Restore one below or write one with New recipe."
+                })
                 .into_any_element()
         } else {
             self.render_recipe_cards(list, cx)
         };
-        v_flex()
-            .gap(px(22.))
-            .child(header)
-            .child(body)
-            .into_any_element()
+        let mut col = v_flex().gap(px(22.)).child(header).child(body);
+        if !hidden.is_empty() {
+            col = col.child(self.render_hidden_recipes(hidden, cx));
+        }
+        col.into_any_element()
+    }
+
+    /// Collapsible list of hidden recipes at the bottom of Browse recipes, each
+    /// with a Restore button.
+    fn render_hidden_recipes(&mut self, hidden: Vec<Recipe>, cx: &mut Context<Self>) -> AnyElement {
+        let secondary = style::secondary_text(cx);
+        let faint = style::faint_text(cx);
+        let label = style::label_text(cx);
+        let card_bg = style::card_background(cx);
+        let border = style::card_border(cx);
+        let hairline = style::hairline(cx);
+        let expanded = self.recipes.hidden_expanded;
+        let count = hidden.len();
+        let toggle = tipped!(
+            h_flex()
+                .items_center()
+                .gap(px(6.))
+                .px(px(6.))
+                .py(px(4.))
+                .ml(px(-6.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .hover(|s| s.bg(style::hover_fill(cx))),
+            "recipes-hidden-toggle",
+            if expanded {
+                "Collapse hidden recipes"
+            } else {
+                "Show hidden recipes"
+            },
+            gpui_kit::Role::Button
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.recipes.hidden_expanded = !expanded;
+            cx.notify();
+        }))
+        .child(icon(
+            if expanded {
+                "chevron.down"
+            } else {
+                "chevron.right"
+            },
+            11.,
+            secondary,
+        ))
+        .child(
+            div()
+                .text_size(px(style::size::LABEL))
+                .font_medium()
+                .text_color(secondary)
+                .child(format!("Hidden recipes ({count})")),
+        );
+
+        let mut section = v_flex()
+            .w_full()
+            .pt(px(8.))
+            .gap(px(10.))
+            .child(h_flex().w_full().child(toggle));
+        if expanded {
+            let mut card = v_flex()
+                .w_full()
+                .rounded(px(12.))
+                .border_1()
+                .border_color(border)
+                .bg(card_bg)
+                .overflow_hidden();
+            for (idx, recipe) in hidden.into_iter().enumerate() {
+                let id = recipe.id.clone();
+                let busy = self.recipes.busy.contains(&format!("unhide:{id}"));
+                let restore_id = id.clone();
+                let restore_tip = format!("Restore {} to Browse recipes", recipe.name);
+                card = card.child(
+                    h_flex()
+                        .w_full()
+                        .items_center()
+                        .gap(px(10.))
+                        .px(px(14.))
+                        .py(px(10.))
+                        .when(idx > 0, |s| s.border_t_1().border_color(hairline))
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_size(px(16.))
+                                .child(recipe.icon.clone()),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w_0()
+                                .gap(px(2.))
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(style::size::LABEL))
+                                        .font_semibold()
+                                        .text_color(label)
+                                        .child(recipe.name.clone()),
+                                )
+                                .when(!recipe.description.is_empty(), |s| {
+                                    s.child(
+                                        div()
+                                            .truncate()
+                                            .text_size(px(style::size::DETAIL))
+                                            .text_color(faint)
+                                            .child(recipe.description.clone()),
+                                    )
+                                }),
+                        )
+                        .child(
+                            div()
+                                .id(ElementId::Name(format!("recipe-restore-{id}").into()))
+                                .flex_none()
+                                .test_support()
+                                .aria_label(restore_tip.clone())
+                                .child(
+                                    Button::new(SharedString::from(format!(
+                                        "recipe-restore-button-{id}"
+                                    )))
+                                    .label("Restore")
+                                    .small()
+                                    .secondary()
+                                    .loading(busy)
+                                    .disabled(busy)
+                                    .tooltip(restore_tip)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.unhide_recipe(restore_id.clone(), cx)
+                                    })),
+                                ),
+                        ),
+                );
+            }
+            section = section.child(card);
+        }
+        section.into_any_element()
     }
 
     fn render_recipe_cards(&mut self, list: Vec<Recipe>, cx: &mut Context<Self>) -> AnyElement {
@@ -787,6 +1011,13 @@ impl Threadbear {
         let secondary = style::secondary_text(cx);
         let faint = style::faint_text(cx);
         let control = self.recipe_card_control(&recipe, cx);
+        let card_folder = self
+            .recipes
+            .details
+            .get(&id)
+            .and_then(|d| d.folder.clone())
+            .filter(|p| std::path::Path::new(p).exists());
+        let more = self.render_recipe_more_button(&recipe, card_folder, true, cx);
         let attention = recipe.needs_attention();
         let accent = style::control_accent(cx);
         let stat = recipe.stat_line();
@@ -849,7 +1080,14 @@ impl Threadbear {
                                     .child(icon("star.fill", 12., accent)),
                             )
                         })
-                        .child(control),
+                        .child(
+                            h_flex()
+                                .flex_none()
+                                .items_center()
+                                .gap(px(4.))
+                                .child(control)
+                                .child(more),
+                        ),
                 )
                 .child(
                     div()
@@ -1106,7 +1344,7 @@ impl Threadbear {
     }
 
     /// Top action cluster right beside the recipe title: Customise, On/Off (or
-    /// Add), and More (Open folder, Remove) when added.
+    /// Add), and More (Open folder, Remove, Hide from gallery).
     fn render_recipe_page_actions(
         &mut self,
         recipe: &Recipe,
@@ -1133,6 +1371,11 @@ impl Threadbear {
                     cx.listener(move |this, _, _, cx| this.change_recipe(change_id.clone(), cx)),
                 ),
         );
+
+        let folder = detail
+            .and_then(|d| d.folder.clone())
+            .filter(|p| std::path::Path::new(p).exists());
+        let more = self.render_recipe_more_button(recipe, folder, false, cx);
 
         if recipe.state == RecipeState::Add {
             let busy = self.recipes.busy.contains(&format!("add:{id}"));
@@ -1161,6 +1404,7 @@ impl Threadbear {
                             })),
                     ),
                 )
+                .child(more)
                 .into_any_element();
         }
 
@@ -1185,62 +1429,6 @@ impl Threadbear {
             .child(label)
             .child(switch);
 
-        let removing = self.recipes.busy.contains(&format!("remove:{id}"));
-        let folder = detail
-            .and_then(|d| d.folder.clone())
-            .filter(|p| std::path::Path::new(p).exists());
-        let app = cx.entity().downgrade();
-        let remove_id = id;
-        let more =
-            div()
-                .id("recipe-more")
-                .test_support()
-                .child(crate::popup_host::dropdown_button(
-                    "recipe-more-menu",
-                    Button::new("recipe-more-button")
-                        .icon(icons::symbol("ellipsis"))
-                        .small()
-                        .secondary()
-                        .loading(removing)
-                        .disabled(removing)
-                        .tooltip("More recipe actions"),
-                    px(176.),
-                    // Route Remove recipe through `owner_handle` inside `cx.defer`:
-                    // the floating popup window has no gpui_component::Root, so
-                    // opening an alert dialog on the popup's `window` panics.
-                    move |mut menu: PopupMenu, owner_handle, _, _| {
-                        if let Some(path) = folder.clone() {
-                            menu = menu.item(
-                                PopupMenuItem::new("Open folder")
-                                    .icon(icons::symbol("folder"))
-                                    .on_click(move |_, _, cx| {
-                                        crate::open_gate::reveal(
-                                            &path,
-                                            crate::open_gate::Origin::ThisMac,
-                                            cx,
-                                        );
-                                    }),
-                            );
-                        }
-                        let (app, remove_id) = (app.clone(), remove_id.clone());
-                        menu.item(
-                            PopupMenuItem::new("Remove recipe")
-                                .icon(icons::symbol("trash"))
-                                .on_click(move |_, _, cx| {
-                                    let (app, id) = (app.clone(), remove_id.clone());
-                                    cx.defer(move |cx| {
-                                        let _ = owner_handle.update(cx, |_, owner_window, cx| {
-                                            app.update(cx, |this, cx| {
-                                                this.remove_recipe(id, owner_window, cx)
-                                            })
-                                            .ok();
-                                        });
-                                    });
-                                }),
-                        )
-                    },
-                ));
-
         h_flex()
             .flex_none()
             .items_center()
@@ -1249,6 +1437,135 @@ impl Threadbear {
             .child(customise)
             .child(switch_pill)
             .child(more)
+            .into_any_element()
+    }
+
+    /// The `...` More button shared by gallery cards and each recipe's page.
+    /// Shown for un-added default recipes too so they can be removed from the
+    /// gallery without adding or editing them first.
+    fn render_recipe_more_button(
+        &self,
+        recipe: &Recipe,
+        folder: Option<String>,
+        on_card: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = recipe.id.clone();
+        let busy = self.recipes.busy.contains(&format!("remove:{id}"))
+            || self.recipes.busy.contains(&format!("hide:{id}"));
+        let is_add = recipe.state == RecipeState::Add;
+        let wrapper_id = if on_card {
+            ElementId::Name(format!("recipe-more-card-{id}").into())
+        } else {
+            ElementId::Name("recipe-more".into())
+        };
+        let menu_tag = if on_card {
+            SharedString::from(format!("recipe-more-card-menu-{id}"))
+        } else {
+            SharedString::from("recipe-more-menu")
+        };
+        let button_id = if on_card {
+            SharedString::from(format!("recipe-more-card-button-{id}"))
+        } else {
+            SharedString::from("recipe-more-button")
+        };
+        let tip = if on_card {
+            format!("More actions for {}", recipe.name)
+        } else {
+            "More recipe actions".to_owned()
+        };
+        let mut button = Button::new(button_id)
+            .icon(icons::symbol("ellipsis"))
+            .loading(busy)
+            .disabled(busy)
+            .tooltip(tip.clone());
+        button = if on_card {
+            button.ghost().xsmall()
+        } else {
+            button.small().secondary()
+        };
+        let app = cx.entity().downgrade();
+        let mut wrapper = div()
+            .id(wrapper_id)
+            .flex_none()
+            .test_support()
+            .aria_label(tip);
+        if on_card {
+            // The card behind opens the page; the menu button is its own.
+            wrapper = wrapper
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(|_, _, cx| cx.stop_propagation());
+        }
+        wrapper
+            .child(crate::popup_host::dropdown_button(
+                menu_tag,
+                button,
+                px(176.),
+                // Dialogs go through `owner_handle` inside `cx.defer`: the
+                // floating popup window has no gpui_component::Root, so opening
+                // an alert dialog on the popup's `window` panics.
+                move |mut menu: PopupMenu, owner_handle, _, _| {
+                    if let Some(path) = folder.clone() {
+                        menu = menu.item(
+                            PopupMenuItem::new("Open folder")
+                                .icon(icons::symbol("folder"))
+                                .on_click(move |_, _, cx| {
+                                    crate::open_gate::reveal(
+                                        &path,
+                                        crate::open_gate::Origin::ThisMac,
+                                        cx,
+                                    );
+                                }),
+                        );
+                    }
+                    if is_add {
+                        let (app, hide_id) = (app.clone(), id.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new("Remove recipe")
+                                .icon(icons::symbol("trash"))
+                                .on_click(move |_, _, cx| {
+                                    let id = hide_id.clone();
+                                    app.update(cx, |this, cx| this.confirmed_hide_recipe(id, cx))
+                                        .ok();
+                                }),
+                        );
+                    } else {
+                        let (app_rm, remove_id) = (app.clone(), id.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new("Remove recipe")
+                                .icon(icons::symbol("trash"))
+                                .on_click(move |_, _, cx| {
+                                    let (app, id) = (app_rm.clone(), remove_id.clone());
+                                    cx.defer(move |cx| {
+                                        let _ = owner_handle.update(cx, |_, owner_w, cx| {
+                                            app.update(cx, |this, cx| {
+                                                this.remove_recipe(id, owner_w, cx)
+                                            })
+                                            .ok();
+                                        });
+                                    });
+                                }),
+                        );
+                        let (app_hide, hide_id) = (app.clone(), id.clone());
+                        menu = menu.item(
+                            PopupMenuItem::new("Hide from gallery")
+                                .icon(icons::symbol("eye.slash"))
+                                .on_click(move |_, _, cx| {
+                                    let (app, id) = (app_hide.clone(), hide_id.clone());
+                                    cx.defer(move |cx| {
+                                        let _ = owner_handle.update(cx, |_, owner_w, cx| {
+                                            app.update(cx, |this, cx| {
+                                                this.hide_recipe(id, owner_w, cx)
+                                            })
+                                            .ok();
+                                        });
+                                    });
+                                }),
+                        );
+                    }
+                    menu
+                },
+            ))
             .into_any_element()
     }
 
@@ -1998,6 +2315,7 @@ impl Threadbear {
             "attentionCount": rules::attention_count(&list),
             "sidebar": rules::added(&list).into_iter().map(row).collect::<Vec<_>>(),
             "cards": list.iter().map(row).collect::<Vec<_>>(),
+            "hidden": self.recipes.hidden.iter().map(row).collect::<Vec<_>>(),
             "open": self.recipes.open,
             "busy": self.recipes.busy.iter().collect::<Vec<_>>(),
             "page": self.recipes.open.as_ref().and_then(|id| self.recipes.details.get(id)).map(|d| json!({

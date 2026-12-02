@@ -136,6 +136,48 @@ pub(crate) fn open_menu_items(cx: &mut App) -> Vec<Vec<String>> {
     }
 }
 
+/// Clicks an item in the currently open floating popup menu, for automation.
+#[cfg(feature = "automation")]
+pub(crate) fn click_menu_item(title: &str, cx: &mut App) -> Result<bool, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if ACTIVE_GEN.load(Ordering::SeqCst) == 0 {
+            return Ok(false);
+        }
+        let host = HOST.with(|h| h.borrow().as_ref().map(|host| host.window));
+        let Some(window) = host else {
+            return Ok(false);
+        };
+        window
+            .update(cx, |_, window, cx| {
+                use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+                window.render_frame(cx);
+                for index in 0..16 {
+                    let items = crate::reply_links::open_menu_items(window, index);
+                    if items.is_empty() {
+                        break;
+                    }
+                    if let Some((_, bounds)) = items.iter().find(|(t, _)| t == title) {
+                        let at = bounds.center();
+                        crate::thread::scripted_input(|| {
+                            window.pointer_move(at, None, cx);
+                            window.pointer_down(at, MouseButton::Left, cx);
+                            window.pointer_up(at, MouseButton::Left, cx);
+                        });
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .map_err(|e| e.to_string())?
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (title, cx);
+        Ok(false)
+    }
+}
+
 /// Starts the background native-event listener once at app launch.
 pub(crate) fn init(cx: &mut App) {
     #[cfg(target_os = "macos")]
