@@ -934,10 +934,7 @@ access none of this changes anything.
 | `git` | the Git panel experiment on (`gitPanel`), and a folder with a `.git` (a folder, or a worktree's or submodule's file), found from the thread's folder up to home, else from each project folder's | `git.git`, a `url` panel the runner serves itself (The Git panel, below), with a badge of staged files plus commits to push; and the `prompt` actions `git.commit-staged-push` and `git.sync`, shown only when there's something to do |
 | `worktree` | a thread with a worktree of its own (see Worktrees) | no panel: the action `worktree.land`, "Land", which runs `tb land` |
 
-A client shows what it can: a `url` panel in a web view, an `image` panel
-by asking `panels.render` now and then while it's on screen, a `list`
-panel the same way (when it's shown and every 15 seconds while it is),
-and an unknown `kind` as a page if it has a `url`.
+A client shows what it can: a `url` panel in a web view, an `image` panel by asking `panels.render` now and then while it's on screen, a `list` panel the same way (when it's shown and every 15 seconds while it is), and an unknown `kind` as a page if it has a `url`.
 
 ### Git used for worktrees and deployment
 
