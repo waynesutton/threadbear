@@ -936,6 +936,7 @@ impl Threadbear {
                                 .id(ElementId::Name(format!("recipe-restore-{id}").into()))
                                 .flex_none()
                                 .test_support()
+                                .a11y_role(Role::GenericContainer)
                                 .aria_label(restore_tip.clone())
                                 .child(
                                     Button::new(SharedString::from(format!(
@@ -1489,6 +1490,7 @@ impl Threadbear {
             .id(wrapper_id)
             .flex_none()
             .test_support()
+            .a11y_role(Role::GenericContainer)
             .aria_label(tip);
         if on_card {
             // The card behind opens the page; the menu button is its own.
