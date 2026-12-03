@@ -50,7 +50,7 @@ export function unreadShellsMessage(count: number, what: string[], last: boolean
 // below): the same work going on, not a new message to the thread.
 export function isCarryOn(msg: { text: string; origin?: MessageOrigin }): boolean {
   if (msg.origin !== 'runner') return false;
-  return [CARRY_ON_SIGNED_OUT, CARRY_ON_MOVED, CARRY_ON_RESTART, CARRY_ON_NETWORK, CARRY_ON_TOKEN, CARRY_ON_BACK, CARRY_ON_HELPER_RESTART].includes(msg.text)
+  return [CARRY_ON_SIGNED_OUT, CARRY_ON_MOVED, CARRY_ON_RESTART, CARRY_ON_NETWORK, CARRY_ON_NET_MOVED, CARRY_ON_TOKEN, CARRY_ON_BACK, CARRY_ON_HELPER_RESTART].includes(msg.text)
     || msg.text.startsWith(CARRY_ON_HELPER_RESTART + '\n\n');
 }
 
@@ -70,6 +70,11 @@ export const CARRY_ON_HELPER_RESTART = "The runner restarted partway through tha
 // and he may have moved on.
 export const STOPPED_CARRY_ON_MAX_AGE_MS = 12 * 3_600_000;
 export const CARRY_ON_NETWORK = "The connection to the API dropped partway through that turn and is back now. Carry on from where you left off.";
+// The netFailover experiment: the thread's own provider stayed out of reach
+// for NET_SWITCH_AFTER_MS while another login in its pool could be reached,
+// so it moved there (Wayne, 3 Dec: Cursor's API went overnight and a pool
+// thread sat stopped though Claude was fine).
+export const CARRY_ON_NET_MOVED = "The connection to your last login's API dropped partway through that turn and didn't come back, so this thread has moved to another login. Carry on from where you left off.";
 // How a thread waits for the network: probes 5s, 10s, 20s... apart, at
 // most a minute; a carry-on that can't get through either counts as a
 // try; after five, or six hours from the first failure, it's left to Mike.
@@ -77,6 +82,7 @@ export const NET_PROBE_FIRST_MS = 5_000;
 export const NET_PROBE_MAX_MS = 60_000;
 export const NET_CARRY_ON_MAX = 5;
 export const NET_WAIT_MAX_MS = 6 * 3_600_000;
+export const NET_SWITCH_AFTER_MS = 2 * 60_000;
 // A box's thread, after its refused cloud token was replaced (holdForToken).
 export const CARRY_ON_TOKEN = "This machine's Claude token was refused partway through that turn, and a new one has been set. Carry on from where you left off.";
 export const CARRY_ON_BACK = 'Your login hit its usage limit partway through that turn and has room again now. Carry on from where you left off.';

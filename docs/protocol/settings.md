@@ -981,8 +981,8 @@ thread to another login when the one it's on runs out of room.
   a message. A message already queued goes instead of a carry-on, and
   any turn ends the wait. The thread's summary has
   `waitingForNetwork: { since }` while it waits, kept in `thread.json`
-  so it survives a restart. Other failures never
-  retry by themselves.
+  so it survives a restart. Other failures never retry by themselves.
+  ACP connection errors count too; `netFailover` moves a pool thread to a reachable provider (runner/src/experiments/netFailover.md).
 - **Moves in the transcript.** Each move and wait is a `system.note`:
   "Moved to mike@example.org: mike@example.net hit its 5-hour limit,
   back at 6:10 pm." or "Every login in Claude is out of room. Carrying on

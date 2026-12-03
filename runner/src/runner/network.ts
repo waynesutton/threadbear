@@ -4,9 +4,12 @@
 // is the Runner; runner.ts puts them on its prototype.
 import type { Runner } from '../runner.ts';
 import type { RunnerPart } from './part.ts';
-import type { Provider } from '../protocol.ts';
+import type { Account, Provider } from '../protocol.ts';
 import type { ThreadState } from '../runner.ts';
-import { CARRY_ON_NETWORK, NET_CARRY_ON_MAX, NET_PROBE_FIRST_MS, NET_PROBE_MAX_MS, NET_WAIT_MAX_MS } from './carry-on.ts';
+import { experimentOn } from '../experiments.ts';
+import { loginOk, nextLogin } from '../pools.ts';
+import { providerName } from '../providers.ts';
+import { CARRY_ON_NETWORK, CARRY_ON_NET_MOVED, NET_CARRY_ON_MAX, NET_PROBE_FIRST_MS, NET_PROBE_MAX_MS, NET_SWITCH_AFTER_MS, NET_WAIT_MAX_MS } from './carry-on.ts';
 
 export const networkPart = {
   // A turn failed because the API couldn't be reached (errorKind network,
@@ -68,12 +71,26 @@ export const networkPart = {
     this.probing = true;
     try {
       const waiting = [...this.threads.values()].filter((st) => st.rec.waitingForNetwork);
+      // netFailover: a pool thread whose own API has been out of reach a
+      // while may move to a login of another provider, so those get probed too.
+      const switching = experimentOn(this.cfg.home, 'netFailover');
+      const elsewhere = new Map<ThreadState, Account[]>();
+      if (switching) for (const st of waiting) {
+        const others = this.netFailoverLogins(st);
+        if (others.length) elsewhere.set(st, others);
+      }
+      const providers = new Set(waiting.map((st) => st.rec.provider));
+      for (const others of elsewhere.values()) for (const a of others) providers.add(a.provider);
       const up = new Map<Provider, boolean>();
-      for (const provider of new Set(waiting.map((st) => st.rec.provider))) {
+      for (const provider of providers) {
         up.set(provider, await this.reachable(provider).catch(() => false));
       }
       if (this.stopping || this.draining) return;
-      for (const st of waiting) if (st.rec.waitingForNetwork && up.get(st.rec.provider)) this.endNetWait(st);
+      for (const st of waiting) {
+        if (!st.rec.waitingForNetwork) continue;
+        if (up.get(st.rec.provider)) this.endNetWait(st);
+        else if (elsewhere.has(st)) this.netFailover(st, elsewhere.get(st)!.filter((a) => up.get(a.provider)));
+      }
       this.netProbes++;
     } catch (e) {
       this.log.error('could not check the network', { error: String(e) });
@@ -81,6 +98,42 @@ export const networkPart = {
       this.probing = false;
     }
     this.armNetTimer();
+  },
+
+  // The logins of other providers a waiting pool thread could move to once
+  // its own API has been out of reach NET_SWITCH_AFTER_MS: same-provider
+  // logins share the API that's down, and a model Mike picked keeps it on its
+  // provider, as for a limit move. Nothing while the thread wouldn't carry on.
+  netFailoverLogins(this: Runner, st: ThreadState): Account[] {
+    const { rec, rt } = st;
+    const w = rec.waitingForNetwork;
+    if (!w || this.clock.now() - Date.parse(w.since) < NET_SWITCH_AFTER_MS) return [];
+    if (rt.deleted || rt.turn || rec.queue.length || this.bucket(rec) !== 'inbox' || this.refusing) return [];
+    if (rec.coordinatorHelperFor && !this.coordinators?.helperRunActive(rec.id)) return [];
+    if (rec.explicitModel && rec.model && !rec.modelFallback) return [];
+    const pool = this.poolById(rec.poolId);
+    if (!pool) return [];
+    return this.poolTurnAccounts(rec, pool).filter((a) => a.provider !== rec.provider && a.id !== rec.accountId && loginOk(a) && !a.signedOut && !a.planEnded);
+  },
+
+  // Moves a waiting thread to the reachable login with the most room among
+  // `reachable` (nextLogin's order) and carries on there. None reachable:
+  // it keeps waiting on its own API.
+  netFailover(this: Runner, st: ThreadState, reachable: Account[]): void {
+    const { rec } = st;
+    const pool = this.poolById(rec.poolId);
+    if (!pool || !reachable.length || !rec.waitingForNetwork) return;
+    const next = nextLogin(pool, reachable, rec, this.clock.now(), (id) => this.dryUntil(id));
+    if ('waitUntil' in next) return;
+    const to = reachable.find((a) => a.id === next.accountId);
+    if (!to) return;
+    const from = this.usableAccounts().find((a) => a.id === rec.accountId);
+    const minutes = Math.max(1, Math.round((this.clock.now() - Date.parse(rec.waitingForNetwork.since)) / 60_000));
+    delete rec.waitingForNetwork;
+    this.markDirty(st);
+    this.moveLogin(st, to, `${providerName(from?.provider ?? rec.provider)}'s API couldn't be reached for ${minutes} minute${minutes === 1 ? '' : 's'}`);
+    this.log.info('moved to another login after losing the network', { threadId: rec.id, to: to.id });
+    this.carryOn(st, CARRY_ON_NET_MOVED);
   },
 
   // The API answers again: carry on, unless the thread's moved on by

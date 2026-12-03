@@ -18,7 +18,7 @@ import { CallerGate } from '../../src/rpc-gate.ts';
 import type { UsageReading } from '../../src/usage.ts';
 import { Scheduler } from '../../src/schedules.ts';
 import { nullLogger } from '../../src/log.ts';
-import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_SIGNED_OUT, type SignInSink, type UsageSink } from '../../src/runner.ts';
+import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_NET_MOVED, CARRY_ON_SIGNED_OUT, type SignInSink, type UsageSink } from '../../src/runner.ts';
 
 const MIN = 60_000;
 const START = Date.parse('2026-10-26T12:00:00.000Z');
@@ -34,7 +34,7 @@ function room(pct: number, resetsIn?: number, blocked = false): Account['usage']
   };
 }
 
-function poolHarness(o: { accounts?: Account[]; pools?: Pool[]; copy?: boolean; experiments?: Record<string, boolean>; recordRefusal?: boolean; adapters?: Record<string, FakeAdapter> } = {}) {
+function poolHarness(o: { accounts?: Account[]; pools?: Pool[]; copy?: boolean; experiments?: Record<string, boolean>; recordRefusal?: boolean; adapters?: Record<string, FakeAdapter>; reachable?: (p: Provider) => Promise<boolean> } = {}) {
   const fake = new FakeAccounts(o.accounts ?? withCodex());
   const records: [string, UsageReading][] = [];
   const usage: UsageSink = { record: (id, r) => void records.push([id, r]) };
@@ -57,6 +57,7 @@ function poolHarness(o: { accounts?: Account[]; pools?: Pool[]; copy?: boolean; 
     usage,
     signIn,
     ...(o.adapters ? { adapters: o.adapters } : {}),
+    ...(o.reachable ? { reachable: o.reachable } : {}),
     copyTranscript: (fc, tc, f, t, sid) => (copies.push([fc, tc, f, t, sid]), o.copy ?? true),
   });
   const setUsage = (id: string, usage: Account['usage']) => {
@@ -1984,6 +1985,69 @@ test('spill: with no Claude login left, a mixed pool moves the thread to Codex a
   assert.equal(h.codex.last.opts.account.id, 'codex-main');
   assert.equal(h.codex.last.opts.resume, true);
   assert.equal(h.adapter.sessions.length, 1, 'no Claude session since');
+});
+
+// netFailover (Wayne, 3 Dec): Cursor's API went overnight and a pool thread
+// sat stopped while Claude was fine. With the experiment on, a thread whose
+// own API stays out of reach for two minutes moves to a reachable login of
+// another provider in its pool and carries on; off, it only waits.
+const netDown = (s: Parameters<typeof limit>[0]) => s.result('failed', undefined, "API Error: Can't reach the API server (ENOTFOUND)", { errorKind: 'network' });
+
+function netPool(experiments: Record<string, boolean>, up: Partial<Record<Provider, boolean>>) {
+  const pools: Pool[] = [{ id: 'mixed', title: 'Mixed', accountIds: ['claude-3', 'codex-main'] }];
+  const probes: Provider[] = [];
+  const h = poolHarness({ pools, experiments, reachable: async (p) => (probes.push(p), up[p] ?? false) });
+  h.cfg.defaults.models = { codex: 'gpt-6-luna' };
+  h.setUsage('claude-3', room(80));
+  return { ...h, probes };
+}
+
+test('netFailover: an API out of reach for two minutes moves a pool thread to a reachable provider and carries on', async () => {
+  const h = netPool({ netFailover: true }, { claude: false, codex: true });
+  const { thread } = h.runner.create({ text: 'x' });
+  assert.equal(thread.provider, 'claude');
+  h.adapter.last.init();
+  h.adapter.last.text('m1:0', 'Half done.');
+  netDown(h.adapter.last);
+  await tick();
+  assert.ok(h.store.load(thread.id)!.waitingForNetwork);
+  // Under two minutes: only its own API is probed, and it stays put.
+  for (const ms of [5_000, 10_000, 20_000, 40_000]) {
+    h.clock.advance(ms);
+    await tick();
+  }
+  assert.ok(!h.probes.includes('codex'), h.probes.join());
+  assert.equal(h.runner.get(thread.id).provider, 'claude');
+  // The next probe, at 2m15s: Claude is still down, Codex answers.
+  h.clock.advance(60_000);
+  await tick();
+  await tick();
+  const t = h.runner.get(thread.id);
+  assert.equal(t.provider, 'codex');
+  assert.equal(t.accountId, 'codex-main');
+  assert.equal(t.waitingForNetwork, undefined);
+  assert.match(notes(h, thread.id).find((n) => n.startsWith('Moved to'))!, /^Moved to Codex · main@example\.com: Claude's API couldn't be reached for 2 minutes\. It's on Codex now/);
+  assert.match(h.codex.last.sent[0].text, /^\[Threadbear handoff\][\s\S]*Half done\.[\s\S]*/);
+  assert.ok(h.codex.last.sent[0].text.endsWith(CARRY_ON_NET_MOVED));
+});
+
+test('netFailover: off, or with no other provider reachable, the thread only waits on its own API', async () => {
+  for (const [experiments, up] of [[{}, { codex: true }], [{ netFailover: true }, {}]] as const) {
+    const h = netPool(experiments, up);
+    const { thread } = h.runner.create({ text: 'x' });
+    h.adapter.last.init();
+    netDown(h.adapter.last);
+    await tick();
+    for (let i = 0; i < 8; i++) {
+      h.clock.advance(60_000);
+      await tick();
+    }
+    const t = h.runner.get(thread.id);
+    assert.equal(t.provider, 'claude', JSON.stringify(experiments));
+    assert.ok(t.waitingForNetwork, 'still waiting');
+    assert.equal(h.codex.sessions.length, 0);
+    if (!experiments.netFailover) assert.ok(!h.probes.includes('codex'), 'nothing else probed with it off');
+  }
 });
 
 // ------------------------------------------------------- update and pools.*
