@@ -39,6 +39,12 @@ pub(crate) use detail::fetch_picture;
 use detail::{due_chip, priority_icon, subtask_chip};
 use keys::{favorite_icon, FAVORITES};
 
+/// A quick-added title's trailing words read as of now, on this Mac's clock.
+fn quick_fields(title: &str) -> threadbear_core::task_dates::QuickFields {
+    let now = threadbear_core::chrono::Local::now();
+    threadbear_core::task_dates::quick_fields(title, now.date_naive(), now.time())
+}
+
 #[derive(Clone, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TaskRow {
@@ -1590,6 +1596,11 @@ impl TasksPage {
         if title.is_empty() || self.busy {
             return;
         }
+        let quick = quick_fields(&title);
+        let title = quick.title.clone();
+        let priority = quick.priority.map(String::from);
+        let due_date = quick.due.map(threadbear_core::task_dates::format);
+        let due_time = quick.time.map(threadbear_core::task_dates::format_time);
         let project = if group != "all" {
             self.group_project(group)
         } else if self.filter.is_object() {
@@ -1617,9 +1628,9 @@ impl TasksPage {
             project: (!project.is_null()).then(|| project.clone()),
             position,
             created_at: crate::now_ms() as f64,
-            priority: None,
-            due_date: None,
-            due_time: None,
+            priority: priority.clone(),
+            due_date: due_date.clone(),
+            due_time: due_time.clone(),
             parent_id: None,
             links: vec![],
             comment_count: None,
@@ -1630,7 +1641,16 @@ impl TasksPage {
         self.busy = true;
         self.error = None;
         cx.notify();
-        let args = json!({"id": id, "title": title, "notes": notes, "status": self.canonical(status), "columnId":status, "project": project, "position": position});
+        let mut args = json!({"id": id, "title": title, "notes": notes, "status": self.canonical(status), "columnId":status, "project": project, "position": position});
+        if let Some(p) = priority {
+            args["priority"] = json!(p);
+        }
+        if let Some(d) = due_date {
+            args["dueDate"] = json!(d);
+        }
+        if let Some(t) = due_time {
+            args["dueTime"] = json!(t);
+        }
         let client = self.client.clone();
         // Keep the input until the server accepts it; a rejected quick-add is retryable.
         cx.spawn_in(window, async move |this, cx| {
@@ -1771,12 +1791,26 @@ impl TasksPage {
         .detach();
     }
     /// "Return adds 5 tasks" under a box holding a pasted list, so the split isn't a surprise.
+    /// Also "Return adds it due Fri, Dec 4 at 3:00 PM", when words at the end set fields.
     fn list_hint(&self, input: &Entity<TextareaState>, cx: &App) -> Option<AnyElement> {
-        let items = task_order::split_list(input.read(cx).value().as_ref())?;
-        let subs = items.iter().filter(|i| i.parent.is_some()).count();
-        let text = match subs {
-            0 => format!("Return adds {} tasks", items.len()),
-            n => format!("Return adds {} tasks ({n} as sub-tasks)", items.len()),
+        let value = input.read(cx).value();
+        let text = match task_order::split_list(value.as_ref()) {
+            Some(items) => match items.iter().filter(|i| i.parent.is_some()).count() {
+                0 => format!("Return adds {} tasks", items.len()),
+                n => format!("Return adds {} tasks ({n} as sub-tasks)", items.len()),
+            },
+            None => {
+                let (title, _) = task_order::split_draft(value.as_ref());
+                let quick = quick_fields(&title);
+                if !quick.any() {
+                    return None;
+                }
+                format!(
+                    "Return adds \u{201c}{}\u{201d} {}",
+                    quick.title,
+                    quick.summary(style::uses_24_hour_clock())
+                )
+            }
         };
         Some(
             div()

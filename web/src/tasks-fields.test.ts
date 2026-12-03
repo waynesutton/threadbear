@@ -1,6 +1,25 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanUrl, dueLabel, matchesTaskQuery, monthGrid, overdue, priorityName, quickDues, shiftMonth, subTaskProgress } from './tasks-fields.ts';
+import { cleanUrl, dueLabel, matchesTaskQuery, monthGrid, overdue, priorityName, quickDues, quickFields, quickSummary, shiftMonth, subTaskProgress } from './tasks-fields.ts';
+
+// The same cases as desktop/core/src/task_dates.rs's quick_tests: Wed 2 Dec 2026, 10:00.
+test('quick add: words at the end set the priority and due date', () => {
+  const now = new Date(2026, 11, 2, 10, 0);
+  const q = quickFields('Book the venue fri 3pm p1', now);
+  assert.deepEqual(q, { title: 'Book the venue', priority: 'urgent', dueDate: '2026-12-04', dueTime: '15:00' });
+  assert.match(quickSummary(q), /^due Fri, Dec 4 at 3:00\s?PM, Urgent priority$/);
+  assert.deepEqual(quickFields('Call Sam due next mon at 9:30am !high', now), { title: 'Call Sam', priority: 'high', dueDate: '2026-12-14', dueTime: '09:30' });
+  assert.equal(quickFields('Ship it tomorrow', now).dueDate, '2026-12-03');
+  assert.equal(quickFields('Ship it wed', now).dueDate, '2026-12-02');
+  assert.equal(quickFields('Ship it 17:30', now).dueTime, '17:30');
+  assert.equal(quickFields('Stand-up noon', now).dueDate, '2026-12-02');
+  assert.equal(quickFields('Stand-up 9am', now).dueDate, '2026-12-03');
+  for (const title of ['Fix the Monday report', 'Review p1 bugs', 'Plan for 3 people', 'tomorrow', 'fri 3pm', 'Meet at 3', 'Meet at 13pm']) {
+    assert.deepEqual(quickFields(title, now), { title, priority: null, dueDate: null, dueTime: null }, title);
+  }
+  assert.equal(quickFields('Fix the Monday report p2', now).title, 'Fix the Monday report');
+  assert.equal(quickFields('Two p1 p2', now).title, 'Two p1');
+});
 
 test('due shortcuts: end of this week is the coming Sunday, or today on a Sunday', () => {
   const wednesday = new Date(2026, 10, 18);

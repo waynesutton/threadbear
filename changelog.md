@@ -8,7 +8,7 @@ How Prints work today, what's missing and what's next: [Prints status](https://g
 
 How the Tasks section works today (an experiment: turn it on in Settings > Experiments, then Command-7). The full how-tos are [How tasks work](https://github.com/waynesutton/threadbear/blob/main/docs/guide.md#how-tasks-work) and [How tasks work with Linear](https://github.com/waynesutton/threadbear/blob/main/docs/guide.md#how-tasks-work-with-linear).
 
-- **Adding tasks:** type in the box at the top and press Return. Paste a Markdown list to add many at once; indented items become sub-tasks.
+- **Adding tasks:** type in the box at the top and press Return. Words at the end set fields: `Book the venue fri 3pm p1` is due Friday at 3 PM with Urgent priority. Paste a Markdown list to add many at once; indented items become sub-tasks.
 - **List and Board:** the list groups tasks by column; the board has eight columns (Backlog, On Deck, Shaping, Building, Observing, Done, Paused, Canceled) that you can rename, reorder, add to or delete, except Building, where new tasks land. Group by project, sort, wrap columns and set a background photo.
 - **A task's page:** status, priority, due date and time, project, sub-tasks, links, pictures, attached Prints, comments and activity, plus the project's recent threads and Prints. J and K step through tasks.
 - **Reminders:** a task due at a time sends a Mac notification, and optionally an email or Slack message. Due tasks also show in Scheduled.
@@ -21,6 +21,8 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 ## [Unreleased]
 
 ### Added
+
+- Tasks' quick-add box reads words at the end of a title as fields: a day (`today`, `tomorrow`, `fri`, `next mon`), a time (`3pm`, `9:30am`, `15:00`, `noon`) and a priority (`p1` to `p4`, or `!urgent`, `!high`, `!normal`, `!low`). `Book the venue fri 3pm p1` adds "Book the venue", due Friday at 3 PM, Urgent. A line under the box says what Return will set first. Only words at the very end count, so "Fix the Monday report" keeps its Monday. On the Mac and the web `/tasks` page.
 
 - The new-thread box's + menu has a Project section under Folder: your busiest projects, the picked one first, and All projects… when there are more than five. Picking one starts the thread in that project and its first folder, with the "In" chip, as New Thread on the project's page does, and keeps what you've typed. Picking it again takes the thread back out. Only for new threads on this Mac.
 - Brought in Mike's release of 28 November (`release/2026-11-28`). Files, folders and pull requests now open as dock tabs beside Highlights, with your Replace, Replace All and folder search kept on top. Highlights shows project progress, open tasks, GitHub checks and pull request reviews. Security fixes catch deploy and admin keys by name even without digits, cap tool image size and work, and require approval before a limited thread steers a thread with more access. This copy's own backend API numbers moved from 106 to 117 up to 114 to 125, after Mike's 106 to 113, and bear tables now stand on their own without project parts.

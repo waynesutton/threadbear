@@ -4456,6 +4456,14 @@ Experiments, then use Tasks below Notes or Command-7.
 
 It opens on the list. Type a task in the box at the top and press Return; Shift-Return
 starts a new line, and anything after the first line becomes the task's note.
+Words at the end of the first line set fields: a day (`today`, `tomorrow`, a
+weekday like `fri`, or `next mon`), a time (`3pm`, `9:30am`, `15:00` or `noon`)
+and a priority (`p1` Urgent to `p4` Low, or `!urgent`, `!high`, `!normal`,
+`!low`). "Book the venue fri 3pm p1" adds "Book the venue", due Friday at 3 PM,
+Urgent, and a line under the box says so before you press Return. A time with
+no day is today, or tomorrow once it has passed; a weekday is the next one, or
+today on that day. Only words at the very end count, so "Fix the Monday report"
+keeps its Monday, and a box of nothing but those words stays as typed.
 Paste a Markdown list (`-`, `*`, `1.` or `- [ ]` items) and Return adds one task
 per item, in order, at the top; the box says how many first. Indented items become
 sub-tasks of the item above, ticked `- [x]` items go straight to Done, and

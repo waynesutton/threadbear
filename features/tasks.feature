@@ -17,6 +17,14 @@ Feature: Tasks
     When I open Tasks
     And I type "Reply to the YC batch" in the quick-add box and press Return
     Then Tasks contains "Reply to the YC batch"
+
+  # Words at the end only: "Fix the Monday report" keeps its Monday.
+  @tasks.page
+  Scenario: Words at the end of a quick-added task set its priority and due date
+    When I open Tasks
+    And I type "Book the venue tomorrow 3pm p2" in the quick-add box and press Return
+    Then Tasks contains "Book the venue"
+    And the task "Book the venue" has priority "high" and a due date
     And the task "Reply to the YC batch" is in "todo"
 
   @tasks.page

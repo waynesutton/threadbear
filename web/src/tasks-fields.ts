@@ -69,6 +69,78 @@ export const shiftMonth = (month: string, by: number) => {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
 };
 
+// What words at the end of a quick-added title set: "Book the venue fri 3pm p1" is
+// "Book the venue", due Friday at 3 PM, Urgent. Only a run of recognised words at the
+// very end counts, so "Fix the Monday report" keeps its Monday, and a title that would
+// be left empty stays as typed. Matches quick_fields in desktop/core/src/task_dates.rs.
+export type QuickFields = { title: string; priority: Priority | null; dueDate: string | null; dueTime: string | null };
+const QUICK_PRIORITY: Record<string, Priority> = { p1: 'urgent', '!urgent': 'urgent', p2: 'high', '!high': 'high', p3: 'normal', '!normal': 'normal', p4: 'low', '!low': 'low' };
+const QUICK_WEEKDAY: Record<string, number> = {
+  sun: 0, sunday: 0, mon: 1, monday: 1, tue: 2, tues: 2, tuesday: 2, wed: 3, weds: 3, wednesday: 3,
+  thu: 4, thur: 4, thurs: 4, thursday: 4, fri: 5, friday: 5, sat: 6, saturday: 6,
+};
+// "3pm", "3:30pm", "15:00" or "noon" as HH:MM. A bare "3" could be anything, so it isn't one.
+function quickTime(w: string): string | null {
+  if (w === 'noon') return '12:00';
+  const m = /^(\d{1,2})(?::(\d{2}))?(am|pm)?$/.exec(w);
+  if (!m || (!m[2] && !m[3])) return null;
+  let h = Number(m[1]);
+  const min = Number(m[2] ?? 0);
+  if (m[3]) {
+    if (h < 1 || h > 12) return null;
+    h = (h % 12) + (m[3] === 'pm' ? 12 : 0);
+  }
+  return h > 23 || min > 59 ? null : `${pad(h)}:${pad(min)}`;
+}
+function quickDay(w: string, now: Date): { day: string; weekday: boolean } | null {
+  if (w === 'today' || w === 'tonight') return { day: dayOf(now), weekday: false };
+  if (w === 'tomorrow' || w === 'tmrw') return { day: dayOf(addDays(now, 1)), weekday: false };
+  const wd = QUICK_WEEKDAY[w];
+  return wd === undefined ? null : { day: dayOf(addDays(now, (wd - now.getDay() + 7) % 7)), weekday: true };
+}
+export function quickFields(title: string, now = new Date()): QuickFields {
+  const words = title.trim().split(/\s+/).filter(Boolean);
+  const out: QuickFields = { title: title.trim(), priority: null, dueDate: null, dueTime: null };
+  let end = words.length;
+  let last: 'none' | 'weekday' | 'day' | 'time' | 'other' = 'none';
+  let next = false;
+  for (; end > 0; end--) {
+    const w = words[end - 1]!.replace(/,+$/, '').toLowerCase();
+    const time = out.dueTime ? null : quickTime(w);
+    const day = out.dueDate ? null : quickDay(w, now);
+    if (!out.priority && QUICK_PRIORITY[w]) {
+      out.priority = QUICK_PRIORITY[w]!;
+      last = 'other';
+    } else if (time) {
+      out.dueTime = time;
+      last = 'time';
+    } else if (day) {
+      out.dueDate = day.day;
+      last = day.weekday ? 'weekday' : 'day';
+    } else if (w === 'next' && last === 'weekday' && !next) {
+      out.dueDate = dayOf(addDays(dateOf(out.dueDate!), 7));
+      next = true;
+      last = 'day';
+    } else if (['due', 'by', 'at', 'on'].includes(w) && (last === 'weekday' || last === 'day' || last === 'time')) {
+      last = 'other';
+    } else break;
+  }
+  if (end === 0 || end === words.length) return { title: title.trim(), priority: null, dueDate: null, dueTime: null };
+  if (out.dueTime && !out.dueDate) {
+    const passed = out.dueTime <= `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    out.dueDate = dayOf(addDays(now, passed ? 1 : 0));
+  }
+  out.title = words.slice(0, end).join(' ');
+  return out;
+}
+// "due Fri, Dec 4 at 3:00 PM, High priority", for the hint under the quick-add box.
+export function quickSummary(q: QuickFields): string {
+  const parts: string[] = [];
+  if (q.dueDate) parts.push(`due ${shortDay(q.dueDate)}${q.dueTime ? ` at ${timeLabel(q.dueTime)}` : ''}`);
+  if (q.priority) parts.push(`${priorityName(q.priority)} priority`);
+  return parts.join(', ');
+}
+
 // "1/2 closed" for a task's sub-tasks, or null with none.
 export function subTaskProgress(children: { status: string }[]): string | null {
   if (!children.length) return null;

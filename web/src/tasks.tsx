@@ -9,7 +9,7 @@ import { go } from './route';
 import { applyTheme, readTheme } from './theme';
 import { taskDraftChanges } from './tasks-draft';
 import { LIST_STATUSES, fullOrder, groupOrder, moveTo, positionAt, splitDraft, splitList } from './tasks-order';
-import { matchesTaskQuery } from './tasks-fields';
+import { matchesTaskQuery, quickFields, quickSummary } from './tasks-fields';
 import { DueChip, DuePicker, IssueSections, PriorityIcon, PriorityPicker, SubTaskChip } from './tasks-issue';
 
 type Task = FunctionReturnType<typeof api.tasks.list>['items'][number];
@@ -280,17 +280,20 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
     const list = splitList(text);
     if (list) return addList(list, now, columnId, group);
     const status = canonical(columnId);
-    const { title, notes } = splitDraft(text);
-    if (!title) return Promise.resolve(false);
+    const draftParts = splitDraft(text);
+    if (!draftParts.title) return Promise.resolve(false);
+    const { notes } = draftParts;
+    const { title, priority, dueDate, dueTime } = quickFields(draftParts.title, new Date(now));
     const key = group !== 'all' ? group : filter;
     const project = key ? projectRef(key) : null;
     const id = crypto.randomUUID();
     const peers = visible.filter((t) => t.status === status);
     const position = peers.length ? Math.min(...peers.map((t) => t.position)) - 1000 : now;
-    const row: Task = { id, title, notes, status, columnId, project, position, createdAt: now, updatedAt: now, deleted: false };
+    const fields = { ...(priority ? { priority } : {}), ...(dueDate ? { dueDate } : {}), ...(dueTime ? { dueTime } : {}) };
+    const row: Task = { id, title, notes, status, columnId, project, position, createdAt: now, updatedAt: now, deleted: false, ...fields };
     return write(
       // New tasks go on top, where the composer is.
-      () => create({ auth, id, title, notes, status, columnId, project, position }),
+      () => create({ auth, id, title, notes, status, columnId, project, position, ...fields }),
       (rows) => [...rows, row],
     );
   }
@@ -324,7 +327,11 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
   }
   function listHint(text: string) {
     const items = splitList(text);
-    if (!items) return null;
+    if (!items) {
+      const q = quickFields(splitDraft(text).title);
+      if (!q.priority && !q.dueDate) return null;
+      return <div className="tasks-list-hint">Enter adds “{q.title}” {quickSummary(q)}</div>;
+    }
     const subs = items.filter((i) => i.parent !== null).length;
     return <div className="tasks-list-hint">Enter adds {items.length} tasks{subs ? ` (${subs} as sub-tasks)` : ''}</div>;
   }

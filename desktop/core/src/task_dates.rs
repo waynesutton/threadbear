@@ -258,6 +258,153 @@ pub fn due_stats(tasks: &[DueTask], today: NaiveDate) -> Vec<crate::home::HomeSt
     ]
 }
 
+/// What words at the end of a quick-added title set: "Book the venue fri 3pm p1"
+/// is "Book the venue", due Friday at 3 PM, Urgent. The web page has the same
+/// rules in web/src/tasks-fields.ts (`quickFields`); keep them agreeing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuickFields {
+    pub title: String,
+    pub priority: Option<&'static str>,
+    pub due: Option<NaiveDate>,
+    pub time: Option<NaiveTime>,
+}
+
+impl QuickFields {
+    pub fn any(&self) -> bool {
+        self.priority.is_some() || self.due.is_some()
+    }
+    /// "due Fri, Dec 4 at 3:00 PM, High priority", for the hint under the box.
+    pub fn summary(&self, twenty_four: bool) -> String {
+        let mut parts = Vec::new();
+        if let Some(due) = self.due {
+            let mut s = format!("due {}", long_label(due));
+            if let Some(t) = self.time {
+                s.push_str(&format!(" at {}", time_label(t, twenty_four)));
+            }
+            parts.push(s);
+        }
+        if let Some(p) = self.priority {
+            parts.push(format!("{} priority", priority_name(Some(p))));
+        }
+        parts.join(", ")
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Read {
+    None,
+    Weekday,
+    Day,
+    Time,
+    Other,
+}
+
+/// Only a run of recognised words at the very end counts, so "Fix the Monday
+/// report" keeps its Monday. A title that would be left empty stays as typed.
+pub fn quick_fields(title: &str, today: NaiveDate, now: NaiveTime) -> QuickFields {
+    let words: Vec<&str> = title.split_whitespace().collect();
+    let mut out = QuickFields {
+        title: title.trim().to_string(),
+        priority: None,
+        due: None,
+        time: None,
+    };
+    let (mut end, mut last, mut next) = (words.len(), Read::None, false);
+    while end > 0 {
+        let w = words[end - 1].trim_end_matches(',').to_lowercase();
+        if let (None, Some(p)) = (out.priority, quick_priority(&w)) {
+            out.priority = Some(p);
+            last = Read::Other;
+        } else if let (None, Some(t)) = (out.time, quick_time(&w)) {
+            out.time = Some(t);
+            last = Read::Time;
+        } else if let (None, Some((d, weekday))) = (out.due, quick_day(&w, today)) {
+            out.due = Some(d);
+            last = if weekday { Read::Weekday } else { Read::Day };
+        } else if w == "next" && last == Read::Weekday && !next {
+            out.due = out.due.map(|d| d + Duration::days(7));
+            next = true;
+            last = Read::Day;
+        } else if matches!(w.as_str(), "due" | "by" | "at" | "on")
+            && matches!(last, Read::Weekday | Read::Day | Read::Time)
+        {
+            last = Read::Other;
+        } else {
+            break;
+        }
+        end -= 1;
+    }
+    if end == 0 || end == words.len() {
+        return QuickFields {
+            priority: None,
+            due: None,
+            time: None,
+            ..out
+        };
+    }
+    if out.time.is_some() && out.due.is_none() {
+        let passed = out.time.is_some_and(|t| t <= now);
+        out.due = Some(today + Duration::days(i64::from(passed)));
+    }
+    out.title = words[..end].join(" ");
+    out
+}
+
+fn quick_priority(w: &str) -> Option<&'static str> {
+    Some(match w {
+        "p1" | "!urgent" => "urgent",
+        "p2" | "!high" => "high",
+        "p3" | "!normal" => "normal",
+        "p4" | "!low" => "low",
+        _ => return None,
+    })
+}
+
+/// "3pm", "3:30pm", "15:00" or "noon". A bare "3" could be anything, so it isn't one.
+fn quick_time(w: &str) -> Option<NaiveTime> {
+    if w == "noon" {
+        return NaiveTime::from_hms_opt(12, 0, 0);
+    }
+    let (clock, pm) = match (w.strip_suffix("am"), w.strip_suffix("pm")) {
+        (Some(c), _) => (c, Some(false)),
+        (_, Some(c)) => (c, Some(true)),
+        _ => (w, None),
+    };
+    let (h, m) = match clock.split_once(':') {
+        Some((h, m)) if m.len() == 2 => (h, m),
+        None if pm.is_some() => (clock, "00"),
+        _ => return None,
+    };
+    if h.is_empty() || h.len() > 2 || !h.bytes().chain(m.bytes()).all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let (h, m): (u32, u32) = (h.parse().ok()?, m.parse().ok()?);
+    let h = match pm {
+        Some(_) if !(1..=12).contains(&h) => return None,
+        Some(pm) => h % 12 + if pm { 12 } else { 0 },
+        None => h,
+    };
+    NaiveTime::from_hms_opt(h, m, 0)
+}
+
+/// The day a word names, and whether it was a weekday (which "next" can push a week on).
+fn quick_day(w: &str, today: NaiveDate) -> Option<(NaiveDate, bool)> {
+    let weekday = match w {
+        "today" | "tonight" => return Some((today, false)),
+        "tomorrow" | "tmrw" => return Some((today + Duration::days(1), false)),
+        "mon" | "monday" => Weekday::Mon,
+        "tue" | "tues" | "tuesday" => Weekday::Tue,
+        "wed" | "weds" | "wednesday" => Weekday::Wed,
+        "thu" | "thur" | "thurs" | "thursday" => Weekday::Thu,
+        "fri" | "friday" => Weekday::Fri,
+        "sat" | "saturday" => Weekday::Sat,
+        "sun" | "sunday" => Weekday::Sun,
+        _ => return None,
+    };
+    let ahead = (weekday.num_days_from_monday() + 7 - today.weekday().num_days_from_monday()) % 7;
+    Some((today + Duration::days(i64::from(ahead)), true))
+}
+
 /// True for the quick pick's Sunday, so tests can see the week ends there.
 pub fn is_sunday(day: NaiveDate) -> bool {
     day.weekday() == Weekday::Sun
@@ -366,6 +513,71 @@ mod tests {
         assert_eq!(priority_name(Some("high")), "High");
         assert_eq!(priority_name(None), "No priority");
         assert_eq!(priority_bars("low"), 1);
+    }
+}
+
+#[cfg(test)]
+mod quick_tests {
+    use super::*;
+    // Wed 2 Dec 2026, 10:00.
+    fn q(title: &str) -> QuickFields {
+        quick_fields(
+            title,
+            parse("2026-12-02").unwrap(),
+            NaiveTime::from_hms_opt(10, 0, 0).unwrap(),
+        )
+    }
+    fn day(q: &QuickFields) -> Option<String> {
+        q.due.map(format)
+    }
+
+    #[test]
+    fn words_at_the_end_set_the_fields() {
+        let got = q("Book the venue fri 3pm p1");
+        assert_eq!(got.title, "Book the venue");
+        assert_eq!(got.priority, Some("urgent"));
+        assert_eq!(day(&got).as_deref(), Some("2026-12-04"));
+        assert_eq!(got.time.map(format_time).as_deref(), Some("15:00"));
+        assert_eq!(
+            got.summary(false),
+            "due Fri, Dec 4 at 3:00 PM, Urgent priority"
+        );
+        let got = q("Call Sam due next mon at 9:30am !high");
+        assert_eq!(got.title, "Call Sam");
+        assert_eq!(day(&got).as_deref(), Some("2026-12-14"));
+        assert_eq!(got.time.map(format_time).as_deref(), Some("09:30"));
+        assert_eq!(got.priority, Some("high"));
+        assert_eq!(day(&q("Ship it tomorrow")).as_deref(), Some("2026-12-03"));
+        assert_eq!(day(&q("Ship it wed")).as_deref(), Some("2026-12-02"));
+        assert_eq!(
+            q("Ship it 17:30").time.map(format_time).as_deref(),
+            Some("17:30")
+        );
+    }
+
+    #[test]
+    fn a_time_alone_is_today_or_tomorrow_once_it_has_gone() {
+        assert_eq!(day(&q("Stand-up noon")).as_deref(), Some("2026-12-02"));
+        assert_eq!(day(&q("Stand-up 9am")).as_deref(), Some("2026-12-03"));
+    }
+
+    #[test]
+    fn words_inside_the_title_or_the_whole_title_stay_as_typed() {
+        for title in [
+            "Fix the Monday report",
+            "Review p1 bugs",
+            "Plan for 3 people",
+            "tomorrow",
+            "fri 3pm",
+            "Meet at 3",
+            "Meet at 13pm",
+        ] {
+            let got = q(title);
+            assert_eq!(got.title, title, "{title}");
+            assert!(!got.any(), "{title}");
+        }
+        assert_eq!(q("Fix the Monday report p2").title, "Fix the Monday report");
+        assert_eq!(q("Two p1 p2").title, "Two p1");
     }
 }
 
