@@ -6,7 +6,7 @@ Feature: Skill names in messages
     When I open the thread "Rename the Settings tabs"
     And the listed deslop skill has a file
 
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: A listed skill turns blue before any palette is opened and links to its file
     When I type "Please use /deslop " in the composer
     Then the composer highlights the skill "/deslop"
@@ -16,12 +16,12 @@ Feature: Skill names in messages
     Then the pane is showing the file ".claude/skills/deslop/SKILL.md"
     And the pane's page has the words "Skill preview fixture"
 
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: Longer words and paths stay ordinary editable words
     When I type "src/deslop /deslop-more and /threadbear:deslop " in the composer
     Then the composer highlights only the skill "/threadbear:deslop"
 
-  @composer.slash @rich.threadchips @swift-pending
+  @composer.slash @rich.threadchips
   Scenario: A skill link still works beside another thread's chip
     When I send "Please use /deslop and [Tidy imports](thread:demo_tidy_imports)"
     Then my message "Please use /deslop" shows the chips "thread: Tidy imports"

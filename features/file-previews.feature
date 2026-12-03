@@ -109,7 +109,7 @@ Feature: Files opened in the side pane
 
   # While editing, the find bar has Replace and All (Wayne, 9 Nov). The
   # Swift driver's find has no replace.
-  @file.find @swift-pending
+  @file.find
   Scenario: Replace and All change the matches in a file being edited
     When I open the thread "Rebuild the three landing pages"
     And I open "src/hero.ts" in the thread's folder in the pane

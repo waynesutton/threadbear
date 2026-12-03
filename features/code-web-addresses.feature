@@ -3,7 +3,7 @@ Feature: Web addresses written as inline code
     Given the app is connected to a runner with the demo threads
     And I open the thread "Morning brief"
 
-  @rich.inline @rich.webmenu @swift-pending
+  @rich.inline @rich.webmenu
   Scenario Outline: A code address keeps its code look and gets the web link menu
     When a reply contains the inline code "<code>"
     Then the menu of the link "<code>" offers "Open in Panel | Copy Link | Default"
@@ -15,7 +15,7 @@ Feature: Web addresses written as inline code
       | threadbear.mikecann.app       | https://threadbear.mikecann.app       |
       | https://docs.convex.dev/home  | https://docs.convex.dev/home          |
 
-  @rich.inline @swift-pending
+  @rich.inline
   Scenario: My own code address is a link too
     When I send the formatted message
       """

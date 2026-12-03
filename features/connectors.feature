@@ -31,7 +31,7 @@ Feature: The Connectors panel
     And the Connectors panel doesn't list "Can't reach mac-mini: timed out."
 
   # The Swift dump predates the setup, catalog, agent and hidden sections.
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: Set up is offered without a gateway and opens its thread
     When I open the Connectors panel
     And no gateway is set up and setup is available
@@ -39,7 +39,7 @@ Feature: The Connectors panel
     When I press "Start a thread that installs" in the Connectors panel
     Then the connector setup thread is open
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: Adding a catalog service opens the thread that adds it
     When I open the Connectors panel
     And the connector catalog offers Slack
@@ -47,7 +47,7 @@ Feature: The Connectors panel
     When I press "Start a thread that adds Slack" in the Connectors panel
     Then the connector setup thread is open
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: A new agent key is copied through its form and can be revoked
     When I open the Connectors panel
     And I press "Let Grok Bot, Notion" in the Connectors panel
@@ -58,7 +58,7 @@ Feature: The Connectors panel
     Then the Connectors panel doesn't list "Grok Bot: Read only, reads threads it started"
     And the Connectors panel doesn't list "Header value: Bearer tba_•••••••• [Copy]"
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: Hiding a service removes its alert and the hidden menu restores it
     When I open the Connectors panel
     And I press "Hide Sentry from this panel" in the Connectors panel
@@ -68,7 +68,7 @@ Feature: The Connectors panel
     When I restore the hidden Sentry connector
     Then the Connectors panel lists "Sentry: Signed out [Connect]"
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: A local server shows its exact command before it is added
     When I open the Connectors panel
     And the connector catalog offers a local server
@@ -85,7 +85,7 @@ Feature: The Connectors panel
     Then the connector setup thread is open
     And the Connectors panel doesn't list "uvx mcp-for-blender@2.2.7"
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: Closing the panel puts the one-time key away
     When I open the Connectors panel
     And I press "Let Grok Bot, Notion" in the Connectors panel
@@ -95,7 +95,7 @@ Feature: The Connectors panel
     Then the Connectors panel doesn't list "Header value: Bearer tba_•••••••• [Copy]"
     And the Connectors panel lists "Grok Bot: Read only, reads threads it started"
 
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: Slack explains why it cannot take a key
     When I open the Connectors panel
     And I press "Let Grok Bot, Notion" in the Connectors panel
@@ -104,7 +104,7 @@ Feature: The Connectors panel
     And the Connectors panel lists "Slackbot only connects to servers that sign in with OAuth or with Slack's own sign-in, through a Slack app. It can't take a key, so Threadbear can't connect to it yet."
 
   # The Swift driver cannot inspect the new agent rows in its panel dump.
-  @connectors.panel @swift-pending
+  @connectors.panel
   Scenario: A failed outside-agent refresh keeps the last list without an error banner
     When I open the Connectors panel
     And I press "Let Grok Bot, Notion" in the Connectors panel

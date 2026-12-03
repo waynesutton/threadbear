@@ -7,7 +7,7 @@ Feature: Notes
     Given the app is connected to a runner with the demo threads
 
   # The Swift app's script can't drive its Notes page yet.
-  @notes.page @swift-pending
+  @notes.page
   Scenario: Notes opens over the thread and Esc puts the thread back
     When I open the thread "Make uploads resume after a crash"
     And I press ⌘6
@@ -17,7 +17,7 @@ Feature: Notes
     Then Notes is closed
     And thread "demo_upload_resume" is still selected under Notes
 
-  @notes.page @swift-pending
+  @notes.page
   Scenario: New notes get the next free name and keep what's typed
     When I open Notes
     And I start a new note
@@ -32,7 +32,7 @@ Feature: Notes
     And I pick the note "Untitled note"
     Then the note says "Buy milk"
 
-  @notes.page @swift-pending
+  @notes.page
   Scenario: Return carries a task list on and a click ticks its box
     When I open Notes
     And I start a new note
@@ -46,7 +46,7 @@ Feature: Notes
     And I press Return in the note
     Then the note says "- [x] milk\n- [ ] eggs\n"
 
-  @notes.page @swift-pending
+  @notes.page
   Scenario: Deleting a note asks first
     When I open Notes
     And I start a new note
@@ -55,7 +55,7 @@ Feature: Notes
     When I confirm the delete
     Then the notes listed are ""
 
-  @notes.page @settings.general @swift-pending
+  @notes.page @settings.general
   Scenario: Show Notes off hides the button and closes the page
     When I open Notes
     And I start a new note
@@ -71,7 +71,7 @@ Feature: Notes
 
   # Notes read like a doc (Wayne, 17 Nov): the app's own type or a monospace font, on
   # a reading line, with − and + for the size, kept for next time.
-  @notes.page @swift-pending
+  @notes.page
   Scenario: The note's text size and type can be changed
     When I open Notes
     And I start a new note
@@ -87,7 +87,7 @@ Feature: Notes
     When I set the note in "Sans"
     Then the note's text is 12 points in "Sans"
 
-  @notes.page @swift-pending
+  @notes.page
   Scenario: Clicking a link in a note opens it
     When I open Notes
     And I start a new note

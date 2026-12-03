@@ -41,7 +41,7 @@ Feature: The Browser pane
     Then BrowserBear was told I'm done with "Sign in"
     And the Browser pane lists "Sign in" from "login.example.com" with "Show window, Select on page"
 
-  @browserbear @windows-pending @browser.pick @swift-pending
+  @browserbear @windows-pending @browser.pick
   Scenario: Select on page lands in the pinned thread's composer with a sanitized URL, even after switching threads
     Given BrowserBear has "Example Domain" at "https://example.com/?tab=docs&access_token=secret123" open for "Morning brief"
     When I open the thread "Morning brief"
@@ -54,7 +54,7 @@ Feature: The Browser pane
     When I open the thread "Morning brief"
     Then the composer has a page capture preview for "Example Domain" at "https://example.com/?tab=docs" with quote "Selected text" and image
 
-  @browserbear @windows-pending @browser.pick @swift-pending
+  @browserbear @windows-pending @browser.pick
   Scenario: A page capture preview can be discarded and cancelling a pick leaves the composer empty
     Given BrowserBear has "Example Domain" at "https://example.com/" open for "Morning brief"
     When I open the thread "Morning brief"

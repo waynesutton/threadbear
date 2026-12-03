@@ -79,7 +79,7 @@ Feature: The open card in the composer
     And the card offers the follow-up "Turn on the lint rule that sorts imports"
 
   # The Swift app is frozen; this optional completion summary is GPUI-only there.
-  @card.done @card.needsyou @clearer-completion @swift-pending
+  @card.done @card.needsyou @clearer-completion
   Scenario: A request with unfinished tasks keeps its question beside progress
     When I open the thread "Tidy the imports in the uploader"
     And the agent reports an incomplete request with two tasks
@@ -90,7 +90,7 @@ Feature: The open card in the composer
     And the card doesn't show "No loose ends found"
 
   # The Swift app is frozen; this optional completion summary is GPUI-only there.
-  @card.done @clearer-completion @swift-pending
+  @card.done @clearer-completion
   Scenario: A finished request reports every task completed
     When I open the thread "Tidy the imports in the uploader"
     And the agent reports a completed request with two tasks
@@ -100,7 +100,7 @@ Feature: The open card in the composer
     And the card doesn't show "No loose ends found"
 
   # Old event payloads remain readable, but the experiment controls their display.
-  @card.done @swift-pending
+  @card.done
   Scenario: A completion payload keeps the original card while the experiment is off
     When I open the thread "Tidy the imports in the uploader"
     And the agent reports a completed request with two tasks
@@ -108,7 +108,7 @@ Feature: The open card in the composer
     And the card doesn't show "Reported by the agent"
 
   # Turning it off also hides completion already saved in a thread's history.
-  @card.done @clearer-completion @swift-pending
+  @card.done @clearer-completion
   Scenario: Turning clearer completion off restores the original card
     When I open the thread "Tidy the imports in the uploader"
     And the agent reports a completed request with two tasks

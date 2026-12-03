@@ -6,7 +6,7 @@ Feature: Settings
   Background:
     Given the app is connected to a runner with the demo threads
 
-  @settings.window @swift-pending
+  @settings.window
   Scenario: Settings stays inside the main window and Back restores the thread
     When I open the thread "Make uploads resume after a crash"
     And I type "Keep this draft" in the composer
@@ -18,14 +18,14 @@ Feature: Settings
     Then Settings is closed and thread "demo_upload_resume" is still open
     And the composer says "Keep this draft"
 
-  @settings.window @swift-pending
+  @settings.window
   Scenario: Escape leaves Settings without closing the main window
     When I open the thread "Make uploads resume after a crash"
     And I open Settings
     And I press Escape
     Then Settings is closed and thread "demo_upload_resume" is still open
 
-  @settings.window @settings.keyboard @swift-pending
+  @settings.window @settings.keyboard
   Scenario: Escape cancels recording before leaving Settings
     When I open Settings on "keyboard"
     And I click the key for "archive" in Settings
@@ -33,7 +33,7 @@ Feature: Settings
     Then Settings isn't listening for a key
     And Settings shows "keyboard"
 
-  @settings.general @swift-pending
+  @settings.general
   Scenario: A failed Instructions save survives leaving Settings
     When I open Settings
     And the next Instructions save will fail
@@ -82,7 +82,7 @@ Feature: Settings
     Then Settings says the Mac isn't kept awake
 
   # Threads ask before a Print the message didn't ask for (Wayne, 11 Nov).
-  @settings.general @swift-pending
+  @settings.general
   Scenario: Turning on Only make Prints when I ask changes the runner's setting
     When I open Settings
     Then Settings says Prints are made without asking
@@ -131,7 +131,7 @@ Feature: Settings
 
   # Appearance's New thread box (Wayne, 26 Nov): Bottom holds the page's
   # stack near the bottom of the window, so the box grows upwards.
-  @settings.general @swift-pending
+  @settings.general
   Scenario: The new-thread box can sit near the bottom of the window
     When I start a new thread
     Then the new-thread box is at the "middle"
@@ -141,7 +141,7 @@ Feature: Settings
     When I press "The new-thread box sits in the middle" in Settings
     Then the new-thread box is at the "middle"
 
-  @settings.general @swift-pending
+  @settings.general
   Scenario: Searching General settings brings matching toggles to the top
     When I open Settings
     And I search General settings for "clearer"

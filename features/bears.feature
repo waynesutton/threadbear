@@ -109,7 +109,7 @@ Feature: Bear tiles in the sidebar
   # The panel needs a dev runner with bears and tables on, which the mock
   # doesn't have yet, so these were checked by hand with dev-app.sh's
   # {"cmd":"bears"} commands (bears_panel.rs) and screenshots.
-  @bears.panel @manual @swift-pending
+  @bears.panel @manual
   Scenario: Bears and tables have a panel of their own on the right rail
     Given bears and tables are on, with Head Bear, Writer and the table "Launch crew"
     When I open Bears & Tables from the right rail
@@ -117,14 +117,14 @@ Feature: Bear tiles in the sidebar
     When I click Writer
     Then Writer's newest thread opens
 
-  @bears.panel @manual @swift-pending
+  @bears.panel @manual
   Scenario: Rename a bear from its menu
     When I right-click Writer in Bears & Tables and pick Rename…
     And I type "Scribe" and press Rename
     Then the row says Scribe at once
     And if the runner refuses, it says Writer again and the error shows
 
-  @bears.panel @manual @swift-pending
+  @bears.panel @manual
   Scenario: Delete several bears in their own section with one sheet
     When I ⌘-click Writer and Shift-click Designer in the Bears section
     Then the rows from Writer to Designer are picked and the bar says "2 selected"
@@ -135,13 +135,13 @@ Feature: Bear tiles in the sidebar
     When I press Delete
     Then they leave the list at once, and any the runner refuses come back with the error
 
-  @bears.panel @manual @swift-pending
+  @bears.panel @manual
   Scenario: Esc lets go of the picked rows
     Given two bears are picked in Bears & Tables
     When I press Esc
     Then none are picked
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: A bear's menu opens its thread and edits its settings without closing the app
     When I open the Bears and Tables row menu for "bear:writer-3c4d"
     Then the Bears and Tables menu offers "Open, Edit Settings…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
@@ -151,14 +151,14 @@ Feature: Bear tiles in the sidebar
     And I choose "Edit Settings…" in the Bears and Tables menu
     Then Writer's settings file is open for editing
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: A table's menu edits its goals on its project page
     When I open the Bears and Tables row menu for "table:p_7ab1e001"
     Then the Bears and Tables menu offers "Open, Edit Table…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
     When I choose "Edit Table…" in the Bears and Tables menu
     Then Head table's goals are open for editing
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: A bear's menu reveals and copies its own folder
     When I open the Bears and Tables row menu for "bear:writer-3c4d"
     And I choose "Show in Finder" in the Bears and Tables menu
@@ -170,7 +170,7 @@ Feature: Bear tiles in the sidebar
     And I choose "Refresh" in the Bears and Tables menu
     Then the Bears and Tables refresh is shown
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: Bears and Tables have separate search selection and archive controls
     Given the app is connected to a runner with the demo threads
     When I open the "Bears" bulk sidebar
@@ -211,7 +211,7 @@ Feature: Bear tiles in the sidebar
     And I use "Active" in the "Tables" sidebar
     Then the "Tables" sidebar has 0 selected and 1 visible
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: A partial archive failure leaves failed Bears selectable and Tables alone
     Given the app is connected to a runner with the demo threads
     When I open the "Bears" bulk sidebar
@@ -234,7 +234,7 @@ Feature: Bear tiles in the sidebar
     When I leave sidebar selection with Escape
     Then the "Bears" sidebar has 0 selected and 2 visible
 
-  @bears.panel @bears.tile @swift-pending
+  @bears.panel @bears.tile
   Scenario: Clearing a Bears menu selection preserves the Tables selection
     Given the app is connected to a runner with the demo threads
     When I open the "Bears" bulk sidebar

@@ -1,4 +1,4 @@
-@native-tasks @swift-pending
+@native-tasks
 Feature: Tasks
   Tasks share one account collection across the desktop and browser. The list
   is the default: type a task, press Return, tick it off. The board has

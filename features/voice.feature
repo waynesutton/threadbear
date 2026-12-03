@@ -9,7 +9,7 @@ Feature: Voice
   # voiceMode experiment on. The Swift app has no Voice of its own to drive
   # here since Mike took it out (bbf4bdf4), and the mock runner has no
   # experiments.
-  @voice.button @manual @swift-pending
+  @voice.button @manual
   Scenario: The Voice button sits beside Send while Voice is on
     Given the voiceMode experiment is on
     And Use Voice is on in Settings > Voice
@@ -19,7 +19,7 @@ Feature: Voice
     When I turn Use Voice off
     Then the microphone button is gone
 
-  @voice.talk @manual @swift-pending
+  @voice.talk @manual
   Scenario: What I say goes to the thread, and its reply is read out
     Given Voice is on for a thread
     When I say "what's in the readme" and pause
@@ -28,13 +28,13 @@ Feature: Voice
     When the thread replies
     Then the reply is read out, with code and tables left for the screen
 
-  @voice.talk @manual @swift-pending
+  @voice.talk @manual
   Scenario: Talking over the reply stops it
     Given Voice is reading a reply out
     When I start talking
     Then the reading stops
 
-  @voice.approvals @manual @swift-pending
+  @voice.approvals @manual
   Scenario: A plain command's card is answered out loud
     Given Voice is on for a thread
     When the thread asks to run "npm test"
@@ -43,7 +43,7 @@ Feature: Voice
     Then the card is allowed
     And Voice says "OK, going ahead."
 
-  @voice.approvals @manual @swift-pending
+  @voice.approvals @manual
   Scenario: A card Voice can't read out whole stays on screen
     Given Voice is on for a thread
     When the thread asks to edit a file
@@ -52,7 +52,7 @@ Feature: Voice
     Then the card is still waiting
     And Voice says "That one's on screen for you to answer."
 
-  @voice.keys @manual @swift-pending
+  @voice.keys @manual
   Scenario: Hold Fn to dictate into the box with the cursor
     Given Use Voice is on
     When I click into a thread's message box
@@ -61,13 +61,13 @@ Feature: Voice
     When I let go of Fn
     Then the message box reads "Check the logs"
 
-  @voice.keys @manual @swift-pending
+  @voice.keys @manual
   Scenario: Esc cancels dictation with nothing typed
     Given I'm holding Fn and talking
     When I press Esc
     Then nothing is typed and the pill goes
 
-  @voice.keys @manual @swift-pending
+  @voice.keys @manual
   Scenario: Shift Fn starts and stops hands-free dictation
     Given Use Voice is on
     When I press Shift Fn
@@ -77,7 +77,7 @@ Feature: Voice
     When I press Shift Fn again
     Then dictation stops
 
-  @voice.settings @manual @swift-pending
+  @voice.settings @manual
   Scenario: Settings > Voice has the keys, the icon and the voice
     Given the voiceMode experiment is on
     When I open Settings > Voice
@@ -88,7 +88,7 @@ Feature: Voice
     And I can pick the Voice, Speed, Language and Microphone
     And Play a Sample reads a line in the chosen voice
 
-  @voice.talk @manual @swift-pending
+  @voice.talk @manual
   Scenario: A short pause doesn't send half a sentence
     Given Voice is on for a thread
     And Pause before sending is 1.5 seconds

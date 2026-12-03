@@ -10,7 +10,7 @@ Feature: Prints
   # Threadbear project the doc "Launch notes", the todo list "Launch
   # checklist" and the board "PR board". The GPUI scenarios drive its `print`
   # command and read its dump's `prints`, which the frozen Swift app's driver
-  # doesn't have, so they're @swift-pending. The @manual flows need a dev
+  # doesn't have, so they're. The @manual flows need a dev
   # runner, the web runtime (a card's picture, a click in the page itself, a
   # PDF) or a person (Publish's alert).
   @prints.diagram @manual
@@ -37,7 +37,7 @@ Feature: Prints
     And assigning it to a project lists the same Print there
 
   # The Swift dump doesn't say what the switch reads (AppDump.swift, frozen).
-  @prints.whenasked @swift-pending
+  @prints.whenasked
   Scenario: Settings has Only make Prints when I ask while Prints is on
     Given the app is connected to a runner with the demo threads
     When I open Settings on "general"
@@ -45,14 +45,14 @@ Feature: Prints
     When I press "Have threads ask before making a Print you didn't ask for" in Settings
     Then Settings says threads make Prints only when I ask
 
-  @prints.whenasked @swift-pending @pages-off
+  @prints.whenasked @pages-off
   Scenario: With Prints off there is no Prints switch in Settings
     Given the app is connected to a runner with the demo threads
     When I open Settings on "general"
     Then Settings has no Prints switch
 
   # Off, a long task starts straight away with no progress Print and no question.
-  @prints.progress @swift-pending
+  @prints.progress
   Scenario: Settings can turn progress Prints for long tasks off
     Given the app is connected to a runner with the demo threads
     When I open Settings on "general"
@@ -79,14 +79,14 @@ Feature: Prints
     Then it makes the Print without a card
 
   # The Swift dump doesn't list a reply's Print cards (AppDump.swift, frozen).
-  @prints.card @swift-pending
+  @prints.card
   Scenario: A reply shows a Print as a card with its title, kind and version
     Given the app is connected to a runner with the demo threads
     When I open the thread "Export last quarter's invoices as CSV"
     Then the reply shows the Print card "Invoice totals by month" saying "Chart · v1"
     And the card offers Open and Refresh
 
-  @prints.card @swift-pending @pages-off
+  @prints.card @pages-off
   Scenario: With Prints off a print block stays code
     Given the app is connected to a runner with the demo threads
     When I open the thread "Morning brief"
@@ -95,7 +95,7 @@ Feature: Prints
 
   # The Swift app opens a reply's Print in a window of its own; the side pane
   # is the GPUI app's (and the guide's) Open. Its dump has no card to press.
-  @prints.pane @swift-pending
+  @prints.pane
   Scenario: A Print opened from its card follows new versions in the side pane
     Given the app is connected to a runner with the demo threads
     When I open the thread "Export last quarter's invoices as CSV"
@@ -130,7 +130,7 @@ Feature: Prints
     Then the card is in that column in a new version
     And clicking in an older version says it changed and changes nothing
 
-  @prints.project @swift-pending
+  @prints.project
   Scenario: A project's page lists its Prints, newest first
     Given the app is connected to a runner with the demo threads
     When I open the project page for "Threadbear"
@@ -138,7 +138,7 @@ Feature: Prints
     And its Prints section lists "Launch checklist Todo list · v1"
     And its Prints section doesn't list "Invoice totals by month"
 
-  @prints.list @swift-pending
+  @prints.list
   Scenario: The thread's Prints are in Highlights, and every Print on the rail
     Given the app is connected to a runner with the demo threads
     When I open the thread "Export last quarter's invoices as CSV"
@@ -146,14 +146,14 @@ Feature: Prints
     And Highlights lists the Print "Invoice totals by month" in "No project"
     And the rail shows Prints with a count of 5
 
-  @prints.menu @swift-pending
+  @prints.menu
   Scenario: Edit Text saves a doc as a new version marked edited by me
     Given the app is connected to a runner with the demo threads
     When I open the project page for "Threadbear"
     And I edit the text of the Print "Launch notes" to "# Launch notes\n\nShipping Thursday."
     Then its Prints section lists "Launch notes Doc · v4 · now · edited by you"
 
-  @prints.diagram @swift-pending
+  @prints.diagram
   Scenario: A malformed diagram edit keeps the current version and says why
     Given the app is connected to a runner with the demo threads
     When I open the project page for "Threadbear"
@@ -161,7 +161,7 @@ Feature: Prints
     Then the Print editor says "Couldn't render the diagram"
     And the Print "How the export runs" reads "Diagram · v1"
 
-  @prints.todo @swift-pending
+  @prints.todo
   Scenario: A tick in a todo list beside the thread saves a version the pane follows
     Given the app is connected to a runner with the demo threads
     When I open the thread "Export last quarter's invoices as CSV"
@@ -191,7 +191,7 @@ Feature: Prints
   # Several at once (Wayne, 17 Nov): ⌘-click and Shift-click in the rail's
   # Prints, Highlights' Prints or a project's page pick them, Esc lets them
   # go, and the bar or a picked row's menu acts on them all.
-  @prints.list @swift-pending
+  @prints.list
   Scenario: ⌘-click and Shift-click pick several Prints, and Esc lets them go
     Given the app is connected to a runner with the demo threads
     When I "⌘"-click the Print "Launch notes"
@@ -202,7 +202,7 @@ Feature: Prints
     When I press Esc over the Prints
     Then the Prints picked are ""
 
-  @prints.list @prints.menu @swift-pending
+  @prints.list @prints.menu
   Scenario: Deleting picked Prints asks once and takes them all away
     Given the app is connected to a runner with the demo threads
     When I "⌘"-click the Print "Invoice totals by month"
@@ -218,7 +218,7 @@ Feature: Prints
   # filled button, and the confirm takes the keyboard even from a Print's
   # page beside the list. That page holding the keyboard needs the web
   # runtime; the dump's `keyboard` shows who has it.
-  @prints.list @prints.menu @swift-pending
+  @prints.list @prints.menu
   Scenario: Return deletes the picked Prints and Esc keeps them
     Given the app is connected to a runner with the demo threads
     When I "⌘"-click the Print "Launch checklist"
@@ -233,7 +233,7 @@ Feature: Prints
     When I press Return in the Delete confirm
     Then no Print is called "Launch checklist"
 
-  @prints.list @prints.menu @swift-pending
+  @prints.list @prints.menu
   Scenario: Picked Prints come out of a project together
     Given the app is connected to a runner with the demo threads
     When I "⌘"-click the Print "Launch checklist"
@@ -253,7 +253,7 @@ Feature: Prints
     Then example.com opens in my browser
     And the Print stays where it was
 
-  @prints.list @swift-pending
+  @prints.list
   Scenario: Sidebar search scopes visible selection and reversible archive
     Given the app is connected to a runner with the demo threads
     When I open the "Prints" bulk sidebar
@@ -276,7 +276,7 @@ Feature: Prints
     And I use "Active" in the "Prints" sidebar
     Then the "Prints" sidebar has 0 selected and 2 visible
 
-  @prints.list @swift-pending
+  @prints.list
   Scenario: Changing a Print search drops hidden selections before Delete
     Given the app is connected to a runner with the demo threads
     When I open the "Prints" bulk sidebar
@@ -293,7 +293,7 @@ Feature: Prints
     Then the "Prints" sidebar has 0 selected and 0 visible
     And a Print is called "Launch notes"
 
-  @prints.list @prints.menu @swift-pending
+  @prints.list @prints.menu
   Scenario: A filtered sidebar menu drops Prints selected on another surface
     Given the app is connected to a runner with the demo threads
     When I open the "Prints" bulk sidebar

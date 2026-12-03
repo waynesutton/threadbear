@@ -7,7 +7,7 @@ Feature: Reading a thread
     Given the app is connected to a runner with the demo threads
 
   # The Swift app is frozen; this local disclosure is GPUI-only.
-  @transcript.notes @swift-pending
+  @transcript.notes
   Scenario: Scheduled follow-ups keep their details closed until requested
     When I open the thread "Tidy the imports in the uploader"
     And a scheduled follow-up arrives

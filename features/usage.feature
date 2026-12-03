@@ -206,7 +206,7 @@ Feature: The Usage panel and its honey pot
     And the honey pot has no dot
 
   # The SwiftUI app takes fixes only, so the refresh is the GPUI app's.
-  @usage.pools @swift-pending
+  @usage.pools
   Scenario: Refreshing a login that ran out, after buying more usage, shows it has room again
     When I click the honey pot in the activity bar
     Then in the "Claude" card, "alex+4@example.com" says "Limit reached"

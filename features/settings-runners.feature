@@ -34,7 +34,7 @@ Feature: Settings › Runners
   # Cloud runners: a Fly virtual runner set up from one token
   # (docs/virtual-runners.md, "Setting one up"). The Swift app is frozen, so
   # this is the GPUI app's alone.
-  @settings.cloud @virtual-runners @swift-pending
+  @settings.cloud @virtual-runners
   Scenario: Adding a cloud runner shows each step, then the runner
     When I open Settings on "runners"
     Then Settings shows no cloud runner yet
