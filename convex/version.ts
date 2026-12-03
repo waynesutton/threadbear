@@ -568,62 +568,69 @@
 //    them in its own tasks.json before 122.
 // 123: a hosted page's rows read in pages (`cursor`), and its owner's table
 //    list carries each table's row count, for the app's Data view.
+// 124: phone:projectTasks and phone:setTaskState, a project's tasks for the
+//    iPhone's project sheet and the website (tick off or open again).
+// 125: sync:artifactDataWatch, which a runner follows while a page's Data view
+//    is open, so new rows show up without a Refresh.
+// 126: phone:createTask adds a task or question to a project from the website
+//    or the phone.
 // Note: Pocket and Quick Ask were removed without bumping API_VERSION;
 // `phone:pocket`, `phone:removePocketCard`, and `phone:quickAsk` remain as
 // legacy stubs for older mobile clients.
-// 124 to 136 are this copy's: 114 to 126 until Mike's release took 114 to 123
-//    (1 Dec 2026), 106 to 117 until his took 106 to 113 (28 Nov 2026), 100 to
-//    111 until his took 100 to 105 (27 Nov 2026), 98 to 109 until his took 98
-//    and 99 (25 Nov 2026), and 96 to 106 before his took 96 and 97 (21 Nov 2026).
-// 124: Prints can be published (this copy's; it was 73, then 77, then 80,
-//    then 81, then 106, then 114, until Mike's releases took 73 to 123).
+// 127 to 139 are this copy's: 124 to 136 until Mike's release took 124 to 126
+//    (3 Dec 2026), 114 to 126 until his took 114 to 123 (1 Dec 2026), 106 to
+//    117 until his took 106 to 113 (28 Nov 2026), 100 to 111 until his took
+//    100 to 105 (27 Nov 2026), 98 to 109 until his took 98 and 99 (25 Nov
+//    2026), and 96 to 106 before his took 96 and 97 (21 Nov 2026).
+// 127: Prints can be published (this copy's; it was 73, then 77, then 80,
+//    then 81, then 106, then 114, then 124, until Mike's releases took 73 to 126).
 //    sync:publishPrint stores one print's index.html (static, at most
 //    700,000 characters) under a link its runner made, sync:unpublishPrint
 //    removes it, prints:view answers the website's /p/<slug> page for anyone
 //    with the link, and prints:list gives the phone and the website the
-//    published ones. A runner publishes only from 124; nothing about a print
+//    published ones. A runner publishes only from 127; nothing about a print
 //    is stored before it's published.
-// 125: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
-//    then 81, then 82, then 107, then 115, until Mike's releases took 77 to 123).
+// 128: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
+//    then 81, then 82, then 107, then 115, then 125, until Mike's releases took 77 to 126).
 //    POST /hook/<key> takes a delivery (webhooks:deliver, capped, limited,
 //    deduped, batched); webhooks:issueWebhook, listWebhooks and revokeWebhook
-//    take the owner key. A runner offers webhooks only from 125.
-// 126: Native Tasks, cloud-owned and editable while the runner is offline.
-// 127: Tasks take a Doing status and a position on create, and preferences
+//    take the owner key. A runner offers webhooks only from 128.
+// 129: Native Tasks, cloud-owned and editable while the runner is offline.
+// 130: Tasks take a Doing status and a position on create, and preferences
 //    keep projectOrder and listOrder; a columnOrder saved before Doing comes
 //    back with it.
-// 128: clearer completion task summaries on thread cards (experiment clearerCompletion).
-// 129: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
-// 130: Tasks grow issue fields (this copy's): priority, dueDate, parentId
+// 131: clearer completion task summaries on thread cards (experiment clearerCompletion).
+// 132: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
+// 133: Tasks grow issue fields (this copy's): priority, dueDate, parentId
 //    (one level of sub-tasks; deleting a parent deletes them, restoring
 //    brings them back), links (link, print, image, thread; list adds
 //    imageUrl), commentCount and createdBy, and tasks:activity, comment,
 //    removeComment and addImage. create and update take an `author`
-//    from a runner key. A runner sends any of them only from 130.
-// 131: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
+//    from a runner key. A runner sends any of them only from 133.
+// 134: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
 //    dueDate, preferences take reminders { mac, channel, to, lead }, and
 //    tasks:claimReminder hands each due time's reminder to one Mac. A runner
-//    sends dueTime and reminders, and claims, only from 131.
-// 132: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
+//    sends dueTime and reminders, and claims, only from 134.
+// 135: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
 //    Building, Observing, Done, Paused, Canceled) until columns are saved, and
 //    preferences always return columns, boardColumnOrder and sectionOrder in
 //    full. tasks:deleteColumn removes any column but Building (id todo) and
 //    moves its tasks. columnId also takes a column's name. A runner sends
-//    deleteColumn only from 132.
-// 133: (this copy's) Tasks and Linear. Tasks take an optional `linear`
+//    deleteColumn only from 135.
+// 136: (this copy's) Tasks and Linear. Tasks take an optional `linear`
 //    (the issue a task was sent to, imported from or linked with, its status
 //    and a per-task sync switch), activity takes source 'linear' and an
 //    externalId, and preferences take linear { syncEvery, lastSweepAt,
 //    defaults }. tasksLinear:* claims a send, settles it, links and imports
 //    issues, applies what Linear says and claims the sync sweep. A runner
-//    offers Linear only from 133.
-// 134: (this copy's) task favorites. Tasks take an optional `favorite`, and
-//    tasks:update sets it. A runner sends favorite only from 134.
-// 135: (this copy's) boxes:removeRunnerService deletes a virtual runner once
+//    offers Linear only from 136.
+// 137: (this copy's) task favorites. Tasks take an optional `favorite`, and
+//    tasks:update sets it. A runner sends favorite only from 137.
+// 138: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
-//    uses it only from 135.
-// 136: (this copy's) Tasks column archiving. Columns in taskPreferences take
+//    uses it only from 138.
+// 139: (this copy's) Tasks column archiving. Columns in taskPreferences take
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
-//    columns only from 136.
-export const API_VERSION = 136;
+//    columns only from 139.
+export const API_VERSION = 139;

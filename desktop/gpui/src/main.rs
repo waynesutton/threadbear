@@ -122,6 +122,7 @@ mod page_data;
 mod palettes;
 mod pane_cache;
 mod pane_store;
+mod panel_pins;
 mod patch_icons;
 mod patches;
 mod picture_picker;

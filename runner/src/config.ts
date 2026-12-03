@@ -202,8 +202,8 @@ export type Config = {
   // Connectors panel. Unset means there's none to watch.
   connectorsUrl?: string;
   // The same gateway's MCP endpoint and the command that prints its
-  // Authorization header, for reading projects' Notion boards
-  // (notion-tasks.ts). Only with connectorsUrl.
+  // Authorization header, for the runner's own calls to it (Linear, the Fast
+  // Lane, Slack approval cards; notion-tasks.ts). Only with connectorsUrl.
   connectorsClient?: { mcpUrl: string; headersHelper: string; linearHeadersHelper?: string };
   // Why a configured gateway URL isn't used (plain http off this Mac,
   // secure-url.ts): the Connectors panel's off state and the log say it.
@@ -315,9 +315,9 @@ export type RunnerJson = {
   // push to ("*" for any; absent: your GitHub login), and when its chips
   // show ("when-needed", the default, "always" or "off").
   gitPanel?: { pushOwners?: string[]; chips?: 'when-needed' | 'always' | 'off' };
-  // The email watcher (experiment mailWatch, mail-watch.ts): the command
-  // that prints new emails, how often, when the pile comes, and the
-  // decisions it may act on.
+  // The email watcher (mail-watch.ts): the command that prints new emails,
+  // whether it's enabled, how often, when the pile comes, and the decisions
+  // it may act on.
   mailWatch?: MailWatchSettings;
   // Agent Archive through Threadbear (agent-archive.ts): its repo and the machines its sync is pushed to.
   archive?: ArchiveSettings;
@@ -601,7 +601,7 @@ function fastLaneConfig(raw: RunnerJson['fastLane']): FastLaneConfig | undefined
 // then runner.json, then the main login's `connectors` MCP server. The
 // gateway's calls carry its token, so a URL that isn't https (or plain
 // http to this Mac) leaves it off rather than falling back on the next.
-function connectorsConfig(raw: RunnerJson['connectors'], env: NodeJS.ProcessEnv, claudeJson: string): Pick<Config, 'connectorsUrl' | 'connectorsClient' | 'connectorsRefused'> {
+function connectorsConfig(raw: RunnerJson['connectors'], env: NodeJS.ProcessEnv, claudeJson: string): Pick<Config, 'connectorsUrl' | 'connectorsRefused'> {
   const fromEnv = env.THREADBEAR_CONNECTORS_URL;
   const found = fromEnv !== undefined ? (fromEnv.trim() && fromEnv.trim() !== 'off' ? { url: fromEnv.trim(), from: 'THREADBEAR_CONNECTORS_URL' } : undefined) : gatewayUrlFrom(raw, claudeJson);
   if (!found) return {};

@@ -16,7 +16,7 @@ Feature: The Terminal
 
   # GPUI's scripted command clicks the actual grid cell; the frozen Swift
   # driver has no matching command (its view already follows links).
-  @terminal.panel @windows-pending @swift-pending
+  @terminal.panel @windows-pending
   Scenario: A printed Terminal link opens through the app's gate
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -26,7 +26,7 @@ Feature: The Terminal
     When I follow the Terminal link "https://example.com/terminal"
     Then "https://example.com/terminal" was opened through the app
 
-  @terminal.panel @windows-pending @swift-pending
+  @terminal.panel @windows-pending
   Scenario: A labelled Terminal hyperlink follows its address
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -36,7 +36,7 @@ Feature: The Terminal
     When I follow the Terminal link "Open the page"
     Then "https://example.com/labelled" was opened through the app
 
-  @terminal.panel @windows-pending @swift-pending
+  @terminal.panel @windows-pending
   Scenario: A Terminal hyperlink cannot run a program without asking
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -273,7 +273,7 @@ Feature: The Terminal
 
   # Claude Code's bash mode: a message that starts with ! is a command I
   # typed myself, so it runs at once and never goes to the agent.
-  @terminal.putcommand @windows-pending @swift-pending
+  @terminal.putcommand @windows-pending
   Scenario: A message that starts with ! runs in the Terminal, not the agent
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -342,7 +342,7 @@ Feature: The Terminal
     Then the reply only offers to copy "make report"
 
   # The frozen Swift automation lacks the tab and hover commands used below.
-  @terminal.tabs @swift-pending
+  @terminal.tabs
   Scenario: Separate shells keep their screens when switching tabs
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -361,7 +361,7 @@ Feature: The Terminal
     Then the Terminal has 1 tab
     And the Terminal shows the line "first-shell"
 
-  @terminal.tabs @swift-pending
+  @terminal.tabs
   Scenario: A tab can be renamed from its menu and closed
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -375,7 +375,7 @@ Feature: The Terminal
     Then the Terminal has 1 tab
     And the Terminal tab "Server" is selected
 
-  @terminal.linkhover @windows-pending @swift-pending
+  @terminal.linkhover @windows-pending
   Scenario: Pointing at a printed web address highlights the link
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -396,7 +396,7 @@ Feature: The Terminal
   # Terminal.app's keys and comforts, where Threadbear's own keys don't
   # already have them (⌘K is Open Anything, so ⌘L clears). The GPUI app's;
   # the frozen Swift app doesn't get new features.
-  @terminal.mackeys @swift-pending @windows-pending @linux-pending
+  @terminal.mackeys @windows-pending @linux-pending
   Scenario: ⌘← and ⌘→ go to the start and end of the line, and ⌘⌫ deletes it
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -411,7 +411,7 @@ Feature: The Terminal
     And I type "echo fresh" and press Return in the Terminal
     Then the Terminal shows the line "fresh"
 
-  @terminal.mackeys @swift-pending @windows-pending @linux-pending
+  @terminal.mackeys @windows-pending @linux-pending
   Scenario: ⌘L clears everything above the prompt
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -423,7 +423,7 @@ Feature: The Terminal
     Then the Terminal doesn't show the line "old-output"
     And the Terminal's prompt has "echo kept" on it
 
-  @terminal.mackeys @swift-pending @windows-pending @linux-pending
+  @terminal.mackeys @windows-pending @linux-pending
   Scenario: ⌘F finds words in the Terminal and counts them
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -438,7 +438,7 @@ Feature: The Terminal
     Then the Terminal's Find says "1 of 2"
     And the Terminal has "needle" selected
 
-  @terminal.mackeys @swift-pending @windows-pending @linux-pending
+  @terminal.mackeys @windows-pending @linux-pending
   Scenario: ⌘T opens another shell and ⌃Tab goes between them
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -449,7 +449,7 @@ Feature: The Terminal
     When I press "ctrl-tab" in the Terminal
     Then the Terminal tab "Terminal 1" is selected
 
-  @terminal.mackeys @swift-pending @windows-pending @linux-pending
+  @terminal.mackeys @windows-pending @linux-pending
   Scenario: The bell in a tab I'm not looking at puts a dot on it
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -459,7 +459,7 @@ Feature: The Terminal
     And I press "ctrl-tab" in the Terminal
     Then a Terminal tab has rung its bell
 
-  @terminal.panel @windows-pending @swift-pending
+  @terminal.panel @windows-pending
   Scenario: Output from a terminal program cannot replace the clipboard
     Given the thread "Rename the Settings tabs" works in a folder of its own
     When I open the thread "Rename the Settings tabs"
@@ -470,7 +470,7 @@ Feature: The Terminal
     And I type "printf '\033]52;c;cmVwbGFjZWQ=\007'" and press Return in the Terminal
     Then the clipboard holds "keep-my-clipboard" among other lines
 
-  @terminal.panel @windows-pending @swift-pending
+  @terminal.panel @windows-pending
   Scenario: A project coordinator's Terminal opens in the project's folder and knows its project
     Given the project "Threadbear" works in 2 folders of its own
     When I open the project "Threadbear"

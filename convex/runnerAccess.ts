@@ -172,6 +172,7 @@ export const ACCESS: Record<string, Access> = {
   nativeTasks: 'shared', // Account-wide tasks, writable from each paired Mac.
   manageArtifact: 'owner',
   artifactData: 'owner',
+  artifactDataWatch: 'owner',
   upsertThreads: 'own',
   setPresence: 'own',
   removeThreads: 'own',

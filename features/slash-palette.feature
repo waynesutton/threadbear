@@ -112,7 +112,7 @@ Feature: The slash command palette
 
   # A scripted click on the Swift app's Settings form never answers (see
   # settings.feature), so this one is driven on the GPUI app.
-  @composer.slash.keys @swift-pending
+  @composer.slash.keys
   Scenario: With Return sends a command right away on, Return runs the picked command
     When I open Settings on "general"
     And I press "Off: Return puts the command in the box" in Settings
@@ -126,7 +126,7 @@ Feature: The slash command palette
 
   # Left and right step through the categories, wrapping round (Wayne, 10
   # Nov). The Swift app's scripted arrow only goes up and down.
-  @composer.slash.keys @swift-pending
+  @composer.slash.keys
   Scenario: Left and right step through the palette's categories
     When I type "/" in the composer
     Then the palette is open on "All"
@@ -139,7 +139,7 @@ Feature: The slash command palette
   # The search field along the palette's top narrows every category by name
   # and description (Wayne, 10 Nov). Swift's field is a panel's own, which
   # its script can't type into.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: The palette's search narrows the commands by their description
     When I type "/" in the composer
     And I search the palette for "correctness"
@@ -178,7 +178,7 @@ Feature: The slash command palette
   # pointer (NSEvent.mouseLocation), which a script can't move without taking
   # the Mac's own, so these are driven on the GPUI app, with real presses and
   # moves on its edges.
-  @composer.slash.resize @swift-pending
+  @composer.slash.resize
   Scenario: Its top edge drags it taller, and it stays that tall next time
     When I type "/" in the composer
     And I note the palette's size
@@ -191,13 +191,13 @@ Feature: The slash command palette
   # On the new-thread page the box sits 40% down, so the palette is held to
   # the room over the box, not half the window: it ran off the window's top
   # when the box was measured from its bottom edge (Wayne, 14 Nov).
-  @composer.slash.resize @swift-pending
+  @composer.slash.resize
   Scenario: On the new-thread page the palette stays inside the window
     When I start a new thread
     And I type "Is there a setting for this? Look it up with /" in the composer
     Then the palette fits between the window's top and the box
 
-  @composer.slash.resize @swift-pending
+  @composer.slash.resize
   Scenario: Default Size, from its right-click menu, puts it back
     When I type "/" in the composer
     And I note the palette's size
@@ -207,7 +207,7 @@ Feature: The slash command palette
 
   # The detail keeps 200 points, so in a palette as narrow as the box the
   # list has nowhere to grow: the palette is widened first.
-  @composer.slash.resize @swift-pending
+  @composer.slash.resize
   Scenario: Its sides drag it wider, and the line after the list drags the list wider
     When I type "/" in the composer
     And I note the palette's size
@@ -218,7 +218,7 @@ Feature: The slash command palette
     Then the list is 40 points wider than it was
 
   # Return in the search field picks, as in the box.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: Return in the palette's search fills the command it found
     When I type "/" in the composer
     And I search the palette for "code-review"
@@ -228,7 +228,7 @@ Feature: The slash command palette
     And the palette is closed
 
   # The frozen Swift app uses a picker here; this step exercises GPUI's switch.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: Skills inside a message can use the small list
     When I open Settings on "general"
     And I press "Use the full palette for a /skill" in Settings
@@ -241,7 +241,7 @@ Feature: The slash command palette
     And the palette is closed
 
   # The frozen Swift palette sends an empty match while its catalog is loading.
-  @composer.slash @slash-catalog-loading @swift-pending
+  @composer.slash @slash-catalog-loading
   Scenario: Return waits for commands to load before picking or sending
     When I type "/cle" in the composer
     And I press Return
@@ -257,7 +257,7 @@ Feature: The slash command palette
   # because the box was measured from its bottom edge, and at other zooms
   # because the window's size was turned into points with the zoom rounded to
   # a whole point (1 from 80% to 140%). The Swift dump has no palette frame.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario Outline: On the new-thread page the palette stays inside the window at <zoom>%
     When I set the zoom to <zoom> percent
     And I start a new thread
@@ -271,7 +271,7 @@ Feature: The slash command palette
 
   # With less room over the box than its least height, it's shorter rather
   # than off the top.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: In a short window at 200% the palette is shorter rather than off the top
     When the window is 1100 by 700 points
     And I set the zoom to 200 percent
@@ -282,7 +282,7 @@ Feature: The slash command palette
   # A palette as wide as a narrow box (a narrow window, or panels open beside
   # the thread) left its details a few letters wide: it's as wide as a dragged
   # one can be made at least, room allowing. The Swift dump has no size.
-  @composer.slash @swift-pending
+  @composer.slash
   Scenario: In a narrow box the palette still has room for its details
     When the window is 560 points wide
     And I type "/" in the composer
@@ -290,7 +290,7 @@ Feature: The slash command palette
 
   # A width it was dragged to is kept to the window as well, 8 in from each
   # side where the window has less than the 480 a dragged one keeps.
-  @composer.slash.resize @swift-pending
+  @composer.slash.resize
   Scenario: A palette dragged wider still fits a narrow window
     When I type "/" in the composer
     And I drag the palette's right edge 100 points right

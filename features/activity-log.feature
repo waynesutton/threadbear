@@ -27,7 +27,7 @@ Feature: The activity log
   # page there, not a window coming to the front. Opening it with the log on
   # once crashed the GPUI app (12 Nov). The Swift app's Settings is a window
   # of its own that scripts can't bring to the front.
-  @system.activitylog @swift-pending
+  @system.activitylog
   Scenario: Opening Settings is noted as a page
     Given the activity log is on
     When I open Settings, for the activity log

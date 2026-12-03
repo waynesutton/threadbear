@@ -37,6 +37,8 @@ import { atomicWriteFileSync } from './fsutil.ts';
 import { ErrorCode, RpcError, type Schedule, type ThreadSummary } from './protocol.ts';
 import type { UpdateScheduleParams } from './schedules.ts';
 
+// Built-in runner features a recipe may configure and switch (`feature:` in RECIPE.md).
+export const RECIPE_FEATURES = ['mailWatch'] as const;
 export const BUILTIN_RECIPES_DIR = path.join(import.meta.dirname, 'recipes');
 export const DEFAULT_RECIPES_FOLDER = '~/ThreadbearThreads/recipes';
 const STATE_FILE = 'recipes.json';
@@ -59,6 +61,7 @@ export type RecipeFile = {
   by?: string;
   when?: string;
   color?: string;
+  feature?: string;
   experiment?: string;
   // The label the runner gives threads its feature starts (startedBy): they
   // count as its runs, as a schedule's threads do. The email watcher's is Email.
@@ -100,6 +103,7 @@ export type RecipeSummary = {
   description: string;
   by?: string;
   source: 'builtin' | 'yours';
+  feature?: string;
   experiment?: string;
   when?: string;
   color?: string;
@@ -153,6 +157,8 @@ export type RecipesDeps = {
   publish: () => void;
   experimentOn: (id: string) => boolean;
   setExperiment: (id: string, on: boolean) => void;
+  featureStatus?: (id: string) => { configured: boolean; on: boolean };
+  setFeature?: (id: string, on: boolean, opts?: { remove?: boolean }) => void;
   schedules: {
     list(): Schedule[];
     update(p: UpdateScheduleParams): Promise<Schedule>;
@@ -203,6 +209,7 @@ export function parseRecipe(text: string, file: string): Omit<RecipeFile, 'id' |
     by: opt(fields.by),
     when: opt(fields.when),
     color: /^#[0-9a-fA-F]{6}$/.test(fields.color ?? '') ? fields.color : undefined,
+    feature: opt(fields.feature),
     experiment: opt(fields.experiment),
     runsFrom: opt(fields.runsfrom),
     about: sections.about ?? '',
@@ -400,6 +407,7 @@ export class Recipes {
       if (this.hidden.has(f.id)) continue;
       if (!f.habit) continue;
       if (f.experiment && !this.deps.experimentOn(f.experiment)) continue;
+      if (f.feature && !this.deps.featureStatus?.(f.feature).on) continue;
       const given = this.givenHabit(f.id, this.kept[f.id]);
       if (given) parts.push(`${given.name}:\n${given.text}`);
     }
@@ -439,6 +447,12 @@ export class Recipes {
       this.deps.setExperiment(f.experiment, on);
       const { habit: _was, ...rest } = this.kept[id] ?? { schedules: [], addedAt: new Date(this.deps.now()).toISOString() };
       this.kept[id] = { ...rest, on, ...(on ? this.snapshot(f) : {}) };
+    } else if (f.feature) {
+      const st = this.deps.featureStatus?.(f.feature) ?? { configured: false, on: false };
+      if (!this.kept[id] && !st.configured) throw new RpcError(ErrorCode.badParams, `${f.name} isn't added yet`);
+      this.deps.setFeature?.(f.feature, on);
+      const { habit: _was, ...rest } = this.kept[id] ?? { schedules: [], addedAt: new Date(this.deps.now()).toISOString() };
+      this.kept[id] = { ...rest, on, ...(on ? this.snapshot(f) : {}) };
     } else {
       // One that's only a habit is added by its switch: there's no setup.
       if (!this.kept[id] && instant(f) && on) this.kept[id] = { on, schedules: [], addedAt: new Date(this.deps.now()).toISOString() };
@@ -474,7 +488,7 @@ export class Recipes {
    */
   link(id: string, scheduleIds: string[]): RecipeSummary {
     const f = this.file(id);
-    if (f.habit || f.experiment) throw new RpcError(ErrorCode.badParams, `${f.name} isn't set up with schedules, so there's nothing to link`);
+    if (f.habit || f.experiment || f.feature) throw new RpcError(ErrorCode.badParams, `${f.name} isn't set up with schedules, so there's nothing to link`);
     if (!scheduleIds.length) throw new RpcError(ErrorCode.badParams, 'scheduleIds is empty');
     const all = this.deps.schedules.list();
     for (const s of scheduleIds) if (!all.some((x) => x.id === s)) throw new RpcError(ErrorCode.badParams, `no schedule "${s}"`);
@@ -631,7 +645,10 @@ export class Recipes {
     const schedules = k ? this.deps.schedules.list().filter((s) => k.schedules.includes(s.id)) : [];
     let state: RecipeState;
     if (f.experiment) state = this.deps.experimentOn(f.experiment) ? 'on' : k ? 'off' : 'add';
-    else if (!k) state = 'add';
+    else if (f.feature) {
+      const st = this.deps.featureStatus?.(f.feature) ?? { configured: false, on: false };
+      state = st.on ? 'on' : k ? (!st.configured && k.on ? 'settingUp' : 'off') : 'add';
+    } else if (!k) state = 'add';
     else if (instant(f)) state = k.on ? 'on' : 'off';
     else if (!schedules.length) state = 'settingUp';
     else state = k.on ? 'on' : 'off';
@@ -644,6 +661,7 @@ export class Recipes {
       description: f.description,
       ...(f.by ? { by: f.by } : {}),
       source: f.source,
+      ...(f.feature ? { feature: f.feature } : {}),
       ...(f.experiment ? { experiment: f.experiment } : {}),
       ...(f.when ? { when: f.when } : {}),
       ...(f.color ? { color: f.color } : {}),
@@ -690,8 +708,9 @@ export class Recipes {
 
   private habitOf(f: RecipeFile, k: Kept | undefined): NonNullable<RecipeSummary['habit']> {
     const text = f.habit ?? '';
-    // An experiment's recipe is given while the experiment is on.
-    const given = f.experiment && !this.deps.experimentOn(f.experiment) ? undefined : this.givenHabit(f.id, k);
+    // An experiment or feature recipe's habit is given while that feature is on.
+    const featureOff = (f.experiment && !this.deps.experimentOn(f.experiment)) || (f.feature && !this.deps.featureStatus?.(f.feature).on);
+    const given = featureOff ? undefined : this.givenHabit(f.id, k);
     const changed = !!k?.on && (given?.text !== text || given.name !== f.name);
     return {
       text,
@@ -714,6 +733,7 @@ export class Recipes {
       for (const s of this.deps.schedules.list()) if (k.schedules.includes(s.id)) await this.deps.schedules.delete(s.id);
     }
     if (f.experiment) this.deps.setExperiment(f.experiment, false);
+    else if (f.feature) this.deps.setFeature?.(f.feature, false, { remove: true });
     delete this.kept[id];
   }
 
@@ -751,7 +771,7 @@ export class Recipes {
 
 // Only a habit: nothing for an agent to set up, so Add is its switch.
 function instant(f: RecipeFile): boolean {
-  return !!f.habit && !f.setup && !f.eachRun && !f.experiment;
+  return !!f.habit && !f.setup && !f.eachRun && !f.experiment && !f.feature;
 }
 
 function habitSigned(id: string, name: string, text: string): string {
@@ -783,6 +803,8 @@ function setupBrief(f: RecipeFile, cwd: string): string {
   ];
   if (f.experiment) {
     lines.push(`It switches Threadbear's ${f.experiment} experiment, which is on now. Set up what it needs to work, as the file says.`);
+  } else if (f.feature) {
+    lines.push(`It configures Threadbear's built-in ${f.feature} feature. Set up what it needs to work, as the file says, and set enabled: true once the user has confirmed their setup (unless they asked to leave it paused).`);
   } else {
     lines.push(
       'Make its schedule here, with schedule_message (new_thread true, this folder): only schedules this thread makes count as the recipe\'s, and they appear under it in Recipes. Make one schedule unless the file says otherwise.',

@@ -38,7 +38,7 @@ import { extForMediaType, MAX_PHONE_VIDEO_BYTES, readVideoInfo, sniffImage, type
 import { makeFunctionReference } from 'convex/server';
 import type { Clock, TimerHandle } from './clock.ts';
 import type { Logger } from './log.ts';
-import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isProvider, remoteCreateModeOf } from './protocol.ts';
+import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isProvider, remoteCreateModeOf, sentByAgent } from './protocol.ts';
 import type { AskViews } from './rule-cards.ts';
 import type { Account, ArchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadSummary } from './protocol.ts';
 import { REMOTE_ALLOW_REFUSED, remoteAllowRefused, remoteCardShowsAll, summaryField } from './tools.ts';
@@ -180,13 +180,13 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 136 in this copy's backend: Mike's 81 to 123, then this copy's own 124 to
-// 136 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 139 in this copy's backend: Mike's 81 to 126, then this copy's own 127 to
+// 139 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving; convex/version.ts).
-export const BACKEND_API_VERSION = 136;
+export const BACKEND_API_VERSION = 139;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
-// shifted to 128 when Mike's release took 114 to 123).
-export const COMPLETION_API_VERSION = 128;
+// shifted to 128 when Mike's release took 114 to 123, then 131 when his took 124 to 126).
+export const COMPLETION_API_VERSION = 131;
 // From this one project tasks live in Convex (project-tasks-store.ts).
 export const PROJECT_TASKS_API_VERSION = 122;
 // Schedule saves, deletes, run requests and claims compare execution
@@ -201,6 +201,8 @@ export const APPROVAL_REASON_API_VERSION = 113;
 const ARTIFACTS_API_VERSION = 109;
 // A page's rows for its owner, in pages, with table row counts.
 const ARTIFACT_DATA_API_VERSION = 123;
+// sync:artifactDataWatch: an open Data view follows its page's rows.
+const ARTIFACT_WATCH_API_VERSION = 125;
 export const INDEX_POOL_API_VERSION = 101;
 export const COORDINATORS_API_VERSION = 102;
 export const NEXT_PICK_API_VERSION = 103;
@@ -228,14 +230,16 @@ const HELD_NOTES = 200;
 // then 81, then 82, moved to 97 when Mike's release took 81 to 95 (20 Nov
 // 2026), then to 99 when his took 96 and 97 (21 Nov), then 101 when his
 // took 98 and 99 (25 Nov), then 107 when his took 100 to 105 (27 Nov), then
-// 115 when his took 106 to 113 (28 Nov).
-export const WEBHOOKS_API_VERSION = 125;
+// 115 when his took 106 to 113 (28 Nov), then 125 when his took 114 to 123
+// (1 Dec), then 128 when his took 124 to 126 (3 Dec).
+export const WEBHOOKS_API_VERSION = 128;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
 // then 100 when his took 98 and 99 (25 Nov), then 106 when his took 100
-// to 105 (27 Nov), then 114 when his took 106 to 113 (28 Nov).
-export const PRINTS_API_VERSION = 124;
+// to 105 (27 Nov), then 114 when his took 106 to 113 (28 Nov), then 124
+// when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec).
+export const PRINTS_API_VERSION = 127;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -873,7 +877,7 @@ export type CommandHost = {
   hibernateWhen?(p: { threadId: string; said: string }): unknown;
   // Seen up to the last event it has.
   markSeen(threadId: string): unknown;
-  create(p: { text: string; images?: ImageRef[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone' }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
+  create(p: { text: string; images?: ImageRef[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone'; fromThread?: true }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
   // Stops the thread's turn (a command from the main Mac, API 44).
   interrupt?(threadId: string, opts?: { byMike?: boolean }): unknown;
   share(threadId: string, p: { access: 'off' | 'link'; newLink?: boolean }): unknown;
@@ -2565,6 +2569,24 @@ export class ConvexSync {
     return req.op === 'tables' ? { ...res.result, url: this.rewriteArtifactUrl(status.url) } : res.result;
   }
 
+  // The web copy an open Data view follows, while the backend can be
+  // watched (API 125) and the page has tables; otherwise none, and the app
+  // keeps its Refresh.
+  async artifactWatchSlug(source: string): Promise<string | undefined> {
+    const key = this.deps.key;
+    if (this.off || !this.running || !key || !this.ownerKey() || !this.subscriber) return undefined;
+    if ((this.backendApiVersion ?? 0) < ARTIFACT_WATCH_API_VERSION) return undefined;
+    const status = (await this.backend('mutation', 'sync:manageArtifact', { key, source, change: { action: 'status' } })) as { url: string | null; hasTables?: boolean };
+    if (!status.url || !status.hasTables) return undefined;
+    return /\/a\/([a-f0-9]{32})$/.exec(new URL(status.url).pathname)?.[1];
+  }
+
+  subscribeArtifactData(slug: string, onUpdate: (value: unknown) => void, onError: (error: Error) => void): (() => void) | undefined {
+    const key = this.deps.key;
+    if (this.off || !this.running || !this.subscriber || !key) return undefined;
+    return this.subscriber.subscribe('sync:artifactDataWatch', { key, slug }, onUpdate, onError);
+  }
+
   async syncArtifact(
     source: string,
     opts: { title: string; bytes: Buffer; digest: string; visibility?: 'private' | 'public'; expected?: string | null },
@@ -2758,7 +2780,7 @@ export class ConvexSync {
     await this.backend('mutation', 'sync:setRunnerOrder', { key: this.deps.key, runnerIds });
   }
 
-  /** Prints can be published: sync is on and the backend is API 124 or later. */
+  /** Prints can be published: sync is on and the backend is API 127 or later. */
   printsProblem(): string | undefined {
     if (this.off) return 'Publishing needs your Convex backend, which is off on this runner.';
     if ((this.backendApiVersion ?? 0) < PRINTS_API_VERSION) return 'The backend is too old to publish a print: it deploys with the runner\'s next update, so try again in a few minutes.';
@@ -6420,6 +6442,11 @@ export class ConvexSync {
           ...(mode ? { permissionMode: mode } : {}),
           ...(typeof a.title === 'string' ? { title: a.title } : {}),
           ...(Array.isArray(a.projectIds) && a.projectIds.every(id => typeof id === 'string') ? { projectIds: a.projectIds as string[] } : {}),
+          // Asked for by a thread on the main Mac (its runner puts the line
+          // first: cross-runner.ts startedHeader and askedHeader, rpc.ts): that thread's
+          // words, held to the new thread's own mode (new-threads.ts,
+          // startCeiling; Codex's review of Daybreak finding 224).
+          ...(sentByAgent(text) || /^\[(?:Started|Asked for) by thread [A-Za-z0-9_-]+ on /.test(text) ? { fromThread: true as const } : {}),
           ...origin,
         }), a.taskImages);
         return { threadId: thread.id };

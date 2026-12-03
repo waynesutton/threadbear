@@ -379,7 +379,7 @@ It comes from reading code, not from running anything, so "(unverified)" means n
 | `projects.list` | Projects list | Sidebar view, Archive, Merge, Delete, copy id | gpui-kit list and menus. | kit | M | `ProjectsList`, `ProjectSections` |
 | `projects.page` | Project page | Title, goals, state, notes editing, folders, threads | Drawn page using `Input` and `Textarea`. | build | L | `ProjectPage`, `Projects` |
 | `projects.icon` | Project icon | Choose or librarian's | GPUI path prompt, with Reveal going through the open gate. | kit | S | `ProjectPage`, `ProjectIconView` |
-| `projects.tasks` | Tasks board page | Status columns from Notion | Drawn columns. | build | M | `ProjectPage` (`TasksSection`) |
+| `projects.tasks` | Project tasks | Experiment `projectTasks`: tasks and open questions grouped by where they're up to (the Notion board it replaced was dropped 2 Dec 2026) | Drawn list. | build | M | (GPUI only) |
 | `projects.newthread` | New thread in project | "In" chip | Drawn chip. | build | S | `DetailView` (`NewThreadProjectChip`) |
 | `profile.page` | Profile page | Saved draft, publish controls and public page links | Existing runner RPC. | build | M | `ProfilePageSection` |
 | `librarian.customize` | Customize Librarian | Picture, background, layout, greeting, quote and activity | Shared look models and native Customize panel. | build | M | `LibrarianLookEditor`, `CustomizedLibrarianPage` |
