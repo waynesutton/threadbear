@@ -182,6 +182,36 @@ test('clashes settled before go go in with the merge', () => {
   assert.equal(git(repo, 'status', '--porcelain'), '');
 });
 
+// Git refuses update-index --force-remove in the script's bare repo, so a
+// clash settled by removing its settled copy has to go in another way.
+test('a clash settled by deleting its copy is deleted by the merge', () => {
+  const root = tmpDir('tb-preview-del-');
+  const repo = path.join(root, 'r');
+  fs.mkdirSync(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  git(repo, 'config', 'core.autocrlf', 'false');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'base\n');
+  fs.writeFileSync(path.join(repo, 'keep.txt'), 'keep\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'base');
+  git(repo, 'branch', '-q', 'release');
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'mine\n');
+  git(repo, 'commit', '-qam', 'mine');
+  git(repo, 'checkout', '-q', 'release');
+  git(repo, 'rm', '-q', 'a.txt');
+  git(repo, 'commit', '-qm', 'theirs removes it');
+  const release = git(repo, 'rev-parse', 'HEAD');
+  git(repo, 'checkout', '-q', 'main');
+  const prep = path.join(root, 'prep');
+  const r = spawnSync(SHELL[0], [shPath(SCRIPT), '--prepare', shPath(prep), release], { cwd: repo, encoding: 'utf8', env: ENV });
+  assert.equal(r.status, 0, r.stderr);
+  fs.rmSync(path.join(prep, 'files', 'a.txt'));
+  const done = spawnSync(SHELL[0], [shPath(PREPARED), shPath(prep), '-m', 'Bring it in'], { cwd: repo, encoding: 'utf8', env: ENV });
+  assert.equal(done.status, 0, done.stderr + done.stdout);
+  assert.equal(git(repo, 'ls-files'), 'keep.txt');
+  assert.equal(git(repo, 'rev-parse', 'HEAD^2'), release);
+});
+
 // Daybreak 180, 24 Nov 2026: a refs/replace/ entry or info/grafts in the
 // checkout has git read another commit in place of the release's signed one,
 // so a merge would take an unsigned tree under the signed id. The preview,
