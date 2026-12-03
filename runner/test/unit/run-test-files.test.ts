@@ -189,6 +189,20 @@ test('a failing test defined in a helper counts against the test file that impor
   const f = files(t, {});
   fs.writeFileSync(path.join(f.dir, 'test', 'shared.mjs'), "import { test } from 'node:test';\ntest('shared', () => { throw new Error('shared broke'); });\n");
   fs.writeFileSync(path.join(f.dir, 'test', 'uses.test.mjs'), "import { test } from 'node:test';\nimport './shared.mjs';\ntest('own', () => {});\n");
+  // Some Node 24 releases (24.19 on a fork's Mac and check host) send no
+  // entryFile, so a helper's test can't be traced to its test file there:
+  // ask this node whether it does before holding the driver to it.
+  fs.writeFileSync(path.join(f.dir, 'probe.mjs'), "export default async function* (s) { for await (const e of s) if (e.type === 'test:fail' && e.data.file) yield e.data.entryFile ? 'entry\\n' : 'none\\n'; }\n");
+  // Without NODE_TEST_CONTEXT, or the child reports to this run, not the probe.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
+  const probe = spawnSync(process.execPath, ['--test', '--test-reporter=./probe.mjs', 'test/uses.test.mjs'], { cwd: f.dir, env, encoding: 'utf8', timeout: 60_000 });
+  fs.rmSync(path.join(f.dir, 'probe.mjs'));
+  // Skip only when node plainly reported the failure without one.
+  if (probe.stdout.includes('none') && !probe.stdout.includes('entry')) {
+    t.skip(`this node (${process.version}) sends no entryFile`);
+    return;
+  }
   const report = path.join(f.dir, 'stopped.json');
   const failed = path.join(f.dir, 'failed');
   const passed = path.join(f.dir, 'passed');

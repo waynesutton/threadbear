@@ -109,6 +109,8 @@ test('a thread started in Plan first goes ahead into Ask before edits, never Ful
   h.runner.respondApproval({ threadId: thread.id, approvalId: req.approvalId, decision: 'allow' });
   assert.equal((await answer).mode, 'ask');
   assert.equal(h.runner.get(thread.id).permissionMode, 'ask');
+});
+
 // Gemini's second review of Daybreak finding 224: approving a plan that
 // would raise the thread above a message its CLI hasn't started on yet is
 // refused before the card is touched, so it stays up and can be approved
