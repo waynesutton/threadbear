@@ -236,6 +236,10 @@ pub enum ShortcutCommand {
     /// ⇧⌘A opens the message box's "Attach images or Markdown…" picker. The
     /// GPUI app's own.
     AttachFiles,
+    /// ⇧⌘E folds the card over the message box (asks, the done card) to its
+    /// heading and back, as its chevron does (Wayne, 3 Dec). The GPUI app's
+    /// own.
+    CollapseCard,
     /// ⌘F with a thread showing: the find bar over its transcript. A file
     /// in the pane keeps ⌘F for its own find bar. The GPUI app's own.
     FindInThread,
@@ -243,7 +247,7 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 38] = [
+    pub const ALL: [ShortcutCommand; 39] = [
         Self::NewThread,
         Self::NewTab,
         Self::Archive,
@@ -280,6 +284,7 @@ impl ShortcutCommand {
         Self::CollapseSidebar,
         Self::ToggleSidebarPanels,
         Self::AttachFiles,
+        Self::CollapseCard,
         Self::FindInThread,
         Self::Settings,
     ];
@@ -322,6 +327,7 @@ impl ShortcutCommand {
             Self::CollapseSidebar => "collapseSidebar",
             Self::ToggleSidebarPanels => "toggleSidebarPanels",
             Self::AttachFiles => "attachFiles",
+            Self::CollapseCard => "collapseCard",
             Self::FindInThread => "findInThread",
             Self::Settings => "settings",
         }
@@ -369,6 +375,7 @@ impl ShortcutCommand {
             Self::CollapseSidebar => "Collapse Sidebar",
             Self::ToggleSidebarPanels => "Show Sidebar Panels",
             Self::AttachFiles => "Attach Images or Markdown",
+            Self::CollapseCard => "Collapse Card",
             Self::FindInThread => "Find in Thread",
             Self::Settings => "Settings…",
         }
@@ -425,6 +432,8 @@ impl ShortcutCommand {
             Self::ToggleSidebarPanels => Some(ShortcutKey::with("b", false, false, true)),
             // A for attach; ⌘U and ⌘O stay free for formatting and opening.
             Self::AttachFiles => Some(ShortcutKey::with("a", false, false, true)),
+            // Beside ⌘E's Archive, the done card's other button.
+            Self::CollapseCard => Some(ShortcutKey::with("e", false, false, true)),
             // Every editor's and browser's key for finding words.
             Self::FindInThread => Some(ShortcutKey::new("f")),
             Self::Hibernate
@@ -612,7 +621,7 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 38);
+        assert_eq!(ShortcutCommand::ALL.len(), 39);
         assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
         assert_eq!(
             ShortcutCommand::from_name("newTab"),
@@ -723,6 +732,21 @@ mod tests {
         assert_eq!(
             ShortcutCommand::from_name("attachFiles"),
             Some(ShortcutCommand::AttachFiles)
+        );
+        assert_eq!(
+            ShortcutCommand::CollapseCard.default_key(),
+            Some(key("cmd+shift+e"))
+        );
+        assert_eq!(
+            ShortcutCommand::CollapseCard
+                .default_key()
+                .unwrap()
+                .display(),
+            "⇧⌘E"
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("collapseCard"),
+            Some(ShortcutCommand::CollapseCard)
         );
     }
 

@@ -302,7 +302,8 @@ of room, the card shows one at a time, with ‹ 1 of 3 › by the heading;
 picking an answer moves on to the next ask still waiting for one. A long
 ask scrolls inside the box, so the reply stays in sight. The chevron at
 the card's top right collapses it to its heading, to read the reply behind
-it, and brings it back; the next card opens again. Once you reply, the
+it, and brings it back; ⇧⌘E (Thread > Collapse Card) does the same from
+the keyboard, on the done card too. The next card opens again. Once you reply, the
 card goes.
 
 With the **Clearer thread completion** experiment on (Settings > General >
@@ -2922,6 +2923,7 @@ key:
 - Copy Transcript as Markdown: `copyTranscript`, ⇧⌘C
 - Choose Model: `chooseModel`, ⌥⌘/, opens the message box's model picker with its search ready, and closes it again
 - Attach Images or Markdown: `attachFiles`, ⇧⌘A, opens the message box's + > Attach images or Markdown… picker
+- Collapse Card: `collapseCard`, ⇧⌘E, folds the card over the message box (asks, the done card) to its heading and back
 - Find in Thread: `findInThread`, ⌘F, in the Edit menu; ⌘G and ⇧⌘G then go to the next and previous match
 - Back: `back`, ⌘[
 - Forward: `forward`, ⌘]

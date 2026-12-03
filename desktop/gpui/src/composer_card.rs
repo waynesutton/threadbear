@@ -518,11 +518,19 @@ impl Composer {
         cx.notify();
     }
 
-    fn toggle_collapsed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn toggle_collapsed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card.collapsed = !self.card.collapsed;
         cx.notify();
         self.focus(window, cx);
         crate::web_panels::keyboard_to_app(window);
+    }
+
+    /// Collapse Card's key as menus show it, for the chevron's tooltip.
+    fn collapse_key(&self, cx: &App) -> Option<String> {
+        self.app.upgrade().and_then(|app| {
+            app.read(cx)
+                .shortcut_display(threadbear_core::shortcuts::ShortcutCommand::CollapseCard)
+        })
     }
 
     /// Archives (or unarchives) this box's own thread, which in a thread's own
@@ -945,7 +953,12 @@ impl Composer {
                             .when_some(archive, |row, button| row.child(button))
                             // Only when there's something under the heading to fold away.
                             .when(foldable, |d| {
-                                d.child(collapse_chevron(collapsed, this.clone(), cx))
+                                d.child(collapse_chevron(
+                                    collapsed,
+                                    self.collapse_key(cx),
+                                    this.clone(),
+                                    cx,
+                                ))
                             }),
                     ),
             );
@@ -1258,7 +1271,12 @@ impl Composer {
                 // The arrows end 7 short of the chevron (the heading's tab stop).
                 .child(div().w(px(7.)));
         }
-        right = right.child(collapse_chevron(collapsed, collapse_this, cx));
+        right = right.child(collapse_chevron(
+            collapsed,
+            self.collapse_key(cx),
+            collapse_this,
+            cx,
+        ));
         // On a work line the chevron, a little taller than the line, hangs
         // from its top (placeToggle).
         heading = heading.child(right.when(!paged, |r| r.self_start()));
@@ -3334,7 +3352,17 @@ fn small_label(text: &'static str, cx: &App) -> impl IntoElement {
 }
 
 /// The chevron at a card's top right: folds it to its heading and back.
-fn collapse_chevron(collapsed: bool, this: WeakEntity<Composer>, cx: &App) -> AnyElement {
+fn collapse_chevron(
+    collapsed: bool,
+    key: Option<String>,
+    this: WeakEntity<Composer>,
+    cx: &App,
+) -> AnyElement {
+    let words = if collapsed { "Expand" } else { "Collapse" };
+    let tip = match key {
+        Some(key) => format!("{words} ({key})"),
+        None => words.to_owned(),
+    };
     div()
         .id("card-collapse")
         .role(Role::Button)
@@ -3361,7 +3389,7 @@ fn collapse_chevron(collapsed: bool, this: WeakEntity<Composer>, cx: &App) -> An
             })
             .with_size(px(17.)),
         )
-        .tip(if collapsed { "Expand" } else { "Collapse" })
+        .tip(tip)
         .on_click(move |_, window, cx| {
             if let Some(this) = this.upgrade() {
                 this.update(cx, |this, cx| this.toggle_collapsed(window, cx));

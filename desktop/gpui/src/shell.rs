@@ -454,6 +454,7 @@ actions!(
         CollapseSidebar,
         ToggleSidebarPanels,
         AttachFiles,
+        CollapseCard,
         FindInThread,
         ToggleFrameRate,
         AboutApp,
@@ -642,6 +643,11 @@ commands!(
         Some(ShortcutCommand::ToggleSidebarPanels)
     ),
     (AttachFiles, AttachFiles, Some(ShortcutCommand::AttachFiles)),
+    (
+        CollapseCard,
+        CollapseCard,
+        Some(ShortcutCommand::CollapseCard)
+    ),
     (
         FindInThread,
         FindInThread,
@@ -1308,6 +1314,17 @@ impl Threadbear {
                     .or_else(|| self.composer(cx));
                 if let Some(composer) = composer {
                     composer.update(cx, |c, cx| c.attach_images(window, cx));
+                }
+            }
+            // The same box as Attach: the card over it folds, as its
+            // chevron does.
+            Command::CollapseCard => {
+                let composer = self
+                    .focused_panel_pane(window, cx)
+                    .map(|pane| pane.read(cx).composer.clone())
+                    .or_else(|| self.composer(cx));
+                if let Some(composer) = composer {
+                    composer.update(cx, |c, cx| c.toggle_collapsed(window, cx));
                 }
             }
             Command::ToggleFrameRate => self.toggle_frame_rate(window, cx),
@@ -2206,6 +2223,8 @@ impl Threadbear {
                     item("Choose Model…", Command::ChooseModel)
                         .enabled(self.composer(cx).is_some()),
                     item("Attach Images or Markdown…", Command::AttachFiles)
+                        .enabled(self.composer(cx).is_some()),
+                    item("Collapse Card", Command::CollapseCard)
                         .enabled(self.composer(cx).is_some()),
                     Separator,
                     item("Copy Transcript as Markdown", Command::CopyTranscript)

@@ -72,6 +72,14 @@ Feature: The open card in the composer
     And I press "collapse" on the card
     Then the card in the composer says "Needs you (collapsed)"
 
+  @card.collapse
+  Scenario: ⇧⌘E folds the card and brings it back
+    When I open the thread "Ship the beta to TestFlight"
+    And I press ⇧⌘E
+    Then the card in the composer says "Needs you (collapsed)"
+    When I press ⇧⌘E
+    Then the card in the composer says "Needs you"
+
   @card.done
   Scenario: A done card offers the agent's follow-ups
     When I open the thread "Tidy the imports in the uploader"

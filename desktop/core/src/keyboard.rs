@@ -56,7 +56,7 @@ pub fn group(command: ShortcutCommand) -> Group {
     use ShortcutCommand::*;
     match command {
         NewThread | NewTab | Archive | Hibernate | Stop | CopyTranscript | ChooseModel
-        | AttachFiles => Group::Threads,
+        | AttachFiles | CollapseCard => Group::Threads,
         FindInThread => Group::Edit,
         Back | Forward | NextInboxThread | OpenAnything | OpenAnythingAlso
         | OpenAnythingPalette | FocusMessageBox | ShowInbox | ShowScheduled | ShowProjects
@@ -539,7 +539,8 @@ mod tests {
                 "Stop",
                 "Copy Transcript as Markdown",
                 "Choose Model",
-                "Attach Images or Markdown"
+                "Attach Images or Markdown",
+                "Collapse Card"
             ]
         );
         assert_eq!(titles(Group::Edit), ["Find in Thread"]);
