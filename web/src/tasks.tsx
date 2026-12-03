@@ -1221,7 +1221,7 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
                 </select>
               </label>
               {issues && <PriorityPicker value={editing.priority} disabled={disabled} onChange={(priority) => setEditing({ ...editing, priority })} />}
-              {issues && <DuePicker value={editing.dueDate} disabled={disabled} onChange={(dueDate) => setEditing({ ...editing, dueDate })} />}
+              {issues && <DuePicker value={editing.dueDate} time={editing.dueTime} disabled={disabled} onChange={(dueDate) => setEditing({ ...editing, dueDate })} />}
             </div>
             {issues && editingBaseline && (() => {
               const live = tasks.find((t) => t.id === editing.id);

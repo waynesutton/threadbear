@@ -1519,7 +1519,16 @@ impl TasksPage {
             .due_date
             .as_deref()
             .and_then(task_dates::parse)
-            .map(task_dates::long_label);
+            .map(task_dates::long_label)
+            .map(
+                |day| match row.due_time.as_deref().and_then(task_dates::parse_time) {
+                    Some(t) => format!(
+                        "{day} at {}",
+                        task_dates::time_label(t, style::uses_24_hour_clock())
+                    ),
+                    None => day,
+                },
+            );
         let due_color = row
             .due_date
             .as_deref()

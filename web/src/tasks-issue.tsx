@@ -145,7 +145,7 @@ export function PriorityPicker({ value, onChange, disabled }: { value: Priority 
   );
 }
 
-export function DuePicker({ value, onChange, disabled }: { value: string | null | undefined; onChange: (d: string | null) => void; disabled?: boolean }) {
+export function DuePicker({ value, time, onChange, disabled }: { value: string | null | undefined; time?: string | null; onChange: (d: string | null) => void; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => (value ?? dayOf(new Date())).slice(0, 7));
   const today = dayOf(new Date());
@@ -166,7 +166,7 @@ export function DuePicker({ value, onChange, disabled }: { value: string | null 
           setOpen(!open);
         }}>
           <CalendarIcon />
-          <span>{value ? dueLabel(value) : 'Due date'}</span>
+          <span>{value ? `${dueLabel(value)}${time ? ` at ${timeLabel(time)}` : ''}` : 'Due date'}</span>
         </button>
       }
     >
