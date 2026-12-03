@@ -11,7 +11,7 @@ import type { MailWatchSettings } from './mail-watch.ts';
 import type { ArchiveSettings } from './agent-archive.ts';
 import { credentialUrlProblem, websiteUrl } from './secure-url.ts';
 import { reviewerLists, type LabReviewer } from './lab-reviewers.ts';
-import { findGatewayClient } from './notion-tasks.ts';
+import { findGatewayClient } from './gateway-client.ts';
 import type { FastLaneConfig } from './fast-lane.ts';
 import { isFastLaneChoice } from './fast-lane-models.ts';
 import { dataDirFor, exeName, logFileFor, onPath } from './platform.ts';
@@ -203,7 +203,7 @@ export type Config = {
   connectorsUrl?: string;
   // The same gateway's MCP endpoint and the command that prints its
   // Authorization header, for the runner's own calls to it (Linear, the Fast
-  // Lane, Slack approval cards; notion-tasks.ts). Only with connectorsUrl.
+  // Lane, Slack approval cards; gateway-client.ts). Only with connectorsUrl.
   connectorsClient?: { mcpUrl: string; headersHelper: string; linearHeadersHelper?: string };
   // Why a configured gateway URL isn't used (plain http off this Mac,
   // secure-url.ts): the Connectors panel's off state and the log say it.

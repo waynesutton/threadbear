@@ -2,7 +2,7 @@
 // in a couple of seconds without spawning a coding CLI, loading skills or
 // touching local files. Calls `treg__call` (`exa.web.answer`) through the
 // local Connectors gateway (reusing the `helperForAgent` pattern from
-// linear-tasks.ts / notion-tasks.ts), with an optional direct Exa fallback
+// linear-tasks.ts / gateway-client.ts), with an optional direct Exa fallback
 // configured in `runner.json`.
 import {
   DEFAULT_FAST_LANE_CHOICE,
@@ -22,7 +22,7 @@ import {
 } from './fast-lane-models.ts';
 import type { Logger } from './log.ts';
 import { waitingFor } from './linear-tasks.ts';
-import { helperForAgent, helperHeaders, parseRpc } from './notion-tasks.ts';
+import { helperForAgent, helperHeaders, parseRpc } from './gateway-client.ts';
 import { cutSafely } from './safe-cut.ts';
 import { credentialUrlProblem } from './secure-url.ts';
 

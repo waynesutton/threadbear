@@ -11,7 +11,7 @@
 // change does to the task (convex/tasksLinear.ts). No model is involved.
 import { randomUUID } from 'node:crypto';
 import type { Logger } from './log.ts';
-import { helperForAgent, helperHeaders, parseRpc } from './notion-tasks.ts';
+import { helperForAgent, helperHeaders, parseRpc } from './gateway-client.ts';
 import { credentialUrlProblem } from './secure-url.ts';
 import type { NativeTask, TaskLink, TaskPriority } from './tasks.ts';
 

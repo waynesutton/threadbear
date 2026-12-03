@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { helperForAgent } from '../../src/notion-tasks.ts';
+import { helperForAgent } from '../../src/gateway-client.ts';
 import { LinearTasks, LinearError, describe as describeIssue, issueKey, issueRow, linearCaller, linearHelper, marker, picturesOf, priorityNumber, waitingFor, webLinks, type CallResult } from '../../src/linear-tasks.ts';
 import type { NativeTask } from '../../src/tasks.ts';
 

@@ -73,7 +73,7 @@ import { Librarian, librarianMethods } from './librarian.ts';
 import { ConnectorsMonitor, connectorsMethods, findLauncher, gatewayBase, gatewayIsLocal, readLocalIds, type StaticClientDeps } from './connectors.ts';
 import { ownsGateway } from './static-clients.ts';
 import { GatewayApprovals, GatewayApprovalsClient, slackDescribe } from './gateway-approvals.ts';
-import { gatewayCaller, helperForAgent, helperHeaders } from './notion-tasks.ts';
+import { gatewayCaller, helperForAgent, helperHeaders } from './gateway-client.ts';
 import { DEFAULT_RECIPES_FOLDER, Recipes, recipeMethods } from './recipes.ts';
 import { createLogger } from './log.ts';
 import { hidIdleMs, isAtMac, screenLocked } from './presence.ts';
