@@ -174,3 +174,63 @@ test('a working turn that leaves the task list out is asked for it once, for Cla
     }
   }
 });
+
+test('read_thread shows the task ledger for active and idle threads and omits it when off or archived', async () => {
+  for (const on of [false, true]) {
+    const h = setup(on);
+    const id = h.runner.create({ text: 'Build feature' }).thread.id;
+    finish(h, id, { tasks: [task('plan', 'completed'), task('build', 'pending'), task('verify', 'blocked')] });
+    const read = buildThreadbearTools(h.runner, id, Date.now, undefined, undefined, undefined, { clearerCompletion: () => on }).find(t => t.name === 'read_thread')!;
+    const callRead = async () => ((await read.handler({} as never, {})) as { content: { text: string }[] }).content.map(c => c.text).join('');
+
+    const idleText = await callRead();
+    if (!on) {
+      assert.doesNotMatch(idleText, /^tasks:/m);
+      continue;
+    }
+    assert.match(idleText, /tasks:\n  - \[completed\] plan: Task plan\n  - \[pending\] build: Task build\n  - \[blocked\] verify: Task verify/);
+
+    h.runner.send(id, 'Continue');
+    const activeText = await callRead();
+    assert.match(activeText, /tasks:\n  - \[completed\] plan: Task plan\n  - \[pending\] build: Task build\n  - \[blocked\] verify: Task verify/);
+    finish(h, id);
+
+    h.runner.update({ threadId: id, archived: true });
+    const archivedText = await callRead();
+    assert.doesNotMatch(archivedText, /^tasks:/m);
+  }
+});
+
+test('handoff prompt surfaces open task ids when clearerCompletion is on', async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  for (const on of [false, true]) {
+    const home = tmpDir();
+    fs.writeFileSync(path.join(home, 'runner.json'), JSON.stringify({ experiments: { clearerCompletion: on, quietInbox: true } }));
+    const h = makeHarness(home, {}, { copyTranscript: () => false });
+    const id = h.runner.create({ text: 'Build feature' }).thread.id;
+    finish(h, id, { tasks: [task('plan', 'completed'), task('build', 'pending'), task('verify', 'blocked')] });
+
+    h.runner.update({ threadId: id, cwd: tmpDir() });
+    await tick();
+    h.runner.send(id, 'Pick up where we left off');
+    await tick();
+    const handoff = h.adapter.last.sent[0]!.text;
+    assert.match(handoff, /^\[Threadbear handoff\]/);
+    if (!on) {
+      assert.doesNotMatch(handoff, /Open tasks from earlier turns/);
+      continue;
+    }
+    assert.match(handoff, /Open tasks from earlier turns[\s\S]*- \[pending\] build: Task build\n  - \[blocked\] verify: Task verify/);
+    assert.doesNotMatch(handoff, /\[completed\] plan/);
+
+    // Once all tasks are completed, a later handoff does not include the open-tasks block.
+    finish(h, id, { tasks: [task('build', 'completed'), task('verify', 'completed')] });
+    h.runner.update({ threadId: id, cwd: tmpDir() });
+    await tick();
+    h.runner.send(id, 'One more question');
+    await tick();
+    const cleanHandoff = h.adapter.last.sent[0]!.text;
+    assert.match(cleanHandoff, /^\[Threadbear handoff\]/);
+    assert.doesNotMatch(cleanHandoff, /Open tasks from earlier turns/);
+  }
+});

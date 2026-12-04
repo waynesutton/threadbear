@@ -46,3 +46,8 @@ export function mergeCompletion(previous: ThreadCompletion | undefined, input: u
 export function completionOpen(completion: ThreadCompletion | undefined): boolean {
   return completion?.tasks.some(t => t.status !== 'completed') ?? false;
 }
+
+export function formatCompletionTasks(completion: ThreadCompletion | undefined, onlyOpen = false): string {
+  const tasks = (completion?.tasks ?? []).filter((t) => !onlyOpen || t.status !== 'completed');
+  return tasks.map((t) => `  - [${t.status}] ${t.id}: ${t.title}`).join('\n');
+}

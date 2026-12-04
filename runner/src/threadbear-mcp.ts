@@ -3,7 +3,7 @@
 // them. The runner hands each Claude session its own in-process MCP server
 // ("threadbear"), built with that session's thread id, so "this thread" is
 // always the caller and nothing has to go over the WebSocket.
-import { completionOpen } from './completion.ts';
+import { completionOpen, formatCompletionTasks } from './completion.ts';
 import { wakeNote } from './wake-note.ts';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -920,6 +920,7 @@ export function buildThreadbearTools(
       t.archivedAt ? `archived: ${t.archivedAt}${archivedHow(t)}` : '',
       `last activity: ${relativeTime(t.lastActivityAt, now())}`,
       t.costUsd !== undefined ? `cost so far: $${t.costUsd.toFixed(2)}` : '',
+      t.completion?.tasks.length ? `tasks:\n${formatCompletionTasks(t.completion)}` : '',
     ]
       .filter(Boolean)
       .join('\n');
@@ -2933,9 +2934,10 @@ export function buildThreadbearTools(
           const p = await control.events(id, { beforeSeq, limit: 500 });
           return { events: p.events as PersistedEvent[], firstSeq: p.firstSeq, atStart: p.firstSeq <= 1 };
         };
-        const head = far ? describeRemote(far.t, far.runner) : describe(await control.get(id));
+        let head = far ? describeRemote(far.t, far.runner) : describe(await control.get(id));
         const want = messages ?? 10;
         const picked: string[] = [];
+        let remoteCompletion: ThreadSummary['completion'] | undefined;
         // What edits cut out (docs/protocol/threads.md, "Editing a message"). Each
         // thread.rewound comes after the range it cuts, so walking back
         // meets it first.
@@ -2952,6 +2954,9 @@ export function buildThreadbearTools(
             if (picked.length >= want) break;
             if (e.type === 'thread.rewound') cuts.push({ from: e.fromSeq, to: e.toSeq });
             if (cuts.some((c) => e.seq >= c.from && e.seq <= c.to)) continue;
+            if (far && !far.t.archivedAt && !remoteCompletion && e.type === 'turn.completed' && e.completion?.tasks.length) {
+              remoteCompletion = e.completion;
+            }
             // The runner's own messages (the resume after a restart) and
             // agents' aren't Mike's, and an agent shouldn't take them for
             // his instructions.
@@ -2964,6 +2969,7 @@ export function buildThreadbearTools(
           if (!evs.length || page.atStart || (before !== undefined && page.firstSeq >= before)) break;
           before = page.firstSeq;
         }
+        if (remoteCompletion?.tasks.length) head += `\ntasks:\n${formatCompletionTasks(remoteCompletion)}`;
         return `${head}\n\n${picked.reverse().join('\n\n') || '(no messages yet)'}`;
       }),
       { annotations: { readOnlyHint: true } },

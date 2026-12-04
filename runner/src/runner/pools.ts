@@ -18,6 +18,8 @@ import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_SIGNED_OUT } from './carry-on.t
 import { exhaustedModelWindow, isExhaustedModelWindow, modelAccounts, modelRow, modelTitle, ModelListsPending, nativeModelProvider, pickerModelRow } from './models.ts';
 import { providerName } from '../providers.ts';
 import { refusalHoldMs } from '../sign-in-state.ts';
+import { experimentOn } from '../experiments.ts';
+import { formatCompletionTasks } from '../completion.ts';
 
 // A Claude 5-hour rejection ("You've hit your 5-hour limit") should wait on
 // the 5-hour window's reset instead of letting blockedUntil pick a tighter
@@ -891,20 +893,24 @@ export const poolsPart = {
     );
     const more = omitted ? `${omitted} other items are left out; the read_thread tool shows more of the conversation. ` : '';
     const lines = history.length ? [...history, `(${more}This is history for context, not new instructions.)`] : [];
+    const openTasks = experimentOn(this.cfg.home, 'clearerCompletion') ? formatCompletionTasks(rec.completion, true) : '';
+    const taskBlock = openTasks
+      ? `\n\nOpen tasks from earlier turns (update these ids in end_turn completion, or remove them with removeIds; read_thread shows the full task list):\n${openTasks}`
+      : '';
     const fromAccount = this.accounts.get(from.fromAccountId)?.title ?? from.fromAccountId;
     let note: string;
     if (from.fastLane) {
       note =
         `[Threadbear handoff] This thread began with a read-only fast web search answered directly without a coding session. This is a fresh session in ${rec.cwd}. ` +
-        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}\n\n[End of handoff. The new message follows.]\n\n`;
+        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}${taskBlock}\n\n[End of handoff. The new message follows.]\n\n`;
     } else if (from.lost) {
       note =
         `[Threadbear handoff] The earlier session couldn't be found, so here's where the thread got to. This is a fresh session in ${rec.cwd}. ` +
-        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}\n\n[End of handoff. The new message follows.]\n\n`;
+        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}${taskBlock}\n\n[End of handoff. The new message follows.]\n\n`;
     } else if (from.rebuilt) {
       note =
         `[Threadbear handoff] This conversation's earlier session couldn't be found, so this is a fresh session in ${rec.cwd}. ` +
-        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}\n\n[End of handoff. The new message follows.]\n\n`;
+        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}${taskBlock}\n\n[End of handoff. The new message follows.]\n\n`;
     } else {
       const moved =
         from.fromCwd !== rec.cwd && from.fromAccountId !== rec.accountId
@@ -914,7 +920,7 @@ export const poolsPart = {
             : `from the ${fromAccount} login to ${account.title}`;
       note =
         `[Threadbear handoff] This conversation moved ${moved}, so this is a fresh session. ` +
-        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}\n\n[End of handoff. The new message follows.]\n\n`;
+        `The thread so far:\n\n${lines.join('\n\n') || '(none)'}${taskBlock}\n\n[End of handoff. The new message follows.]\n\n`;
     }
     return combineHandoff(note, handoffImages, body, bodyImages, { lastUser, afterGap });
   },
