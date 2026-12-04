@@ -303,6 +303,10 @@ pub(crate) struct MenuRow {
     enabled: bool,
     children: Vec<MenuRow>,
     separator: bool,
+    /// A small button at the line's right end while it's highlighted, doing
+    /// something else than the line: its symbol, tip and action (the
+    /// Hibernate presets' "Or if inbox empties").
+    trailing: Option<(&'static str, &'static str, MenuAction)>,
 }
 
 impl MenuRow {
@@ -315,6 +319,7 @@ impl MenuRow {
             enabled: true,
             children: vec![],
             separator: false,
+            trailing: None,
         }
     }
     pub(crate) fn separator() -> Self {
@@ -326,7 +331,17 @@ impl MenuRow {
             enabled: false,
             children: vec![],
             separator: true,
+            trailing: None,
         }
+    }
+    pub(crate) fn with_trailing(
+        mut self,
+        symbol: &'static str,
+        tip: &'static str,
+        action: MenuAction,
+    ) -> Self {
+        self.trailing = Some((symbol, tip, action));
+        self
     }
     pub(crate) fn disabled(mut self) -> Self {
         self.enabled = false;
@@ -362,6 +377,7 @@ impl MenuRow {
             enabled: true,
             children,
             separator: false,
+            trailing: None,
         }
     }
     /// A line of the new-thread box's Runs on menu: `star` marks the default
@@ -387,6 +403,7 @@ impl MenuRow {
             enabled: true,
             children: vec![],
             separator: false,
+            trailing: None,
         }
     }
     /// A folder on the runner a new thread will start on (Runs on's Folder).
@@ -399,6 +416,7 @@ impl MenuRow {
             enabled: true,
             children: vec![],
             separator: false,
+            trailing: None,
         }
     }
     /// Other… under it, to type a path on that Mac.
@@ -411,6 +429,7 @@ impl MenuRow {
             enabled: true,
             children: vec![],
             separator: false,
+            trailing: None,
         }
     }
 }
@@ -426,6 +445,9 @@ pub(crate) enum MenuAction {
     ShouldHaveShown,
     Wake,
     Hibernate(&'static str),
+    /// A preset, or the Inbox emptying if that comes first (the preset's
+    /// trailing button; docs/protocol/hibernation.md, "Or if inbox empties").
+    HibernateOrEmptyInbox(&'static str),
     HibernateUntilRestart,
     /// No time: back when something messages it (`snoozedUntil: "needed"`).
     HibernateUntilNeeded,
@@ -1200,6 +1222,7 @@ impl Threadbear {
         &mut self,
         id: String,
         until_ms: i64,
+        or_empty_inbox: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1227,7 +1250,11 @@ impl Threadbear {
                 t.awaiting_app_restart = None;
                 t.awaiting_runs = None;
             },
-            json!({ "snoozedUntil": until }),
+            if or_empty_inbox {
+                json!({ "snoozedUntil": until, "wakeOnEmptyInbox": true })
+            } else {
+                json!({ "snoozedUntil": until })
+            },
             cx,
         );
         self.cheer_if_inbox_cleared(from_inbox, cx);
@@ -1571,6 +1598,7 @@ impl Threadbear {
             && matches!(
                 action,
                 MenuAction::Hibernate(_)
+                    | MenuAction::HibernateOrEmptyInbox(_)
                     | MenuAction::HibernateUntilRestart
                     | MenuAction::HibernateUntilNeeded
                     | MenuAction::PickTime
@@ -1606,7 +1634,11 @@ impl Threadbear {
             MenuAction::Wake => self.wake_row(&id, cx),
             MenuAction::Hibernate(preset) => {
                 let until = rows::snooze_date(preset, &rows::local_now());
-                self.snooze_row(id, until, window, cx);
+                self.snooze_row(id, until, false, window, cx);
+            }
+            MenuAction::HibernateOrEmptyInbox(preset) => {
+                let until = rows::snooze_date(preset, &rows::local_now());
+                self.snooze_row(id, until, true, window, cx);
             }
             MenuAction::HibernateUntilRestart => self.snooze_until_restart(id, window, cx),
             MenuAction::HibernateUntilNeeded => self.snooze_until_needed(id, window, cx),
@@ -1847,8 +1879,11 @@ impl Threadbear {
     /// `SnoozeMenuItems`/`SnoozeNSMenu`: the presets, then Pick a time and Wake when.
     /// A bear's thread on this Mac also gets Until needed first: a bear's
     /// work comes when asked, so a time to come back is often a guess.
+    /// A thread on this Mac's runner can also wake when the Inbox empties
+    /// (another runner's can't yet: hibernation.md, "Or if inbox empties").
     fn snooze_menu_rows(&self, t: Option<&ThreadSummary>) -> Vec<MenuRow> {
         let now = rows::local_now();
+        let local = t.is_some_and(|t| !t.is_remote());
         let mut items: Vec<MenuRow> = Vec::new();
         if t.is_some_and(|t| t.bear.is_some() && !t.is_remote()) {
             items.push(MenuRow::item(
@@ -1858,11 +1893,18 @@ impl Threadbear {
             ));
             items.push(MenuRow::separator());
         }
-        items.extend(
-            rows::snooze_presets(&now)
-                .into_iter()
-                .map(|p| MenuRow::item(p.title, p.symbol(), MenuAction::Hibernate(p.id))),
-        );
+        items.extend(rows::snooze_presets(&now).into_iter().map(|p| {
+            let row = MenuRow::item(p.title, p.symbol(), MenuAction::Hibernate(p.id));
+            if local {
+                row.with_trailing(
+                    "tray",
+                    rows::OR_EMPTY_INBOX_TIP,
+                    MenuAction::HibernateOrEmptyInbox(p.id),
+                )
+            } else {
+                row
+            }
+        }));
         // Only while a restart is waiting, so a thread holding it up can go
         // away now and come back after (`app.restartPending`).
         if self.client.restart().is_pending() {
@@ -2254,7 +2296,7 @@ impl Threadbear {
                     };
                     let id = id.clone();
                     entity
-                        .update(cx, |this, cx| this.snooze_row(id, ms, window, cx))
+                        .update(cx, |this, cx| this.snooze_row(id, ms, false, window, cx))
                         .ok();
                     true
                 })
@@ -4859,6 +4901,17 @@ fn fill_menu(
         if let Some(symbol) = symbol {
             item = item.icon(symbol);
         }
+        if let Some((symbol, tip, action)) = row.trailing.clone() {
+            let (entity2, thread2) = (entity.clone(), thread.clone());
+            item = item.trailing(icons::symbol(symbol), tip, move |_, window, cx| {
+                let (thread, action) = (thread2.clone(), action.clone());
+                entity2
+                    .update(cx, |this, cx| {
+                        this.run_menu_action(thread, action, window, cx)
+                    })
+                    .ok();
+            });
+        }
         menu = menu.item(item);
     }
     menu
@@ -4977,8 +5030,11 @@ pub(crate) fn automation(
                 app.update(cx, |t, cx| t.hibernate_when(id.clone(), said, window, cx));
             } else {
                 let seconds = cmd["seconds"].as_f64().unwrap_or(3600.);
+                let or_empty = cmd["orEmptyInbox"].as_bool().unwrap_or(false);
                 let until = now_ms() + (seconds * 1000.) as i64;
-                app.update(cx, |t, cx| t.snooze_row(id.clone(), until, window, cx));
+                app.update(cx, |t, cx| {
+                    t.snooze_row(id.clone(), until, or_empty, window, cx)
+                });
             }
             Ok(json!(format!("ok {id}")))
         }
@@ -5229,11 +5285,16 @@ pub(crate) fn automation(
                         .iter()
                         .find(|r| r.title == title)
                         .ok_or_else(|| format!("no row {title}"))?;
+                    // `trailing`: the line's button at its right end instead
+                    // (the Hibernate presets' "Or if inbox empties").
+                    let action = if cmd["trailing"].as_bool() == Some(true) {
+                        row.trailing.as_ref().map(|(_, _, a)| a.clone())
+                    } else {
+                        row.action.clone()
+                    };
                     (
                         m.thread.clone(),
-                        row.action
-                            .clone()
-                            .ok_or_else(|| format!("{title} has no action"))?,
+                        action.ok_or_else(|| format!("{title} has no action"))?,
                     )
                 };
                 app.update(cx, |t, cx| t.run_menu_action(thread, action, window, cx));

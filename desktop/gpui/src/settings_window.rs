@@ -33,8 +33,7 @@ use std::time::Duration;
 use threadbear_core::completion_sound::{self, Ding};
 use threadbear_core::new_thread::abbreviate_home;
 use threadbear_core::runner_settings::{
-    experiment_about, general_matches, BringIn, Experiment, RunnerSettings, StandingInstructions,
-    GENERAL_SEARCH_PROMPT,
+    experiment_about, BringIn, Experiment, RunnerSettings, StandingInstructions,
 };
 
 mod cloud;
@@ -49,71 +48,107 @@ mod pools;
 mod pools_automation;
 mod reviewers;
 mod runners;
+mod search;
 mod small_jobs;
 mod voice;
 
-/// The sections down the sidebar (`SettingsTab`).
+use search::SearchCrumb;
+
+/// The sections down the sidebar (`SettingsTab`), grouped into three areas
+/// (preferences, agents & models, machines & system) with a hairline between
+/// groups.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Tab {
     General,
+    Appearance,
+    Notifications,
+    Keyboard,
+    Voice,
+    Instructions,
+    CodeReview,
     Models,
     Pools,
     Plugins,
     Runners,
     Devices,
-    Voice,
-    Keyboard,
+    Advanced,
 }
 
 impl Tab {
-    pub(crate) const ALL: [Tab; 8] = [
+    pub(crate) const ALL: [Tab; 13] = [
         Tab::General,
+        Tab::Appearance,
+        Tab::Notifications,
+        Tab::Keyboard,
+        Tab::Voice,
+        Tab::Instructions,
+        Tab::CodeReview,
         Tab::Models,
         Tab::Pools,
         Tab::Plugins,
         Tab::Runners,
         Tab::Devices,
-        Tab::Voice,
-        Tab::Keyboard,
+        Tab::Advanced,
     ];
 
     pub(crate) fn title(self) -> &'static str {
         match self {
             Tab::General => "General",
+            Tab::Appearance => "Appearance",
+            Tab::Notifications => "Notifications",
+            Tab::Keyboard => "Keyboard",
+            Tab::Voice => "Voice & Audio",
+            Tab::Instructions => "Instructions",
+            Tab::CodeReview => "Code review",
             Tab::Models => "Models",
             Tab::Pools => "Pools",
             Tab::Plugins => "Plugins",
             Tab::Runners => "Runners",
             Tab::Devices => "Phone & browser",
-            Tab::Voice => "Voice & Audio",
-            Tab::Keyboard => "Keyboard",
+            Tab::Advanced => "Advanced",
         }
     }
 
     fn symbol(self) -> &'static str {
         match self {
             Tab::General => "gearshape",
+            Tab::Appearance => "paintbrush",
+            Tab::Notifications => "bell",
+            Tab::Keyboard => "keyboard",
+            Tab::Voice => "waveform",
+            Tab::Instructions => "doc.plaintext",
+            Tab::CodeReview => "lock.shield",
             Tab::Models => "sparkles",
             Tab::Pools => "square.stack",
             Tab::Plugins => "shippingbox",
             Tab::Runners => "server.rack",
             Tab::Devices => "iphone",
-            Tab::Voice => "waveform",
-            Tab::Keyboard => "keyboard",
+            Tab::Advanced => "slider.horizontal.3",
         }
     }
 
-    /// The Swift app's raw value, as scripts name it.
+    /// A subtle hairline divider sits above the start of each sidebar group.
+    fn divider_before(self) -> bool {
+        matches!(self, Tab::Instructions | Tab::Runners)
+    }
+
+    /// The tab's stable identifier, as scripts, deep links and Open Anything
+    /// name it.
     pub(crate) fn name(self) -> &'static str {
         match self {
             Tab::General => "general",
+            Tab::Appearance => "appearance",
+            Tab::Notifications => "notifications",
+            Tab::Keyboard => "keyboard",
+            Tab::Voice => "voice",
+            Tab::Instructions => "instructions",
+            Tab::CodeReview => "code-review",
             Tab::Models => "models",
             Tab::Pools => "pools",
             Tab::Plugins => "plugins",
             Tab::Runners => "runners",
             Tab::Devices => "devices",
-            Tab::Voice => "voice",
-            Tab::Keyboard => "keyboard",
+            Tab::Advanced => "advanced",
         }
     }
 
@@ -275,6 +310,12 @@ pub(crate) struct SettingsWindow {
     client: std::sync::Arc<threadbear_client::runner::Client>,
     pub(crate) tab: Tab,
     hovered: Option<Tab>,
+    /// Code review's model pickers, by row, made as each first opens.
+    reviewer_pickers: std::rc::Rc<
+        std::cell::RefCell<
+            std::collections::HashMap<String, Entity<crate::composer_chips::ModelPickerView>>,
+        >,
+    >,
     /// The Instructions box.
     instructions: Entity<TextareaState>,
     /// What the box was last filled from or saved as: what's typed is
@@ -303,8 +344,8 @@ pub(crate) struct SettingsWindow {
     cloud: cloud::CloudDraft,
     /// Keyboard's search and the key being listened for (`settings_window/keyboard.rs`).
     keyboard: keyboard::KeyboardDraft,
-    /// General's search box, made the first time General is drawn.
-    general_search: Option<Entity<InputState>>,
+    /// The search box at the top of the sidebar (`settings_window/search.rs`).
+    search: Entity<InputState>,
     /// The ding's volume (Notifications).
     volume: Entity<SliderState>,
     scroll: ScrollHandle,
@@ -315,21 +356,29 @@ pub(crate) struct SettingsWindow {
     _subs: Vec<Subscription>,
 }
 
-// Settings' sidebar keys (`onMoveCommand`).
+// Settings' sidebar and search keys (`onMoveCommand`, ⌘F, Esc).
 actions!(
     settings_sidebar,
-    [PreviousSection, NextSection, CloseSettings]
+    [PreviousSection, NextSection, CloseSettings, FocusSearch, ClearSearch]
 );
 
 const SIDEBAR_CONTEXT: &str = "SettingsSidebar";
+const WINDOW_CONTEXT: &str = "SettingsWindow";
 
 fn bind_sidebar_keys(cx: &mut App) {
     static BOUND: std::sync::Once = std::sync::Once::new();
     BOUND.call_once(|| {
+        let find = if cfg!(target_os = "macos") {
+            "cmd-f"
+        } else {
+            "ctrl-f"
+        };
         cx.bind_keys([
             KeyBinding::new("up", PreviousSection, Some(SIDEBAR_CONTEXT)),
             KeyBinding::new("down", NextSection, Some(SIDEBAR_CONTEXT)),
             KeyBinding::new("escape", CloseSettings, Some("SettingsPage")),
+            KeyBinding::new(find, FocusSearch, Some(WINDOW_CONTEXT)),
+            KeyBinding::new("escape", ClearSearch, Some(WINDOW_CONTEXT)),
         ]);
     });
 }
@@ -467,14 +516,27 @@ impl SettingsWindow {
     ) -> Self {
         cx.set_global(SettingsApp(app.clone()));
         let instructions = cx.new(|cx| TextareaState::new(window, cx).placeholder("For example: I build with React, TypeScript and Convex. Write plainly and briefly."));
-        let mut subs =
-            vec![
-                cx.subscribe_in(&instructions, window, |this, _, ev: &InputEvent, _, cx| {
-                    if matches!(ev, InputEvent::Change) && !this.filling {
-                        this.schedule_instructions_save(cx);
-                    }
-                }),
-            ];
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search"));
+        let mut subs = vec![
+            cx.subscribe_in(&instructions, window, |this, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) && !this.filling {
+                    this.schedule_instructions_save(cx);
+                }
+            }),
+            cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, window, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    let title = if this.search_query(cx).is_empty() {
+                        this.tab.title()
+                    } else {
+                        "Search"
+                    };
+                    window.set_window_title(title);
+                    this.scroll
+                        .set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
+                    cx.notify();
+                }
+            }),
+        ];
         if let Some(app) = app.upgrade() {
             // Everything it shows is the app's, so it draws again when that changes.
             subs.push(cx.observe_in(&app, window, |this, app, window, cx| {
@@ -557,6 +619,7 @@ impl SettingsWindow {
             client,
             tab,
             hovered: None,
+            reviewer_pickers: std::rc::Rc::default(),
             instructions,
             instructions_base: None,
             filling: false,
@@ -570,7 +633,7 @@ impl SettingsWindow {
             devices: Default::default(),
             cloud: Default::default(),
             keyboard: Default::default(),
-            general_search: None,
+            search,
             volume,
             scroll: ScrollHandle::new(),
             sidebar_focus: cx.focus_handle(),
@@ -609,7 +672,11 @@ impl SettingsWindow {
             .collect()
     }
 
-    pub(crate) fn show(&mut self, tab: Tab, _window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn show(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+        let was_searching = !self.search_query(cx).is_empty();
+        if self.tab == tab && !was_searching {
+            return;
+        }
         if self.tab != tab {
             self.commit_instructions(cx);
             // Leaving Keyboard stops listening (`onDisappear`), and coming
@@ -619,10 +686,16 @@ impl SettingsWindow {
             self.cloud_hidden();
             self.plugins_hidden();
             self.tab = tab;
-            self.scroll
-                .set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
-            cx.notify();
         }
+        if was_searching {
+            self.clear_search(window, cx);
+            window.focus(&self.sidebar_focus, cx);
+            crate::web_panels::keyboard_to_app(window);
+        }
+        window.set_window_title(tab.title());
+        self.scroll
+            .set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
+        cx.notify();
     }
 
     /// The section above or below the one showing, stopping at the ends.
@@ -835,31 +908,80 @@ impl SettingsWindow {
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = style::primary_opacity(cx, 0.05);
         let on_fill = style::primary_opacity(cx, 0.1);
-        let (fg, secondary) = (cx.theme().foreground, style::secondary_text(cx));
-        v_flex()
-            .id("settings-sidebar")
-            // A click on a section gives the list the keyboard (GPUI focuses
-            // what's pressed), so the arrows carry on from there.
-            .track_focus(&self.sidebar_focus)
-            .key_context(SIDEBAR_CONTEXT)
-            .on_action(cx.listener(|this, _: &PreviousSection, window, cx| {
-                this.step_section(-1, window, cx)
-            }))
-            .on_action(
-                cx.listener(|this, _: &NextSection, window, cx| this.step_section(1, window, cx)),
-            )
-            .w(px(SIDEBAR_WIDTH))
+        let divider_color = style::primary_opacity(cx, 0.06);
+        let (fg, secondary, faint) = (
+            cx.theme().foreground,
+            style::secondary_text(cx),
+            style::faint_text(cx),
+        );
+        let searching = !self.search_query(cx).is_empty();
+        let search_shortcut = if cfg!(target_os = "macos") {
+            "⌘F"
+        } else {
+            "Ctrl+F"
+        };
+        let search_tip = format!("Search settings ({search_shortcut})");
+        let search_box = div()
+            .id("settings-search")
+            .test_support()
+            .a11y_role(Role::GenericContainer)
+            .aria_label(search_tip.clone())
+            .tip(search_tip)
             .flex_none()
-            .h_full()
-            .bg(cx.theme().sidebar)
-            .border_r_1()
+            .h(px(28.))
+            .pl(px(9.))
+            .pr(px(7.))
+            .mb(px(6.))
+            .flex()
+            .items_center()
+            .gap(px(6.))
+            .rounded(px(7.))
+            .bg(style::primary_opacity(cx, 0.055))
+            .border(gpui_kit::px(0.5))
             .border_color(style::hairline(cx))
-            .px(px(10.))
-            .py(px(8.))
-            .gap(px(2.))
-            .children(self.visible_tabs(cx).into_iter().map(|tab| {
-                let on = tab == self.tab;
-                let hovered = self.hovered == Some(tab);
+            .child(
+                div().flex_none().w(px(14.)).flex().justify_center().child(
+                    icons::symbol("magnifyingglass")
+                        .with_size(px(12.))
+                        .text_color(faint),
+                ),
+            )
+            .child(
+                div().flex_1().min_w_0().child(
+                    Input::new(&self.search)
+                        .appearance(false)
+                        .small()
+                        .cleanable(true)
+                        .pl(px(0.))
+                        .text_size(px(12.5)),
+                ),
+            )
+            .when(!searching, |s| {
+                s.child(
+                    div()
+                        .flex_none()
+                        .text_size(px(10.5))
+                        .text_color(faint)
+                        .child(search_shortcut),
+                )
+            });
+
+        let mut nav_items: Vec<AnyElement> = Vec::new();
+        for tab in self.visible_tabs(cx) {
+            if tab.divider_before() {
+                nav_items.push(
+                    div()
+                        .flex_none()
+                        .h(gpui_kit::px(1.))
+                        .mx(px(8.))
+                        .my(px(5.))
+                        .bg(divider_color)
+                        .into_any_element(),
+                );
+            }
+            let on = !searching && tab == self.tab;
+            let hovered = self.hovered == Some(tab);
+            nav_items.push(
                 crate::highlights::tipped(
                     h_flex()
                         .id(SharedString::from(format!("settings-tab-{}", tab.name())))
@@ -900,10 +1022,44 @@ impl SettingsWindow {
                         .when(on, |s| s.font_medium())
                         .child(tab.title()),
                 )
+                .into_any_element(),
+            );
+        }
+
+        v_flex()
+            .id("settings-sidebar")
+            // A click on a section gives the list the keyboard (GPUI focuses
+            // what's pressed), so the arrows carry on from there.
+            .track_focus(&self.sidebar_focus)
+            .key_context(SIDEBAR_CONTEXT)
+            .on_action(cx.listener(|this, _: &PreviousSection, window, cx| {
+                this.step_section(-1, window, cx)
             }))
+            .on_action(
+                cx.listener(|this, _: &NextSection, window, cx| this.step_section(1, window, cx)),
+            )
+            .w(px(SIDEBAR_WIDTH))
+            .flex_none()
+            .h_full()
+            .bg(cx.theme().sidebar)
+            .border_r_1()
+            .border_color(style::hairline(cx))
+            .px(px(10.))
+            .py(px(10.))
+            .gap(px(2.))
+            .child(search_box)
+            .child(
+                v_flex()
+                    .id("settings-sidebar-list")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .gap(px(2.))
+                    .children(nav_items),
+            )
             // macOS keeps About in its app menu; Windows and Linux have no menu bar.
             .when(cfg!(not(target_os = "macos")), |s| {
-                s.child(div().flex_1()).child(self.about_row(hover, cx))
+                s.child(self.about_row(hover, cx))
             })
     }
 
@@ -943,175 +1099,124 @@ impl SettingsWindow {
         )
     }
 
-    /// General's search box, made the first time General is drawn.
-    fn general_search_box(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Entity<InputState> {
-        if let Some(search) = &self.general_search {
-            return search.clone();
-        }
-        let search = cx.new(|cx| InputState::new(window, cx).placeholder(GENERAL_SEARCH_PROMPT));
-        let sub = cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| {
-            if matches!(ev, InputEvent::Change) {
-                this.scroll
-                    .set_offset(point(gpui_kit::px(0.), gpui_kit::px(0.)));
-                cx.notify();
-            }
-        });
-        self._subs.push(sub);
-        self.general_search = Some(search.clone());
-        search
-    }
-
-    fn general_search_text(&self, cx: &App) -> String {
-        self.general_search
-            .as_ref()
-            .map(|s| s.read(cx).value().to_string())
-            .unwrap_or_default()
-    }
-
-    fn render_general_search_bar(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let search = self.general_search_box(window, cx);
-        let faint = style::faint_text(cx);
-        let field = div()
-            .id("settings-general-search")
-            .test_support()
-            .a11y_role(Role::GenericContainer)
-            .aria_label(GENERAL_SEARCH_PROMPT)
-            .tip(GENERAL_SEARCH_PROMPT)
-            .h(px(29.))
-            .pl(px(16.))
-            .pr(px(9.))
-            .flex()
-            .items_center()
-            .gap(px(8.))
-            .rounded(px(8.))
-            .bg(style::primary_opacity(cx, 0.035))
-            .border(gpui_kit::px(0.5))
-            .border_color(style::hairline(cx))
-            .child(
-                div().flex_none().w(px(16.)).flex().justify_center().child(
-                    icons::symbol("magnifyingglass")
-                        .with_size(px(12.5))
-                        .text_color(faint),
-                ),
-            )
-            .child(
-                div().flex_1().min_w_0().child(
-                    Input::new(&search)
-                        .appearance(false)
-                        .small()
-                        .cleanable(true)
-                        .pl(px(0.))
-                        .text_size(px(14.)),
-                ),
-            );
-        h_flex()
-            .flex_none()
-            .w_full()
-            .justify_center()
-            .child(
-                div()
-                    .w_full()
-                    .max_w(px(700.))
-                    .px(px(20.))
-                    .pt(px(14.))
-                    .pb(px(4.))
-                    .child(field),
-            )
-            .into_any_element()
-    }
-
     fn render_general(
         &mut self,
         settings: Option<&RunnerSettings>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let Some(settings) = settings else {
+            return vec![
+                self.browser_section(None, cx),
+                self.slash_section(None, cx),
+                self.turn_modes_section(None, cx),
+                self.quitting_section(None, cx),
+                plain_note(&waiting_text(&self.app, cx), cx),
+            ];
+        };
+        let mut sections = vec![self.new_threads_section(settings, None, cx)];
+        if let Some(usage) = self.usage_section(settings, None, cx) {
+            sections.push(usage);
+        }
+        if let Some(sleep) = self.sleep_section(settings, None, cx) {
+            sections.push(sleep);
+        }
+        if let Some(prints) = self.prints_section(settings, None, cx) {
+            sections.push(prints);
+        }
+        sections.push(self.browser_section(None, cx));
+        sections.push(self.slash_section(None, cx));
+        sections.push(self.turn_modes_section(None, cx));
+        sections.push(self.quitting_section(None, cx));
+        if let Some(updates) = self.updates_section(settings, None, cx) {
+            sections.push(updates);
+        }
+        sections
+    }
+
+    fn render_appearance(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let mut sections = vec![
+            self.appearance_section(None, cx),
+            self.panels_section(None, cx),
+        ];
+        if let Some(look) = self.look_section(None, cx) {
+            sections.push(look);
+        }
+        sections
+    }
+
+    fn render_notifications(
+        &mut self,
+        settings: Option<&RunnerSettings>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut sections = vec![self.notifications_section(None, cx)];
+        match settings {
+            Some(s) => {
+                if let Some(quiet) = self.quiet_inbox_section(s, None, cx) {
+                    sections.push(quiet);
+                }
+            }
+            None => sections.push(plain_note(&waiting_text(&self.app, cx), cx)),
+        }
+        sections
+    }
+
+    fn render_instructions(
+        &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let search = self.general_search_text(cx);
-        let searching = !search.trim().is_empty();
-        // This Mac's own, so they're here while the runner's away too.
-        let mut sections: Vec<AnyElement> = [
-            self.appearance_section(&search, cx),
-            self.panels_section(&search, cx),
-            self.browser_section(&search, cx),
-            self.slash_section(&search, cx),
-            self.turn_modes_section(&search, cx),
-            self.quitting_section(&search, cx),
-            self.look_section(&search, cx),
-            self.notifications_section(&search, cx),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
-        // The web runtime is this Mac's too (web_runtime.rs), last, so it
-        // moves nothing the Swift app's General has.
-        let web_words = crate::web_runtime::settings_words(cx);
-        let web_runtime = filtered_section(
-            "settings-web-runtime",
-            "Web runtime",
-            crate::web_runtime::SETTINGS_ABOUT,
-            "check whether it's installed and working, or why a diagram or panel isn't showing.",
-            &search,
-            vec![(
-                &["Web runtime", &web_words],
-                row("Web runtime", crate::web_runtime::settings_control(cx), cx),
-            )],
-            cx,
-        );
+        if let Some(instructions) = self.instructions_section(true, None, window, cx) {
+            return vec![instructions];
+        }
+        vec![plain_note(&waiting_text(&self.app, cx), cx)]
+    }
+
+    fn render_code_review(
+        &mut self,
+        settings: Option<&RunnerSettings>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let Some(settings) = settings else {
-            if !searching {
+            return vec![plain_note(&waiting_text(&self.app, cx), cx)];
+        };
+        if let Some(review) = self.code_review_section(settings, None, cx) {
+            return vec![review];
+        }
+        vec![plain_note("This runner doesn't support code review.", cx)]
+    }
+
+    fn render_advanced(
+        &mut self,
+        settings: Option<&RunnerSettings>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let mut sections = Vec::new();
+        match settings {
+            Some(s) => {
+                if let Some(experiments) = self.experiments_section(s, None, None, cx) {
+                    sections.push(experiments);
+                }
+            }
+            None => {
+                // Notes is this Mac's, so it stays here while the runner's away.
+                if let Some(experiments) = self.experiments_list_section(&[], None, None, cx) {
+                    sections.push(experiments);
+                }
                 sections.push(plain_note(&waiting_text(&self.app, cx), cx));
             }
-            // Notes is this Mac's, so it's here while the runner's away too.
-            if let Some(exp) = self.experiments_section(&[], &search, cx) {
-                sections.push(exp);
-            }
-            if let Some(web_runtime) = web_runtime {
-                sections.push(web_runtime);
-            }
-            if sections.is_empty() {
-                sections.push(plain_note("No matching settings.", cx));
-            }
-            return sections;
-        };
-        sections.extend(
-            [
-                self.new_threads_section(settings, &search, cx),
-                self.instructions_section(&search, window, cx),
-                self.code_review_section(settings, &search, cx),
-                self.quiet_inbox_section(settings, &search, cx),
-                self.activity_section(&search, cx),
-                self.sleep_section(settings, &search, cx),
-                self.prints_section(settings, &search, cx),
-                self.usage_section(settings, &search, cx),
-                self.full_sync_section(settings, &search, cx),
-                self.updates_section(settings, &search, cx),
-                self.experiments_section(&settings.experiments, &search, cx),
-                self.runner_section(&search, cx),
-                web_runtime,
-            ]
-            .into_iter()
-            .flatten(),
-        );
-        if sections.is_empty() {
-            sections.push(plain_note("No matching settings.", cx));
         }
+        sections.push(self.activity_log_section(None, cx));
+        sections.push(self.web_runtime_section(None, cx));
         sections
     }
 
     fn new_threads_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> AnyElement {
         let home = std::env::var("HOME").unwrap_or_default();
         let folder = abbreviate_home(&settings.default_cwd, &home);
         let full = settings.default_cwd.clone();
@@ -1137,22 +1242,13 @@ impl SettingsWindow {
                 cx,
                 |this, window, cx| this.choose_default_folder(window, cx),
             ));
-        filtered_section(
+        section_in(
             "settings-new-threads",
             "New threads",
             "Where a new thread starts when you don't pick a folder.",
             "change it, or anything else about how threads run. Most settings aren't shown here, and your agent edits them in runner.json.",
-            search,
-            vec![(
-                &[
-                    "Default folder",
-                    &folder,
-                    &full,
-                    "Choose…",
-                    "Pick the folder new threads start in",
-                ],
-                row("Default folder", folder_control, cx),
-            )],
+            crumb,
+            vec![row("Default folder", folder_control, cx)],
             cx,
         )
     }
@@ -1160,46 +1256,13 @@ impl SettingsWindow {
     fn code_review_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if !settings.lab_review_supported {
             return None;
         }
         let on = settings.lab_review;
-        let about = "When a thread changes code and is done, another lab tries to break the change in a review thread of its own. Your thread waits for what it finds, fixes what holds up, and tells you in its reply.\n\nA change gets one reviewer: the first in Every change that isn't the thread's own provider and has a login with room, so when one runs out the next takes over. Drag them to change the order. A big or risky change gets everyone in Big or risky changes at once, or one reviewer from Every change if fewer than two of them can review. With no other lab to hand, a fresh session of the thread's own provider reviews.";
-        let reviewer_names: Vec<String> = settings
-            .lab_reviewers
-            .iter()
-            .chain(settings.lab_panel.iter())
-            .flatten()
-            .flat_map(|r| {
-                let mut names = vec![r.provider.clone()];
-                if let Some(m) = &r.model {
-                    names.push(m.clone());
-                }
-                if let Some(lab) = r.lab() {
-                    names.push(lab.to_owned());
-                }
-                names
-            })
-            .collect();
-        let reviewer_refs: Vec<&str> = reviewer_names.iter().map(String::as_str).collect();
-        let mut terms = vec![
-            "Code review",
-            about,
-            "Review code changes before a thread is done",
-            "Have another lab check each code change a thread makes",
-            "Every change",
-            "Big or risky changes",
-            "Add Reviewer",
-            "toggle",
-            "switch",
-        ];
-        terms.extend(reviewer_refs);
-        if !general_matches(search, &terms) {
-            return None;
-        }
         let switch = self.switch(
             "settings-lab-review",
             on,
@@ -1207,16 +1270,18 @@ impl SettingsWindow {
             cx,
             |this, on, cx| this.update(json!({ "labReview": on }), cx),
         );
-        let review = section(
+        let rows = vec![row(
+            "Review code changes before a thread is done",
+            switch,
+            cx,
+        )];
+        let review = section_in(
             "settings-code-review",
             "Code review",
-            about,
+            "When a thread changes code and is done, another lab tries to break the change in a review thread of its own. Your thread waits for what it finds, fixes what holds up, and tells you in its reply.\n\nA change gets one reviewer: the first in Every change that isn't the thread's own provider and has a login with room, so when one runs out the next takes over. Drag them to change the order. A big or risky change gets everyone in Big or risky changes at once, or one reviewer from Every change if fewer than two of them can review. With no other lab to hand, a fresh session of the thread's own provider reviews.",
             "explain what a review found, change who reviews, or turn reviews on or off for you.",
-            vec![row(
-                "Review code changes before a thread is done",
-                switch,
-                cx,
-            )],
+            crumb,
+            rows,
             cx,
         );
         // Who reviews, while reviews are on (reviewers.rs): two lists
@@ -1242,7 +1307,7 @@ impl SettingsWindow {
     fn quiet_inbox_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let on = settings.quiet_inbox?;
@@ -1253,24 +1318,24 @@ impl SettingsWindow {
             cx,
             |this, on, cx| this.update(json!({ "quietInbox": on }), cx),
         );
-        filtered_section(
+        Some(section_in(
             "settings-quiet-inbox",
             "Quiet inbox",
             "Threads another thread started already archive themselves when they finish clean. With this on, when one of your own threads finishes with nothing for you, Opus (or Codex when Claude logins are out of room) judges whether you needed to read the reply, and archives routine ones with a note saying why. Threads with anything left open, a star, a pending design review, ones you had open, ones you brought back, or X bookmark reminders stay in your inbox. Right-click an archived thread and pick Should Have Shown Me to bring it back.",
             "explain why Quiet inbox hid a thread, or turn it on or off for you.",
-            search,
-            vec![(
-                &["Archive finished threads you didn't need to see", "Quiet inbox"],
-                row("Archive finished threads you didn't need to see", switch, cx),
-            )],
+            crumb,
+            vec![row("Archive finished threads you didn't need to see", switch, cx)],
             cx,
-        )
+        ))
     }
 
-    fn activity_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn activity_log_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         // Why it's worth turning on, then what's in it, for anyone wary of
-        // turning it on (the Swift app's, Mike, 29 Oct). This Mac's own
-        // (activity.rs), but where the Swift app has it.
+        // turning it on (Mike, 29 Oct). This Mac's own (activity.rs).
         let activity = self
             .app
             .upgrade()
@@ -1286,22 +1351,13 @@ impl SettingsWindow {
                     .ok();
             },
         );
-        filtered_section(
+        section_in(
             "settings-activity",
             "Activity log",
             "When you ask a thread to change Threadbear, its agent can check this log first to see how you really use the app. It notes the buttons, rows and menu items you use (by their tooltips and titles), your shortcuts, the threads and pages you open, and when you send or answer something, never what you type. It stays on this Mac for 30 days and Threadbear never sends it anywhere.",
             "read it with tb activity and tell you what's in it.",
-            search,
-            vec![(
-                &[
-                    "Keep an activity log",
-                    "Note what you click and open in this app",
-                    "tb activity",
-                    "toggle",
-                    "switch",
-                ],
-                row("Keep an activity log", switch, cx),
-            )],
+            crumb,
+            vec![row("Keep an activity log", switch, cx)],
             cx,
         )
     }
@@ -1309,7 +1365,7 @@ impl SettingsWindow {
     fn sleep_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let on = settings.keep_awake?;
@@ -1320,33 +1376,25 @@ impl SettingsWindow {
             cx,
             |this, on, cx| this.update(json!({ "keepAwake": on }), cx),
         );
-        filtered_section(
+        Some(section_in(
             "settings-sleep",
             "Sleep",
             "While any thread is working, and for three minutes after, your Mac won't go to sleep on its own, so a long turn, or one you started from your phone, isn't cut off halfway. The screen still sleeps.",
             "check whether it's holding your Mac awake right now.",
-            search,
-            vec![(
-                &[
-                    "Keep the Mac awake while threads work",
-                    "Stop your Mac sleeping on its own while a thread is working",
-                    "toggle",
-                    "switch",
-                ],
-                row("Keep the Mac awake while threads work", switch, cx),
-            )],
+            crumb,
+            vec![row("Keep the Mac awake while threads work", switch, cx)],
             cx,
-        )
+        ))
     }
 
     fn prints_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         // Only while Prints is on (RunnerSettings::prints_switch, progress_switch).
-        let mut print_rows: Vec<(&[&str], AnyElement)> = Vec::new();
+        let mut print_rows: Vec<AnyElement> = Vec::new();
         if let Some(on) = settings.prints_switch() {
             let switch = self.switch(
                 "settings-prints-when-asked",
@@ -1355,15 +1403,7 @@ impl SettingsWindow {
                 cx,
                 |this, on, cx| this.update(json!({ "printsWhenAsked": on }), cx),
             );
-            print_rows.push((
-                &[
-                    "Only make Prints when I ask",
-                    "Have threads ask before making a Print you didn't ask for",
-                    "toggle",
-                    "switch",
-                ],
-                row("Only make Prints when I ask", switch, cx),
-            ));
+            print_rows.push(row("Only make Prints when I ask", switch, cx));
         }
         if let Some(on) = settings.progress_switch() {
             let switch = self.switch(
@@ -1373,41 +1413,33 @@ impl SettingsWindow {
                 cx,
                 |this, on, cx| this.update(json!({ "progressPrints": on }), cx),
             );
-            print_rows.push((
-                &[
-                    "Progress prints for long tasks",
-                    "Let threads keep a progress Print on long tasks. Off, they start the work without one",
-                    "toggle",
-                    "switch",
-                ],
-                row("Progress prints for long tasks", switch, cx),
-            ));
+            print_rows.push(row("Progress prints for long tasks", switch, cx));
         }
         if print_rows.is_empty() {
             return None;
         }
-        filtered_section(
+        Some(section_in(
             "settings-prints",
             "Prints",
             "Only make Prints when I ask: if a thread goes to make a Print your message didn't ask for, it asks you first, and No means none is made. Saying print, chart, graph, dashboard or diagram counts as asking. Progress prints for long tasks: on, a long task keeps a Print of where it's up to. Off, threads skip it and start straight away, with no question about it. The task list in Highlights still tracks the work when Clearer thread completion is on.",
             "make a Print for something, or turn these on or off.",
-            search,
+            crumb,
             print_rows,
             cx,
-        )
+        ))
     }
 
     fn usage_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         // The Usage panel's own settings (Mike, 18 Nov: not dumped at the
         // foot of the panel). The spare week nudge is the runner's; whether
         // to show a model's own week is this app's, and only while a login
         // has one.
-        let mut usage_rows: Vec<(Vec<String>, AnyElement)> = Vec::new();
+        let mut usage_rows: Vec<AnyElement> = Vec::new();
         if let Some(on) = settings.spare_week {
             let switch = self.switch(
                 "settings-spare-week",
@@ -1416,15 +1448,7 @@ impl SettingsWindow {
                 cx,
                 |this, on, cx| this.update(json!({ "spareWeek": on }), cx),
             );
-            usage_rows.push((
-                vec![
-                    "Tell me when a week's about to go unused".into(),
-                    "Start a thread with ideas a day before a login's week resets with lots of it unused".into(),
-                    "toggle".into(),
-                    "switch".into(),
-                ],
-                row("Tell me when a week's about to go unused", switch, cx),
-            ));
+            usage_rows.push(row(threadbear_core::usage::SPARE_WEEK_SWITCH, switch, cx));
         }
         if let Some(app) = self.app.upgrade() {
             let titles = threadbear_core::usage::model_week_titles(&app.read(cx).logins.accounts);
@@ -1442,35 +1466,27 @@ impl SettingsWindow {
                             .ok();
                     },
                 );
-                usage_rows.push((
-                    vec![
-                        label_text.clone(),
-                        threadbear_core::usage::MODEL_WEEKS_TIP.into(),
-                        "toggle".into(),
-                        "switch".into(),
-                    ],
-                    row_with(div().child(label_text).into_any_element(), switch, cx),
-                ));
+                usage_rows.push(row_with(div().child(label_text).into_any_element(), switch, cx));
             }
         }
         if usage_rows.is_empty() {
             return None;
         }
-        filtered_owned_section(
+        Some(section_in(
             "settings-usage",
             "Usage",
             "A day before a login's week resets, if at the rate it's going 30% or more of it would be left, a thread on that login suggests work to spend it on and asks before starting any. The Usage panel's Find work for it does the same whenever you like.",
             "suggest work for a login with room left, or turn this off for you.",
-            search,
+            crumb,
             usage_rows,
             cx,
-        )
+        ))
     }
 
     fn full_sync_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let on = settings.full_sync?;
@@ -1481,96 +1497,191 @@ impl SettingsWindow {
             cx,
             |this, on, cx| this.update(json!({ "fullSync": on }), cx),
         );
-        filtered_section(
+        Some(section_in(
             "settings-full-sync",
             "Full sync",
             FULL_SYNC_ABOUT,
             FULL_SYNC_ASK,
-            search,
-            vec![(
-                &[
-                    "Send tool output to Convex",
-                    "Send tool output and diffs to your Convex deployment",
-                    "toggle",
-                    "switch",
-                ],
-                row("Send tool output to Convex", switch, cx),
-            )],
+            crumb,
+            vec![row("Send tool output to Convex", switch, cx)],
             cx,
-        )
+        ))
     }
 
     fn updates_section(
         &mut self,
         settings: &RunnerSettings,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if !settings.bring_in_supported
-            || !self.app.upgrade().is_some_and(|a| a.read(cx).upstream_on)
+        if !(settings.bring_in_supported
+            && self.app.upgrade().is_some_and(|a| a.read(cx).upstream_on))
         {
             return None;
         }
         let current = settings.bring_in;
-        let current_title = current.title();
         let choices: Vec<(String, bool, Value)> = BringIn::choices(current)
             .into_iter()
             .map(|b| (b.title(), b == current, json!({ "bringIn": b.json() })))
             .collect();
         let menu = self.menu(
             "settings-bring-in",
-            current_title.clone(),
+            current.title(),
             None,
             "How often a thread starts to bring in Mike's new releases",
             choices,
             cx,
         );
         let menu = h_flex().child(menu);
-        filtered_section(
+        Some(section_in(
             "settings-updates",
             "Updates from Mike",
             "When Mike has a release your copy doesn't have, Threadbear starts a thread that merges it in and runs the checks, then asks you before it lands. Never more than one at a time. A release Mike marks important doesn't wait.",
             "bring in Mike's latest release now, or change how often this happens.",
-            search,
-            vec![(
-                &[
-                    "Bring them in",
-                    "How often a thread starts to bring in Mike's new releases",
-                    &current_title,
-                ],
-                row("Bring them in", menu, cx),
-            )],
+            crumb,
+            vec![row("Bring them in", menu, cx)],
             cx,
-        )
+        ))
     }
 
-    fn runner_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn experiments_section(
+        &mut self,
+        settings: &RunnerSettings,
+        filter: Option<&str>,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        self.experiments_list_section(&settings.experiments, filter, crumb, cx)
+    }
+
+    /// Experiments: Notes first, since it's kept on this Mac and the runner
+    /// doesn't list it, then the runner's experiments. Shown even while the
+    /// runner's away, so Notes stays there.
+    fn experiments_list_section(
+        &mut self,
+        experiments: &[Experiment],
+        filter: Option<&str>,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let notes_matches = filter.is_none_or(|q| {
+            threadbear_core::settings_search::matches_any(
+                q,
+                "Notes",
+                &["notes", "Show Notes in the bar on the left", "encrypted"],
+            )
+        });
+        let filtered: Vec<_> = match filter {
+            Some(q) => {
+                let matching: Vec<_> = experiments
+                    .iter()
+                    .filter(|e| {
+                        threadbear_core::settings_search::matches_any(q, &e.name, &[&e.id, &e.does])
+                    })
+                    .collect();
+                if matching.is_empty() && !notes_matches {
+                    experiments.iter().collect()
+                } else {
+                    matching
+                }
+            }
+            None => experiments.iter().collect(),
+        };
+        let include_notes = notes_matches || (filter.is_some() && filtered.is_empty());
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if include_notes {
+            rows.push(self.notes_row(cx));
+        }
+        rows.extend(filtered.into_iter().map(|e| {
+            let (id, on) = (e.id.clone(), e.on);
+            let tip = if on {
+                format!("Turn {} off", e.name)
+            } else {
+                format!("Try {}", e.name)
+            };
+            let switch = self.switch_owned(
+                format!("settings-experiment-{id}"),
+                on,
+                tip,
+                cx,
+                move |this, on, cx| {
+                    this.update(json!({ "experiments": { id.clone(): on } }), cx)
+                },
+            );
+            let label = h_flex()
+                .gap(px(6.))
+                .items_center()
+                .child(e.name.clone())
+                .when(!e.does.is_empty(), |s| {
+                    s.child(info_tip(
+                        SharedString::from(format!("experiment-{}", e.id)),
+                        experiment_about(&e.does),
+                        cx,
+                    ))
+                });
+            row_with(label.into_any_element(), switch, cx)
+        }));
+        if rows.is_empty() {
+            return None;
+        }
+        Some(section_in(
+            "settings-experiments",
+            "Experiments",
+            "New features still being tried out. Each starts off; turn one on to try it, and off again whenever you like. Once one has proved itself it becomes a standard part of Threadbear and its switch goes. The ⓘ beside each says what it does.",
+            "explain an experiment, or turn one on or off for you.",
+            crumb,
+            rows,
+            cx,
+        ))
+    }
+
+    fn runner_version_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let version = self
             .app
             .upgrade()
             .map(|a| a.read(cx).runner_version.clone())
             .unwrap_or_default();
-        let shown = if version.is_empty() {
-            "Not connected".to_owned()
-        } else {
-            version
-        };
-        filtered_section(
+        section_in(
             "settings-runner",
             "Runner",
             "The background program that runs your threads. It updates itself.",
             "check on it if something seems wrong. Your agent can read its status and logs.",
-            search,
-            vec![(
-                &["Version", &shown],
-                row(
-                    "Version",
-                    div()
-                        .text_size(px(13.))
-                        .text_color(style::secondary_text(cx))
-                        .child(shown.clone()),
-                    cx,
-                ),
+            crumb,
+            vec![row(
+                "Version",
+                div()
+                    .text_size(px(13.))
+                    .text_color(style::secondary_text(cx))
+                    .child(if version.is_empty() {
+                        "Not connected".to_owned()
+                    } else {
+                        version
+                    }),
+                cx,
+            )],
+            cx,
+        )
+    }
+
+    fn web_runtime_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        section_in(
+            "settings-web-runtime",
+            "Web runtime",
+            crate::web_runtime::SETTINGS_ABOUT,
+            "check whether it's installed and working, or why a diagram or panel isn't showing.",
+            crumb,
+            vec![row(
+                "Web runtime",
+                crate::web_runtime::settings_control(cx),
+                cx,
             )],
             cx,
         )
@@ -1634,10 +1745,7 @@ impl SettingsWindow {
         )
     }
 
-    fn appearance_looks_and_themes(
-        &self,
-        cx: &mut Context<Self>,
-    ) -> (AnyElement, AnyElement, &'static str) {
+    fn appearance_looks_and_themes(&self, cx: &mut Context<Self>) -> (AnyElement, AnyElement) {
         let app = self.app.clone();
         let current = style::appearance();
         let palette_now = style::palette_choice();
@@ -1708,7 +1816,6 @@ impl SettingsWindow {
                 .pb(px(10.))
                 .child(themes)
                 .into_any_element(),
-            theme_help,
         )
     }
 
@@ -1716,9 +1823,13 @@ impl SettingsWindow {
     /// too. Light or dark as pictures, then the accent, spacing, text size
     /// and font (Mike picked these from three directions, 17 Nov). Each
     /// changes every window as it's clicked.
-    fn appearance_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn appearance_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let app = self.app.clone();
-        let (looks_row, themes_row, theme_help) = self.appearance_looks_and_themes(cx);
+        let (looks_row, themes_row) = self.appearance_looks_and_themes(cx);
         let accent_now = style::accent_choice();
         let accents =
             h_flex()
@@ -1798,8 +1909,8 @@ impl SettingsWindow {
         );
         let box_place = self.new_box_choice(cx);
         let color_icons = self.color_model_icons_switch(cx);
-        let (font_title, font) = self.appearance_font_picker();
-        filtered_section(
+        let font = self.appearance_font_picker();
+        section_in(
             "settings-appearance-section",
             "Appearance",
             if cfg!(target_os = "macos") {
@@ -1810,90 +1921,23 @@ impl SettingsWindow {
                 "How Threadbear looks, for Threadbear only. Text size is the same as View > Zoom (Ctrl+= and Ctrl+-). New thread box puts the message box on a new thread in the middle of the window, or near the bottom so it grows upwards as you type. Color model icons draws the provider logos in colour instead of monochrome. The bear colours are Wayne Sutton's, from his fork."
             },
             "change any of it for you.",
-            search,
+            crumb,
             vec![
-                (
-                    &[
-                        "Same as the Mac",
-                        "Same as Windows",
-                        "Same as the system",
-                        "Light",
-                        "Dark",
-                        APPEARANCE_TIP,
-                        "Always light, whatever the system is set to",
-                        "Always dark, whatever the system is set to",
-                    ],
-                    looks_row,
-                ),
-                (
-                    &["Theme", "Stock", "Harbor", "Squall", theme_help],
-                    themes_row,
-                ),
-                (
-                    &[
-                        "Accent", "colour", "color", "Bear", "Honey", "Forest", "Berry", "Slate",
-                        "Plum", "Ember",
-                    ],
-                    row("Accent", accents, cx),
-                ),
-                (
-                    &[
-                        "Spacing",
-                        "Roomy",
-                        "Compact",
-                        "More room between rows and turns",
-                        "Rows and turns closer together, so more fit",
-                    ],
-                    row("Spacing", spacing, cx),
-                ),
-                (
-                    &[
-                        "Text size",
-                        "Zoom",
-                        "Smaller",
-                        "Normal",
-                        "Larger",
-                        "Text and everything else a step smaller (90%)",
-                        "Text at its usual size (100%)",
-                        "Text and everything else a step larger (110%)",
-                    ],
-                    row("Text size", text_size, cx),
-                ),
-                (&["Font", FONT_TIP, font_title], row("Font", font, cx)),
-                (
-                    &[
-                        "New thread box",
-                        "Middle",
-                        "Bottom",
-                        "The new-thread box sits in the middle and grows downwards as you type",
-                        "The new-thread box sits near the bottom and grows upwards as you type",
-                    ],
-                    row("New thread box", box_place, cx),
-                ),
-                (
-                    &[
-                        "Color model icons",
-                        "Colour model icons",
-                        "Model icons",
-                        "Claude",
-                        "Codex",
-                        "Cursor",
-                        "OpenCode",
-                        "Grok",
-                        "Gemini",
-                        "toggle",
-                        "switch",
-                        "Show provider logos for Claude, Codex, Cursor, OpenCode, Grok and Gemini in colour",
-                    ],
-                    row("Color model icons", color_icons, cx),
-                ),
+                looks_row,
+                themes_row,
+                row("Accent", accents, cx),
+                row("Spacing", spacing, cx),
+                row("Text size", text_size, cx),
+                row("Font", font, cx),
+                row("New thread box", box_place, cx),
+                row("Color model icons", color_icons, cx),
             ],
             cx,
         )
     }
 
     /// Font picker menu for Appearance.
-    fn appearance_font_picker(&self) -> (&'static str, AnyElement) {
+    fn appearance_font_picker(&self) -> AnyElement {
         let font_now = style::font_choice();
         let font_app = self.app.clone();
         let font_menu = crate::popup_host::dropdown_button(
@@ -1929,22 +1973,21 @@ impl SettingsWindow {
                 menu
             },
         );
-        let font = div()
+        div()
             .id("settings-font-holder")
             .test_support()
             .a11y_role(Role::GenericContainer)
             .aria_label(FONT_TIP)
             .flex_none()
             .child(font_menu)
-            .into_any_element();
-        (font_now.title(), font)
+            .into_any_element()
     }
 
     /// Panels: whether a press held on a panel's background picks it up, or
     /// only one on its title or tab (`panelBackgroundDrag`, off to begin
     /// with); and whether a PR link opens as a panel beside the thread
     /// (`prsInPane`, on to begin with).
-    fn panels_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn panels_section(&mut self, crumb: Option<SearchCrumb>, cx: &mut Context<Self>) -> AnyElement {
         let on = self
             .app
             .upgrade()
@@ -1970,32 +2013,15 @@ impl SettingsWindow {
                 cx.refresh_windows();
             },
         );
-        filtered_section(
+        section_in(
             "settings-panels",
             "Panels",
             "To move a panel, drag its title or tab. With Move panels by their background on, pressing and holding anywhere on a panel picks it up too. A panel with its title hidden can always be moved that way, as it has nothing else to drag it by. With Open pull requests in the pane off, a PR link opens like any other web link.",
             "change it for you.",
-            search,
+            crumb,
             vec![
-                (
-                    &[
-                        "Move panels by their background",
-                        "Press and hold anywhere on a panel to move it, not just on its title or tab",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Move panels by their background", drag, cx),
-                ),
-                (
-                    &[
-                        "Open pull requests in the pane",
-                        "Open a pull request link as a panel beside the thread",
-                        "PR",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Open pull requests in the pane", prs, cx),
-                ),
+                row("Move panels by their background", drag, cx),
+                row("Open pull requests in the pane", prs, cx),
             ],
             cx,
         )
@@ -2003,7 +2029,7 @@ impl SettingsWindow {
 
     /// Whether Show window and Select on page put the page's window beside
     /// this one (`browserBeside`, off to begin with).
-    fn browser_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn browser_section(&mut self, crumb: Option<SearchCrumb>, cx: &mut Context<Self>) -> AnyElement {
         let on = self
             .app
             .upgrade()
@@ -2019,23 +2045,13 @@ impl SettingsWindow {
                     .ok();
             },
         );
-        filtered_section(
+        section_in(
             "settings-browser",
             "Browser",
             "With this on, Show window and Select on page put the page's window next to Threadbear's, on the side with more room, and Threadbear comes back to the front on the thread you picked for. Move or resize the page's window and it opens that way from then on. Only windows in the agents' own browser are moved, never your own Chrome's.",
             "change it for you.",
-            search,
-            vec![(
-                &[
-                    "Open pages beside Threadbear",
-                    "Open an agent's page beside this window, narrowing this window if it leaves no room, and come back here after picking from it",
-                    "Show window",
-                    "Select on page",
-                    "toggle",
-                    "switch",
-                ],
-                row("Open pages beside Threadbear", switch, cx),
-            )],
+            crumb,
+            vec![row("Open pages beside Threadbear", switch, cx)],
             cx,
         )
     }
@@ -2043,7 +2059,11 @@ impl SettingsWindow {
     /// `PlanFirstToggle`: whether Shift-Tab turns Plan first on and off.
     /// Its key, `turnModesEnabled`, is from when Shift-Tab also stepped
     /// through Ask, so the setting carries over.
-    fn turn_modes_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn turn_modes_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let on = self
             .app
             .upgrade()
@@ -2063,28 +2083,20 @@ impl SettingsWindow {
                     .ok();
             },
         );
-        filtered_section(
+        section_in(
             "settings-turn-modes",
             "Shift-Tab",
             "Shift-Tab in the message box turns Plan first on (the agent reads and plans, changes nothing, and puts its plan to you on a card to approve or send back; the plan is also saved in the thread's plans/ folder, named for the date and project, and opens beside the thread) and off again, back to the access the thread had. Turning this off takes Shift-Tab back to what it did before; Plan first stays in the access menu.",
             "explain or change what Plan first does.",
-            search,
-            vec![(
-                &[
-                    "Use Shift-Tab for Plan first",
-                    "Shift-Tab in the message box turns Plan first on and off",
-                    "toggle",
-                    "switch",
-                ],
-                row("Use Shift-Tab for Plan first", switch, cx),
-            )],
+            crumb,
+            vec![row("Use Shift-Tab for Plan first", switch, cx)],
             cx,
         )
     }
 
     /// `SlashReturn`'s switch: whether Return in the slash palette sends the
     /// command at once, or puts it in the box for the next Return to send.
-    fn slash_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn slash_section(&mut self, crumb: Option<SearchCrumb>, cx: &mut Context<Self>) -> AnyElement {
         let on = self
             .app
             .upgrade()
@@ -2110,100 +2122,16 @@ impl SettingsWindow {
                 app.save_settings_soon(cx);
             }).ok();
         });
-        filtered_section(
+        section_in(
             "settings-slash",
             "Slash commands",
             "Typing / in the message box opens the slash palette: every command and skill, with a search field, categories you can step through with the left and right arrows, and Esc or its X to close. Return puts the picked command in the box, and the next Return sends it; turn on Return sends a command right away to skip that step (the Run button always sends).",
             "change what the slash palette lists or how it looks.",
-            search,
+            crumb,
             vec![
-                (
-                    &[
-                        "Return sends a command right away",
-                        "Off: Return puts the command in the box and the next Return sends it, so a new thread doesn't start by surprise. The Run button always sends",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Return sends a command right away", switch, cx),
-                ),
-                (
-                    &[
-                        "Use full palette for skills inside a message",
-                        "Use the full palette for a /skill inside a message. Off shows a small skill list instead",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Use full palette for skills inside a message", skills, cx),
-                ),
+                row("Return sends a command right away", switch, cx),
+                row("Use full palette for skills inside a message", skills, cx),
             ],
-            cx,
-        )
-    }
-
-    /// Experiments: Notes first, since it's kept on this Mac and the runner
-    /// doesn't list it, then the runner's experiments. Shown even while the
-    /// runner's away, so Notes stays there.
-    fn experiments_section(
-        &mut self,
-        experiments: &[Experiment],
-        search: &str,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let mut rows: Vec<(Vec<String>, AnyElement)> = vec![(
-            vec![
-                "Notes".into(),
-                "Show Notes in the bar on the left".into(),
-                "Notes (in the bar on the left, ⌘6) are yours alone: kept on this Mac, each encrypted with a key kept beside Threadbear's other secrets, and never sent to the runner, an agent, your phone or the website. Hiding Notes keeps them; turn it back on to see them again.".into(),
-                "toggle".into(),
-                "switch".into(),
-            ],
-            self.notes_row(cx),
-        )];
-        rows.extend(experiments.iter().map(|e| {
-            let (id, on) = (e.id.clone(), e.on);
-            let tip = if on {
-                format!("Turn {} off", e.name)
-            } else {
-                format!("Try {}", e.name)
-            };
-            let about = experiment_about(&e.does);
-            let switch = self.switch_owned(
-                format!("settings-experiment-{id}"),
-                on,
-                tip.clone(),
-                cx,
-                move |this, on, cx| this.update(json!({ "experiments": { id.clone(): on } }), cx),
-            );
-            let label = h_flex()
-                .gap(px(6.))
-                .items_center()
-                .child(e.name.clone())
-                .when(!e.does.is_empty(), |s| {
-                    s.child(info_tip(
-                        SharedString::from(format!("experiment-{}", e.id)),
-                        about.clone(),
-                        cx,
-                    ))
-                });
-            (
-                vec![
-                    e.name.clone(),
-                    e.id.clone(),
-                    about,
-                    tip,
-                    "toggle".into(),
-                    "switch".into(),
-                ],
-                row_with(label.into_any_element(), switch, cx),
-            )
-        }));
-        filtered_owned_section(
-            "settings-experiments",
-            "Experiments",
-            "New features still being tried out. Turn one on to try it, and off again whenever you like. Once one has proved itself it becomes a standard part of Threadbear and its switch goes. The ⓘ beside each says what it does.",
-            "explain an experiment, or turn one on or off for you.",
-            search,
-            rows,
             cx,
         )
     }
@@ -2238,64 +2166,38 @@ impl SettingsWindow {
     /// Look (`LookSettings`): Customize on the Librarian, Scheduled and
     /// Projects pages, and a background picture in the main window. All kept
     /// on this Mac, off until turned on, and never sent anywhere.
-    fn look_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn look_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         use crate::looks::Page;
         let app = self.app.upgrade()?;
-        let mut rows: Vec<(&[&str], AnyElement)> = vec![];
-        for (page, label, tip, terms) in [
+        let mut rows: Vec<AnyElement> = vec![];
+        for (page, label, tip) in [
             (
                 Page::Librarian,
                 "Customize the Librarian page",
                 "Add Customize to the Librarian page: its picture, a background, the layout, and what shows",
-                &[
-                    "Customize the Librarian page",
-                    "Add Customize to the Librarian page: its picture, a background, the layout, and what shows",
-                    "toggle",
-                    "switch",
-                ][..],
             ),
             (
                 Page::Scheduled,
                 "Customize the Scheduled page",
                 "Add Customize to the Scheduled page: its picture, a background, the layout, and what shows",
-                &[
-                    "Customize the Scheduled page",
-                    "Add Customize to the Scheduled page: its picture, a background, the layout, and what shows",
-                    "toggle",
-                    "switch",
-                ][..],
             ),
             (
                 Page::Projects,
                 "Customize the Projects page",
                 "Add Customize to the Projects page: a picture of yours, a background, the layout, and what each card shows",
-                &[
-                    "Customize the Projects page",
-                    "Add Customize to the Projects page: a picture of yours, a background, the layout, and what each card shows",
-                    "toggle",
-                    "switch",
-                ][..],
             ),
         ] {
             let on = app.read(cx).customizable(page);
             let switch = self.switch_owned(format!("settings-look-{}", page.name()), on, tip.to_owned(), cx, move |this, on, cx| {
                 this.app.update(cx, |app, cx| app.set_customizable(page, on, cx)).ok();
             });
-            rows.push((terms, row(label, switch, cx)));
+            rows.push(row(label, switch, cx));
         }
         let background = app.read(cx).main_background();
-        let bg_terms: &[&str] = &[
-            "Background picture in the main window",
-            "A photo or animated GIF of yours behind new threads",
-            "Show behind open threads too",
-            "Off, only a new thread has it. On, every thread's transcript sits over it",
-            "Picture",
-            "Dim",
-            "Focus",
-            "wallpaper",
-            "toggle",
-            "switch",
-        ];
         let switch = self.switch(
             "settings-look-main",
             background.on,
@@ -2307,10 +2209,7 @@ impl SettingsWindow {
                     .ok();
             },
         );
-        rows.push((
-            bg_terms,
-            row("Background picture in the main window", switch, cx),
-        ));
+        rows.push(row("Background picture in the main window", switch, cx));
         if background.on {
             let made = app.update(cx, |app, cx| {
                 app.background_rows(
@@ -2324,7 +2223,7 @@ impl SettingsWindow {
             });
             let mut made = made.into_iter();
             if let Some(picture) = made.next() {
-                rows.push((bg_terms, row_with(div().into_any_element(), picture, cx)));
+                rows.push(row_with(div().into_any_element(), picture, cx));
             }
             if background.file.is_some() {
                 let everywhere = self.switch(
@@ -2340,29 +2239,30 @@ impl SettingsWindow {
                             .ok();
                     },
                 );
-                rows.push((
-                    bg_terms,
-                    row("Show behind open threads too", everywhere, cx),
-                ));
+                rows.push(row("Show behind open threads too", everywhere, cx));
             }
             for rest in made {
-                rows.push((bg_terms, row_with(div().into_any_element(), rest, cx)));
+                rows.push(row_with(div().into_any_element(), rest, cx));
             }
         }
-        filtered_section(
+        Some(section_in(
             "settings-look",
             "Look",
             "Customize the Librarian page adds Customize at the top right of the Librarian page: change or remove the bear, put a photo behind the page, move each part to the top, middle or bottom, hide parts and numbers, and show your GitHub activity. Customize the Scheduled page does the same for the Scheduled page: its picture, a background photo, and the picture, title and numbers each at the top, middle or bottom, or hidden. Customize the Projects page adds a picture of your own (it has none as it ships), a background photo, the title and search and the cards each at the top, middle or bottom, or hidden, and what each card shows. Turning any of them off puts its page back as it ships and keeps your changes for next time. Background picture puts a photo of yours (choose one, or drop it on the Picture row from Finder) behind a new thread in the main window, or behind every thread, faded so text stays readable in light and dark. A background can be an animated GIF, which plays (and holds still with Reduce Motion on). Pictures are copied into Threadbear's data folder and never sent anywhere.",
             "change the Librarian, Scheduled or Projects page, or the background, for you.",
-            search,
+            crumb,
             rows,
             cx,
-        )
+        ))
     }
 
     /// `QuitPrompt`'s switch: ticking Don't ask again turns it off, and this
     /// turns it back on.
-    fn quitting_section(&mut self, search: &str, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn quitting_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let on = self
             .app
             .upgrade()
@@ -2381,22 +2281,13 @@ impl SettingsWindow {
                     .ok();
             },
         );
-        filtered_section(
+        section_in(
             "settings-quitting",
             "Quitting",
             "Quit Threadbear (⌘Q or the Threadbear menu) asks first, so a stray ⌘Q doesn't close the app. Ticking Don't ask again turns this off; turn it back on here. Your threads keep running on the runner while the app is closed.",
             "change it for you.",
-            search,
-            vec![(
-                &[
-                    "Ask before quitting",
-                    "Ask to confirm when you quit Threadbear",
-                    "⌘Q",
-                    "toggle",
-                    "switch",
-                ],
-                row("Ask before quitting", switch, cx),
-            )],
+            crumb,
+            vec![row("Ask before quitting", switch, cx)],
             cx,
         )
     }
@@ -2404,9 +2295,9 @@ impl SettingsWindow {
     /// The ding when a thread finishes (ding.rs): on or off, which, how loud.
     fn notifications_section(
         &mut self,
-        search: &str,
+        crumb: Option<SearchCrumb>,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> AnyElement {
         let (on, ding) = self.app.upgrade().map_or((false, Ding::default()), |a| {
             let s = &a.read(cx).settings;
             (s.ding_on(), s.ding())
@@ -2484,31 +2375,25 @@ impl SettingsWindow {
                     }
                 },
             ));
-        filtered_section(
+        section_in(
             "settings-notifications",
             "Notifications",
             "A soft ding when a thread finishes working: its reply is done, it's waiting for your answer, or it hit an error. It plays wherever you are, even in another app, and stays quiet for a thread you stopped yourself. Notifications themselves are in System Settings > Notifications.",
             "change when the ding plays.",
-            search,
+            crumb,
             vec![
-                (
-                    &[
-                        "Play a sound when a thread finishes",
-                        "A soft ding when a thread is done and ready for you",
-                        "ding",
-                        "toggle",
-                        "switch",
-                    ],
-                    row("Play a sound when a thread finishes", switch, cx),
+                row("Play a sound when a thread finishes", switch, cx),
+                row(
+                    "Sound",
+                    div()
+                        .id("settings-ding-sound-holder")
+                        .test_support()
+                        .a11y_role(Role::GenericContainer)
+                        .aria_label("Which ding plays")
+                        .child(picker),
+                    cx,
                 ),
-                (
-                    &["Sound", "Which ding plays", ding.title(), "ding"],
-                    row("Sound", div().id("settings-ding-sound-holder").test_support().a11y_role(Role::GenericContainer).aria_label("Which ding plays").child(picker), cx),
-                ),
-                (
-                    &["Volume", "How loud the ding is", "Play", "Hear the ding"],
-                    row("Volume", volume, cx),
-                ),
+                row("Volume", volume, cx),
             ],
             cx,
         )
@@ -2518,24 +2403,12 @@ impl SettingsWindow {
     /// Settings, what it holds with Use These and Clear.
     fn instructions_section(
         &mut self,
-        search: &str,
+        tall: bool,
+        crumb: Option<SearchCrumb>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let current = self.app.upgrade()?.read(cx).standing_instructions.clone()?;
-        let about = "Threadbear gives these to every thread's agent in every session, on every login, Claude and Codex alike. A chat that's already going hears a change before your next message.";
-        if !general_matches(
-            search,
-            &[
-                "Instructions",
-                "Standing instructions",
-                "What every thread's agent should always keep in mind",
-                &current.text,
-                about,
-            ],
-        ) {
-            return None;
-        }
         let secondary = style::secondary_text(cx);
         let body: AnyElement = if current.outside {
             let reviewed = self
@@ -2622,7 +2495,7 @@ impl SettingsWindow {
                         .aria_label("What every thread's agent should always keep in mind")
                         .child(
                             Textarea::new(&self.instructions)
-                                .h(px(120.))
+                                .h(px(if tall { 260. } else { 120. }))
                                 .appearance(false),
                         ),
                 )
@@ -2631,11 +2504,12 @@ impl SettingsWindow {
                 })
                 .into_any_element()
         };
-        Some(section_with_body(
+        Some(section_with_body_in(
             "settings-instructions-section",
             "Instructions",
             "Threadbear gives these to every thread's agent in every session, on every login, Claude and Codex alike. A chat that's already going hears a change before your next message.",
             "draft some for you to paste here. Agents can't change them themselves: only what's saved here is given to them.",
+            crumb,
             body,
             cx,
         ))
@@ -2655,95 +2529,118 @@ impl SettingsWindow {
             if let Some(defaults_section) = self.default_models_section(settings, &logins, cx) {
                 sections.push(defaults_section);
             }
-            if settings.pool_supported {
-                let small = app.read(cx).small_job_providers();
-                let pools: Vec<(String, String, Option<String>, String)> = logins
-                    .pools
-                    .iter()
-                    .filter(|pool| {
-                        pool.account_ids.iter().any(|id| {
-                            logins
-                                .account(id)
-                                .is_some_and(|a| small.iter().any(|p| p == a.provider_id()))
-                        })
-                    })
-                    .map(|pool| {
-                        let provider = pool
-                            .account_ids
-                            .iter()
-                            .find_map(|id| logins.account(id))
-                            .map_or("claude", |a| a.provider_id())
-                            .to_owned();
-                        (
-                            pool.id.clone(),
-                            pool.title.clone(),
-                            pool.icon.clone().filter(|i| !i.is_empty()),
-                            provider,
-                        )
-                    })
-                    .collect();
-                let set = settings.pool.clone();
-                // The pool's own icon, else its logins' provider's mark (`Pools.symbol`).
-                let face: Option<AnyElement> = set
-                    .as_ref()
-                    .and_then(|id| pools.iter().find(|p| &p.0 == id))
-                    .map(|(_, _, icon, provider)| match icon {
-                        Some(symbol) => icons::symbol(symbol).with_size(px(14.)).into_any_element(),
-                        None => {
-                            icons::provider_icon(provider, px(14.), style::secondary_text(cx), cx)
-                        }
-                    });
-                let label = match &set {
-                    Some(id) => pools.iter().find(|p| &p.0 == id).map_or_else(
-                        || format!("{id}, which has no small-job login"),
-                        |p| p.1.clone(),
-                    ),
-                    None => "None".to_owned(),
-                };
-                let mut choices: Vec<(String, bool, Value)> = pools
-                    .iter()
-                    .map(|(id, title, _, _)| {
-                        (
-                            title.clone(),
-                            set.as_deref() == Some(id.as_str()),
-                            json!({ "models": { "pool": id } }),
-                        )
-                    })
-                    .collect();
-                choices.push((
-                    "None".into(),
-                    set.is_none(),
-                    json!({ "models": { "pool": Value::Null } }),
-                ));
-                let menu = self.menu_with_face(
-                    "settings-small-jobs",
-                    label,
-                    face,
-                    "Which pool's logins write titles and do the librarian's work",
-                    choices,
-                    cx,
-                );
-                let small_jobs = section(
-                    "settings-small-jobs-section",
-                    "Small jobs",
-                    "Titles and the librarian run on one of this pool's logins, trying providers in order (Claude uses Haiku, then Codex and other small-job providers when out of room), and count towards its usage. When every login is out of room they wait. None turns them off.",
-                    "change this or its provider order. Your agent edits them in runner.json.",
-                    vec![row("Run on", menu, cx)],
-                    cx,
-                );
-                if let Some(order) = self.small_jobs_provider_order(settings, &logins, &small, cx) {
-                    sections.push(
-                        v_flex()
-                            .gap(px(20.))
-                            .child(small_jobs)
-                            .child(order)
-                            .into_any_element(),
-                    );
-                } else {
-                    sections.push(small_jobs);
-                }
-            }
         }
+        if let Some(small_jobs) = self.small_jobs_section(settings, None, cx) {
+            sections.push(small_jobs);
+        }
+        sections.push(self.private_folders_section(settings, None, cx));
+        sections
+    }
+
+    fn small_jobs_section(
+        &mut self,
+        settings: &RunnerSettings,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if !settings.pool_supported {
+            return None;
+        }
+        let app = self.app.upgrade()?;
+        let small = app.read(cx).small_job_providers();
+        let logins = app.read(cx).logins.clone();
+        let pools: Vec<(String, String, Option<String>, String)> = logins
+            .pools
+            .iter()
+            .filter(|pool| {
+                pool.account_ids.iter().any(|id| {
+                    logins
+                        .account(id)
+                        .is_some_and(|a| small.iter().any(|p| p == a.provider_id()))
+                })
+            })
+            .map(|pool| {
+                let provider = pool
+                    .account_ids
+                    .iter()
+                    .find_map(|id| logins.account(id))
+                    .map_or("claude", |a| a.provider_id())
+                    .to_owned();
+                (
+                    pool.id.clone(),
+                    pool.title.clone(),
+                    pool.icon.clone().filter(|i| !i.is_empty()),
+                    provider,
+                )
+            })
+            .collect();
+        let set = settings.pool.clone();
+        // The pool's own icon, else its logins' provider's mark (`Pools.symbol`).
+        let face: Option<Icon> = set
+            .as_ref()
+            .and_then(|id| pools.iter().find(|p| &p.0 == id))
+            .map(|(_, _, icon, provider)| match icon {
+                Some(symbol) => icons::symbol(symbol),
+                None => icons::provider_mark(provider),
+            });
+        let label = match &set {
+            Some(id) => pools.iter().find(|p| &p.0 == id).map_or_else(
+                || format!("{id}, which has no small-job login"),
+                |p| p.1.clone(),
+            ),
+            None => "None".to_owned(),
+        };
+        let mut choices: Vec<(String, bool, Value)> = pools
+            .iter()
+            .map(|(id, title, _, _)| {
+                (
+                    title.clone(),
+                    set.as_deref() == Some(id.as_str()),
+                    json!({ "models": { "pool": id } }),
+                )
+            })
+            .collect();
+        choices.push((
+            "None".into(),
+            set.is_none(),
+            json!({ "models": { "pool": Value::Null } }),
+        ));
+        let menu = self.menu(
+            "settings-small-jobs",
+            label,
+            face,
+            "Which pool's logins write titles and do the librarian's work",
+            choices,
+            cx,
+        );
+        let small_jobs = section_in(
+            "settings-small-jobs-section",
+            "Small jobs",
+            "Titles and the librarian run on one of this pool's logins, trying providers in order (Claude uses Haiku, then Codex and other small-job providers when out of room), and count towards its usage. When every login is out of room they wait. None turns them off.",
+            "change this, its provider order, or which model and effort new threads start on. Your agent edits them in runner.json.",
+            crumb,
+            vec![row("Run on", menu, cx)],
+            cx,
+        );
+        if let Some(order) = self.small_jobs_provider_order(settings, &logins, &small, cx) {
+            Some(
+                v_flex()
+                    .gap(px(20.))
+                    .child(small_jobs)
+                    .child(order)
+                    .into_any_element(),
+            )
+        } else {
+            Some(small_jobs)
+        }
+    }
+
+    fn private_folders_section(
+        &mut self,
+        settings: &RunnerSettings,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let secondary = style::secondary_text(cx);
         let mut rows: Vec<AnyElement> = Vec::new();
         if settings.private_folders.is_empty() {
@@ -2804,15 +2701,15 @@ impl SettingsWindow {
             div().into_any_element(),
             cx,
         ));
-        sections.push(section(
+        section_in(
             "settings-private-folders",
             "Private folders",
             "Nothing from threads in these folders, or in folders inside them, is sent for titles and other small jobs.",
             "add several at once. Your agent keeps them in runner.json.",
+            crumb,
             rows,
             cx,
-        ));
-        sections
+        )
     }
 
     // Controls.
@@ -3121,78 +3018,27 @@ fn section(
     rows: Vec<AnyElement>,
     cx: &App,
 ) -> AnyElement {
-    section_with_body(id, title, about, ask, rows_with_dividers(rows, cx), cx)
+    section_in(id, title, about, ask, None, rows, cx)
 }
 
-/// A section of General whose rows filter down to the ones matching `search`.
-/// If `search` matches the section's title or ⓘ text rather than a single row,
-/// the whole section stays; when nothing in it matches, the section hides.
-fn filtered_section(
+fn section_in(
     id: &'static str,
-    title: &'static str,
+    title: &str,
     about: &str,
-    ask: &'static str,
-    search: &str,
-    rows: Vec<(&[&str], AnyElement)>,
+    ask: &str,
+    crumb: Option<SearchCrumb>,
+    rows: Vec<AnyElement>,
     cx: &App,
-) -> Option<AnyElement> {
-    if search.trim().is_empty() {
-        let all = rows.into_iter().map(|(_, el)| el).collect();
-        return Some(section(id, title, about, ask, all, cx));
-    }
-    let mut matched = Vec::new();
-    let mut all = Vec::with_capacity(rows.len());
-    for (terms, el) in rows {
-        let mut haystacks = Vec::with_capacity(terms.len() + 1);
-        haystacks.push(title);
-        haystacks.extend_from_slice(terms);
-        if general_matches(search, &haystacks) {
-            matched.push(el);
-        } else {
-            all.push(el);
-        }
-    }
-    if !matched.is_empty() {
-        Some(section(id, title, about, ask, matched, cx))
-    } else if general_matches(search, &[title, about]) {
-        Some(section(id, title, about, ask, all, cx))
-    } else {
-        None
-    }
-}
-
-fn filtered_owned_section(
-    id: &'static str,
-    title: &'static str,
-    about: &str,
-    ask: &'static str,
-    search: &str,
-    rows: Vec<(Vec<String>, AnyElement)>,
-    cx: &App,
-) -> Option<AnyElement> {
-    if search.trim().is_empty() {
-        let all = rows.into_iter().map(|(_, el)| el).collect();
-        return Some(section(id, title, about, ask, all, cx));
-    }
-    let mut matched = Vec::new();
-    let mut all = Vec::with_capacity(rows.len());
-    for (terms, el) in rows {
-        let mut haystacks: Vec<&str> = Vec::with_capacity(terms.len() + 1);
-        haystacks.push(title);
-        haystacks.extend(terms.iter().map(String::as_str));
-        if general_matches(search, &haystacks) {
-            matched.push(el);
-        } else {
-            all.push(el);
-        }
-    }
-    if !matched.is_empty() {
-        Some(section(id, title, about, ask, matched, cx))
-    } else if general_matches(search, &[title, about]) {
-        Some(section(id, title, about, ask, all, cx))
-    } else {
-        None
-    }
+) -> AnyElement {
+    section_with_body_in(
+        id,
+        title,
+        about,
+        ask,
+        crumb,
+        rows_with_dividers(rows, cx),
+        cx,
+    )
 }
 
 /// A grouped Form's rows, with its line between each two: inset as the
@@ -3219,7 +3065,19 @@ fn section_with_body(
     id: &'static str,
     title: &str,
     about: &str,
+    ask: &str,
+    body: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    section_with_body_in(id, title, about, ask, None, body, cx)
+}
+
+fn section_with_body_in(
+    id: &'static str,
+    title: &str,
+    about: &str,
     _ask: &str,
+    crumb: Option<SearchCrumb>,
     body: AnyElement,
     cx: &App,
 ) -> AnyElement {
@@ -3227,6 +3085,87 @@ fn section_with_body(
     // window: the heading in line with the rows' words and 11 points over
     // the group, which has no edge, corners of 12 and a fill of 3% of the
     // text colour (#232323 on the window's #1c1c1c).
+    let heading: AnyElement = if let Some(crumb) = crumb {
+        let (fg, secondary, hover) = (
+            cx.theme().foreground,
+            style::secondary_text(cx),
+            style::primary_opacity(cx, 0.06),
+        );
+        let tab = crumb.tab;
+        let target = crumb.target;
+        let tip = format!("Open {} settings", tab.title());
+        let same = tab.title().eq_ignore_ascii_case(title);
+        let mut row = crate::highlights::tipped(
+            h_flex()
+                .id(SharedString::from(format!("{id}-crumb")))
+                .px(px(6.))
+                .py(px(2.))
+                .ml(px(-6.))
+                .gap(px(5.))
+                .items_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover)),
+            tip,
+        )
+        .on_click(move |_, window, cx| {
+            target
+                .update(cx, |this, cx| this.show(tab, window, cx))
+                .ok();
+        })
+        .child(
+            icons::symbol(tab.symbol())
+                .with_size(px(12.))
+                .text_color(secondary),
+        );
+        if same {
+            row = row
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(16.))
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(title.to_owned()),
+                )
+                .child(
+                    icons::symbol("chevron.right")
+                        .with_size(px(10.))
+                        .text_color(secondary),
+                );
+        } else {
+            row = row
+                .child(
+                    div()
+                        .text_size(px(12.5))
+                        .line_height(px(16.))
+                        .font_medium()
+                        .text_color(secondary)
+                        .child(tab.title()),
+                )
+                .child(
+                    icons::symbol("chevron.right")
+                        .with_size(px(10.))
+                        .text_color(secondary),
+                )
+                .child(
+                    div()
+                        .text_size(px(13.))
+                        .line_height(px(16.))
+                        .font_semibold()
+                        .text_color(fg)
+                        .child(title.to_owned()),
+                );
+        }
+        row.into_any_element()
+    } else {
+        div()
+            .text_size(px(13.))
+            .line_height(px(16.))
+            .font_semibold()
+            .child(title.to_owned())
+            .into_any_element()
+    };
     v_flex()
         .id(id)
         .gap(px(11.))
@@ -3235,13 +3174,7 @@ fn section_with_body(
                 .gap(px(6.))
                 .items_center()
                 .px(px(ROW_INSET))
-                .child(
-                    div()
-                        .text_size(px(13.))
-                        .line_height(px(16.))
-                        .font_semibold()
-                        .child(title.to_owned()),
-                )
+                .child(heading)
                 .child(section_info(id, title, about, cx))
                 .child(div().flex_1())
                 .child(thread_button(id, title, cx)),
@@ -3676,17 +3609,37 @@ impl Render for SettingsWindow {
             }
             None => (None, None),
         };
+        let query = self.search_query(cx);
+        let searching = !query.is_empty();
         let sidebar = self.render_sidebar(cx);
+        let root = h_flex()
+            .id("settings-window")
+            .key_context(WINDOW_CONTEXT)
+            .on_action(cx.listener(|this, _: &FocusSearch, window, cx| {
+                this.search.update(cx, |s, cx| s.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
+            }))
+            .on_action(cx.listener(|this, _: &ClearSearch, window, cx| {
+                if !this.search_query(cx).is_empty() {
+                    this.clear_search(window, cx);
+                    window.focus(&this.sidebar_focus, cx);
+                    crate::web_panels::keyboard_to_app(window);
+                    cx.notify();
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .size_full()
+            .bg(cx.theme().background)
+            .text_color(cx.theme().foreground)
+            .child(sidebar);
+
         // Keyboard keeps its search and its foot still round a list that
-        // scrolls, so it lays out the whole pane itself.
-        if self.tab == Tab::Keyboard {
+        // scrolls, so it lays out the whole pane itself (when not searching
+        // across all of Settings).
+        if !searching && self.tab == Tab::Keyboard {
             let page = self.render_keyboard(window, cx);
-            return h_flex()
-                .id("settings-window")
-                .size_full()
-                .bg(cx.theme().background)
-                .text_color(cx.theme().foreground)
-                .child(sidebar)
+            return root
                 .child(
                     div()
                         .id("settings-pane")
@@ -3704,23 +3657,60 @@ impl Render for SettingsWindow {
                 .is_some_and(|a| a.read(cx).agent_plugins_enabled())
         {
             Tab::General
+        } else if self.tab == Tab::Voice
+            && !self
+                .app
+                .upgrade()
+                .is_some_and(|a| crate::voice::experiment_on(a.read(cx)))
+        {
+            Tab::General
         } else {
             self.tab
         };
-        let general_search =
-            (active_tab == Tab::General).then(|| self.render_general_search_bar(window, cx));
-        let mut sections = match active_tab {
-            Tab::General => self.render_general(settings.as_ref(), window, cx),
-            Tab::Models => self.render_models(settings.as_ref(), cx),
-            Tab::Pools => self.render_pools(window, cx),
-            Tab::Plugins => self.render_plugins(window, cx),
-            Tab::Runners => self.render_runners(window, cx),
-            Tab::Devices => self.render_devices(cx),
-            Tab::Voice => self.render_voice(cx),
-            Tab::Keyboard => Vec::new(),
+        let mut sections = if searching {
+            self.render_search(&query, settings.as_ref(), window, cx)
+        } else {
+            match active_tab {
+                Tab::General => self.render_general(settings.as_ref(), cx),
+                Tab::Appearance => self.render_appearance(cx),
+                Tab::Notifications => self.render_notifications(settings.as_ref(), cx),
+                Tab::Keyboard => Vec::new(),
+                Tab::Voice => self.render_voice(cx),
+                Tab::Instructions => self.render_instructions(window, cx),
+                Tab::CodeReview => self.render_code_review(settings.as_ref(), cx),
+                Tab::Models => self.render_models(settings.as_ref(), cx),
+                Tab::Pools => self.render_pools(window, cx),
+                Tab::Plugins => self.render_plugins(window, cx),
+                Tab::Runners => {
+                    let mut out = self.render_runners(window, cx);
+                    out.push(self.runner_version_section(None, cx));
+                    out
+                }
+                Tab::Devices => {
+                    let mut out = self.render_devices(cx);
+                    if let Some(full_sync) = settings
+                        .as_ref()
+                        .and_then(|s| self.full_sync_section(s, None, cx))
+                    {
+                        out.push(full_sync);
+                    }
+                    out
+                }
+                Tab::Advanced => self.render_advanced(settings.as_ref(), cx),
+            }
         };
         // The last change that didn't take, under the form (`SettingsErrorRow`).
-        if let Some(error) = error.filter(|_| matches!(self.tab, Tab::General | Tab::Models)) {
+        let shows_runner_error = searching
+            || matches!(
+                active_tab,
+                Tab::General
+                    | Tab::Notifications
+                    | Tab::CodeReview
+                    | Tab::Models
+                    | Tab::Devices
+                    | Tab::Advanced
+            );
+        if let Some(error) = error.filter(|_| shows_runner_error) {
             sections.push(
                 h_flex()
                     .px(px(4.))
@@ -3733,45 +3723,32 @@ impl Render for SettingsWindow {
                     .into_any_element(),
             );
         }
-        h_flex()
-            .id("settings-window")
-            .size_full()
-            .bg(cx.theme().background)
-            .text_color(cx.theme().foreground)
-            .child(sidebar)
-            .child(
-                v_flex()
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .when_some(general_search, |s, bar| s.child(bar))
-                    .child(
-                        div()
-                            .id("settings-pane")
-                            .flex_1()
-                            .min_w_0()
-                            .min_h_0()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.scroll)
-                            .child(
-                                // A grouped form stops its rows at about 700 points; wider
-                                // than that adds even sides. Its sections are 30 apart
-                                // (57 from one group to the next, with the heading).
-                                h_flex().w_full().justify_center().child(
-                                    v_flex()
-                                        .w_full()
-                                        .max_w(px(700.))
-                                        .px(px(20.))
-                                        .pt(px(20.))
-                                        .pb(px(24.))
-                                        .gap(px(30.))
-                                        .children(sections),
-                                ),
-                            ),
+        root.child(
+            div()
+                .id("settings-pane")
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(
+                    // A grouped form stops its rows at about 700 points; wider
+                    // than that adds even sides. Its sections are 30 apart
+                    // (57 from one group to the next, with the heading).
+                    h_flex().w_full().justify_center().child(
+                        v_flex()
+                            .w_full()
+                            .max_w(px(700.))
+                            .px(px(20.))
+                            .pt(px(20.))
+                            .pb(px(24.))
+                            .gap(px(30.))
+                            .children(sections),
                     ),
-            )
-            // Last: every press in the window, for the activity log (tips.rs).
-            .child(crate::tips::window_presses())
+                ),
+        )
+        // Last: every press in the window, for the activity log (tips.rs).
+        .child(crate::tips::window_presses())
     }
 }
 
@@ -3784,9 +3761,17 @@ impl SettingsWindow {
             .app
             .upgrade()
             .and_then(|a| a.read(cx).runner_settings().map(RunnerSettings::decode));
+        let query = self.search_query(cx);
+        let search_results = if query.is_empty() {
+            Vec::new()
+        } else {
+            self.search_result_titles(&query, settings.as_ref(), cx)
+        };
         json!({
             "tab": self.tab.name(),
-            "generalSearch": self.general_search_text(cx),
+            "search": query,
+            "searchResults": search_results,
+            "generalSearch": query,
             "instructions": self.instructions.read(cx).value().to_string(),
             "instructionsStatus": self.instructions_status,
             "appearance": style::appearance().name(),
@@ -3821,7 +3806,7 @@ impl SettingsWindow {
                     .map(|e| json!({ "id": e.id, "name": e.name, "on": e.on }))
                     .collect::<Vec<_>>()
             }),
-            // General's Web runtime row, as it reads.
+            // Advanced's Web runtime row, as it reads.
             "webRuntime": crate::web_runtime::settings_words(cx),
             "pools": self.pools_dump(),
             "runners": self.runners_dump(cx),
@@ -3840,17 +3825,14 @@ pub(crate) fn automation(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Option<Value>, String> {
-    use gpui_kit::test::TestWindowExt as _;
-    if let Some(words) = cmd["search"].as_str() {
-        window.render_frame(cx);
+    if let Some(query) = cmd["search"].as_str() {
+        let query = query.to_owned();
         let (_, view) = app
             .read(cx)
             .settings_window
             .clone()
             .ok_or("the Settings window isn't open")?;
-        let search = view.update(cx, |this, cx| this.general_search_box(window, cx));
-        search.update(cx, |s, cx| s.set_value(words.to_owned(), window, cx));
-        window.render_frame(cx);
+        view.update(cx, |this, cx| this.set_search_text(&query, window, cx));
         return Ok(Some(json!("ok")));
     }
     if let Some(done) = runners::automation(app, cmd, window, cx)? {
