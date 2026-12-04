@@ -1415,6 +1415,14 @@ enum TriggerIcon {
 }
 
 impl TriggerIcon {
+    /// As a plain icon, for a button that only takes one (the form pickers'
+    /// model button): a provider's mark rather than its colour logo.
+    fn into_icon(self) -> Icon {
+        match self {
+            TriggerIcon::Symbol(icon) => icon,
+            TriggerIcon::Provider(provider) => crate::icons::provider_mark(&provider),
+        }
+    }
     fn render_at(self, side: gpui_kit::Pixels, color: gpui_kit::Hsla, cx: &App) -> AnyElement {
         match self {
             TriggerIcon::Symbol(icon) => icon.with_size(side).text_color(color).into_any_element(),
@@ -1589,7 +1597,7 @@ pub(crate) fn picker_button(
     };
     let button = button
         .label(retitle(settings.model_chip_title()))
-        .icon(model_chip_icon(&settings))
+        .icon(model_chip_icon(&settings).into_icon())
         .dropdown_caret(true)
         .tooltip(settings.model_chip_help());
     Popover::new(id)

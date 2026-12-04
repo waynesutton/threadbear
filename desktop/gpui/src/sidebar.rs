@@ -362,6 +362,7 @@ impl MenuRow {
             enabled: true,
             children: vec![],
             separator: false,
+            trailing: None,
         }
     }
     pub(crate) fn submenu(

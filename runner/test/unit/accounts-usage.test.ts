@@ -795,7 +795,9 @@ test('registry: titles, email and plan from limits.json, usage on every account,
 test('rateLimitReading: extra usage in use counts as extra room, and only when it says', () => {
   assert.equal(rateLimitReading({ status: 'allowed', rateLimitType: 'seven_day', utilization: 1, isUsingOverage: true })?.extraRoom, true);
   assert.equal(rateLimitReading({ status: 'allowed', rateLimitType: 'seven_day', utilization: 0.4, isUsingOverage: false })?.extraRoom, false);
-  assert.equal(rateLimitReading({ status: 'rejected', rateLimitType: 'seven_day', utilization: 1, isUsingOverage: true })?.extraRoom, false, 'rejected is out, paid or not');
+  // A rejected plan window still running on extra usage isn't blocked (Mike's 4 Dec release); once the extra usage is refused too, it's out.
+  assert.equal(rateLimitReading({ status: 'rejected', rateLimitType: 'seven_day', utilization: 1, isUsingOverage: true })?.extraRoom, true);
+  assert.equal(rateLimitReading({ status: 'rejected', rateLimitType: 'seven_day', utilization: 1, isUsingOverage: true, overageStatus: 'rejected' })?.extraRoom, false, 'extra usage refused is out');
   assert.equal('extraRoom' in rateLimitReading({ status: 'allowed', rateLimitType: 'seven_day', utilization: 0.4 })!, false);
 });
 

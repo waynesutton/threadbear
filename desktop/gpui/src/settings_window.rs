@@ -359,7 +359,13 @@ pub(crate) struct SettingsWindow {
 // Settings' sidebar and search keys (`onMoveCommand`, ⌘F, Esc).
 actions!(
     settings_sidebar,
-    [PreviousSection, NextSection, CloseSettings, FocusSearch, ClearSearch]
+    [
+        PreviousSection,
+        NextSection,
+        CloseSettings,
+        FocusSearch,
+        ClearSearch
+    ]
 );
 
 const SIDEBAR_CONTEXT: &str = "SettingsSidebar";
@@ -1466,7 +1472,11 @@ impl SettingsWindow {
                             .ok();
                     },
                 );
-                usage_rows.push(row_with(div().child(label_text).into_any_element(), switch, cx));
+                usage_rows.push(row_with(
+                    div().child(label_text).into_any_element(),
+                    switch,
+                    cx,
+                ));
             }
         }
         if usage_rows.is_empty() {
@@ -1604,9 +1614,7 @@ impl SettingsWindow {
                 on,
                 tip,
                 cx,
-                move |this, on, cx| {
-                    this.update(json!({ "experiments": { id.clone(): on } }), cx)
-                },
+                move |this, on, cx| this.update(json!({ "experiments": { id.clone(): on } }), cx),
             );
             let label = h_flex()
                 .gap(px(6.))
@@ -2029,7 +2037,11 @@ impl SettingsWindow {
 
     /// Whether Show window and Select on page put the page's window beside
     /// this one (`browserBeside`, off to begin with).
-    fn browser_section(&mut self, crumb: Option<SearchCrumb>, cx: &mut Context<Self>) -> AnyElement {
+    fn browser_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let on = self
             .app
             .upgrade()
