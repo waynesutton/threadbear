@@ -52,11 +52,6 @@
       "count": 3
     }
   },
-  "convex/mcp.ts": {
-    "mikecann-lint/no-filter-after-take": {
-      "count": 1
-    }
-  },
   "convex/memorySync.ts": {
     "@convex-dev/explicit-table-ids": {
       "count": 3
@@ -196,11 +191,6 @@
     },
     "mikecann-lint/no-filter-after-take": {
       "count": 4
-    }
-  },
-  "convex/tasks.ts": {
-    "mikecann-lint/no-filter-after-take": {
-      "count": 1
     }
   },
   "convex/tokens.ts": {

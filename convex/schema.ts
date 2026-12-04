@@ -1280,6 +1280,8 @@ export const appSchema = defineSchema({
     icon: v.optional(v.object({ symbol: v.optional(v.string()), picture: v.optional(v.string()), by: v.string() })),
   })
     .index('by_runnerId', ['runnerId'])
+    // tasks:projects, the Tasks project picker's unarchived projects.
+    .index('by_archived', ['archived'])
     // sync:upsertProjects (API 30) finds the one project it changes.
     .index('by_runner_id', ['runnerId', 'id'])
     // Whether another runner has a project with an id (sync.ts heldElsewhere).

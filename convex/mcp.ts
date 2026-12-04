@@ -130,8 +130,14 @@ export const listThreads = internalQuery({
   handler: async (ctx, { agent, view }) => {
     const own = new Set(await ownThreadIds(ctx, agent.keyId));
     if (agent.readAll) {
-      const rows = await ctx.db.query('threads').withIndex('by_view_activity', (q) => q.eq('view', view)).order('desc').take(AGENT_LIST_MAX);
-      return rows.filter((t) => !t.archivedAt).map((t) => project(t, own));
+      // Walked until the list is full, not take-then-filter: a thread
+      // archived while still in this view would otherwise use up a place.
+      const out: ListRow[] = [];
+      for await (const t of ctx.db.query('threads').withIndex('by_view_activity', (q) => q.eq('view', view)).order('desc')) {
+        if (!t.archivedAt) out.push(project(t, own));
+        if (out.length >= AGENT_LIST_MAX) break;
+      }
+      return out;
     }
     const out: ListRow[] = [];
     for (const id of own) {

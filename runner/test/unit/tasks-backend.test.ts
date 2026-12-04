@@ -548,3 +548,10 @@ test('archiving a column keeps its tasks, skips it as a status fallback, and Bui
   const badCols = after.columns.map((c: { id: string; name: string; status: string }) => (c.id === 'todo' ? { ...c, archived: true } : c));
   assert.equal(await outcome(b.run('setPreferences', { columns: badCols })), 'badArgs');
 });
+test('the project picker lists unarchived projects, however many archived ones come first', async () => {
+  const b = await setup();
+  const add = (id: string, archived: boolean) => b.ctx.db.insert('projects', { runnerId: 'mac', id, title: id, folders: [], goals: '', state: '', notes: '', createdBy: 'user', archived, createdAt: 'now', updatedAt: 'now', threadCount: 0 });
+  for (let i = 0; i < 3; i++) await add(`old${i}`, true);
+  await add('live', false);
+  assert.deepEqual(await b.run('projects'), [{ runnerId: 'mac', id: 'live', title: 'live' }]);
+});

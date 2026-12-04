@@ -600,8 +600,9 @@ export const projects = query({
   returns: v.array(v.object({ runnerId: v.string(), id: v.string(), title: v.string() })),
   handler: async (ctx, a) => {
     await authenticate(ctx, a.auth);
-    const rows = await ctx.db.query('projects').take(1000);
-    return rows.filter((p) => !p.archived).map(({ runnerId, id, title }) => ({ runnerId, id, title }));
+    // Archived ones are left out by the index, so they never use up the cap.
+    const rows = await ctx.db.query('projects').withIndex('by_archived', (q) => q.eq('archived', false)).take(1000);
+    return rows.map(({ runnerId, id, title }) => ({ runnerId, id, title }));
   },
 });
 export const count = query({

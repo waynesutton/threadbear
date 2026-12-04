@@ -311,6 +311,17 @@ test('with readAll a key reads every live thread, but not archived ones, and onl
   assert.equal(result(await s.tool(secret, 'read_thread', { threadId: 'gone' })).content[0].text, 'no such thread');
 });
 
+test('with readAll, threads archived but still in the inbox never take a live thread\'s place in the list', async () => {
+  const s = await setup();
+  const { secret } = await s.issue({ readAll: true });
+  // 30 live threads, then 5 newer ones archived before the runner moved them to the den.
+  for (let i = 0; i < 30; i++) await s.thread(`live${i}`, { lastActivityMs: 100 + i });
+  for (let i = 0; i < 5; i++) await s.thread(`stale${i}`, { lastActivityMs: 1_000 + i, archivedAt: 'now' });
+  const ids = (toolOut(await s.tool(secret, 'list_threads')).threads as { threadId: string }[]).map((r) => r.threadId);
+  assert.equal(ids.length, 30);
+  assert.ok(ids.every((id: string) => id.startsWith('live')));
+});
+
 test("start_thread always asks for Ask mode on the main Mac, with nothing of the agent's choosing but the text", async () => {
   const s = await setup();
   const { secret, key } = await s.issue({ scope: 'write' });
