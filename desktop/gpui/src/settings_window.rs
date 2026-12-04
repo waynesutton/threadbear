@@ -1238,8 +1238,8 @@ impl SettingsWindow {
                     .overflow_hidden()
                     .text_size(px(13.))
                     .text_color(style::secondary_text(cx))
-                    .tip(full.clone())
-                    .child(folder.clone()),
+                    .tip(full)
+                    .child(folder),
             )
             .child(self.button(
                 "settings-choose-folder",
@@ -3662,23 +3662,19 @@ impl Render for SettingsWindow {
                 )
                 .child(crate::tips::window_presses());
         }
-        let active_tab = if self.tab == Tab::Plugins
+        // A tab whose feature is off (agent plugins, the voice experiment)
+        // falls back to General.
+        let hidden_tab = (self.tab == Tab::Plugins
             && !self
                 .app
                 .upgrade()
-                .is_some_and(|a| a.read(cx).agent_plugins_enabled())
-        {
-            Tab::General
-        } else if self.tab == Tab::Voice
-            && !self
-                .app
-                .upgrade()
-                .is_some_and(|a| crate::voice::experiment_on(a.read(cx)))
-        {
-            Tab::General
-        } else {
-            self.tab
-        };
+                .is_some_and(|a| a.read(cx).agent_plugins_enabled()))
+            || (self.tab == Tab::Voice
+                && !self
+                    .app
+                    .upgrade()
+                    .is_some_and(|a| crate::voice::experiment_on(a.read(cx))));
+        let active_tab = if hidden_tab { Tab::General } else { self.tab };
         let mut sections = if searching {
             self.render_search(&query, settings.as_ref(), window, cx)
         } else {

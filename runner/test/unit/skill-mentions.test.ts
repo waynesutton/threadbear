@@ -192,6 +192,7 @@ test('a skills change empties the picker lists, and a CLI due a fresh start is n
   const runner = {
     mustGet: () => ({ rec: { accountId: 'a', cwd: '/w', permissionMode: 'auto' }, rt: { releaseWhenIdle: true, session: { commands: async () => (live++, []) } } }),
     listCommands: async (_a: string, _c: string, _m: string, fn: unknown) => ((passed = fn), { commands: [] }),
+    modeOf: (rec: { permissionMode: string }) => rec.permissionMode,
   };
   await commandsPart.threadCommands.call(runner as never, 't1');
   assert.equal(passed, undefined);
