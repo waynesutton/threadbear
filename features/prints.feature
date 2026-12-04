@@ -161,7 +161,7 @@ Feature: Prints
     Then the Print editor says "Couldn't render the diagram"
     And the Print "How the export runs" reads "Diagram · v1"
 
-  @prints.todo @web-runtime
+  @prints.todo
   Scenario: A tick in a todo list beside the thread saves a version the pane follows
     Given the app is connected to a runner with the demo threads
     When I open the thread "Export last quarter's invoices as CSV"

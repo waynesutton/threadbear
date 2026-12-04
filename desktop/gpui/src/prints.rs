@@ -1625,12 +1625,17 @@ pub(crate) fn automation(
         let url = cmd["url"].as_str().ok_or("give the link's url")?.to_owned();
         let side = app.read(cx).side.clone();
         let thread = app.read(cx).pane_thread(cx).ok_or("no thread open")?;
-        let file = side
-            .read(cx)
-            .previews
-            .get(&thread.id)
-            .and_then(|p| p.file_path().map(str::to_owned))
-            .ok_or("nothing open beside the thread")?;
+        let file = {
+            let s = side.read(cx);
+            s.active_preview_panel(cx)
+                .and_then(|panel_id| s.file_panels.get(&panel_id).map(|m| m.path.clone()))
+                .or_else(|| {
+                    s.previews
+                        .get(&thread.id)
+                        .and_then(|p| p.file_path().map(str::to_owned))
+                })
+                .ok_or("nothing open beside the thread")?
+        };
         app.update(cx, |a, cx| a.handle_print_link(&url, &file, cx));
         return Ok(json!(format!("ok link {file}")));
     }
