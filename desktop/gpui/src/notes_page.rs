@@ -10,17 +10,24 @@
 // sealed files the Swift app keeps, so both apps show the same notes. They
 // never go to the runner, an agent, the phone or the website.
 use crate::app::Threadbear;
+use crate::composer_spelling::{
+    CheckDocumentNow, IgnoreSpelling, LearnSpelling, ToggleGrammar, ToggleSpellingWhileTyping,
+    UseGuess,
+};
 use crate::highlights::{tipped, tipped_as};
 use crate::icons;
 use crate::style::{self, px};
+use crate::text_services::{self, Checks};
 use crate::tips::Tip as _;
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{
-    Editor, EditorState, Enter, FoldRange, HighlightStyleResolver, Input, InputEdit, InputEvent,
-    InputHighlighter, InputHighlighterFactory, InputState, Rope, TabSize,
+    Copy, Cut, Editor, EditorState, Enter, FoldRange, HighlightStyleResolver, Input, InputEdit,
+    InputEvent, InputHighlighter, InputHighlighterFactory, InputState, Paste, Rope, SelectAll,
+    TabSize, TextDecoration, TextDecorationCollection,
 };
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -35,6 +42,12 @@ use threadbear_core::notes::{self, Kind, Store};
 const NOTE_LANGUAGE: &str = "threadbear-note";
 /// Typing is written half a second after it stops (`setBody`).
 const SAVE_DELAY: Duration = Duration::from_millis(500);
+/// How long typing pauses before the note is spell checked again; between
+/// checks the marks move with the words on their own.
+const CHECK_AFTER: Duration = Duration::from_millis(250);
+/// Longer than this, a note isn't spell checked: each check reads it all,
+/// on the main thread.
+const MAX_CHECKED: usize = 100_000;
 /// The list's width at 100% (`.frame(width: 220)`).
 const LIST_WIDTH: f32 = 220.;
 /// The text's size at 100%, and the − and + buttons' bounds (Wayne, 17 Nov:
@@ -193,6 +206,13 @@ pub(crate) struct NotesPage {
     pending_link: Option<(Point<Pixels>, String)>,
     /// Whether the pointer currently sits over a link or task box.
     hovered_hand: bool,
+    /// The wavy lines under misspelled words, and the words as last checked
+    /// (`true` for grammar), for the right-click menu.
+    spelling: TextDecorationCollection,
+    spell_marks: Vec<(Range<usize>, bool)>,
+    /// Counts edits, so a check waiting for typing to pause knows whether
+    /// another edit came first.
+    spell_edits: u64,
     scroll: ScrollHandle,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
@@ -246,10 +266,14 @@ impl NotesPage {
             })
         });
         editor.update(cx, |state, cx| state.set_highlighter_factory(factory, cx));
+        let spelling = editor.update(cx, |state, cx| {
+            state.create_decorations_collection(vec![], cx)
+        });
         let mut subs = vec![
             cx.subscribe(&editor, |this, _, ev: &InputEvent, cx| {
                 if matches!(ev, InputEvent::Change) {
                     this.body_typed(cx);
+                    this.spelling_soon(cx);
                 }
             }),
             // Return or leaving the title renames the note (`onSubmit`, focus lost).
@@ -284,6 +308,9 @@ impl NotesPage {
             mono,
             pending_link: None,
             hovered_hand: false,
+            spelling,
+            spell_marks: vec![],
+            spell_edits: 0,
             scroll: ScrollHandle::new(),
             focus: cx.focus_handle(),
             _subs: subs,
@@ -328,6 +355,7 @@ impl NotesPage {
             e.set_value(body, window, cx);
             e.set_selected_range(0..0, cx);
         });
+        self.refresh_spelling(false, false, cx);
         if self.selection.is_some() {
             self.editor.update(cx, |e, cx| e.focus(window, cx));
             crate::web_panels::keyboard_to_app(window);
@@ -783,6 +811,135 @@ impl NotesPage {
         true
     }
 
+    // Spelling, as the message box has it (composer_spelling.rs) and sharing
+    // its switches: marks and the right-click menu's guesses, but no
+    // autocorrection or substitutions, so a note keeps what was typed.
+
+    fn checks(&self, cx: &App) -> Checks {
+        self.app
+            .upgrade()
+            .map(|a| a.read(cx).new_thread.prefs.text_checks)
+            .unwrap_or_default()
+    }
+
+    fn spelling_soon(&mut self, cx: &mut Context<Self>) {
+        if !text_services::AVAILABLE {
+            return;
+        }
+        self.spell_edits += 1;
+        let edits = self.spell_edits;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(CHECK_AFTER).await;
+            this.update(cx, |this, cx| {
+                if this.spell_edits == edits {
+                    this.refresh_spelling(false, true, cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Marks the misspelled words (and grammar, when it's on). `now`: Check
+    /// Document Now, which marks even with checking as you type off.
+    /// `typing`: the word the caret's in is still being typed and waits.
+    fn refresh_spelling(&mut self, now: bool, typing: bool, cx: &mut Context<Self>) {
+        let checks = self.checks(cx);
+        let (text, selection) = {
+            let editor = self.editor.read(cx);
+            (editor.value().to_string(), editor.selected_range())
+        };
+        let on = text_services::AVAILABLE
+            && self.selection.is_some()
+            && (now || checks.spelling || checks.grammar)
+            && text.len() <= MAX_CHECKED;
+        self.spell_marks = if on {
+            let mut asked = checks;
+            asked.spelling = checks.spelling || now;
+            let found = threadbear_core::spelling::without_own_words(
+                &text,
+                text_services::check(&text, 0..text.len(), &asked, false),
+            );
+            // Code and links aren't words to mark.
+            let skip: Vec<Range<usize>> = notes::spans(&text)
+                .into_iter()
+                .filter(|s| matches!(s.kind, Kind::Code | Kind::CodeBlock | Kind::Link))
+                .map(|s| s.range)
+                .chain(threadbear_core::spelling::link_targets(&text))
+                .collect();
+            let caret = (selection.is_empty() && typing && !now).then_some(selection.end);
+            threadbear_core::spelling::marks(&found, caret, &skip)
+        } else {
+            Vec::new()
+        };
+        let drawn = self
+            .spell_marks
+            .iter()
+            .map(|(r, grammar)| {
+                TextDecoration::new(r.clone(), crate::composer_spelling::mark_style(*grammar))
+            })
+            .collect();
+        self.spelling.set(drawn, cx);
+    }
+
+    /// The misspelled word the caret or selection is in.
+    fn misspelled_here(&self, cx: &App) -> Option<(Range<usize>, String)> {
+        let editor = self.editor.read(cx);
+        let selection = editor.selected_range();
+        let (range, _) = self.spell_marks.iter().find(|(r, grammar)| {
+            !grammar && r.start <= selection.start && selection.end <= r.end
+        })?;
+        Some((range.clone(), editor.value().get(range.clone())?.to_owned()))
+    }
+
+    fn change_checks(&mut self, change: impl FnOnce(&mut Checks), cx: &mut Context<Self>) {
+        self.app
+            .update(cx, |app, _| {
+                change(&mut app.new_thread.prefs.text_checks);
+                crate::prefs::save(&app.new_thread.prefs);
+            })
+            .ok();
+        self.refresh_spelling(false, false, cx);
+    }
+
+    /// The editor's handlers for the right-click menu's spelling items.
+    fn spelling_actions(&self, field: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        field
+            .on_action(cx.listener(|this, guess: &UseGuess, window, cx| {
+                if this.editor.read(cx).value().get(guess.start..guess.end)
+                    != Some(guess.was.as_str())
+                {
+                    return;
+                }
+                this.editor.update(cx, |e, cx| {
+                    e.set_selected_range(guess.start..guess.end, cx);
+                    e.replace(guess.word.clone(), window, cx);
+                });
+                this.refresh_spelling(false, false, cx);
+            }))
+            .on_action(cx.listener(|this, _: &IgnoreSpelling, _, cx| {
+                if let Some((_, word)) = this.misspelled_here(cx) {
+                    text_services::ignore(&word);
+                    this.refresh_spelling(false, false, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &LearnSpelling, _, cx| {
+                if let Some((_, word)) = this.misspelled_here(cx) {
+                    text_services::learn(&word);
+                    this.refresh_spelling(false, false, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CheckDocumentNow, _, cx| {
+                this.refresh_spelling(true, false, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSpellingWhileTyping, _, cx| {
+                this.change_checks(|c| c.spelling = !c.spelling, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ToggleGrammar, _, cx| {
+                this.change_checks(|c| c.grammar = !c.grammar, cx)
+            }))
+    }
+
     // Drawing.
 
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1053,13 +1210,16 @@ impl NotesPage {
         } else {
             cx.theme().font_family.clone()
         };
+        let menu_owner = cx.entity().downgrade();
         let editor = Editor::new(&self.editor)
             .h_full()
             .appearance(false)
             .bordered(false)
             .text_size(px(self.text_size))
             .line_height(px(line_height(self.text_size)))
-            .font_family(family);
+            .font_family(family)
+            // A writer's menu, not the code editor's Go to Definition.
+            .context_menu(move |_, _, cx| context_menu(&menu_owner, cx));
         let me = cx.entity().downgrade();
         let body = div()
             .id("notes-editor")
@@ -1086,7 +1246,9 @@ impl NotesPage {
             )
             .on_mouse_move(
                 cx.listener(|this, event: &MouseMoveEvent, _, cx| this.on_hover(event, cx)),
-            )
+            );
+        let body = self
+            .spelling_actions(body, cx)
             .child(editor)
             .when(self.hovered_hand, |d| {
                 // Painted after the editor so GPUI's reverse cursor order shows the
@@ -1283,6 +1445,70 @@ impl InputHighlighter for NoteHighlighter {
     fn fold_ranges(&self, _text: &Rope) -> Vec<FoldRange> {
         vec![]
     }
+}
+
+/// The note's right-click menu: the guesses for a misspelled word, Ignore
+/// and Learn Spelling, Cut, Copy, Paste and Select All, then Spelling and
+/// Grammar. Off a Mac there's no spell checker, so just the editing items.
+fn context_menu(page: &WeakEntity<NotesPage>, cx: &mut App) -> NativeMenu {
+    let mut menu = NativeMenu::new();
+    let Some(page) = page.upgrade() else {
+        return menu;
+    };
+    // Checked now, the word clicked in included: the marks may be waiting
+    // for typing to pause.
+    page.update(cx, |p, cx| p.refresh_spelling(false, false, cx));
+    let (editor, misspelled, checks) = {
+        let p = page.read(cx);
+        (p.editor.clone(), p.misspelled_here(cx), p.checks(cx))
+    };
+    if let Some((range, was)) = misspelled {
+        let text = editor.read(cx).value().to_string();
+        let guesses = text_services::guesses(&text, range.clone());
+        if guesses.is_empty() {
+            menu = menu.menu_with_disabled("No Guesses Found", true, Box::new(IgnoreSpelling));
+        }
+        for word in guesses.into_iter().take(8) {
+            menu = menu.menu(
+                word.clone(),
+                Box::new(UseGuess {
+                    word,
+                    was: was.clone(),
+                    start: range.start,
+                    end: range.end,
+                }),
+            );
+        }
+        menu = menu
+            .separator()
+            .menu("Ignore Spelling", Box::new(IgnoreSpelling))
+            .menu("Learn Spelling", Box::new(LearnSpelling))
+            .separator();
+    }
+    let has_selection = !editor.read(cx).selected_range().is_empty();
+    menu = menu
+        .menu_with_disabled("Cut", !has_selection, Box::new(Cut))
+        .menu_with_disabled("Copy", !has_selection, Box::new(Copy))
+        .menu("Paste", Box::new(Paste))
+        .separator()
+        .menu("Select All", Box::new(SelectAll));
+    if !text_services::AVAILABLE {
+        return menu;
+    }
+    let spelling = NativeMenu::new()
+        .menu("Check Document Now", Box::new(CheckDocumentNow))
+        .separator()
+        .menu_with_check(
+            "Check Spelling While Typing",
+            checks.spelling,
+            Box::new(ToggleSpellingWhileTyping),
+        )
+        .menu_with_check(
+            "Check Grammar With Spelling",
+            checks.grammar,
+            Box::new(ToggleGrammar),
+        );
+    menu.separator().submenu("Spelling and Grammar", spelling)
 }
 
 /// The automation's `notes` command (features/notes.feature): Notes opened,

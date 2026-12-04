@@ -3567,7 +3567,10 @@ type on roomy lines, with the line numbers level with each line. Under the
 note's title, − and + make the text smaller or larger (12 to 22 points),
 and Sans or Mono picks the type; it remembers both. Click a web or
 Markdown link in a note to open it (hold Option while clicking, or drag,
-to edit or select it). Two things differ
+to edit or select it). Misspelled words get the Mac's red wavy line, and
+right clicking one offers its guesses, Ignore Spelling and Learn Spelling;
+Spelling and Grammar in that menu shares its switches with the message
+box. Notes never corrects a word for you. Two things differ
 there for now: headings are bold but not bigger, and you can't dictate
 into a note.
 
