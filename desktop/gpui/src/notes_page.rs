@@ -355,7 +355,13 @@ impl NotesPage {
             e.set_value(body, window, cx);
             e.set_selected_range(0..0, cx);
         });
-        self.refresh_spelling(false, false, cx);
+        // Defer so reading the app's spelling prefs doesn't double-lease
+        // Threadbear when pick runs during NotesPage::new inside open_notes.
+        let page = cx.entity().downgrade();
+        cx.defer(move |cx| {
+            page.update(cx, |p, cx| p.refresh_spelling(false, false, cx))
+                .ok();
+        });
         if self.selection.is_some() {
             self.editor.update(cx, |e, cx| e.focus(window, cx));
             crate::web_panels::keyboard_to_app(window);
