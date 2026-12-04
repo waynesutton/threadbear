@@ -22,9 +22,12 @@ Feature: Project coordinators
     Then the coordinator experiment is "off"
     When I open the project "Photo sync"
     Then the project hides its Add coordinator control
-    When I press "Try Project coordinators" in Settings
+    # Settings is a page over the main window, so opening the project left it.
+    When I open Settings on "advanced"
+    And I press "Try Project coordinators" in Settings
     Then the coordinator experiment is "on"
-    And the project offers its Add coordinator control
+    When I open the project "Photo sync"
+    Then the project offers its Add coordinator control
     When I open the project "Threadbear"
     Then the coordinator's "Conversation" tab is open
     And the coordinator's document contains "Two helpers are working"

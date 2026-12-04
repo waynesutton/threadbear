@@ -57,6 +57,7 @@ pub(crate) fn note_drawn(view: &Entity<SettingsWindow>, window: &mut Window, cx:
 pub(crate) fn automation(
     app: &Entity<Threadbear>,
     cmd: &Value,
+    window: &mut Window,
     cx: &mut App,
 ) -> Result<Option<Value>, String> {
     use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
@@ -94,59 +95,53 @@ pub(crate) fn automation(
         .iter()
         .map(|p| p.id.clone())
         .collect();
-    let handle = app
-        .read(cx)
-        .settings_window
-        .as_ref()
-        .map(|(h, _)| *h)
-        .ok_or("the Settings window isn't open")?;
-    handle
-        .update(cx, |_, window, cx| -> Result<(), String> {
-            window.render_frame(cx);
-            let row = |id: &str, window: &Window| {
-                window
-                    .try_find(SharedString::from(format!("settings-pool-{id}")))
-                    .ok_or_else(|| format!("no row for {id} on screen"))
-            };
-            let center = |id: &str, window: &Window| {
-                row(id, window)?
-                    .click_point()
-                    .ok_or_else(|| format!("no row for {id} on screen"))
-            };
-            let p = center(&dragged, window)?;
-            // Where the pointer goes while it's held, and where it lets go.
-            let way: Vec<Point<Pixels>> = if let Some(onto) = &onto {
-                vec![center(onto, window)?]
-            } else if let Some(past) = &past {
-                vec![center(past, window)?, p]
-            } else {
-                // Below every pool row, so it's let go over none of them.
-                let lowest = every
-                    .iter()
-                    .filter_map(|id| row(id, window).ok())
-                    .map(|r| r.bounds().bottom())
-                    .fold(p.y, |low, bottom| if bottom > low { bottom } else { low });
-                vec![point(p.x, lowest + gpui_kit::px(24.))]
-            };
-            let release = *way.last().expect("a leg to drag along");
-            window.pointer_move(p, None, cx);
-            window.pointer_down(p, MouseButton::Left, cx);
-            let mut at = p;
-            for to in way {
-                for step in 1..=8 {
-                    let t = step as f32 / 8.;
-                    window.pointer_move(
-                        point(at.x + (to.x - at.x) * t, at.y + (to.y - at.y) * t),
-                        Some(MouseButton::Left),
-                        cx,
-                    );
-                }
-                at = to;
-            }
-            window.pointer_up(release, MouseButton::Left, cx);
-            window.render_frame(cx);
-            Ok(())
-        })
-        .map_err(|e| e.to_string())??;
+    // Settings is a page over the main window, the one this command runs in,
+    // so it's driven through that window rather than updated from outside.
+    if app.read(cx).settings_window.is_none() {
+        return Err("Settings isn't open".into());
+    }
+    window.render_frame(cx);
+    let row = |id: &str, window: &Window| {
+        window
+            .try_find(SharedString::from(format!("settings-pool-{id}")))
+            .ok_or_else(|| format!("no row for {id} on screen"))
+    };
+    let center = |id: &str, window: &Window| {
+        row(id, window)?
+            .click_point()
+            .ok_or_else(|| format!("no row for {id} on screen"))
+    };
+    let p = center(&dragged, window)?;
+    // Where the pointer goes while it's held, and where it lets go.
+    let way: Vec<Point<Pixels>> = if let Some(onto) = &onto {
+        vec![center(onto, window)?]
+    } else if let Some(past) = &past {
+        vec![center(past, window)?, p]
+    } else {
+        // Below every pool row, so it's let go over none of them.
+        let lowest = every
+            .iter()
+            .filter_map(|id| row(id, window).ok())
+            .map(|r| r.bounds().bottom())
+            .fold(p.y, |low, bottom| if bottom > low { bottom } else { low });
+        vec![point(p.x, lowest + gpui_kit::px(24.))]
+    };
+    let release = *way.last().expect("a leg to drag along");
+    window.pointer_move(p, None, cx);
+    window.pointer_down(p, MouseButton::Left, cx);
+    let mut at = p;
+    for to in way {
+        for step in 1..=8 {
+            let t = step as f32 / 8.;
+            window.pointer_move(
+                point(at.x + (to.x - at.x) * t, at.y + (to.y - at.y) * t),
+                Some(MouseButton::Left),
+                cx,
+            );
+        }
+        at = to;
+    }
+    window.pointer_up(release, MouseButton::Left, cx);
+    window.render_frame(cx);
     Ok(Some(json!("ok")))
 }

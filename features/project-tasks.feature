@@ -33,7 +33,7 @@ Feature: A project's own tasks and open questions
   @projects.tasks
   Scenario: A task typed in New task is added to To do
     When I open the project "Threadbear"
-    And I add the task "Write the tasks spec"
+    And I add the task "Write the tasks spec" on the project page
     Then the Tasks group "To do" lists "Write the tasks spec"
     And the project's Tasks say 6 open
 

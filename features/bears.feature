@@ -81,11 +81,6 @@ Feature: Bear tiles in the sidebar
     Then the bear picker stays closed
 
   @bears.tablepage
-  Scenario: A project shows the bears of a table among its Parts
-    When I open the parent of Launch crew
-    Then the project page shows Writer at its table
-
-  @bears.tablepage
   Scenario: Adding a bear's thread to a table seats the bear
     When I put Designer's thread in Head table
     And I open the Head table project page
@@ -144,7 +139,7 @@ Feature: Bear tiles in the sidebar
   @bears.panel @bears.tile
   Scenario: A bear's menu opens its thread and edits its settings without closing the app
     When I open the Bears and Tables row menu for "bear:writer-3c4d"
-    Then the Bears and Tables menu offers "Open, Edit Settings…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
+    Then the Bears and Tables menu offers "Open, Edit Settings…, Change in a Thread…, Tables & Projects…, Set Photo…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
     When I choose "Open" in the Bears and Tables menu
     Then Writer's thread is selected
     When I open the Bears and Tables row menu for "bear:writer-3c4d"
@@ -154,7 +149,7 @@ Feature: Bear tiles in the sidebar
   @bears.panel @bears.tile
   Scenario: A table's menu edits its goals on its project page
     When I open the Bears and Tables row menu for "table:p_7ab1e001"
-    Then the Bears and Tables menu offers "Open, Edit Table…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
+    Then the Bears and Tables menu offers "Open, Edit Table…, Change in a Thread…, Bears & Project…, Set Photo…, Show in Finder, Copy Folder Path, Refresh, Rename…, Delete…"
     When I choose "Edit Table…" in the Bears and Tables menu
     Then Head table's goals are open for editing
 

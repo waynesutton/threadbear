@@ -3870,7 +3870,7 @@ pub(crate) fn automation(
     if let Some(done) = runners::automation(app, cmd, window, cx)? {
         return Ok(Some(done));
     }
-    if let Some(done) = pools_automation::automation(app, cmd, cx)? {
+    if let Some(done) = pools_automation::automation(app, cmd, window, cx)? {
         return Ok(Some(done));
     }
     devices::automation(app, cmd, window, cx)

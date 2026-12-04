@@ -68,7 +68,7 @@ When('I tick the task {string}', async function (this: ThreadbearWorld, title: s
   }
 });
 
-When('I add the task {string}', async function (this: ThreadbearWorld, title: string) {
+When('I add the task {string} on the project page', async function (this: ThreadbearWorld, title: string) {
   await this.until('the Tasks section', (d) => tasks(d));
   await this.app.do({ cmd: 'click', tip: 'Add a task: type it and press Return' });
   await this.app.do({ cmd: 'type', here: true, text: title });

@@ -761,24 +761,17 @@ fn step(
             if let Some(by) = cmd["scroll"].as_f64() {
                 crate::settings_window::scroll_down(app, by as f32, cx);
             }
+            // Settings is a page over this window, not one of its own.
             if let Some(path) = cmd["shot"].as_str() {
-                let handle = app
-                    .read(cx)
-                    .settings_window
-                    .as_ref()
-                    .map(|(h, _)| *h)
-                    .ok_or("Settings isn't open")?;
-                let path = path.to_owned();
-                handle
-                    .update(cx, |_, window, cx| -> Result<(), String> {
-                        window.render_frame(cx);
-                        window
-                            .render_to_image()
-                            .map_err(|e| e.to_string())?
-                            .save(&path)
-                            .map_err(|e| e.to_string())
-                    })
-                    .map_err(|e| e.to_string())??;
+                if app.read(cx).settings_window.is_none() {
+                    return Err("Settings isn't open".into());
+                }
+                window.render_frame(cx);
+                window
+                    .render_to_image()
+                    .map_err(|e| e.to_string())?
+                    .save(path)
+                    .map_err(|e| e.to_string())?;
             }
             Ok(json!("ok"))
         }

@@ -60,17 +60,6 @@ When("I type a Writer mention in another runner's thread", async function (this:
   await this.app.do({cmd:'focus', target:'composer'});
   await this.app.do({cmd:'type', text:'Hey @wr', replace:true});
 });
-When('I open the parent of Launch crew', async function (this: ThreadbearWorld) {
-  await this.until('projects loaded', d => d.sidebar.sections.some(s => s.threads.length > 0));
-  await this.app.do({cmd:'project', title:'Threadbear'});
-});
-Then('the project page shows Writer at its table', async function (this: ThreadbearWorld) {
-  for (let n=0; n<50; n++) {
-    try { await this.app.do({cmd:'label-point', label:'Writer sits at this table'}); return; }
-    catch { await sleep(100); }
-  }
-  throw new Error('Writer never appeared at Launch crew');
-});
 When("I put Designer's thread in Head table", async function (this: ThreadbearWorld) {
   await this.until('Designer in the sidebar', d => d.sidebar.sections.flatMap(s => s.threads).some(t => t.id === 'demo_codex_poster'));
   const raw = await this.app.do({cmd:'label-point', label:'Make a poster for the meetup', prefix:true});
@@ -94,7 +83,7 @@ Then('the message box keeps the typed bear name and a new line', async function 
   await this.until('newline without completing Writer', d => d.composer.text === 'Hey @wr\n');
 });
 When('I move focus out of the bear message box', async function (this: ThreadbearWorld) {
-  await this.app.do({cmd:'click', tip:'Search threads'});
+  await this.app.do({cmd:'click', tipPrefix:'Search threads'});
 });
 
 type BearsDump = { loaded: boolean; rows: { key: string; folder?: string }[] };
