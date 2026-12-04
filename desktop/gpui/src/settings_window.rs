@@ -1226,12 +1226,20 @@ impl SettingsWindow {
         let home = std::env::var("HOME").unwrap_or_default();
         let folder = abbreviate_home(&settings.default_cwd, &home);
         let full = settings.default_cwd.clone();
+        // Takes what the label leaves and shortens the path in the middle
+        // when narrow (Settings in the thread column), so the label isn't
+        // squeezed to a letter a line.
         let folder_control = h_flex()
+            .flex_1()
+            .min_w_0()
+            .justify_end()
             .gap(px(8.))
             .items_center()
             .child(
                 div()
                     .id("settings-default-folder")
+                    .min_w_0()
+                    .flex_shrink(1.)
                     .max_w(px(280.))
                     .text_ellipsis_middle()
                     .whitespace_nowrap()
@@ -1254,7 +1262,23 @@ impl SettingsWindow {
             "Where a new thread starts when you don't pick a folder.",
             "change it, or anything else about how threads run. Most settings aren't shown here, and your agent edits them in runner.json.",
             crumb,
-            vec![row("Default folder", folder_control, cx)],
+            // Not `row`: its label gives way first, and here the path should.
+            vec![h_flex()
+                .min_h(px(36.))
+                .px(px(ROW_INSET))
+                .py(px(6.))
+                .gap(px(12.))
+                .items_center()
+                .text_size(px(13.))
+                .line_height(px(17.))
+                .child(
+                    div()
+                        .flex_shrink_0()
+                        .whitespace_nowrap()
+                        .child("Default folder"),
+                )
+                .child(folder_control)
+                .into_any_element()],
             cx,
         )
     }
