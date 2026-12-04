@@ -1437,6 +1437,9 @@ panel: code with syntax colours, Markdown drawn, and Edit for text. To
 have files open in the app your Mac uses for them instead (Cursor, Xcode),
 set Open files in to Its own app in Settings (⌘,) > General. ⌘-click
 always opens a file in its app, and its right-click menu has both.
+In Highlights, right-click a file and pick Open in Main Panel to read it
+as a tab beside the thread, in the main panel's room; one already open
+in another panel moves there.
 
 Text files open ready to type in, as in an editor: double-click one in
 Files (or click it in a reply or Highlights) and it's there with line

@@ -3084,6 +3084,47 @@ impl Threadbear {
         cx.notify();
     }
 
+    /// Open in Main Panel: `open_preview_panel` as a tab in the main panel's
+    /// group. A file already open in another group moves there, as a drag
+    /// would, rather than showing where it was.
+    pub(crate) fn open_preview_in_main(
+        &mut self,
+        path: &str,
+        title: Option<String>,
+        thread: &ThreadSummary,
+        cx: &mut Context<Self>,
+    ) {
+        let panel = core::file_panel(path);
+        let target = {
+            let layout = self.dock.read(cx).layout();
+            layout
+                .group_containing(crate::shell::MAIN)
+                .map(|g| g.id)
+                .filter(|main| {
+                    layout
+                        .group_containing(&panel)
+                        .is_some_and(|g| g.id != *main)
+                })
+        };
+        if let Some(group) = target {
+            self.thread_panels
+                .thread_tabs
+                .insert(panel.clone(), group.clone());
+            self.dock.update(cx, |m, cx| {
+                m.open(&panel, threadbear_dock::DockDrop::tab(group), cx)
+            });
+        }
+        self.open_preview_panel(
+            path,
+            title,
+            None,
+            false,
+            Some(crate::shell::MAIN),
+            thread,
+            cx,
+        );
+    }
+
     /// Reopens a previously-tracked file panel when returning to its thread or
     /// showing hidden panels.
     pub(crate) fn reopen_file_panel(&mut self, panel: &str, cx: &mut Context<Self>) {

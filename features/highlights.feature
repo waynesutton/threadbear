@@ -123,7 +123,7 @@ Feature: Highlights, what a thread has made and shared
   Scenario: A row's right-click menu offers what can be done with it
     When I open the thread "Rebuild the three landing pages"
     And I right-click the highlight "copy-review.md"
-    Then its menu offers "Preview here | Open | Reveal in Finder | Copy path | --- | Remove"
+    Then its menu offers "Preview here | Open in Main Panel | Open | Reveal in Finder | Copy path | --- | Remove"
     When I right-click the highlight "9f3c2e1"
     Then its menu offers "Copy sha | --- | Remove"
     When I right-click the highlight "alex-example/site#48"

@@ -352,6 +352,10 @@ pub(crate) enum MenuAction {
         path: String,
         title: String,
     },
+    PreviewFileInMain {
+        path: String,
+        title: String,
+    },
     PreviewPage {
         url: String,
     },
@@ -1105,6 +1109,25 @@ impl SidePane {
         });
     }
 
+    /// `preview_path`, as a tab in the main panel's group (Open in Main Panel).
+    pub(crate) fn preview_path_in_main(
+        &mut self,
+        path: &str,
+        title: Option<String>,
+        thread: &ThreadSummary,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(app) = self.app.upgrade() else {
+            return;
+        };
+        let (path, thread) = (path.to_owned(), thread.clone());
+        cx.defer(move |cx| {
+            app.update(cx, |app, cx| {
+                app.open_preview_in_main(&path, title, &thread, cx)
+            });
+        });
+    }
+
     /// Shows a subfolder navigation preview inside `Files` (`threadbear.files`)
     /// or a web page note. File and standalone folder previews open as their
     /// own BearDock panels (`Threadbear::open_preview_panel`).
@@ -1237,6 +1260,9 @@ impl SidePane {
         match action {
             MenuAction::PreviewFile { path, title } => {
                 self.preview_path(&path, Some(title), thread, cx)
+            }
+            MenuAction::PreviewFileInMain { path, title } => {
+                self.preview_path_in_main(&path, Some(title), thread, cx)
             }
             MenuAction::PreviewPage { url } => crate::files::open_web(&url, cx),
             MenuAction::OpenFile { path } => self.open_externally(&path, cx),
@@ -1424,14 +1450,24 @@ impl SidePane {
 
     /// A file row's menu (`FileMenu`).
     pub(crate) fn file_menu(path: &str, title: &str, thread: &ThreadSummary) -> Vec<MenuItem> {
-        let mut items = vec![MenuItem::action(
-            "Preview here",
-            "sidebar.right",
-            MenuAction::PreviewFile {
-                path: path.to_owned(),
-                title: title.to_owned(),
-            },
-        )];
+        let mut items = vec![
+            MenuItem::action(
+                "Preview here",
+                "sidebar.right",
+                MenuAction::PreviewFile {
+                    path: path.to_owned(),
+                    title: title.to_owned(),
+                },
+            ),
+            MenuItem::action(
+                "Open in Main Panel",
+                "rectangle.portrait.and.arrow.forward",
+                MenuAction::PreviewFileInMain {
+                    path: path.to_owned(),
+                    title: title.to_owned(),
+                },
+            ),
+        ];
         // Another Mac's file has no copy here to open or reveal (yet).
         if !thread.is_remote() {
             items.push(MenuItem::action(
@@ -1473,6 +1509,14 @@ impl SidePane {
                 "Preview here",
                 "sidebar.right",
                 MenuAction::PreviewFile {
+                    path: path.clone(),
+                    title: core::last_component(&path).to_owned(),
+                },
+            ));
+            items.push(MenuItem::action(
+                "Open in Main Panel",
+                "rectangle.portrait.and.arrow.forward",
+                MenuAction::PreviewFileInMain {
                     path: path.clone(),
                     title: core::last_component(&path).to_owned(),
                 },
