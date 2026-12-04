@@ -12,15 +12,15 @@ Then('the scheduled follow-up details are {word}', async function (this: Threadb
   const open = state === 'open';
   await this.until(`scheduled details ${state}`, (d) => d.transcript.rows.some((r) =>
     r.kind === 'user' && r.text.includes('Finish verification') && r.expanded === open &&
-    r.detailsVisible === open && r.buttons?.includes(open ? 'Hide details' : 'Show details')));
+    r.detailsVisible === open && r.buttons?.includes(open ? 'Fold to one line' : 'Show the whole message')));
 });
 
 When('I show the scheduled follow-up details', async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'click', title: 'Show details' });
+  await this.app.do({ cmd: 'click', tipPrefix: 'Show the whole message' });
 });
 
 When('I hide the scheduled follow-up details', async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'click', title: 'Hide details' });
+  await this.app.do({ cmd: 'click', tipPrefix: 'Fold to one line' });
 });
 
 Then('my message {string} comes before the reply {string}', async function (this: ThreadbearWorld, mine: string, reply: string) {

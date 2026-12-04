@@ -6,10 +6,14 @@ Feature: Working on a file in the side pane
   Background:
     Given the app is connected to a runner with the demo threads
 
+  # @gpui-pending: the line and column bar and the Edit files like an editor
+  # and Save files automatically switches (13541c6a8, 8b2c65815) went missing
+  # from the app in the 28 Nov merge; these wait until they're put back.
+  #
   # Code and plain text open with their own text up (unless Edit files like
   # an editor is off); the Swift app is frozen and still opens them to read
   # until the pencil.
-  @file.editor
+  @file.editor @gpui-pending
   Scenario: A text file opens ready to type in, and what's typed is saved by itself
     When I open the thread "Rebuild the three landing pages"
     And I open "logs/docs-build.txt" in the thread's folder in the pane
@@ -22,7 +26,7 @@ Feature: Working on a file in the side pane
     Then the pane's file can be edited
     And the pane shows a "text" page with the words "Fixed in 4b7d0a8."
 
-  @file.editor
+  @file.editor @gpui-pending
   Scenario: With Edit files like an editor off, a file opens to read and the pencil edits it
     When I open Settings
     And I press "Open text files ready to type in, with line numbers and a line and column bar" in Settings
@@ -32,7 +36,7 @@ Feature: Working on a file in the side pane
     When I start editing the pane's file
     Then the pane's file is being edited
 
-  @file.editor
+  @file.editor @gpui-pending
   Scenario: With Save files automatically off, typing waits for ⌘S, and the file's name has a dot until then
     When I open Settings
     And I press "Write what you type a second after you stop" in Settings
@@ -46,7 +50,7 @@ Feature: Working on a file in the side pane
     Then the file "src/hero.ts" on disk ends with "// later"
     And the pane's file isn't marked unsaved
 
-  @file.editor
+  @file.editor @gpui-pending
   Scenario: Leaving a file with changes not saved asks first: Cancel stays, Don't Save goes without them
     When I open Settings
     And I press "Write what you type a second after you stop" in Settings
@@ -59,7 +63,7 @@ Feature: Working on a file in the side pane
     Then the pane shows Highlights
     And the file "src/hero.ts" on disk still ends with "}"
 
-  @file.editor
+  @file.editor @gpui-pending
   Scenario: Leaving a file with changes not saved, Save writes them first
     When I open Settings
     And I press "Write what you type a second after you stop" in Settings

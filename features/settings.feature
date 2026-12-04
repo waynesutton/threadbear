@@ -35,12 +35,12 @@ Feature: Settings
 
   @settings.general
   Scenario: A failed Instructions save survives leaving Settings
-    When I open Settings
+    When I open Settings on "instructions"
     And the next Instructions save will fail
     And I replace Instructions with "Keep this instruction" and immediately leave Settings
     Then the Instructions save failure is shown in the main window
     And an automatic update waits for the Instructions edit
-    When I open Settings
+    When I open Settings on "instructions"
     Then Instructions still says "Keep this instruction"
     And the Instructions edit is saved after retrying
 
@@ -144,7 +144,7 @@ Feature: Settings
   Scenario: The new-thread box can sit near the bottom of the window
     When I start a new thread
     Then the new-thread box is at the "middle"
-    When I open Settings
+    When I open Settings on "appearance"
     And I press "The new-thread box sits near the bottom" in Settings
     Then the new-thread box is at the "bottom"
     When I press "The new-thread box sits in the middle" in Settings

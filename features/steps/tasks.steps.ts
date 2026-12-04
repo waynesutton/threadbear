@@ -22,8 +22,11 @@ When('I open Tasks', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'tasks' });
   await this.until('Tasks loaded', (d) => tasks(d)?.loaded);
 });
+// The save settles, landed or refused, before the next step, so a second add
+// doesn't write over this one's title while it's still on its way.
 When('I add the task {string}', async function (this: ThreadbearWorld, title: string) {
   await this.app.do({ cmd: 'tasks', title, save: true });
+  await this.until(`"${title}" save settled`, (d) => !!tasks(d)?.loaded);
 });
 When('I type {string} in the quick-add box and press Return', async function (this: ThreadbearWorld, text: string) {
   await this.app.do({ cmd: 'tasks', quick: text });
@@ -53,6 +56,9 @@ When('I make this the default Tasks view', async function (this: ThreadbearWorld
   const view = tasks(await this.app.dump())?.view;
   await this.app.do({ cmd: 'tasks', makeDefault: true });
   await this.until('default view saved', (d) => (d as { tasksPage?: { defaultView?: string } }).tasksPage?.defaultView === view);
+});
+Then('the default Tasks view is {string}', async function (this: ThreadbearWorld, view: string) {
+  await this.until(`default Tasks view ${view}`, (d) => ((d as { tasksPage?: { defaultView?: string } }).tasksPage?.defaultView ?? 'list') === view);
 });
 When('I open the Tasks customize panel', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'click', title: 'Customize Tasks' });

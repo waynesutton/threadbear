@@ -67,7 +67,7 @@ Then('the customized page draws its background', async function(this: Threadbear
 
 When('I choose a solid red background for {string}', async function(this: ThreadbearWorld, page: string) {
   // Hide the default Highlights pane so the page ends at the right window edge.
-  await this.app.do({ cmd: 'menu-key', modifiers: ['cmd', 'opt'], key: 'b' });
+  await this.app.do({ cmd: 'menu-key', modifiers: ['cmd', 'opt'], key: 'p' });
   const file = path.join(tempFolder('look-wallpaper-'), 'red.png');
   // An opaque 64-by-64 PNG makes the photo easy to distinguish from the window colour.
   fs.writeFileSync(file, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4nO3PAQkAAAyEwO9feoshgnABdLep8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3IPanc8OLDQitxAAAAAElFTkSuQmCC', 'base64'));

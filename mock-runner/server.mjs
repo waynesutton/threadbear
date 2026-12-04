@@ -1164,6 +1164,16 @@ const priorityName = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'L
 let mockArtifacts;
 
 async function dispatch(client, method, p) {
+  // A bare tasks.list (no project, no page of the synced board) is both
+  // lists at once, as runner/src/main.ts answers it: the project tasks, with
+  // the synced board's rows when it's on.
+  if (method === 'tasks.list' && p?.projectId === undefined && p?.all === undefined
+    && p?.limit === undefined && p?.after === undefined && p?.status === undefined) {
+    const proj = taskRequest(method, p ?? {});
+    if (!process.env.TB_MOCK_TASKS) return proj;
+    if (process.env.TB_MOCK_TASKS === 'demo' && !mockTasksSeeded) { mockTasksSeeded = true; seedMockTasks(); }
+    return { items: [...mockTasks.values()].filter(t => !t.deleted), next: null, ...proj };
+  }
   const isProjectTaskCall = (method === 'tasks.list' || method === 'tasks.create') && typeof p?.projectId === 'string'
     || (method === 'tasks.update' && typeof p?.taskId === 'string');
   if (method.startsWith('tasks.') && !isProjectTaskCall) {

@@ -25,7 +25,7 @@ Feature: Tasks
     And I type "Book the venue tomorrow 3pm p2" in the quick-add box and press Return
     Then Tasks contains "Book the venue"
     And the task "Book the venue" has priority "high" and a due date
-    And the task "Reply to the YC batch" is in "todo"
+    And the task "Book the venue" is in "todo"
 
   @tasks.page
   Scenario: A saved task appears in the board
@@ -35,17 +35,20 @@ Feature: Tasks
     Then Tasks shows the "board" view
     And Tasks contains "Review the launch checklist"
 
+  # Leaving Tasks keeps the view it was on for coming back; the default is
+  # where a fresh launch starts, and only changes when it's set.
   @tasks.page
   Scenario: The default view changes only when I set it
     When I open Tasks
     And I choose the Tasks Board view
     Then Tasks shows the "board" view
     When I close and reopen Tasks
-    Then Tasks shows the "list" view
-    When I choose the Tasks Board view
-    And I make this the default Tasks view
+    Then Tasks shows the "board" view
+    And the default Tasks view is "list"
+    When I make this the default Tasks view
     And I close and reopen Tasks
     Then Tasks shows the "board" view
+    And the default Tasks view is "board"
 
   @tasks.page
   Scenario: A failed save keeps my draft when I leave Tasks

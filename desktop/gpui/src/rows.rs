@@ -812,6 +812,7 @@ impl ThreadPane {
                 let (hover, faint_icon) = (style::hover_fill(cx), style::faint_icon(cx));
                 h_flex()
                     .id(("fold-message", ix))
+                    .test_support()
                     .role(Role::Button)
                     .aria_label("Fold to one line")
                     .mx(px(-4.))

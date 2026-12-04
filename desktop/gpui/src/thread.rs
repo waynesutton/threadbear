@@ -2434,7 +2434,7 @@ impl ThreadPane {
                         let open = self.row_open(row);
                         let body = message.scheduled_header().map(|h| h.body).unwrap_or_else(|| message.text.clone());
                         out["expanded"] = json!(open);
-                        out["buttons"] = json!(if body.trim().is_empty() { Vec::<&str>::new() } else { vec![if open { "Hide details" } else { "Show details" }] });
+                        out["buttons"] = json!(if body.trim().is_empty() { Vec::<&str>::new() } else { vec![if open { "Fold to one line" } else { "Show the whole message" }] });
                         out["detailsVisible"] = json!(open && !body.trim().is_empty());
                     }
                     if let Some(mode) = &message.mode {

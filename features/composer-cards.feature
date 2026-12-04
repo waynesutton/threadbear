@@ -121,7 +121,7 @@ Feature: The open card in the composer
     When I open the thread "Tidy the imports in the uploader"
     And the agent reports a completed request with two tasks
     Then the card in the composer says "All 2 tasks completed"
-    When I open Settings on "general"
+    When I open Settings on "advanced"
     And I press "Turn Clearer completion off" in Settings
     And I leave the Settings page
     Then the card in the composer says "Done"

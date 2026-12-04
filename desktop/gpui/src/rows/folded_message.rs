@@ -71,6 +71,7 @@ impl ThreadPane {
         let gist = message.gist();
         let line = h_flex()
             .id(("folded-message", ix))
+            .test_support()
             .role(Role::Button)
             .aria_label("Show the whole message")
             .h(px(WORK_HEIGHT - 4.))
