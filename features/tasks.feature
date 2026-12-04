@@ -334,3 +334,29 @@ Feature: Tasks
     When I search Tasks for ""
     Then Tasks shows "Cal Hacks prizes"
     And Tasks shows "Tinyfish follow up"
+
+  # Tasks over the main panel is the default. Moved into the side panel, it's
+  # a dock tab beside the thread that stays while threads are opened, and the
+  # app remembers it there after a relaunch.
+  @tasks.side
+  Scenario: Tasks can live in the side panel beside the thread
+    When I open Tasks
+    And I add the task "Draft the launch post"
+    And I move Tasks to the side panel
+    Then Tasks is a panel beside the thread
+    When I open the thread "Morning brief"
+    Then Tasks is a panel beside the thread
+    And Tasks contains "Draft the launch post"
+    When the app is quit and opened again
+    Then Tasks is a panel beside the thread
+    When I move Tasks back to the main panel
+    Then Tasks covers the main panel
+
+  @tasks.side
+  Scenario: Closing the Tasks side panel keeps it there for next time
+    When I open Tasks
+    And I move Tasks to the side panel
+    And I close the Tasks side panel
+    Then Tasks is closed
+    When I open Tasks
+    Then Tasks is a panel beside the thread

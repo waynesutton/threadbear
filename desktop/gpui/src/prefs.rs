@@ -26,6 +26,9 @@ pub struct Prefs {
     pub text_checks: crate::text_services::Checks,
     /// Tasks' board with its columns wrapped onto new rows (tasks_page.rs).
     pub tasks_wrap_columns: bool,
+    /// Tasks opens as a panel in the dock (right of the thread, where it can
+    /// be dragged like Highlights) instead of over the main panel.
+    pub tasks_side_panel: bool,
     /// Failed CLI updates whose banner was dismissed, by `cli_failure_key`,
     /// so restarting the app doesn't bring the same banner back.
     pub dismissed_cli_failures: Vec<String>,

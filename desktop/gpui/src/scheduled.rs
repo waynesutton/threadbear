@@ -1294,9 +1294,7 @@ impl Threadbear {
                     "Open Tasks"
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    if this.tasks_page.is_none() {
-                        this.toggle_tasks(window, cx);
-                    }
+                    this.show_tasks(window, cx);
                 }))
                 .child(
                     div()

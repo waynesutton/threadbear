@@ -678,12 +678,8 @@ impl Threadbear {
             ));
         }
         if self.experiment_on("tasks") {
-            let mut button = RailButton::new(
-                "rail-tasks",
-                "checklist",
-                "Tasks",
-                self.tasks_page.is_some(),
-            );
+            let mut button =
+                RailButton::new("rail-tasks", "checklist", "Tasks", self.tasks_showing(cx));
             button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
             button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
             views.push(rail_button(

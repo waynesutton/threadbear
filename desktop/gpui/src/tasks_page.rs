@@ -191,17 +191,37 @@ fn strings(value: &Value) -> Vec<String> {
 }
 
 impl Threadbear {
-    pub(crate) fn toggle_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_tasks(cx) || !self.experiment_on("tasks") {
-            return;
+    /// Tasks lives in the dock (Settings-free: "Open in Side Panel" on its
+    /// page, "Move to Main Panel" on the tab's right-click menu), kept on
+    /// this Mac. Off is the default: Tasks over the main panel.
+    pub(crate) fn tasks_docked(&self) -> bool {
+        self.new_thread.prefs.tasks_side_panel
+    }
+    /// Tasks has the main panel's place (the default), not a dock tab.
+    pub(crate) fn tasks_over_main(&self) -> bool {
+        self.tasks_page.is_some() && !self.tasks_docked()
+    }
+    /// Tasks can be seen: over the main panel, or its dock tab in front.
+    pub(crate) fn tasks_showing(&self, cx: &App) -> bool {
+        if self.tasks_docked() {
+            self.tasks_page.is_some() && self.dock.read(cx).is_showing(crate::shell::TASKS)
+        } else {
+            self.tasks_page.is_some()
         }
-        self.close_settings(cx);
-        self.close_notes(cx);
-        self.close_skills(cx);
+    }
+    /// The page, made if there's none: a kept draft page where it was, or a
+    /// new one on the view and task Tasks closed on. Not focused here, as
+    /// the dock's panel makes one while it's drawn after a relaunch.
+    fn tasks_page_or_new(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<TasksPage> {
+        if let Some(page) = &self.tasks_page {
+            return page.clone();
+        }
         let app = cx.entity().downgrade();
         let client = self.client.clone();
-        // A kept draft page is already where it was; a new one goes back to
-        // the view and task Tasks closed on.
         let page = self.tasks_draft_page.take().unwrap_or_else(|| {
             let (view, task) = self.tasks_last.clone();
             cx.new(|cx| {
@@ -212,25 +232,167 @@ impl Threadbear {
                 page
             })
         });
-        let focus = page.read(cx).focus.clone();
-        window.focus(&focus, cx);
-        crate::web_panels::keyboard_to_app(window);
         let wrap = self.new_thread.prefs.tasks_wrap_columns;
+        let docked = self.tasks_docked();
         page.update(cx, |p, cx| {
             p.wrap_columns = wrap;
+            p.docked = docked;
             p.refresh(cx);
             p.change(
                 "tasks.setPreferences",
                 json!({"theme":style::appearance().name()}),
                 cx,
             );
-            p.focus_composer(window, cx);
         });
-        self.tasks_page = Some(page);
+        self.tasks_page = Some(page.clone());
+        page
+    }
+    fn focus_tasks(
+        &mut self,
+        page: &Entity<TasksPage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let focus = page.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        crate::web_panels::keyboard_to_app(window);
+        page.update(cx, |p, cx| p.focus_composer(window, cx));
         self.sync_menus(cx);
         cx.notify();
     }
+    pub(crate) fn toggle_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.experiment_on("tasks") {
+            return;
+        }
+        // Docked, it comes and goes like the Terminal: hidden if it's in
+        // front, else brought up with the keyboard.
+        if self.tasks_docked() {
+            if self.tasks_showing(cx) {
+                self.close_tasks_panel(cx);
+            } else {
+                self.show_tasks_panel(window, cx);
+            }
+            return;
+        }
+        if self.close_tasks(cx) {
+            return;
+        }
+        self.close_settings(cx);
+        self.close_notes(cx);
+        self.close_skills(cx);
+        let page = self.tasks_page_or_new(window, cx);
+        self.focus_tasks(&page, window, cx);
+    }
+    /// Tasks brought up wherever it lives, never hidden (a project's tasks,
+    /// one task's page, Scheduled's Open Tasks).
+    pub(crate) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.tasks_docked() {
+            if self.experiment_on("tasks") {
+                self.show_tasks_panel(window, cx);
+            }
+        } else if self.tasks_page.is_none() {
+            self.toggle_tasks(window, cx);
+        }
+    }
+    /// The dock's Tasks tab in front: where it was if it's in the layout,
+    /// else a tab beside Highlights or Files, else a column at the right.
+    fn show_tasks_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::shell::{FILES, HIGHLIGHTS, TASKS};
+        let page = self.tasks_page_or_new(window, cx);
+        self.dock.update(cx, |m, cx| {
+            m.show(
+                TASKS,
+                &[HIGHLIGHTS, FILES],
+                threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right),
+                cx,
+            )
+        });
+        self.focus_tasks(&page, window, cx);
+    }
+    /// Closes the dock's Tasks tab; `tasks_layout_changed` lets the page go.
+    pub(crate) fn close_tasks_panel(&mut self, cx: &mut Context<Self>) {
+        self.dock
+            .update(cx, |m, cx| m.close(crate::shell::TASKS, cx));
+    }
+    /// Close on Tasks' own page, or its last Esc: the tab when docked.
+    pub(crate) fn close_tasks_anywhere(&mut self, cx: &mut Context<Self>) {
+        if self.tasks_docked() {
+            self.close_tasks_panel(cx);
+        } else {
+            self.close_tasks(cx);
+        }
+    }
+    /// Open in Side Panel: the same page, its draft and open task with it,
+    /// moved into the dock, and the thread back in the main panel.
+    pub(crate) fn move_tasks_to_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tasks_docked(true);
+        if let Some(page) = &self.tasks_page {
+            page.update(cx, |p, cx| {
+                p.docked = true;
+                cx.notify();
+            });
+        }
+        self.show_tasks_panel(window, cx);
+    }
+    /// Move to Main Panel: back to the default, over the main panel.
+    pub(crate) fn move_tasks_to_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // The setting first, so the tab closing below doesn't let the page go.
+        self.set_tasks_docked(false);
+        self.close_tasks_panel(cx);
+        self.close_settings(cx);
+        self.close_notes(cx);
+        self.close_skills(cx);
+        let page = self.tasks_page_or_new(window, cx);
+        page.update(cx, |p, cx| {
+            p.docked = false;
+            cx.notify();
+        });
+        self.focus_tasks(&page, window, cx);
+    }
+    fn set_tasks_docked(&mut self, on: bool) {
+        if self.new_thread.prefs.tasks_side_panel != on {
+            self.new_thread.prefs.tasks_side_panel = on;
+            crate::prefs::save(&self.new_thread.prefs);
+        }
+    }
+    /// The dock changed: its Tasks tab closed (×, Close, Esc) lets the page
+    /// go as closing the full page does. A layout with the tab (a saved one,
+    /// or one dragged back from a window) means Tasks is docked.
+    pub(crate) fn tasks_layout_changed(
+        &mut self,
+        layout: &threadbear_dock::DockLayout,
+        cx: &mut Context<Self>,
+    ) {
+        if layout.contains(crate::shell::TASKS) {
+            self.set_tasks_docked(true);
+        } else if self.tasks_docked() && self.tasks_page.is_some() {
+            self.release_tasks_page(cx);
+        }
+    }
+    /// What `draw` needs for the dock's Tasks panel: the page, made on the
+    /// spot after a relaunch brings the tab back.
+    pub(crate) fn tasks_panel_view(
+        &mut self,
+        ghost: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // One page drawn in one place: a drag's ghost is the empty panel.
+        if ghost || !self.experiment_on("tasks") {
+            return div().size_full().into_any_element();
+        }
+        let page = self.tasks_page_or_new(window, cx);
+        div().size_full().child(page).into_any_element()
+    }
+    /// Takes Tasks off the main panel. Docked, Tasks stays beside whatever
+    /// takes the main panel next, so this leaves it alone.
     pub(crate) fn close_tasks(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.tasks_docked() {
+            return false;
+        }
+        self.release_tasks_page(cx)
+    }
+    fn release_tasks_page(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(page) = self.tasks_page.take() else {
             return false;
         };
@@ -281,7 +443,7 @@ impl Threadbear {
         self.close_tasks(cx);
         // A project's tasks start on its list, not the task open last time.
         self.tasks_last.1 = None;
-        self.toggle_tasks(window, cx);
+        self.show_tasks(window, cx);
         if let Some(page) = &self.tasks_page {
             page.update(cx, |p, cx| {
                 p.project_filter_id = Some(id);
@@ -293,9 +455,7 @@ impl Threadbear {
     /// Tasks opens over the main panel with the sidebar left as it is, and
     /// the task opens once its rows are in.
     pub(crate) fn open_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tasks_page.is_none() {
-            self.toggle_tasks(window, cx);
-        }
+        self.show_tasks(window, cx);
         let Some(page) = self.tasks_page.clone() else {
             self.show_error(
                 "Tasks is off. Turn it on in Settings, General, Experiments.".into(),
@@ -325,7 +485,7 @@ impl Threadbear {
     }
     pub(crate) fn tasks_dump(&self, cx: &App) -> Value {
         let page = self.tasks_page.as_ref().map(|p| p.read(cx));
-        json!({"open":page.is_some(), "loaded":page.is_some_and(|p| !p.loading && !p.busy && p.prefs["defaultView"].is_string()),
+        json!({"open":page.is_some(), "docked":self.tasks_docked(), "showing":self.tasks_showing(cx), "inDock":self.dock.read(cx).layout().contains(crate::shell::TASKS), "loaded":page.is_some_and(|p| !p.loading && !p.busy && p.prefs["defaultView"].is_string()),
             "view":page.map(|p| p.view_name()),
             "defaultView":page.map(|p| p.prefs["defaultView"].clone()),
             "grouping":page.map(|p| p.prefs["grouping"].clone()),
@@ -494,6 +654,9 @@ pub(crate) struct TasksPage {
     // A save from the task's page keeps it open.
     keep_open: bool,
     wrap_columns: bool,
+    /// Shown as the dock's Tasks panel rather than over the main panel: a
+    /// tighter page, and Close or Esc leave the thread beside it alone.
+    pub(crate) docked: bool,
     show_archived: bool,
     // linear.status: whether Linear is offered at all. Off, nothing of it shows
     // but a linked task's chip, as a plain link.
@@ -818,6 +981,7 @@ impl TasksPage {
             print_search,
             keep_open: false,
             wrap_columns: false,
+            docked: false,
             show_archived: false,
             linear_ready: false,
             linear_asking: false,
@@ -4882,27 +5046,68 @@ impl Render for TasksPage {
                     }),
             );
         }
+        // Where Tasks lives: over the main panel (the default) or a dock tab
+        // beside the thread, which can be dragged like Highlights.
+        let app = self.app.clone();
+        let docked = self.docked;
+        actions = actions.child(
+            Button::new("tasks-dock")
+                .icon(icons::symbol(if docked {
+                    "arrow.up.left.and.arrow.down.right"
+                } else {
+                    "sidebar.right"
+                }))
+                .accessibility_label(if docked {
+                    "Move Tasks to the main panel"
+                } else {
+                    "Open Tasks in the side panel"
+                })
+                .small()
+                .ghost()
+                .tooltip(if docked {
+                    "Move to Main Panel"
+                } else {
+                    "Open in Side Panel, beside the thread"
+                })
+                .on_click(move |_, window, cx| {
+                    app.update(cx, |app, cx| {
+                        if docked {
+                            app.move_tasks_to_main(window, cx);
+                        } else {
+                            app.move_tasks_to_side(window, cx);
+                        }
+                    })
+                    .ok();
+                }),
+        );
         let app = self.app.clone();
         actions = actions.child(
             Button::new("tasks-close")
                 .label("Close")
                 .small()
                 .ghost()
-                .tooltip("Close Tasks (Esc)")
+                .tooltip(if docked {
+                    "Close Tasks"
+                } else {
+                    "Close Tasks (Esc)"
+                })
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| {
-                        app.close_tasks(cx);
+                        app.close_tasks_anywhere(cx);
                     })
                     .ok();
                 }),
         );
+        // Docked, the panel is narrow: the title line takes the row and the
+        // search box goes under it rather than past the panel's edge.
         let header_left = h_flex()
             .flex_none()
+            .when(self.docked, |d| d.w_full().flex_wrap().gap_y(px(8.)))
             .gap(px(10.))
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(20.))
+                    .text_size(px(if self.docked { 16. } else { 20. }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title.clone().test_text(title)),
             )
@@ -4936,8 +5141,8 @@ impl Render for TasksPage {
         let mut page = v_flex()
             .id("tasks-content")
             .size_full()
-            .px(px(28.))
-            .pt(px(24.))
+            .px(px(if self.docked { 14. } else { 28. }))
+            .pt(px(if self.docked { 12. } else { 24. }))
             .text_color(style::label_text(cx));
         if let Some(row) = &open_row {
             page = page.child(self.detail_view(row, window, cx));
@@ -5078,6 +5283,11 @@ impl Render for TasksPage {
                     crate::web_panels::keyboard_to_app(window);
                     return;
                 }
+                // Docked, Tasks is a panel beside the thread, not something
+                // over it, so the last Esc leaves it where it is.
+                if this.docked {
+                    return;
+                }
                 let app = this.app.clone();
                 cx.defer(move |cx| {
                     app.update(cx, |app, cx| {
@@ -5201,6 +5411,30 @@ impl Render for TasksPage {
     }
 }
 
+/// `sidePanel`: Open in Side Panel (true) or Move to Main Panel (false);
+/// `closePanel`: the dock tab's ×. Some when the command is done.
+fn dock_automation(
+    app: &Entity<Threadbear>,
+    cmd: &Value,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Value> {
+    if let Some(side) = cmd["sidePanel"].as_bool() {
+        app.update(cx, |app, cx| {
+            if side {
+                app.move_tasks_to_side(window, cx)
+            } else {
+                app.move_tasks_to_main(window, cx)
+            }
+        });
+    }
+    if cmd["closePanel"].as_bool() == Some(true) {
+        app.update(cx, |app, cx| app.close_tasks_panel(cx));
+        return Some(json!({"ok":true}));
+    }
+    None
+}
+
 /// Scripted commands enter through the same paths as clicks and typing.
 pub(crate) fn automation(
     app: &Entity<Threadbear>,
@@ -5208,8 +5442,11 @@ pub(crate) fn automation(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<Value, String> {
+    if let Some(done) = dock_automation(app, cmd, window, cx) {
+        return Ok(done);
+    }
     if app.read(cx).tasks_page.is_none() {
-        app.update(cx, |app, cx| app.toggle_tasks(window, cx));
+        app.update(cx, |app, cx| app.show_tasks(window, cx));
     }
     let page = app
         .read(cx)

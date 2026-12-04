@@ -4535,6 +4535,17 @@ show when your Threadbear has a Convex deployment for them to use.
 Tasks keeps a simple shared list for your account. Turn on Tasks in Settings >
 Experiments, then use Tasks below Notes or Command-7.
 
+Tasks opens over the main panel. On the Mac you can keep it beside your threads
+instead: click the side panel button in the Tasks toolbar (Open in Side Panel)
+and Tasks becomes a tab next to Highlights, with the list, board and task pages
+all working there. Drag its tab like any other panel: into another group,
+beside the thread, or out into a window of its own. It stays open while you
+open threads, and opening a task's thread puts that thread in the main panel
+next to it. Command-7 and the Tasks button show or hide the tab, closing the
+tab keeps Tasks in the side panel for next time, and the app remembers where
+you put it after a restart. To go back to the default, click the expand button
+in the Tasks toolbar or right-click the tab and choose Move to Main Panel.
+
 It opens on the list. Type a task in the box at the top and press Return; Shift-Return
 starts a new line, and anything after the first line becomes the task's note.
 Words at the end of the first line set fields: a day (`today`, `tomorrow`, a

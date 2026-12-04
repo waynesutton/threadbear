@@ -302,3 +302,34 @@ When('I search Tasks for {string}', async function (this: ThreadbearWorld, query
 Then('Tasks hides {string}', async function (this: ThreadbearWorld, title: string) {
   await this.until(`Tasks hides ${title}`, (d) => !drawn(d).includes(title));
 });
+
+// Tasks in the dock (threadbear.tasks) or over the main panel (tasks_page.rs).
+type Placement = { open?: boolean; docked?: boolean; showing?: boolean; inDock?: boolean };
+const placed = (d: unknown) => tasks(d) as (Tasks & Placement) | undefined;
+When('I move Tasks to the side panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'tasks', sidePanel: true });
+});
+When('I move Tasks back to the main panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'tasks', sidePanel: false });
+});
+When('I close the Tasks side panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'tasks', closePanel: true });
+});
+Then('Tasks is a panel beside the thread', async function (this: ThreadbearWorld) {
+  await this.until('Tasks in the dock', (d) => {
+    const t = placed(d);
+    return !!t?.open && !!t.docked && !!t.showing && !!t.inDock && !!t.loaded && drawn(d).includes('Tasks');
+  });
+});
+Then('Tasks covers the main panel', async function (this: ThreadbearWorld) {
+  await this.until('Tasks over the main panel', (d) => {
+    const t = placed(d);
+    return !!t?.open && !t.docked && !t.inDock && drawn(d).includes('Tasks');
+  });
+});
+Then('Tasks is closed', async function (this: ThreadbearWorld) {
+  await this.until('Tasks closed, still docked', (d) => {
+    const t = placed(d);
+    return !t?.open && !!t?.docked && !t.inDock;
+  });
+});
