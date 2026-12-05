@@ -1645,10 +1645,7 @@ impl Threadbear {
             self.close_tasks_user(cx);
             return;
         }
-        if self.close_settings(cx)
-            || self.close_notes(cx)
-            || self.close_skills(cx)
-        {
+        if self.close_settings(cx) || self.close_notes(cx) || self.close_skills(cx) {
             return;
         }
         let threads = self
