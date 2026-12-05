@@ -345,15 +345,31 @@ impl DockContent for Panels {
         let Some(app) = self.app.upgrade() else {
             return vec![];
         };
-        // Back to the default: Tasks over the main panel (tasks_page.rs).
+        // Move Tasks between the main panel's tab group and the right side panel.
         if panel == TASKS {
+            let in_main = app.read(cx).tasks_in_main(cx);
             let weak = self.app.clone();
             return vec![threadbear_dock::DockMenuItem {
-                label: "Move to Main Panel".into(),
-                icon: Some(gpui_kit::assets::IconName::Maximize2),
+                label: if in_main {
+                    "Open in Side Panel"
+                } else {
+                    "Move to Main Panel"
+                }
+                .into(),
+                icon: Some(if in_main {
+                    gpui_kit::assets::IconName::PanelRight
+                } else {
+                    gpui_kit::assets::IconName::Maximize2
+                }),
                 on_click: std::rc::Rc::new(move |window, cx| {
-                    weak.update(cx, |t, cx| t.move_tasks_to_main(window, cx))
-                        .ok();
+                    weak.update(cx, |t, cx| {
+                        if in_main {
+                            t.move_tasks_to_side(window, cx);
+                        } else {
+                            t.move_tasks_to_main(window, cx);
+                        }
+                    })
+                    .ok();
                 }),
             }];
         }
@@ -786,9 +802,6 @@ impl Threadbear {
     pub(crate) fn main_panel_title(&self) -> String {
         if self.settings_window.is_some() {
             return "Settings".into();
-        }
-        if self.tasks_over_main() {
-            return "Tasks".into();
         }
         if self.notes_page.is_some() {
             return "Notes".into();
@@ -1424,8 +1437,9 @@ impl Threadbear {
             Command::Zoom => window.zoom_window(),
             Command::BringAllToFront => crate::window_menu::bring_all_to_front(cx),
             Command::Close => {
-                if !self.close_tasks(cx)
-                    && !self.close_settings(cx)
+                if self.tasks_in_main_front {
+                    self.close_tasks_user(cx);
+                } else if !self.close_settings(cx)
                     && !self.close_notes(cx)
                     && !self.close_skills(cx)
                 {
@@ -1609,10 +1623,10 @@ impl Threadbear {
                 .is_none_or(|id| self.threads.contains_key(id))
     }
 
-    /// Settings or Notes over the main panel: Back puts it away, and
+    /// Settings, Notes or Tasks in the main panel: Back puts it away, and
     /// there's no Forward until it's gone.
     fn over_main_panel(&self) -> bool {
-        self.tasks_over_main()
+        self.tasks_in_main_front
             || self.settings_window.is_some()
             || self.notes_page.is_some()
             || self.skills_page.is_some()
@@ -1627,8 +1641,11 @@ impl Threadbear {
     }
 
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_tasks(cx)
-            || self.close_settings(cx)
+        if self.tasks_in_main_front {
+            self.close_tasks_user(cx);
+            return;
+        }
+        if self.close_settings(cx)
             || self.close_notes(cx)
             || self.close_skills(cx)
         {
@@ -2786,8 +2803,7 @@ impl Threadbear {
         // The main window's background picture (Settings > General > Look):
         // behind a new thread, or behind every thread with "Show behind open
         // threads too", faded more there as there's more text to read.
-        let over = self.tasks_over_main()
-            || self.settings_window.is_some()
+        let over = self.settings_window.is_some()
             || self.notes_page.is_some()
             || self.skills_page.is_some();
         let is_new = !over
@@ -2819,7 +2835,6 @@ impl Threadbear {
         };
         let main: AnyElement = match (&self.pane, page) {
             _ if self.settings_window.is_some() => self.render_settings_page(cx),
-            _ if self.tasks_over_main() => self.render_tasks_page(),
             _ if self.notes_page.is_some() => self.render_notes_page(),
             _ if self.skills_page.is_some() => self.render_skills_page(),
             // A project's page takes the thread's place until a thread is

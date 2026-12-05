@@ -252,6 +252,9 @@ pub struct Threadbear {
     pub(crate) task_counts: std::collections::HashMap<String, Option<usize>>,
     pub(crate) tasks_page: Option<Entity<crate::tasks_page::TasksPage>>,
     pub(crate) tasks_draft_page: Option<Entity<crate::tasks_page::TasksPage>>,
+    /// Tasks is the active tab in the main panel's group (cached for `&self`
+    /// queries like `over_main_panel` and to detect tab `×` closes there).
+    pub(crate) tasks_in_main_front: bool,
     /// Where Tasks was when it closed (list or board, and the open task), so
     /// coming back lands there instead of on the default view.
     pub(crate) tasks_last: (Option<String>, Option<String>),
@@ -742,6 +745,7 @@ impl Threadbear {
             notes_page: None,
             tasks_page: None,
             tasks_draft_page: None,
+            tasks_in_main_front: false,
             tasks_last: (None, None),
             task_counts: std::collections::HashMap::new(),
             skills_page: None,

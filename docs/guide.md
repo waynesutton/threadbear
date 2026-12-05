@@ -4580,16 +4580,20 @@ show when your Threadbear has a Convex deployment for them to use.
 Tasks keeps a simple shared list for your account. Turn on Tasks in Settings >
 Experiments, then use Tasks below Notes or Command-7.
 
-Tasks opens over the main panel. On the Mac you can keep it beside your threads
-instead: click the side panel button in the Tasks toolbar (Open in Side Panel)
-and Tasks becomes a tab next to Highlights, with the list, board and task pages
-all working there. Drag its tab like any other panel: into another group,
-beside the thread, or out into a window of its own. It stays open while you
-open threads, and opening a task's thread puts that thread in the main panel
-next to it. Command-7 and the Tasks button show or hide the tab, closing the
-tab keeps Tasks in the side panel for next time, and the app remembers where
-you put it after a restart. To go back to the default, click the expand button
-in the Tasks toolbar or right-click the tab and choose Move to Main Panel.
+Tasks opens as its own Tasks tab in the main panel by default. Grab the Tasks
+title at the top and drag it anywhere at any time: next to Highlights, into its
+own right-hand column, beside the thread, or out into a window of its own. You
+can also click the side panel button in the Tasks toolbar (Open in Side Panel)
+or right-click the tab to jump straight to the right side panel. In a side
+panel, Tasks stays open while you switch threads, and opening a task's thread
+puts that thread in the main panel next to it. Command-7 and the Tasks button
+show or hide Tasks, and the app remembers whether you left it in the main panel
+or a side panel after a restart. Closing Tasks from the main panel (Close, the
+tab's ×, Escape or Command-7) returns straight to the thread view rather than a
+previous tab or sidebar section; closing it in a side panel just closes that
+Tasks panel. To move it back to the main panel, drag the Tasks tab back, click
+the expand button in the toolbar, or right-click the tab and choose Move to
+Main Panel.
 
 It opens on the list. Type a task in the box at the top and press Return; Shift-Return
 starts a new line, and anything after the first line becomes the task's note.
