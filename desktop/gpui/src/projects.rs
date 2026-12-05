@@ -1276,6 +1276,7 @@ impl Threadbear {
                 editing
                     .input
                     .update(cx, |input, cx| input.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
                 return;
             }
             if editing.saving
