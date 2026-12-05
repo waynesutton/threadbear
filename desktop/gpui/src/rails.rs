@@ -554,10 +554,7 @@ impl Threadbear {
         button.badge = Some(inbox_count);
         views.push(rail_button(
             button,
-            |this, _, cx| {
-                this.unfold_threads(cx);
-                this.set_mode(SidebarMode::Inbox, cx)
-            },
+            |this, window, cx| this.run_command(shell::Command::ShowInbox, window, cx),
             cx,
         ));
         if self.schedules_supported {
@@ -572,14 +569,7 @@ impl Threadbear {
             button.badge = Some(self.scheduled.active_count());
             views.push(rail_button(
                 button,
-                |this, window, cx| {
-                    this.unfold_threads(cx);
-                    this.set_mode(SidebarMode::Scheduled, cx);
-                    // Its page takes the thread's place, and the list the
-                    // keyboard, so Esc there goes back to the Inbox.
-                    window.focus(&this.sidebar.focus, cx);
-                    crate::web_panels::keyboard_to_app(window);
-                },
+                |this, window, cx| this.run_command(shell::Command::ShowScheduled, window, cx),
                 cx,
             ));
         }
@@ -594,14 +584,7 @@ impl Threadbear {
             button.hint = self.shortcut_display(ShortcutCommand::ShowProjects);
             views.push(rail_button(
                 button,
-                |this, window, cx| {
-                    this.unfold_threads(cx);
-                    this.set_mode(SidebarMode::Projects, cx);
-                    // Its page takes the thread's place, and the list the
-                    // keyboard, so Esc there goes back to the Inbox.
-                    window.focus(&this.sidebar.focus, cx);
-                    crate::web_panels::keyboard_to_app(window);
-                },
+                |this, window, cx| this.run_command(shell::Command::ShowProjects, window, cx),
                 cx,
             ));
             let proposals = self.memory_vault.proposal_count();
@@ -630,15 +613,7 @@ impl Threadbear {
             button.dot = proposals > 0;
             views.push(rail_button(
                 button,
-                |this, window, cx| {
-                    this.unfold_threads(cx);
-                    this.set_mode(SidebarMode::Librarian, cx);
-                    this.load_memory_vault(cx);
-                    // Its page takes the thread's place, and the list the
-                    // keyboard, so Esc there goes back to the Inbox.
-                    window.focus(&this.sidebar.focus, cx);
-                    crate::web_panels::keyboard_to_app(window);
-                },
+                |this, window, cx| this.run_command(shell::Command::ShowLibrarian, window, cx),
                 cx,
             ));
         }
@@ -712,8 +687,9 @@ impl Threadbear {
                     }
                 )
             } else {
-                "Recipes: techniques worth keeping, set up for you by an agent".into()
+                self.shortcut_tip("Recipes", ShortcutCommand::ShowRecipes)
             };
+            button.hint = self.shortcut_display(ShortcutCommand::ShowRecipes);
             button.badge = self
                 .recipes
                 .list
@@ -723,13 +699,7 @@ impl Threadbear {
             button.star = attention > 0;
             views.push(rail_button(
                 button,
-                |this, window, cx| {
-                    this.unfold_threads(cx);
-                    let page = this.recipes.open.clone();
-                    this.show_recipes(page, cx);
-                    window.focus(&this.sidebar.focus, cx);
-                    crate::web_panels::keyboard_to_app(window);
-                },
+                |this, window, cx| this.run_command(shell::Command::ShowRecipes, window, cx),
                 cx,
             ));
         }

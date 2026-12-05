@@ -140,6 +140,7 @@ impl Threadbear {
             add("Projects", C::ShowProjects);
             add("Librarian", C::ShowLibrarian);
         }
+        add("Recipes", C::ShowRecipes);
         add("Settings", C::Settings);
         // Beside the search, in the Inbox's list.
         if self.mode == crate::shell::SidebarMode::Inbox && self.threads_showing(cx) {

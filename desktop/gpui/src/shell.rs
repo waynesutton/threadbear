@@ -468,6 +468,7 @@ actions!(
         ShowSkills,
         ShowNotes,
         ShowTasks,
+        ShowRecipes,
         OpenSettings,
         ZoomIn,
         ZoomOut,
@@ -619,6 +620,7 @@ commands!(
     (ShowSkills, ShowSkills, Some(ShortcutCommand::ShowSkills)),
     (ShowNotes, ShowNotes, Some(ShortcutCommand::ShowNotes)),
     (ShowTasks, ShowTasks, Some(ShortcutCommand::ShowTasks)),
+    (ShowRecipes, ShowRecipes, Some(ShortcutCommand::ShowRecipes)),
     (Settings, OpenSettings, Some(ShortcutCommand::Settings)),
     (ZoomIn, ZoomIn, Some(ShortcutCommand::ZoomIn)),
     (ZoomOut, ZoomOut, Some(ShortcutCommand::ZoomOut)),
@@ -1316,22 +1318,40 @@ impl Threadbear {
             Command::OpenAnything | Command::OpenAnythingAlso | Command::OpenAnythingPalette => {
                 self.toggle_open_anything(window, cx)
             }
-            // Each brings the Threads panel back if ⌘/ folded it away.
+            // Each brings the Threads panel back if ⌘/ folded it away and
+            // hands focus to the sidebar (or shell if Threads is closed) so
+            // switching away from a composer or search box doesn't strand
+            // focus on a hidden handle and silence the next shortcut.
             Command::ShowInbox
             | Command::ShowScheduled
             | Command::ShowProjects
             | Command::ShowLibrarian
+            | Command::ShowRecipes
             | Command::ShowHibernating
             | Command::ShowArchived => {
                 self.unfold_threads(cx);
                 match command {
                     Command::ShowScheduled => self.set_mode(SidebarMode::Scheduled, cx),
                     Command::ShowProjects => self.set_mode(SidebarMode::Projects, cx),
-                    Command::ShowLibrarian => self.set_mode(SidebarMode::Librarian, cx),
+                    Command::ShowLibrarian => {
+                        self.set_mode(SidebarMode::Librarian, cx);
+                        self.load_memory_vault(cx);
+                    }
+                    Command::ShowRecipes => {
+                        let page = self.recipes.open.clone();
+                        self.show_recipes(page, cx);
+                    }
                     Command::ShowHibernating => self.show_folded_section("hibernating", cx),
                     Command::ShowArchived => self.show_folded_section("archived", cx),
                     _ => self.set_mode(SidebarMode::Inbox, cx),
                 }
+                let target = if self.threads_showing(cx) {
+                    &self.sidebar.focus
+                } else {
+                    &self.root_focus
+                };
+                window.focus(target, cx);
+                crate::web_panels::keyboard_to_app(window);
             }
             Command::Settings => self.open_settings(None, cx),
             // Up, or put away if it's up; nothing while Show Notes is off.
@@ -2305,8 +2325,9 @@ impl Threadbear {
                     item("Show Projects", Command::ShowProjects).enabled(self.projects_supported),
                     item("Show Librarian", Command::ShowLibrarian).enabled(self.projects_supported),
                     item("Show Skills", Command::ShowSkills).enabled(self.skills_shown()),
-                    item("Show Tasks", Command::ShowTasks).enabled(self.experiment_on("tasks")),
                     item("Show Notes", Command::ShowNotes).enabled(self.notes_shown()),
+                    item("Show Tasks", Command::ShowTasks).enabled(self.experiment_on("tasks")),
+                    item("Show Recipes", Command::ShowRecipes),
                     Separator,
                     item("Show Hibernating", Command::ShowHibernating),
                     item("Show Archived", Command::ShowArchived),

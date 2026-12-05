@@ -110,6 +110,7 @@ impl Threadbear {
             return;
         }
         self.close_tasks(cx);
+        self.close_skills(cx);
         self.close_settings(cx);
         let home = threadbear_client::config::RunnerConfig::from_env().home;
         let list_hidden = self.settings.saved.notes_list_hidden == Some(true);

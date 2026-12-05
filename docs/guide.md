@@ -2812,7 +2812,7 @@ correct. Someone has already worked out how it should go and written it down,
 so you switch it on and an agent sets it up around your calendar, email and
 other tools. Switch it off and on whenever you like.
 
-The book icon in the left rail opens Recipes. Each card has the recipe's
+The book icon in the left rail opens Recipes (⌘8). Each card has the recipe's
 picture, its switch (or **+ Add**), what it does, and how often it has run in
 the last 30 days and how many of those runs needed you. The sidebar lists the
 ones you've added under **Active** and **Paused**.
@@ -3002,6 +3002,8 @@ key:
 - Show Librarian: `showLibrarian`, ⌘4
 - Show Skills: `showSkills`, ⌘5
 - Show Notes: `showNotes`, ⌘6
+- Show Tasks: `showTasks`, ⌘7
+- Show Recipes: `showRecipes`, ⌘8
 - Show Hibernating: `showHibernating`, no key
 - Show Archived: `showArchived`, no key
 - Settings: `settings`, ⌘,

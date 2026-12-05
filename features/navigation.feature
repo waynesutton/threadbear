@@ -72,6 +72,7 @@ Feature: Getting around the app
     And the "Thread" menu has "Stop" on "⌘."
     And the "Thread" menu has "Show Inbox" on "⌘1"
     And the "Thread" menu has "Show Projects" on "⌘3"
+    And the "Thread" menu has "Show Recipes" on "⌘8"
 
   @menu.help
   Scenario: The Help menu offers the tour
@@ -110,6 +111,23 @@ Feature: Getting around the app
     When I click "Scheduled" in the activity bar
     Then the sidebar shows the "scheduled" view
     When I press Escape
+    Then the sidebar shows the "inbox" view
+
+  @sidebar.keys
+  Scenario: Sidebar shortcuts keep working across views, Librarian, Recipes and folded Threads
+    Given I open the thread "Morning brief"
+    When I press "2" with "cmd"
+    Then the sidebar shows the "scheduled" view
+    When I press "3" with "cmd"
+    Then the sidebar shows the "projects" view
+    When I press "4" with "cmd"
+    Then the sidebar shows the "librarian" view
+    When I press "8" with "cmd"
+    Then the sidebar shows the "recipes" view
+    When I press "4" with "cmd"
+    Then the sidebar shows the "librarian" view
+    When I press "/" with "cmd"
+    And I press "1" with "cmd"
     Then the sidebar shows the "inbox" view
 
   @sidebar.keys @nav.nextinbox

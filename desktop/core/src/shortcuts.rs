@@ -209,6 +209,8 @@ pub enum ShortcutCommand {
     /// Settings > Experiments > Show Notes is on. The Swift app's key and name.
     ShowNotes,
     ShowTasks,
+    /// ⌘8: the Recipes view (recipes.rs).
+    ShowRecipes,
     ZoomIn,
     ZoomOut,
     ActualSize,
@@ -247,7 +249,7 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 39] = [
+    pub const ALL: [ShortcutCommand; 40] = [
         Self::NewThread,
         Self::NewTab,
         Self::Archive,
@@ -271,6 +273,7 @@ impl ShortcutCommand {
         Self::ShowSkills,
         Self::ShowNotes,
         Self::ShowTasks,
+        Self::ShowRecipes,
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ActualSize,
@@ -314,6 +317,7 @@ impl ShortcutCommand {
             Self::ShowSkills => "showSkills",
             Self::ShowNotes => "showNotes",
             Self::ShowTasks => "showTasks",
+            Self::ShowRecipes => "showRecipes",
             Self::ZoomIn => "zoomIn",
             Self::ZoomOut => "zoomOut",
             Self::ActualSize => "actualSize",
@@ -362,6 +366,7 @@ impl ShortcutCommand {
             Self::ShowSkills => "Show Skills",
             Self::ShowNotes => "Show Notes",
             Self::ShowTasks => "Show Tasks",
+            Self::ShowRecipes => "Show Recipes",
             Self::ZoomIn => "Zoom In",
             Self::ZoomOut => "Zoom Out",
             Self::ActualSize => "Actual Size",
@@ -417,6 +422,7 @@ impl ShortcutCommand {
             Self::ShowSkills => Some(ShortcutKey::new("5")),
             Self::ShowNotes => Some(ShortcutKey::new("6")),
             Self::ShowTasks => Some(ShortcutKey::new("7")),
+            Self::ShowRecipes => Some(ShortcutKey::new("8")),
             // ⌘= is the key under the + sign, so ⌘+ works without shift.
             Self::ZoomIn => Some(ShortcutKey::new("=")),
             Self::ZoomOut => Some(ShortcutKey::new("-")),
@@ -621,7 +627,7 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 39);
+        assert_eq!(ShortcutCommand::ALL.len(), 40);
         assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
         assert_eq!(
             ShortcutCommand::from_name("newTab"),
@@ -705,6 +711,15 @@ mod tests {
         assert_eq!(ShortcutCommand::ShowNotes.default_key(), Some(key("cmd+6")));
         assert_eq!(ShortcutCommand::ShowTasks.default_key(), Some(key("cmd+7")));
         assert_eq!(ShortcutCommand::ShowTasks.experiment(), Some("tasks"));
+        assert_eq!(
+            ShortcutCommand::from_name("showRecipes"),
+            Some(ShortcutCommand::ShowRecipes)
+        );
+        assert_eq!(
+            ShortcutCommand::ShowRecipes.default_key(),
+            Some(key("cmd+8"))
+        );
+        assert_eq!(ShortcutCommand::ShowRecipes.experiment(), None);
         assert_eq!(
             ShortcutCommand::from_name("showSkills"),
             Some(ShortcutCommand::ShowSkills)
