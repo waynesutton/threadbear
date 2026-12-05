@@ -13,7 +13,7 @@ Adds InstaBox (`provider: 'instabox'`, https://instabox.sh) beside Fly and Prime
 
 ## Lives in
 
-`convex/boxProviders/instabox.ts`, `convex/boxProviders/types.ts`, `convex/boxService.ts`, `convex/boxes.ts`, `convex/boxImage.ts`, `runner/src/instabox-cost.ts`, `runner/src/cloud-setup.ts`, `runner/src/main.ts`, `runner/src/cli.ts`, `runner/box/entrypoint.sh`, `runner/box/spike/instabox-e2e.ts`, `desktop/core/src/cloud_runners.rs` and `desktop/gpui/src/settings_window/cloud.rs`.
+`convex/boxProviders/instabox.ts`, `convex/boxProviders/types.ts`, `convex/boxService.ts`, `convex/boxes.ts`, `convex/boxImage.ts`, `runner/src/instabox-cost.ts`, `runner/src/cloud-setup.ts`, `runner/src/main.ts`, `runner/src/cli.ts`, `runner/box/entrypoint.sh`, `runner/box/spike/instabox-e2e.ts`, `desktop/core/src/cloud_runners.rs`, `desktop/gpui/src/settings_window/cloud.rs` and, for looking at the UI with no account, `instaboxCloud` in `mock-runner/server.mjs`.
 
 ## Taking it out
 

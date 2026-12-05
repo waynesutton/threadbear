@@ -665,6 +665,27 @@ has to be on for it.
   (`fly apps destroy <app>`).
   From a thread's own key only `cloud.status` and `cloud.cost` are taken
   (rpc-gate.ts).
+  **InstaBox** (experiment `instaboxProvider`; docs/virtual-runners.md,
+  "InstaBox"). `provider: "instabox"` on `cloud.setup`, `check`, `rebuild`,
+  `remove`, `cost`, `testConnection` and `rotateKey` works on an InstaBox
+  runner instead. `cloud.setup { provider, token?, image?, sourceImage?,
+  egress?, cpus?, memoryMb?, name?, serviceId?, accountKey?, isDefault?,
+  monthlyBudgetUsd? }`: `image` is a snapshot's id or name, `sourceImage` a
+  registry image to import as one, and `egress` is `default`, `open` or a
+  comma-separated list of hosts to add to the allowlist (left out, the
+  backend's setting stays). Its step ids are `instaboxKey`, `instaboxPlan`,
+  `instaboxSnapshot`, `backend`, `service` and `test`; remove's are
+  `archived`, `unlist`, `instaboxCleanup` and `unset`. `cloud.rebuild {
+  provider, serviceId?, sourceImage? }` moves the runner to the newest
+  `threadbear-runner` snapshot or a fresh import. `cloud.testConnection {
+  provider, token }` answers `{ ok, provider, last4?, workspace?, plan?,
+  alwaysOn?, balanceUsd?, sizes?: { cpus, memoryMb, hourUsd }[], warnings,
+  error? }` and saves nothing. `cloud.cost { provider }` answers `{ provider,
+  account, monthStart, asOf, usd, hours, boxes, plan?, workspaceUsd?,
+  balanceUsd?, overageUsd? }` from InstaBox's usage API. `cloud.status`
+  carries the last one as `instaboxCost`, and `instaboxEnabled` says whether
+  the experiment is on. With it off, setup, the key test, rotation and
+  rebuild answer `-32602`; check and remove still work.
 - **Starting from the Mac.** `threads.create` with `serviceId` (a virtual
   runner's id from `RemoteThreads.services`) starts the thread on it:
   the runner reads the repo from `cwd` on this Mac (`origin` without

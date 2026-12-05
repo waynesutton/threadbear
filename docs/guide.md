@@ -2229,6 +2229,17 @@ token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
 `tb cloud setup` in a terminal does the same.
 
+With the `instaboxProvider` experiment on, the same window offers InstaBox
+beside Fly. It needs an InstaBox workspace on Pro or higher and one API key.
+The window lists the steps and has buttons to InstaBox's API keys and plans
+pages: paste the key, press Test connection, then Add. InstaBox boots a
+machine from a snapshot of the box image, and Threadbear finds one named
+threadbear-runner or imports it for you with InstaBox's `instabox` tool
+(`npm install -g instabox`). The smallest machine is 2 vCPU / 4 GB at $0.017
+an hour while it runs. Its row has Check again, Update image, Rotate key…,
+Edit… and Remove…, and a line with what its machines cost this month.
+`echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox` does the same.
+
 With the `virtualRunners` experiment on and a virtual runner set up in your
 backend (docs/virtual-runners.md), Runs on also lists it after the Macs,
 for example "Cloud (Fly)": the thread gets a machine of its own in the
