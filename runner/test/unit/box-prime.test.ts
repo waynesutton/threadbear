@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from '../helpers/convex-memory.ts';
 import { fakePrime } from '../helpers/fake-prime.ts';
+import { runPrimeE2E } from '../../box/spike/prime-e2e.ts';
 
 const {
   primeProvider,
@@ -279,4 +280,22 @@ test('primeFromEnv resolves default and multi-account keys and egress allowlist 
   assert.ok(hosts.includes('demo.convex.site'));
   assert.ok(hosts.includes('demo.convex.cloud'));
   assert.ok(hosts.includes('custom.example.com'));
+});
+
+test('prime-e2e harness completes create -> 31m hold -> pause -> resume -> destroy -> list absent', async () => {
+  const prime = fakePrime();
+  const p = make(prime);
+  const res = await runPrimeE2E({
+    provider: p,
+    image: 'prime/acme/threadbear-box:v1',
+    syncUrl: 'https://bold-bear-123.convex.cloud',
+    holdMs: 31 * 60_000,
+    pollIntervalMs: 10 * 60_000,
+    sleep: async () => {},
+    log: () => {},
+  });
+  assert.equal(res.pollsWhileAlive, 4);
+  assert.equal(res.pausedAndResumed, true);
+  assert.equal(res.deletedAndAbsent, true);
+  assert.equal(prime.live().length, 0);
 });
