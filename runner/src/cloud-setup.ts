@@ -28,22 +28,57 @@ import type { Logger } from './log.ts';
 import { ErrorCode, RpcError } from './protocol.ts';
 import { rememberToken } from './year-token.ts';
 import { estimate, type CloudCost, type FlyMachine } from './fly-cost.ts';
+import { estimatePrimeCost, type PrimeCloudCost, type PrimeSandboxRecord } from './prime-cost.ts';
 
 export const FLY_API = 'https://api.machines.dev/v1';
+export const PRIME_API_ROOT = 'https://api.primeintellect.ai/api/v1';
 // A registry digest, as boxProviders/types.ts PINNED_IMAGE wants after the @.
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
+const PRIME_PINNED = /^prime\/[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._/-]{0,127}:(?!latest$)[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+const OCI_PINNED = /^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}$/;
+const PRIME_TOKEN = /^[\x21-\x7e]{16,1000}$/;
+const ACCOUNT_KEY = /^[a-zA-Z0-9_-]{1,32}$/;
 /** The app's image named by digest, the only form a box boots (convex/boxImage.ts). */
 export function pinned(app: string, digest: string): string {
   return `registry.fly.io/${app}@${digest}`;
 }
 
+export function isPrimeImagePinned(image: string): boolean {
+  return PRIME_PINNED.test(image) || OCI_PINNED.test(image);
+}
+
+export function primeAccountSuffix(accountKey?: string): string {
+  const clean = accountKey?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '_');
+  return clean ? `_${clean}` : '';
+}
+
 export type Run = { ok: boolean; out: string; err: string; code?: number | null };
 
-export type StepId = 'flyctl' | 'token' | 'app' | 'backend' | 'image' | 'updates' | 'service' | 'test' | 'archived' | 'unlist' | 'unset' | 'flyApp';
+export type StepId =
+  | 'flyctl'
+  | 'token'
+  | 'app'
+  | 'backend'
+  | 'image'
+  | 'updates'
+  | 'service'
+  | 'test'
+  | 'archived'
+  | 'unlist'
+  | 'unset'
+  | 'flyApp'
+  | 'primeKey'
+  | 'primeScopes'
+  | 'primeBalance'
+  | 'primeImage'
+  | 'primeCleanup';
 export type StepState = 'todo' | 'doing' | 'ok' | 'warn' | 'fail' | 'skipped';
 export type Step = { id: StepId; title: string; state: StepState; detail?: string };
 
+export type CloudProvider = 'fly' | 'prime';
+
 export type SetupParams = {
+  provider?: CloudProvider;
   // A pasted token, or none to mint one with flyctl's own sign-in (`fly auth login`).
   token?: string;
   useFlyctl?: boolean;
@@ -53,9 +88,58 @@ export type SetupParams = {
   serviceId?: string;
   cpus?: number;
   memoryMb?: number;
+  // Prime-specific optional settings
+  image?: string;
+  diskGb?: number;
+  teamId?: string;
+  accountKey?: string;
+  monthlyBudgetUsd?: number;
+  isDefault?: boolean;
 };
 
-export type Service = { serviceId: string; name: string; provider: string; image: string; box: { cpus: number; memoryMb: number }; running: number; asleep: number };
+export type TestConnectionParams = {
+  provider: 'prime';
+  token: string;
+  teamId?: string;
+};
+
+export type TestConnectionResult = {
+  ok: boolean;
+  provider: 'prime';
+  last4: string;
+  balanceUsd?: number;
+  expiresAt?: string | null;
+  warnings: string[];
+  error?: string;
+};
+
+export type RotateKeyParams = {
+  provider: 'prime';
+  token: string;
+  accountKey?: string;
+  teamId?: string;
+};
+
+export type ServiceHealth = {
+  state: 'connected' | 'key_expired' | 'no_balance' | 'error';
+  checkedAt: number;
+  detail?: string;
+  balanceUsd?: number;
+  last4?: string;
+};
+
+export type Service = {
+  serviceId: string;
+  name: string;
+  provider: string;
+  image: string;
+  box: { cpus: number; memoryMb: number; diskGb?: number };
+  accountKey?: string;
+  isDefault?: boolean;
+  monthlyBudgetUsd?: number;
+  running: number;
+  asleep: number;
+};
 
 export type CloudStatus = {
   // The last setup, check or rebuild this runner ran, or is running.
@@ -63,6 +147,8 @@ export type CloudStatus = {
   services: Service[];
   // The last cloud.cost this runner worked out, if any since it started.
   cost?: CloudCost;
+  primeCost?: PrimeCloudCost;
+  health?: Record<string, ServiceHealth>;
 };
 
 export type CloudDeps = {
@@ -79,6 +165,7 @@ export type CloudDeps = {
   log: Logger;
   now(): number;
   flyApi?: string;
+  primeApi?: string;
   sleep?(ms: number): Promise<void>;
 };
 
@@ -95,12 +182,22 @@ const TITLES: Record<StepId, string> = {
   unlist: 'Cloud runner removed',
   unset: 'Token and app cleared from your backend',
   flyApp: 'Fly app',
+  primeKey: 'Prime API key works',
+  primeScopes: 'Prime key permissions',
+  primeBalance: 'Prime billing balance',
+  primeImage: 'Prime box image',
+  primeCleanup: 'Prime sandboxes cleaned up',
 };
 
-export type RemoveParams = { serviceId?: string; deleteApp?: boolean };
+export type RemoveParams = { serviceId?: string; deleteApp?: boolean; provider?: CloudProvider };
+export type CheckParams = { provider?: CloudProvider; serviceId?: string };
+export type CostParams = { provider?: CloudProvider; serviceId?: string; accountKey?: string };
 
 const SETUP: StepId[] = ['flyctl', 'token', 'app', 'backend', 'image', 'updates', 'service', 'test'];
 const CHECK: StepId[] = ['flyctl', 'token', 'app', 'backend', 'service'];
+const PRIME_SETUP: StepId[] = ['primeKey', 'primeScopes', 'primeBalance', 'primeImage', 'backend', 'service', 'test'];
+const PRIME_CHECK: StepId[] = ['primeKey', 'primeBalance', 'backend', 'service'];
+const PRIME_REMOVE: StepId[] = ['archived', 'unlist', 'primeCleanup', 'unset'];
 
 // Fly's names: lower case letters, digits and dashes.
 const APP_NAME = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -131,13 +228,17 @@ export function looksLikeFlyToken(t: string): boolean {
   return FLY_TOKEN.test(t);
 }
 
+export function looksLikePrimeToken(t: string): boolean {
+  return PRIME_TOKEN.test(t);
+}
+
 /** The default app name: tb-boxes- and something of this Mac's user, made safe for Fly. */
 export function defaultAppName(user = os.userInfo().username): string {
   const tail = user.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
   return `tb-boxes-${tail}`;
 }
 
-// Hide a token wherever it might show: in flyctl's or Fly's own words.
+// Hide a token wherever it might show: in flyctl's, Fly's, or Prime's own words.
 function scrub(s: string, token: string | undefined): string {
   let out = s;
   if (token) {
@@ -145,7 +246,10 @@ function scrub(s: string, token: string | undefined): string {
     const bare = token.replace(/^FlyV1 /, '');
     if (bare.length > 12) out = out.split(bare).join('[REDACTED]');
   }
-  return out.replace(/FlyV1 [A-Za-z0-9_+/=,.-]{20,}/g, 'FlyV1 [REDACTED]').replace(/\bfo1_[A-Za-z0-9_-]{20,}/g, 'fo1_[REDACTED]');
+  return out
+    .replace(/FlyV1 [A-Za-z0-9_+/=,.-]{20,}/g, 'FlyV1 [REDACTED]')
+    .replace(/\bfo1_[A-Za-z0-9_-]{20,}/g, 'fo1_[REDACTED]')
+    .replace(/\bpit_[A-Za-z0-9_-]{16,}/g, 'pit_[REDACTED]');
 }
 
 /** owner/repo from a GitHub remote URL (https or ssh), else undefined. */
@@ -169,6 +273,8 @@ export function tokenLine(s: string): string {
 export class CloudSetup {
   private job: CloudStatus['job'];
   private lastCost: CloudCost | undefined;
+  private lastPrimeCost: PrimeCloudCost | undefined;
+  private serviceHealth: Record<string, ServiceHealth> = {};
   private going: Promise<void> | undefined;
   private deps: CloudDeps;
   constructor(deps: CloudDeps) {
@@ -181,6 +287,10 @@ export class CloudSetup {
 
   private api(): string {
     return (this.deps.flyApi ?? FLY_API).replace(/\/$/, '');
+  }
+
+  private primeApiRoot(): string {
+    return (this.deps.primeApi ?? PRIME_API_ROOT).replace(/\/$/, '');
   }
 
   private async fly<T>(token: string, method: string, p: string, body?: unknown): Promise<{ status: number; json?: T; text: string }> {
@@ -199,23 +309,161 @@ export class CloudSetup {
     return { status: res.status, json, text: scrub(text, token).slice(0, 300) };
   }
 
+  private async prime<T>(token: string, method: string, p: string, body?: unknown): Promise<{ status: number; json?: T; text: string }> {
+    const res = await this.deps.fetch(`${this.primeApiRoot()}${p}`, {
+      method,
+      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+    const text = await res.text();
+    let json: T | undefined;
+    try {
+      json = text ? (JSON.parse(text) as T) : undefined;
+    } catch {
+      json = undefined;
+    }
+    return { status: res.status, json, text: scrub(text, token).slice(0, 300) };
+  }
+
   /** cloud.status: the last job and the virtual runners, never a token. */
   async status(): Promise<CloudStatus> {
     this.mustBeOn();
+    const hasHealth = Object.keys(this.serviceHealth).length > 0;
     return {
       ...(this.job ? { job: { ...this.job, steps: this.job.steps.map((s) => ({ ...s })) } } : {}),
       services: await this.services(),
       ...(this.lastCost ? { cost: { ...this.lastCost } } : {}),
+      ...(this.lastPrimeCost ? { primeCost: { ...this.lastPrimeCost } } : {}),
+      ...(hasHealth ? { health: Object.fromEntries(Object.entries(this.serviceHealth).map(([k, v]) => [k, { ...v }])) } : {}),
     };
   }
 
   /**
-   * cloud.cost: this month's cost of the boxes, from Fly's record of each
-   * Machine's starts and stops at list price (fly-cost.ts). Read only: one
-   * call to Fly, and only when asked (the section's refresh button).
+   * cloud.testConnection: verifies a pasted Prime API key with a harmless read
+   * (`GET /api/v1/sandbox?per_page=1`) before anything is saved. Never logs or
+   * returns the key. Best-effort checks scopes and balance when the key allows.
    */
-  async cost(): Promise<CloudCost> {
+  async testConnection(p: TestConnectionParams): Promise<TestConnectionResult> {
     this.mustBeOn();
+    if (p.provider !== 'prime') throw bad('testConnection currently supports provider "prime".');
+    const token = cleanToken(p.token ?? '');
+    if (!looksLikePrimeToken(token)) throw bad("That doesn't look like a Prime API key.");
+    rememberToken(token);
+    const last4 = token.slice(-4);
+    const warnings: string[] = [];
+    const teamQ = p.teamId?.trim() ? `&team_id=${encodeURIComponent(p.teamId.trim())}` : '';
+    const ping = await this.prime<{ sandboxes?: unknown[] }>(token, 'GET', `/sandbox?per_page=1${teamQ}`);
+    if (ping.status === 401 || ping.status === 403) {
+      this.deps.log.warn('cloud prime connection test rejected', { status: ping.status, last4 });
+      return { ok: false, provider: 'prime', last4, warnings, error: 'Prime rejected the API key. Check that you copied the full key and granted Sandboxes Read and Write permissions.' };
+    }
+    if (ping.status >= 300) {
+      this.deps.log.warn('cloud prime connection test failed', { status: ping.status, last4 });
+      return { ok: false, provider: 'prime', last4, warnings, error: `Prime answered ${ping.status}: ${ping.text}` };
+    }
+
+    // Best-effort token scope + expiry check (dashboard keys may not include `tokens` permission -> skip cleanly on 401/403).
+    let expiresAt: string | null | undefined;
+    const tokRes = await this.prime<{ data?: { tokenPrefix?: string; scope?: Record<string, { read?: boolean; write?: boolean } | null>; expiresAt?: string | null }[] }>(token, 'GET', '/tokens/').catch(() => undefined);
+    if (tokRes && tokRes.status === 200 && Array.isArray(tokRes.json?.data)) {
+      const match = tokRes.json.data.find((t) => t.tokenPrefix && token.startsWith(t.tokenPrefix)) ?? tokRes.json.data[0];
+      if (match) {
+        expiresAt = match.expiresAt ?? null;
+        const broad = Object.entries(match.scope ?? {})
+          .filter(([k, v]) => k !== 'sandbox' && k !== 'billing' && v && (v.read || v.write))
+          .map(([k]) => k);
+        if (broad.length) {
+          warnings.push(`This key also has permissions beyond Sandboxes (${broad.join(', ')}). A Sandboxes-only key is safer.`);
+        }
+        if (expiresAt) {
+          const leftDays = Math.floor((Date.parse(expiresAt) - this.deps.now()) / 86_400_000);
+          if (Number.isFinite(leftDays) && leftDays <= 14) {
+            warnings.push(`This key expires in ${Math.max(0, leftDays)} days (${expiresAt.slice(0, 10)}).`);
+          }
+        }
+      }
+    }
+
+    // Best-effort billing balance check (only works if `billing:read` was enabled; skip cleanly on 401/403).
+    let balanceUsd: number | undefined;
+    const walletRes = await this.prime<{ balance_usd?: number; sandbox_credits_remaining_usd?: number }>(token, 'GET', '/billing/wallet').catch(() => undefined);
+    if (walletRes && walletRes.status === 200 && walletRes.json) {
+      const bal = (walletRes.json.balance_usd ?? 0) + (walletRes.json.sandbox_credits_remaining_usd ?? 0);
+      if (Number.isFinite(bal)) {
+        balanceUsd = Math.round(bal * 100) / 100;
+        if (balanceUsd <= 0) {
+          warnings.push('Your Prime balance is $0.00. Add funds at https://app.primeintellect.ai/dashboard/billing before starting boxes.');
+        } else if (balanceUsd < 2) {
+          warnings.push(`Your Prime balance is low ($${balanceUsd.toFixed(2)}).`);
+        }
+      }
+    }
+
+    this.deps.log.info('cloud prime connection test ok', { last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}) });
+    return { ok: true, provider: 'prime', last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}), warnings };
+  }
+
+  /**
+   * cloud.rotateKey: tests a new Prime API key and swaps it on the Convex
+   * backend without touching running boxes or BOX_SEAL_KEY.
+   */
+  async rotateKey(p: RotateKeyParams): Promise<{ ok: true; last4: string; warnings: string[] }> {
+    this.mustBeOn();
+    if (p.provider !== 'prime') throw bad('rotateKey currently supports provider "prime".');
+    if (p.accountKey !== undefined && !ACCOUNT_KEY.test(p.accountKey)) throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes.');
+    const tested = await this.testConnection({ provider: 'prime', token: p.token, ...(p.teamId ? { teamId: p.teamId } : {}) });
+    if (!tested.ok) throw new RpcError(ErrorCode.badParams, tested.error ?? 'Prime rejected the new API key.');
+    const token = cleanToken(p.token);
+    rememberToken(token);
+    const suffix = primeAccountSuffix(p.accountKey);
+    const keyEnv = `PRIME_API_KEY${suffix}`;
+    this.envSet(keyEnv, token);
+    if (p.teamId !== undefined) {
+      const teamEnv = `PRIME_TEAM_ID${suffix}`;
+      if (p.teamId.trim()) this.envSet(teamEnv, p.teamId.trim());
+    }
+    this.deps.log.info('cloud prime key rotated', { env: keyEnv, last4: tested.last4 });
+    return { ok: true, last4: tested.last4, warnings: tested.warnings };
+  }
+
+  /**
+   * cloud.cost: this month's cost of the boxes. Fly reads Machine events;
+   * Prime reads sandbox runtimes plus optional wallet balance.
+   */
+  async cost(): Promise<CloudCost>;
+  async cost(p: CostParams & { provider: 'prime' }): Promise<PrimeCloudCost>;
+  async cost(p?: CostParams): Promise<CloudCost | PrimeCloudCost>;
+  async cost(p: CostParams = {}): Promise<CloudCost | PrimeCloudCost> {
+    this.mustBeOn();
+    let provider: CloudProvider | undefined = p.provider;
+    let accountKey = p.accountKey;
+    if (!provider && p.serviceId) {
+      const svc = (await this.services()).find((x) => x.serviceId === p.serviceId);
+      if (svc?.provider === 'prime') {
+        provider = 'prime';
+        accountKey ??= svc.accountKey;
+      }
+    }
+    if (provider === 'prime') {
+      const suffix = primeAccountSuffix(accountKey);
+      const keyEnv = `PRIME_API_KEY${suffix}`;
+      const teamEnv = `PRIME_TEAM_ID${suffix}`;
+      const token = this.envGet(keyEnv);
+      if (!token) throw new RpcError(ErrorCode.badParams, `There is no Prime API key (${keyEnv}) set on your backend yet.`);
+      rememberToken(token);
+      const teamId = this.envGet(teamEnv);
+      const teamQ = teamId ? `&team_id=${encodeURIComponent(teamId)}` : '';
+      const r = await this.prime<{ sandboxes?: PrimeSandboxRecord[] }>(token, 'GET', `/sandbox?per_page=1000${teamQ}`);
+      if (r.status >= 300 || !Array.isArray(r.json?.sandboxes)) throw new RpcError(ErrorCode.other, `Prime answered ${r.status}: ${r.text}`);
+      let balanceUsd: number | undefined;
+      const w = await this.prime<{ balance_usd?: number; sandbox_credits_remaining_usd?: number }>(token, 'GET', '/billing/wallet').catch(() => undefined);
+      if (w && w.status === 200 && w.json) {
+        const b = (w.json.balance_usd ?? 0) + (w.json.sandbox_credits_remaining_usd ?? 0);
+        if (Number.isFinite(b)) balanceUsd = b;
+      }
+      this.lastPrimeCost = estimatePrimeCost(accountKey || 'default', r.json.sandboxes, this.deps.now(), balanceUsd);
+      return { ...this.lastPrimeCost };
+    }
     const token = this.envGet('FLY_API_TOKEN');
     const app = this.envGet('FLY_APP');
     if (!token || !app) throw new RpcError(ErrorCode.badParams, 'There is no cloud runner on Fly yet: set one up first.');
@@ -229,7 +477,18 @@ export class CloudSetup {
   private async services(): Promise<Service[]> {
     try {
       const rows = (await this.deps.call('query', 'boxes:runnerServices', {})) as Service[];
-      return (rows ?? []).map((r) => ({ serviceId: r.serviceId, name: r.name, provider: r.provider, image: r.image, box: r.box, running: r.running ?? 0, asleep: r.asleep ?? 0 }));
+      return (rows ?? []).map((r) => ({
+        serviceId: r.serviceId,
+        name: r.name,
+        provider: r.provider,
+        image: r.image,
+        box: r.box,
+        ...(r.accountKey !== undefined ? { accountKey: r.accountKey } : {}),
+        ...(r.isDefault !== undefined ? { isDefault: r.isDefault } : {}),
+        ...(r.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: r.monthlyBudgetUsd } : {}),
+        running: r.running ?? 0,
+        asleep: r.asleep ?? 0,
+      }));
     } catch (e) {
       this.deps.log.warn('cloud: listing virtual runners failed', { error: String((e as Error)?.message ?? e) });
       return [];
@@ -239,13 +498,20 @@ export class CloudSetup {
   /** cloud.setup: starts in the background; cloud.status follows it. */
   setup(p: SetupParams): { started: true } {
     this.mustBeOn();
+    if (p.provider === 'prime') {
+      const params = this.checkPrimeParams(p);
+      return this.start('setup', PRIME_SETUP, (steps) => this.runPrimeSetup(params, steps));
+    }
     const params = this.checkParams(p);
     return this.start('setup', SETUP, (steps) => this.runSetup(params, steps));
   }
 
   /** cloud.check: the same checks, nothing changed. */
-  check(): { started: true } {
+  check(p: CheckParams = {}): { started: true } {
     this.mustBeOn();
+    if (p.provider === 'prime') {
+      return this.start('check', PRIME_CHECK, (steps) => this.runPrimeCheck(p, steps));
+    }
     return this.start('check', CHECK, (steps) => this.runCheck(steps));
   }
 
@@ -257,13 +523,15 @@ export class CloudSetup {
 
   /**
    * cloud.remove: the cloud runner out of Threadbear. Its threads must be
-   * archived. Clears FLY_API_TOKEN, FLY_APP and FLY_ORG (never BOX_SEAL_KEY,
-   * which other cloud tokens are sealed under), and with deleteApp deletes the
-   * Fly app, its boxes and its image too; without it, says how to.
+   * archived. Clears provider env vars (never BOX_SEAL_KEY), and cleans up
+   * provider resources when asked.
    */
   remove(p: RemoveParams = {}): { started: true } {
     this.mustBeOn();
     if (p.serviceId !== undefined && typeof p.serviceId !== 'string') throw bad('serviceId must be a string.');
+    if (p.provider === 'prime') {
+      return this.start('remove', PRIME_REMOVE, (steps) => this.runPrimeRemove(p, steps));
+    }
     return this.start('remove', ['archived', 'unlist', 'unset', 'flyApp'], (steps) => this.runRemove(p, steps));
   }
 
@@ -696,6 +964,325 @@ export class CloudSetup {
       await this.saveService({ serviceId: existing.serviceId, name: existing.name, cpus: existing.box.cpus, memoryMb: existing.box.memoryMb }, image, s);
       s.detail = `${existing.name}, now on ${image.slice(image.indexOf('@') + 1, image.indexOf('@') + 20)}`;
     });
+  }
+
+  // ------------------------------------------------------------ Prime Sandboxes setup, check & remove
+
+  private checkPrimeParams(p: SetupParams): Required<Pick<SetupParams, 'name' | 'cpus' | 'memoryMb' | 'diskGb'>> & SetupParams {
+    const token = p.token ? cleanToken(p.token) : undefined;
+    if (token && !looksLikePrimeToken(token)) throw bad("That doesn't look like a Prime API key.");
+    if (token) rememberToken(token);
+    const name = (p.name ?? 'Cloud (Prime)').trim();
+    if (!name || name.length > 60) throw bad('Give the cloud runner a name of 1 to 60 characters.');
+    const cpus = p.cpus ?? 2;
+    const memoryMb = p.memoryMb ?? 2048;
+    const diskGb = p.diskGb ?? 10;
+    if (!Number.isSafeInteger(cpus) || cpus < 1 || cpus > 16) throw bad('CPUs must be a whole number from 1 to 16.');
+    if (!Number.isSafeInteger(memoryMb) || memoryMb % MB_STEP || memoryMb < 1024 || memoryMb > 65536) {
+      throw bad('Memory must be a multiple of 256 MB from 1024 to 65536.');
+    }
+    if (!Number.isSafeInteger(diskGb) || diskGb < 1 || diskGb > 500) throw bad('Disk size must be a whole number from 1 to 500 GB.');
+    if (p.accountKey !== undefined && p.accountKey.trim() && !ACCOUNT_KEY.test(p.accountKey.trim())) {
+      throw bad('Account key must be 1 to 32 letters, numbers, underscores or dashes.');
+    }
+    if (p.monthlyBudgetUsd !== undefined && (!Number.isFinite(p.monthlyBudgetUsd) || p.monthlyBudgetUsd <= 0 || p.monthlyBudgetUsd > 100_000)) {
+      throw bad('Monthly budget must be a positive dollar amount up to 100000.');
+    }
+    const image = p.image?.trim();
+    if (image && !isPrimeImagePinned(image)) {
+      throw bad('Prime image must use an immutable tag (prime/<owner>/<image>:<tag>, never :latest) or @sha256 digest.');
+    }
+    return {
+      ...p,
+      ...(token ? { token } : { token: undefined }),
+      ...(image ? { image } : {}),
+      ...(p.accountKey?.trim() ? { accountKey: p.accountKey.trim() } : { accountKey: undefined }),
+      ...(p.teamId?.trim() ? { teamId: p.teamId.trim() } : { teamId: undefined }),
+      name,
+      cpus,
+      memoryMb,
+      diskGb,
+    };
+  }
+
+  private async runPrimeSetup(
+    p: Required<Pick<SetupParams, 'name' | 'cpus' | 'memoryMb' | 'diskGb'>> & SetupParams,
+    steps: Step[],
+  ): Promise<void> {
+    const suffix = primeAccountSuffix(p.accountKey);
+    const keyEnv = `PRIME_API_KEY${suffix}`;
+    const teamEnv = `PRIME_TEAM_ID${suffix}`;
+    let token = p.token;
+    let tested: TestConnectionResult | undefined;
+
+    await this.doStep(steps, 'primeKey', async (s) => {
+      token ??= this.envGet(keyEnv);
+      if (token) rememberToken(token);
+      if (!token) throw new Error(`No Prime API key: paste one from app.primeintellect.ai/dashboard/tokens.`);
+      tested = await this.testConnection({ provider: 'prime', token, ...(p.teamId ? { teamId: p.teamId } : {}) });
+      if (!tested.ok) throw new Error(tested.error ?? 'Prime rejected the API key.');
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+
+    const t = token as string;
+    await this.doStep(steps, 'primeScopes', async (s) => {
+      const scopeWarnings = (tested?.warnings ?? []).filter((w) => !w.includes('balance'));
+      if (scopeWarnings.length) {
+        s.state = 'warn';
+        s.detail = scopeWarnings.join(' ');
+      } else {
+        s.detail = 'sandbox access verified';
+      }
+    });
+
+    await this.doStep(steps, 'primeBalance', async (s) => {
+      if (tested?.balanceUsd === undefined) {
+        s.state = 'skipped';
+        s.detail = 'key has no billing read scope (fine for sandboxes-only keys)';
+        return;
+      }
+      if (tested.balanceUsd <= 0) {
+        throw new Error('Prime balance is $0.00. Add funds at https://app.primeintellect.ai/dashboard/billing.');
+      }
+      s.detail = `$${tested.balanceUsd.toFixed(2)} available`;
+    });
+
+    let image = p.image ?? '';
+    await this.doStep(steps, 'primeImage', async (s) => {
+      if (!image) image = this.envGet('PRIME_BOX_IMAGE') ?? '';
+      if (!image || !isPrimeImagePinned(image)) {
+        throw new Error('Provide a pinned Prime image (prime/<owner>/<image>:<tag>, never :latest) or set PRIME_BOX_IMAGE.');
+      }
+      const listRes = await this.prime<{ data?: { fullImagePath?: string; full_image_path?: string }[] }>(t, 'GET', '/images').catch(() => undefined);
+      if (listRes && listRes.status === 200 && Array.isArray(listRes.json?.data)) {
+        const found = listRes.json.data.some((x) => x.fullImagePath === image || x.full_image_path === image);
+        s.detail = found ? `${image} (verified)` : `${image} (not in private list; assuming public or team image)`;
+      } else {
+        s.detail = image;
+      }
+    });
+
+    await this.doStep(steps, 'backend', async (s) => {
+      const probe = this.deps.convex(['env', 'list']);
+      if (!probe.ok) {
+        throw new Error(`This Mac can't change your backend's settings (${scrub(lastLine(probe.err) || 'no deploy key', t)}). Run setup from the Mac that set Threadbear up.`);
+      }
+      const done: string[] = [];
+      if (this.envGet(keyEnv) !== t) (this.envSet(keyEnv, t), done.push(keyEnv));
+      if (p.teamId && this.envGet(teamEnv) !== p.teamId) (this.envSet(teamEnv, p.teamId), done.push(teamEnv));
+      if (this.envGet('PRIME_BOX_IMAGE') !== image) (this.envSet('PRIME_BOX_IMAGE', image), done.push('PRIME_BOX_IMAGE'));
+      if (!this.envGet('BOX_SEAL_KEY')) {
+        this.envSet('BOX_SEAL_KEY', crypto.randomBytes(32).toString('base64'));
+        done.push('BOX_SEAL_KEY');
+      }
+      s.detail = done.length ? `set ${done.join(', ')}` : 'already set';
+    });
+
+    let savedId = '';
+    await this.doStep(steps, 'service', async (s) => {
+      const existing = (await this.services()).find((x) =>
+        p.serviceId ? x.serviceId === p.serviceId : x.provider === 'prime' && (x.accountKey ?? '') === (p.accountKey ?? ''),
+      );
+      savedId = (await this.deps.call('mutation', 'boxes:setRunnerService', {
+        ...(existing ? { serviceId: existing.serviceId } : {}),
+        name: p.name,
+        provider: 'prime',
+        image,
+        box: { cpus: p.cpus, memoryMb: p.memoryMb, diskGb: p.diskGb },
+        ...(p.accountKey ? { accountKey: p.accountKey } : {}),
+        ...(p.isDefault !== undefined ? { isDefault: p.isDefault } : {}),
+        ...(p.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
+      })) as string;
+      s.detail = existing ? `${p.name}, updated` : `${p.name}, added`;
+      this.deps.log.info('cloud prime runner saved', { serviceId: savedId, accountKey: p.accountKey ?? 'default' });
+    });
+
+    await this.doStep(steps, 'test', (s) => this.primeTestBox(t, image, p.teamId, s));
+
+    if (savedId) {
+      this.serviceHealth[savedId] = {
+        state: 'connected',
+        checkedAt: this.deps.now(),
+        ...(tested?.balanceUsd !== undefined ? { balanceUsd: tested.balanceUsd } : {}),
+        last4: tested?.last4,
+      };
+    }
+    this.deps.log.info('cloud prime runner set up', { serviceId: savedId, accountKey: p.accountKey ?? 'default' });
+  }
+
+  private async primeTestBox(token: string, image: string, teamId: string | undefined, s: Step): Promise<void> {
+    const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+    const body: Record<string, unknown> = {
+      name: `tb-test-${crypto.randomBytes(3).toString('hex')}`,
+      docker_image: image,
+      cpu_cores: 1,
+      memory_gb: 1,
+      disk_size_gb: 5,
+      timeout_minutes: 5,
+      start_command: { executable: '/usr/local/bin/threadbear-box', args: [] },
+      labels: ['tb_test=1'],
+      ...(teamId ? { team_id: teamId } : {}),
+    };
+    const made = await this.prime<{ id?: string; status?: string; exitCode?: number | null }>(token, 'POST', '/sandbox', body);
+    if (made.status === 402) {
+      throw new Error('Prime balance is empty: add funds at https://app.primeintellect.ai/dashboard/billing.');
+    }
+    if (made.status >= 300 || !made.json?.id) {
+      throw new Error(`Prime couldn't start a test sandbox (${made.status}): ${made.text}`);
+    }
+    const id = made.json.id;
+    try {
+      let ok = false;
+      for (let i = 0; i < 30; i++) {
+        const cur = await this.prime<{ status?: string; exitCode?: number | null; errorMessage?: string | null }>(token, 'GET', `/sandbox/${encodeURIComponent(id)}`);
+        const st = (cur.json?.status ?? '').toUpperCase();
+        if (st === 'RUNNING' || st === 'TERMINATED') {
+          if (st === 'TERMINATED' && cur.json?.exitCode !== null && cur.json?.exitCode !== undefined && cur.json.exitCode !== NO_BOOT_EXIT && cur.json.exitCode !== 0) {
+            throw new Error(`The test sandbox exited ${cur.json.exitCode}, expected ${NO_BOOT_EXIT} (no boot token).`);
+          }
+          ok = true;
+          break;
+        }
+        if (st === 'ERROR' || st === 'TIMEOUT') {
+          throw new Error(`The test sandbox entered ${st}: ${scrub(cur.json?.errorMessage ?? 'unknown error', token)}`);
+        }
+        await sleep(2000);
+      }
+      if (!ok) throw new Error("The test sandbox didn't start in 1 minute.");
+      s.detail = 'sandbox started, checked, and deleted';
+    } finally {
+      const gone = await this.prime(token, 'DELETE', `/sandbox/${encodeURIComponent(id)}`).catch(() => undefined);
+      if (!gone || (gone.status >= 300 && gone.status !== 404)) {
+        this.deps.log.warn('cloud: test sandbox was left on Prime', { sandboxId: id });
+      }
+    }
+  }
+
+  private async runPrimeCheck(p: CheckParams, steps: Step[]): Promise<void> {
+    const allPrime = (await this.services()).filter((x) => x.provider === 'prime');
+    const target = p.serviceId ? allPrime.find((x) => x.serviceId === p.serviceId) : allPrime[0];
+    const suffix = primeAccountSuffix(target?.accountKey);
+    const keyEnv = `PRIME_API_KEY${suffix}`;
+    const teamEnv = `PRIME_TEAM_ID${suffix}`;
+    const token = this.envGet(keyEnv);
+    const teamId = this.envGet(teamEnv);
+    let tested: TestConnectionResult | undefined;
+
+    await this.doStep(steps, 'primeKey', async (s) => {
+      if (!token) {
+        if (target) this.serviceHealth[target.serviceId] = { state: 'error', checkedAt: this.deps.now(), detail: `${keyEnv} not set` };
+        throw new Error(`${keyEnv} isn't set on your backend.`);
+      }
+      rememberToken(token);
+      tested = await this.testConnection({ provider: 'prime', token, ...(teamId ? { teamId } : {}) });
+      if (!tested.ok) {
+        if (target) this.serviceHealth[target.serviceId] = { state: 'key_expired', checkedAt: this.deps.now(), detail: tested.error, last4: tested.last4 };
+        throw new Error(tested.error ?? 'Prime rejected the API key.');
+      }
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+
+    await this.doStep(steps, 'primeBalance', async (s) => {
+      if (tested?.balanceUsd === undefined) {
+        s.state = 'skipped';
+        s.detail = 'billing scope not enabled on this key';
+        return;
+      }
+      if (tested.balanceUsd <= 0) {
+        if (target) this.serviceHealth[target.serviceId] = { state: 'no_balance', checkedAt: this.deps.now(), detail: 'Balance is $0.00', balanceUsd: 0, last4: tested.last4 };
+        throw new Error('Prime balance is $0.00. Add funds at https://app.primeintellect.ai/dashboard/billing.');
+      }
+      s.detail = `$${tested.balanceUsd.toFixed(2)} available`;
+    });
+
+    await this.doStep(steps, 'backend', async (s) => {
+      if (!this.envGet('BOX_SEAL_KEY')) throw new Error("BOX_SEAL_KEY isn't set on your backend.");
+      s.detail = `${keyEnv} and BOX_SEAL_KEY set`;
+    });
+
+    await this.doStep(steps, 'service', async (s) => {
+      if (!allPrime.length) throw new Error("There's no Prime cloud runner yet.");
+      s.detail = allPrime.map((x) => `${x.name}: ${x.running} running, ${x.asleep} asleep`).join('; ');
+      for (const svc of target ? [target] : allPrime) {
+        this.serviceHealth[svc.serviceId] = {
+          state: 'connected',
+          checkedAt: this.deps.now(),
+          ...(tested?.balanceUsd !== undefined ? { balanceUsd: tested.balanceUsd } : {}),
+          last4: tested?.last4,
+        };
+      }
+    });
+  }
+
+  private async runPrimeRemove(p: RemoveParams, steps: Step[]): Promise<void> {
+    const primeServices = (await this.services()).filter((x) => x.provider === 'prime');
+    const svc = p.serviceId ? primeServices.find((x) => x.serviceId === p.serviceId) : primeServices[0];
+    if (p.serviceId && !svc) throw new Error('There is no such Prime cloud runner.');
+    const suffix = primeAccountSuffix(svc?.accountKey);
+    const keyEnv = `PRIME_API_KEY${suffix}`;
+    const teamEnv = `PRIME_TEAM_ID${suffix}`;
+    const token = this.envGet(keyEnv);
+    const teamId = this.envGet(teamEnv);
+    if (token) rememberToken(token);
+
+    await this.doStep(steps, 'archived', async (s) => {
+      if (!svc) {
+        s.state = 'skipped';
+        s.detail = 'no Prime cloud runner listed';
+        return;
+      }
+      if (svc.running + svc.asleep > 0) {
+        throw new Error(`${svc.name} has ${svc.running} running and ${svc.asleep} asleep. Archive those threads first, then remove it.`);
+      }
+      s.detail = 'none running or asleep';
+    });
+
+    await this.doStep(steps, 'unlist', async (s) => {
+      if (!svc) {
+        s.state = 'skipped';
+        return;
+      }
+      await this.deps.call('mutation', 'boxes:removeRunnerService', { serviceId: svc.serviceId });
+      delete this.serviceHealth[svc.serviceId];
+      s.detail = svc.name;
+    });
+
+    await this.doStep(steps, 'primeCleanup', async (s) => {
+      if (!svc || !token) {
+        s.state = 'skipped';
+        s.detail = 'no Prime key set to clean up sandboxes';
+        return;
+      }
+      const res = await this.prime<{ succeeded?: string[]; failed?: unknown[] }>(token, 'DELETE', '/sandbox', {
+        labels: [`tb_service=${svc.serviceId}`],
+        ...(teamId ? { team_id: teamId } : {}),
+      });
+      if (res.status >= 300 && res.status !== 404) {
+        throw new Error(`Prime bulk delete returned ${res.status}: ${res.text}`);
+      }
+      const count = res.json?.succeeded?.length ?? 0;
+      s.detail = count ? `deleted ${count} sandbox${count === 1 ? '' : 'es'}` : 'no leftover sandboxes';
+    });
+
+    await this.doStep(steps, 'unset', async (s) => {
+      const otherSameAccount = primeServices.some((x) => x.serviceId !== svc?.serviceId && (x.accountKey ?? '') === (svc?.accountKey ?? ''));
+      if (otherSameAccount) {
+        s.state = 'skipped';
+        s.detail = `kept ${keyEnv} because another Prime runner uses it`;
+        return;
+      }
+      const gone: string[] = [];
+      for (const name of [keyEnv, teamEnv]) {
+        if (!this.envGet(name)) continue;
+        const r = this.deps.convex(['env', 'remove', name]);
+        if (!r.ok) throw new Error(`Clearing ${name} on your backend failed: ${scrub(r.err || 'no answer', token ?? '')}`);
+        gone.push(name);
+      }
+      s.detail = gone.length ? `cleared ${gone.join(', ')}; the seal key stays` : 'nothing was set';
+    });
+
+    this.lastPrimeCost = undefined;
+    this.deps.log.info('cloud prime runner removed', { serviceId: svc?.serviceId, keyEnv });
   }
 }
 
