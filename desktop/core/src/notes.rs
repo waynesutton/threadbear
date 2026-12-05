@@ -186,6 +186,58 @@ pub fn clean_name(title: &str, fallback: &str) -> String {
     }
 }
 
+// Markdown copies: a note saved, copied or mirrored as a plain .md file.
+
+/// A note as a Markdown file: its text as it is, under its title as a `#`
+/// heading unless the text already opens with one.
+pub fn markdown(note: &Note) -> String {
+    if note.body.trim_start().starts_with("# ") {
+        return note.body.clone();
+    }
+    if note.body.trim().is_empty() {
+        return format!("# {}\n", note.title);
+    }
+    format!("# {}\n\n{}", note.title, note.body)
+}
+
+/// A title as a file name: `/`, `:` and the like taken out, no leading
+/// dot (a hidden file), at most 120 characters, then `.md`.
+pub fn markdown_file_name(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '-',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.').trim();
+    let stem: String = trimmed.chars().take(120).collect();
+    let stem = stem.trim();
+    let stem = if stem.is_empty() { BASE_NAME } else { stem };
+    format!("{stem}.md")
+}
+
+/// Each note's Markdown file name in a folder of them, oldest note first so
+/// a name stays put as new notes come: two notes with one title get
+/// "Title.md" and "Title 2.md".
+pub fn markdown_names(notes: &[Note]) -> Vec<(String, String)> {
+    let mut list: Vec<&Note> = notes.iter().collect();
+    list.sort_by(|a, b| a.created_at.total_cmp(&b.created_at).then(a.id.cmp(&b.id)));
+    let mut taken = std::collections::HashSet::new();
+    list.into_iter()
+        .map(|note| {
+            let base = markdown_file_name(&note.title);
+            let stem = base.trim_end_matches(".md").to_owned();
+            let name = std::iter::once(base)
+                .chain((2..).map(|n| format!("{stem} {n}.md")))
+                .find(|name| taken.insert(name.to_lowercase()))
+                .unwrap_or_default();
+            (note.id.clone(), name)
+        })
+        .collect()
+}
+
 // Colouring (`NoteHighlight`).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1102,5 +1154,57 @@ mod tests {
         store.load();
         assert_eq!(store.notes[0].title, "From Swift");
         let _ = std::fs::remove_dir_all(&home);
+    }
+
+    fn note_at(id: &str, title: &str, body: &str, created_at: f64) -> Note {
+        Note {
+            id: id.into(),
+            title: title.into(),
+            body: body.into(),
+            created_at,
+            updated_at: created_at,
+        }
+    }
+
+    #[test]
+    fn markdown_puts_the_title_on_top_once() {
+        let n = note_at("a", "Launch ideas", "- one\n- two", 1.);
+        assert_eq!(markdown(&n), "# Launch ideas\n\n- one\n- two");
+        let n = note_at("a", "Launch ideas", "# My own heading\ntext", 1.);
+        assert_eq!(markdown(&n), "# My own heading\ntext");
+        let n = note_at("a", "Empty", "  ", 1.);
+        assert_eq!(markdown(&n), "# Empty\n");
+    }
+
+    #[test]
+    fn file_names_are_safe_on_a_mac() {
+        assert_eq!(
+            markdown_file_name("Launch post ideas"),
+            "Launch post ideas.md"
+        );
+        assert_eq!(markdown_file_name("a/b: c?"), "a-b- c-.md");
+        assert_eq!(markdown_file_name(".hidden"), "hidden.md");
+        assert_eq!(markdown_file_name("   "), "Untitled note.md");
+        assert_eq!(markdown_file_name(&"x".repeat(300)).len(), 123);
+    }
+
+    #[test]
+    fn notes_with_one_title_get_their_own_files() {
+        let notes = vec![
+            note_at("b", "Ideas", "", 2.),
+            note_at("a", "Ideas", "", 1.),
+            note_at("c", "ideas", "", 3.),
+            note_at("d", "Other", "", 4.),
+        ];
+        let names = markdown_names(&notes);
+        assert_eq!(
+            names,
+            vec![
+                ("a".into(), "Ideas.md".into()),
+                ("b".into(), "Ideas 2.md".into()),
+                ("c".into(), "ideas 3.md".into()),
+                ("d".into(), "Other.md".into()),
+            ]
+        );
     }
 }

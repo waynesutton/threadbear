@@ -50,7 +50,7 @@ Feature: Notes
   Scenario: Deleting a note asks first
     When I open Notes
     And I start a new note
-    And I press the note's bin
+    And I choose Delete Note from the note's menu
     Then Notes asks "Delete “Untitled note”?"
     When I confirm the delete
     Then the notes listed are ""

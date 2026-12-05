@@ -1,6 +1,8 @@
-// The header bar on a reply's code blocks: the language, and copy, with play
-// before it on a ```bash block or an untagged one-liner (ShellBlockIcons.swift): play puts the command
-// in the thread's Terminal, at its prompt and never run, and copy copies it.
+// The header bar on a reply's code blocks: the language, then save and copy,
+// with play before them on a ```bash block or an untagged one-liner
+// (ShellBlockIcons.swift): play puts the command in the thread's Terminal, at
+// its prompt and never run, save writes the block to a file you pick, and
+// copy copies it.
 // Play only shows where the Terminal would be the thread's own shell, in its
 // own folder on this Mac (terminal.rs `can_put`). gpui-kit draws the bar in
 // the flow at the top of the block (`code_block_header`).
@@ -18,6 +20,7 @@ use threadbear_core::terminal::{self as rules, ShellBlock};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Icon {
     Put,
+    Save,
     Copy,
 }
 
@@ -25,6 +28,7 @@ impl Icon {
     fn symbol(self) -> &'static str {
         match self {
             Icon::Put => "play",
+            Icon::Save => "square.and.arrow.down",
             Icon::Copy => "doc.on.doc",
         }
     }
@@ -32,6 +36,7 @@ impl Icon {
     fn tip(self) -> &'static str {
         match self {
             Icon::Put => "Put in Terminal",
+            Icon::Save => "Save as a file",
             Icon::Copy => "Copy",
         }
     }
@@ -108,8 +113,10 @@ pub(crate) fn with_header(
                 .span
                 .is_some_and(|span| rules::fence_closed(&source, span.start, span.end))
         });
-        let label = block.lang().and_then(|lang| language_name(&lang));
-        header(label, shell.map(|s| s.command), &code, &thread, cx).into_any_element()
+        let lang = block.lang();
+        let label = lang.as_deref().and_then(language_name);
+        let name = file_name(lang.as_deref(), &code);
+        header(label, shell.map(|s| s.command), &code, &name, &thread, cx).into_any_element()
     })
 }
 
@@ -149,6 +156,7 @@ fn header(
     label: Option<String>,
     command: Option<String>,
     code: &str,
+    name: &str,
     thread: &str,
     cx: &App,
 ) -> impl IntoElement {
@@ -193,8 +201,12 @@ fn header(
                     .child(why),
             )
         })
-        .when(put, |row| row.child(icon(Icon::Put, &copied, thread, cx)))
-        .child(icon(Icon::Copy, &copied, thread, cx));
+        .when(put, |row| {
+            row.child(icon(Icon::Put, &copied, "", thread, cx))
+        })
+        // Save writes the whole block, prompts and all, as it reads.
+        .child(icon(Icon::Save, code, name, thread, cx))
+        .child(icon(Icon::Copy, &copied, "", thread, cx));
     // In the flow it holds the bar's height over the code; the bar itself
     // reaches out over the block's padding to its edges, which a negative
     // margin alone can't do (the row kept the code's width, 24 Nov).
@@ -208,7 +220,9 @@ fn header(
         .child(bar)
 }
 
-fn icon(which: Icon, command: &str, thread: &str, cx: &App) -> impl IntoElement {
+/// One of the bar's icons. `command` is what it acts on (and what its tick
+/// is kept against); `name` is only Save's, the file name it suggests.
+fn icon(which: Icon, command: &str, name: &str, thread: &str, cx: &App) -> impl IntoElement {
     let ticked = ticked(which, command);
     let colour = if ticked {
         style::tick_green(cx)
@@ -220,13 +234,23 @@ fn icon(which: Icon, command: &str, thread: &str, cx: &App) -> impl IntoElement 
     } else {
         crate::icons::symbol(which.symbol())
     };
-    let (command, thread) = (command.to_owned(), thread.to_owned());
+    let (command, name, thread) = (command.to_owned(), name.to_owned(), thread.to_owned());
     let id = SharedString::from(format!(
         "shell-{}-{}",
-        if which == Icon::Put { "put" } else { "copy" },
+        match which {
+            Icon::Put => "put",
+            Icon::Save => "save",
+            Icon::Copy => "copy",
+        },
         hash(&command)
     ));
-    let copied = ticked && which == Icon::Copy;
+    // Copy and Save say what they did beside their tick.
+    let said = match which {
+        Icon::Copy if ticked => Some("Copied"),
+        Icon::Save if ticked => Some("Saved"),
+        _ => None,
+    };
+    let copied = said.is_some();
     div()
         .id(ElementId::Name(id))
         .flex_none()
@@ -253,10 +277,10 @@ fn icon(which: Icon, command: &str, thread: &str, cx: &App) -> impl IntoElement 
         .tip(which.tip())
         // Not the start of a text selection in the block under it.
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .on_click(move |_, window, cx| press(which, &command, &thread, window, cx))
+        .on_click(move |_, window, cx| press(which, &command, &name, &thread, window, cx))
         // SF Symbols at 12 pt, as ShellBlockIcons draws them.
         .child(glyph.with_size(px(style::size::DETAIL)))
-        .when(copied, |d| d.child("Copied"))
+        .when_some(said, |d, said| d.child(said))
         .test_support()
 }
 
@@ -271,7 +295,11 @@ fn hash(text: &str) -> u64 {
 /// thread's Terminal (bringing the panel up), and if the shell's busy with
 /// something, or someone's own words are on its prompt, copies it instead and
 /// says so (TranscriptTextView.press).
-fn press(which: Icon, command: &str, thread: &str, window: &mut Window, cx: &mut App) {
+fn press(which: Icon, command: &str, name: &str, thread: &str, window: &mut Window, cx: &mut App) {
+    if which == Icon::Save {
+        save(command, name, cx);
+        return;
+    }
     if which == Icon::Copy {
         mark(which, command);
         window.refresh();
@@ -318,6 +346,128 @@ pub(crate) fn put(command: &str, thread: &str, window: &mut Window, cx: &mut App
     .detach();
 }
 
+/// Save's press: the Mac's save dialog, starting in Downloads with the name
+/// the block suggests, then the code written there as it reads and the file
+/// shown in the Finder, as a Print's Download PDF does. The tick shows once
+/// it's written, not on the press, so a cancelled dialog leaves no tick.
+fn save(code: &str, name: &str, cx: &mut App) {
+    let downloads = std::path::Path::new(&crate::files::home_dir()).join("Downloads");
+    let path = cx.prompt_for_new_path(&downloads, Some(name));
+    let code = code.to_owned();
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(dest))) = path.await else {
+            return;
+        };
+        let body = code.clone();
+        let target = dest.clone();
+        let written = cx
+            .background_executor()
+            .spawn(async move { threadbear_core::private_file::write(&target, body.as_bytes()) })
+            .await;
+        cx.update(|cx| match written {
+            Ok(()) => {
+                mark(Icon::Save, &code);
+                cx.refresh_windows();
+                redraw_after(TICK_FOR, cx);
+                crate::open_gate::reveal(
+                    &dest.to_string_lossy(),
+                    crate::open_gate::Origin::ThisMac,
+                    cx,
+                );
+            }
+            Err(e) => crate::open_gate::notice(format!("Couldn't save the file: {e}"), cx),
+        });
+    })
+    .detach();
+}
+
+/// The name Save suggests for a block: a file name the fence gives
+/// (```tsx title="Hero.tsx"``` or ```tsx src/Hero.tsx```), or one on the
+/// code's first line as a comment (`// src/Hero.tsx`), else `untitled` with
+/// the language's extension, and `.txt` when there's no language it knows.
+pub(crate) fn file_name(info: Option<&str>, code: &str) -> String {
+    let mut words = info.unwrap_or("").split_whitespace();
+    let lang = words.next().unwrap_or("").to_ascii_lowercase();
+    let from_info = words.find_map(|w| {
+        let w = w
+            .split_once('=')
+            .filter(|(k, _)| matches!(*k, "title" | "file" | "filename" | "name" | "path"))
+            .map_or(w, |(_, v)| v);
+        named_file(w)
+    });
+    if let Some(name) = from_info {
+        return name;
+    }
+    if let Some(name) = code.lines().next().and_then(first_line_name) {
+        return name;
+    }
+    let (stem, ext) = match lang.as_str() {
+        "ts" | "typescript" => ("untitled", "ts"),
+        "tsx" => ("untitled", "tsx"),
+        "js" | "javascript" => ("untitled", "js"),
+        "jsx" => ("untitled", "jsx"),
+        "mjs" | "cjs" | "mts" | "cts" | "json" | "jsonc" | "json5" | "yaml" | "yml" | "toml"
+        | "html" | "css" | "scss" | "sass" | "less" | "sql" | "swift" | "go" | "md" | "mdx"
+        | "diff" | "patch" | "zsh" | "rb" | "java" | "c" | "h" | "cpp" | "hpp" | "cs" | "php"
+        | "xml" | "svg" | "graphql" | "vue" | "svelte" | "astro" | "lua" | "dart" | "ex"
+        | "exs" | "csv" | "txt" | "ini" | "proto" | "tf" | "zig" | "scala" | "r" | "pl" => {
+            ("untitled", lang.as_str())
+        }
+        "rust" | "rs" => ("untitled", "rs"),
+        "python" | "py" => ("untitled", "py"),
+        "kotlin" | "kt" => ("untitled", "kt"),
+        "bash" | "sh" | "shell" | "console" => ("untitled", "sh"),
+        "markdown" => ("untitled", "md"),
+        "ruby" => ("untitled", "rb"),
+        "c++" => ("untitled", "cpp"),
+        "csharp" | "c#" => ("untitled", "cs"),
+        "gql" => ("untitled", "graphql"),
+        "elixir" => ("untitled", "ex"),
+        "terraform" | "hcl" => ("untitled", "tf"),
+        "dockerfile" | "docker" => return "Dockerfile".to_owned(),
+        "makefile" | "make" => return "Makefile".to_owned(),
+        _ => ("untitled", "txt"),
+    };
+    format!("{stem}.{ext}")
+}
+
+/// A file name in a comment on a block's first line, when the comment is
+/// only that: `// src/Hero.tsx`, `# deploy.sh`, `<!-- README.md -->`.
+fn first_line_name(line: &str) -> Option<String> {
+    let line = line.trim();
+    let rest = ["//", "#", "--", "/*", "<!--", ";"]
+        .iter()
+        .find_map(|c| line.strip_prefix(c))?;
+    let rest = rest
+        .trim()
+        .trim_end_matches("-->")
+        .trim_end_matches("*/")
+        .trim();
+    let rest = rest
+        .strip_prefix("file:")
+        .or_else(|| rest.strip_prefix("File:"))
+        .unwrap_or(rest)
+        .trim();
+    if rest.contains(char::is_whitespace) {
+        return None;
+    }
+    named_file(rest)
+}
+
+/// The last part of a path, if it looks like a file's name: a stem and an
+/// extension, with nothing a Mac file name can't have.
+fn named_file(word: &str) -> Option<String> {
+    let word = word.trim_matches(|c| c == '"' || c == '\'' || c == '`');
+    let name = word.rsplit(['/', '\\']).next()?;
+    let (stem, ext) = name.rsplit_once('.')?;
+    let ok = |s: &str| {
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | '@'))
+    };
+    (ok(stem) && ok(ext) && ext.len() <= 10 && !name.starts_with("..")).then(|| name.to_owned())
+}
+
 /// What each closed shell block in a reply offers, for the dump: "[put, copy]
 /// npm test", or "[copy] npm test" where the Terminal wouldn't be the
 /// thread's own (AppDump's `shellBlocks`).
@@ -351,5 +501,54 @@ mod language_tests {
         assert_eq!(language_name("rust title=x").as_deref(), Some("Rust"));
         assert_eq!(language_name("elixir").as_deref(), Some("elixir"));
         assert_eq!(language_name(""), None);
+    }
+}
+
+#[cfg(test)]
+mod file_name_tests {
+    use super::file_name;
+
+    #[test]
+    fn a_language_gives_an_untitled_file_of_its_kind() {
+        assert_eq!(file_name(Some("tsx"), "export {}"), "untitled.tsx");
+        assert_eq!(file_name(Some("TypeScript"), "let a = 1"), "untitled.ts");
+        assert_eq!(file_name(Some("bash"), "npm test"), "untitled.sh");
+        assert_eq!(file_name(Some("markdown"), "# Hi"), "untitled.md");
+        assert_eq!(file_name(Some("rust"), "fn main() {}"), "untitled.rs");
+        assert_eq!(file_name(Some("dockerfile"), "FROM node"), "Dockerfile");
+        assert_eq!(file_name(Some("elvish"), "x"), "untitled.txt");
+        assert_eq!(file_name(None, "x"), "untitled.txt");
+    }
+
+    #[test]
+    fn a_name_the_fence_gives_wins() {
+        assert_eq!(file_name(Some(r#"tsx title="Hero.tsx""#), "x"), "Hero.tsx");
+        assert_eq!(file_name(Some("ts src/lib/api.ts"), "x"), "api.ts");
+        assert_eq!(file_name(Some("rust title=x"), "x"), "untitled.rs");
+    }
+
+    #[test]
+    fn a_name_in_a_first_line_comment_is_used() {
+        assert_eq!(
+            file_name(Some("tsx"), "// src/components/Hero.tsx\nexport {}"),
+            "Hero.tsx"
+        );
+        assert_eq!(
+            file_name(Some("sh"), "# deploy.sh\nnpm run build"),
+            "deploy.sh"
+        );
+        assert_eq!(
+            file_name(Some("html"), "<!-- index.html -->\n<p>"),
+            "index.html"
+        );
+        // A sentence in a comment isn't a file name.
+        assert_eq!(
+            file_name(Some("ts"), "// call this from main.ts\n"),
+            "untitled.ts"
+        );
+        assert_eq!(
+            file_name(Some("py"), "#!/usr/bin/env python3\n"),
+            "untitled.py"
+        );
     }
 }

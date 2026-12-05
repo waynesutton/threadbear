@@ -22,6 +22,12 @@ pub(crate) fn install(app: WeakEntity<Threadbear>, cx: &mut App) {
     cx.set_global(GateNotices(app));
 }
 
+/// An error said in the app's own banner, from code outside the app's
+/// updates (a code block's Save, a note's).
+pub(crate) fn notice(message: String, cx: &mut App) {
+    refuse(message, cx);
+}
+
 fn refuse(message: String, cx: &mut App) {
     let Some(app) = cx.try_global::<GateNotices>().and_then(|n| n.0.upgrade()) else {
         return;

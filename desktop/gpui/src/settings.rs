@@ -162,6 +162,10 @@ pub struct Saved {
     /// `notesFont`: the Notes page's typeface, "mono" for Mono. None is
     /// Sans, the app's own. The GPUI app's own.
     pub notes_font: Option<String>,
+    /// `notesMarkdownFolder`: Notes' Keep a Markdown Copy, the folder each
+    /// note is also written to as a readable .md file as it's saved. None
+    /// is off: notes are only kept sealed. The GPUI app's own.
+    pub notes_markdown_folder: Option<String>,
     /// Prints archived from this Mac's sidebar; files and shared links stay intact.
     pub archived_print_ids: Option<Vec<String>>,
     /// Settings > General > Look (looks.rs), under the Swift app's keys

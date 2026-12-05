@@ -20,13 +20,14 @@ use crate::style::{self, px};
 use crate::text_services::{self, Checks};
 use crate::tips::Tip as _;
 use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{
     Copy, Cut, Editor, EditorState, Enter, FoldRange, HighlightStyleResolver, Input, InputEdit,
     InputEvent, InputHighlighter, InputHighlighterFactory, InputState, Paste, Rope, SelectAll,
     TabSize, TextDecoration, TextDecorationCollection,
 };
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 use gpui_kit::component::native_menu::NativeMenu;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
@@ -70,7 +71,10 @@ pub(crate) fn line_height(size: f32) -> f32 {
     (size * 1.6).round()
 }
 
-actions!(notes_page, [CloseNotes]);
+actions!(notes_page, [CloseNotes, SaveNoteMarkdown]);
+
+/// Where Keep a Markdown Copy writes when it's first turned on (Wayne, 4 Dec).
+const MARKDOWN_FOLDER: &str = "Documents/Threadbear Notes";
 
 const PAGE_CONTEXT: &str = "NotesPage";
 
@@ -78,7 +82,13 @@ fn bind_keys(cx: &mut App) {
     static BOUND: std::sync::Once = std::sync::Once::new();
     // Esc leaves Notes, once the editor has nothing of its own to put away
     // (a menu, extra carets): it hands Esc on when it doesn't use it.
-    BOUND.call_once(|| cx.bind_keys([KeyBinding::new("escape", CloseNotes, Some(PAGE_CONTEXT))]));
+    // ⌘⇧S saves the open note as a Markdown file.
+    BOUND.call_once(|| {
+        cx.bind_keys([
+            KeyBinding::new("escape", CloseNotes, Some(PAGE_CONTEXT)),
+            KeyBinding::new("cmd-shift-s", SaveNoteMarkdown, Some(PAGE_CONTEXT)),
+        ])
+    });
 }
 
 impl Threadbear {
@@ -105,9 +115,16 @@ impl Threadbear {
         let list_hidden = self.settings.saved.notes_list_hidden == Some(true);
         let text_size = stepped_size(self.settings.saved.notes_text_size.unwrap_or(TEXT_SIZE), 0.);
         let mono = self.settings.saved.notes_font.as_deref() == Some("mono");
+        let folder = self.settings.saved.notes_markdown_folder.clone();
         let app = cx.entity().downgrade();
-        let page =
-            cx.new(|cx| NotesPage::new(app, &home, list_hidden, text_size, mono, window, cx));
+        let page = cx.new(|cx| {
+            let mut page = NotesPage::new(app, &home, list_hidden, text_size, mono, window, cx);
+            // Copies brought up to date with anything changed while Notes
+            // was shut (the Swift app, another launch).
+            page.markdown_folder = folder.map(std::path::PathBuf::from);
+            page.sync_markdown(None);
+            page
+        });
         self.notes_page = Some(page);
         self.sync_menus(cx);
         cx.notify();
@@ -198,6 +215,10 @@ pub(crate) struct NotesPage {
     save_soon: Option<(String, Task<()>)>,
     /// The title of the note a delete is asking about.
     deleting: Option<String>,
+    /// Keep a Markdown Copy's folder, when it's on, and the file each note
+    /// was last written to there, so a rename or delete moves or removes it.
+    markdown_folder: Option<std::path::PathBuf>,
+    mirrored: std::collections::HashMap<String, String>,
     list_hidden: bool,
     /// The text's size at 100%, and whether it's set in the code font.
     text_size: f32,
@@ -303,6 +324,8 @@ impl NotesPage {
             palette,
             save_soon: None,
             deleting: None,
+            markdown_folder: None,
+            mirrored: std::collections::HashMap::new(),
             list_hidden,
             text_size,
             mono,
@@ -372,6 +395,7 @@ impl NotesPage {
     fn new_note(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flush(cx);
         if let Some(id) = self.store.create() {
+            self.sync_markdown(Some(&id));
             self.pick(Some(id), window, cx);
         }
     }
@@ -396,6 +420,7 @@ impl NotesPage {
     fn write_pending(&mut self) {
         if let Some((id, _)) = self.save_soon.take() {
             self.store.save(&id);
+            self.sync_markdown(Some(&id));
         }
     }
 
@@ -412,6 +437,7 @@ impl NotesPage {
         };
         let typed = self.title.read(cx).value().to_string();
         if self.store.rename(&id, &typed) {
+            self.sync_markdown(Some(&id));
             cx.notify();
         }
     }
@@ -474,12 +500,288 @@ impl NotesPage {
             .find(|n| n.id != id)
             .map(|n| n.id.clone());
         self.store.delete(id);
+        self.sync_markdown(None);
         self.deleting = None;
         if self.selection.as_deref() == Some(id) {
             self.selection = None;
             self.pick(next, window, cx);
         }
         cx.notify();
+    }
+
+    /// Keep a Markdown Copy: `id`'s file written again (all of them with
+    /// None), any note whose file name changed moved to its new name, and a
+    /// deleted note's file removed. Only files it wrote itself are touched.
+    fn sync_markdown(&mut self, id: Option<&str>) {
+        let Some(folder) = self.markdown_folder.clone() else {
+            return;
+        };
+        if let Err(e) = threadbear_core::private_file::dir(&folder) {
+            use std::io::Write as _;
+            let _ = writeln!(
+                std::io::stderr(),
+                "threadbear: notes: couldn't make {}: {e}",
+                folder.display()
+            );
+            return;
+        }
+        let names = notes::markdown_names(&self.store.notes);
+        let live: std::collections::HashSet<&str> =
+            names.iter().map(|(id, _)| id.as_str()).collect();
+        let gone: Vec<String> = self
+            .mirrored
+            .keys()
+            .filter(|k| !live.contains(k.as_str()))
+            .cloned()
+            .collect();
+        for old in gone {
+            if let Some(file) = self.mirrored.remove(&old) {
+                let _ = std::fs::remove_file(folder.join(file));
+            }
+        }
+        // Old names out first, so a name freed by one note can go to another.
+        let moved: Vec<&(String, String)> = names
+            .iter()
+            .filter(|(n, name)| self.mirrored.get(n).is_some_and(|was| was != name))
+            .collect();
+        for (n, _) in &moved {
+            if let Some(was) = self.mirrored.remove(n) {
+                let _ = std::fs::remove_file(folder.join(was));
+            }
+        }
+        for (n, name) in &names {
+            let due = id.is_none_or(|id| id == n) || !self.mirrored.contains_key(n);
+            if !due {
+                continue;
+            }
+            let Some(note) = self.store.get(n) else {
+                continue;
+            };
+            match threadbear_core::private_file::write(
+                &folder.join(name),
+                notes::markdown(note).as_bytes(),
+            ) {
+                Ok(()) => {
+                    self.mirrored.insert(n.clone(), name.clone());
+                }
+                Err(e) => {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        std::io::stderr(),
+                        "threadbear: notes: couldn't write {name}: {e}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// ⌘⇧S and the menu's Save as Markdown: the Mac's save dialog in
+    /// Documents, named for the note, then the file shown in the Finder.
+    fn save_markdown(&mut self, cx: &mut Context<Self>) {
+        self.flush(cx);
+        let Some(note) = self.open_note() else {
+            return;
+        };
+        let (text, name) = (
+            notes::markdown(note),
+            notes::markdown_file_name(&note.title),
+        );
+        let documents = std::path::Path::new(&crate::files::home_dir()).join("Documents");
+        let path = cx.prompt_for_new_path(&documents, Some(&name));
+        cx.spawn(async move |_, cx| {
+            let Ok(Ok(Some(dest))) = path.await else {
+                return;
+            };
+            let written = threadbear_core::private_file::write(&dest, text.as_bytes());
+            cx.update(|cx| match written {
+                Ok(()) => crate::open_gate::reveal(
+                    &dest.to_string_lossy(),
+                    crate::open_gate::Origin::ThisMac,
+                    cx,
+                ),
+                Err(e) => crate::open_gate::notice(format!("Couldn't save the note: {e}"), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// The open note as Markdown, title and all, on the clipboard.
+    fn copy_markdown(&mut self, cx: &mut Context<Self>) {
+        self.flush(cx);
+        if let Some(note) = self.open_note() {
+            cx.write_to_clipboard(ClipboardItem::new_string(notes::markdown(note)));
+        }
+    }
+
+    /// Every note written as a .md file into a folder you pick, once.
+    fn save_all_markdown(&mut self, cx: &mut Context<Self>) {
+        self.flush(cx);
+        let files: Vec<(String, String)> = notes::markdown_names(&self.store.notes)
+            .into_iter()
+            .filter_map(|(id, name)| Some((name, notes::markdown(self.store.get(&id)?))))
+            .collect();
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Save Here".into()),
+        });
+        cx.spawn(async move |_, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            let written = files.iter().try_for_each(|(name, text)| {
+                threadbear_core::private_file::write(&folder.join(name), text.as_bytes())
+            });
+            cx.update(|cx| match written {
+                Ok(()) => crate::open_gate::reveal(
+                    &folder.to_string_lossy(),
+                    crate::open_gate::Origin::ThisMac,
+                    cx,
+                ),
+                Err(e) => crate::open_gate::notice(format!("Couldn't save the notes: {e}"), cx),
+            });
+        })
+        .detach();
+    }
+
+    /// Keep a Markdown Copy turned on (asking first: the copies aren't
+    /// sealed) or off. Off leaves the files where they are.
+    fn toggle_keep_markdown(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.markdown_folder.is_some() {
+            self.set_markdown_folder(None, cx);
+            return;
+        }
+        let folder = std::path::Path::new(&crate::files::home_dir()).join(MARKDOWN_FOLDER);
+        let me = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (ok, folder) = (me.clone(), folder.clone());
+            alert
+                .title("Keep a Markdown copy of your notes?")
+                .description(format!(
+                    "Each note is also saved as a readable .md file in {}, as you type. \
+                     Those copies aren't encrypted, so anything that can read that folder \
+                     can read them. Change Markdown Folder picks another.",
+                    tilde(&folder)
+                ))
+                .button_props(
+                    DialogButtonProps::default()
+                        .ok_text("Keep a Copy")
+                        .show_cancel(true),
+                )
+                .on_ok(move |_, _, cx| {
+                    ok.update(cx, |this, cx| {
+                        this.set_markdown_folder(Some(folder.clone()), cx)
+                    })
+                    .ok();
+                    true
+                })
+        });
+    }
+
+    /// Change Markdown Folder: the copies written again in a folder you pick.
+    fn pick_markdown_folder(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some("Use This Folder".into()),
+        });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(folder) = paths.into_iter().next() else {
+                return;
+            };
+            this.update(cx, |this, cx| this.set_markdown_folder(Some(folder), cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    fn set_markdown_folder(&mut self, folder: Option<std::path::PathBuf>, cx: &mut Context<Self>) {
+        self.flush(cx);
+        self.mirrored.clear();
+        self.markdown_folder = folder.clone();
+        self.sync_markdown(None);
+        let saved = folder.map(|f| f.to_string_lossy().into_owned());
+        self.app
+            .update(cx, |app, cx| {
+                app.settings.saved.notes_markdown_folder = saved;
+                app.save_settings_soon(cx);
+            })
+            .ok();
+        cx.notify();
+    }
+
+    /// The … button by the title: the note saved or copied as Markdown, all
+    /// of them saved to a folder, Keep a Markdown Copy, and Delete.
+    fn more_menu(&self, id: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let me = cx.entity().downgrade();
+        let (focus, keeping) = (self.focus.clone(), self.markdown_folder.clone());
+        tipped_as(
+            div().id("notes-more"),
+            "Save, copy or delete this note",
+            gpui_kit::Role::GenericContainer,
+        )
+        .child(
+            Button::new("notes-more-button")
+                .icon(icons::symbol("ellipsis"))
+                .ghost()
+                .xsmall()
+                .dropdown_menu(move |menu: PopupMenu, _, _| {
+                    let item = |label: &str, run: fn(&mut NotesPage, &mut Window, &mut Context<NotesPage>)| {
+                        let me = me.clone();
+                        PopupMenuItem::new(label.to_owned()).on_click(move |_, window, cx| {
+                            me.update(cx, |this, cx| run(this, window, cx)).ok();
+                        })
+                    };
+                    let id = id.clone();
+                    let delete = {
+                        let me = me.clone();
+                        PopupMenuItem::new("Delete Note").on_click(move |_, window, cx| {
+                            me.update(cx, |this, cx| this.ask_delete(id.clone(), window, cx))
+                                .ok();
+                        })
+                    };
+                    let mut menu = menu
+                        .action_context(focus.clone())
+                        .item(
+                            PopupMenuItem::new("Save as Markdown\u{2026}")
+                                .action(Box::new(SaveNoteMarkdown)),
+                        )
+                        .item(item("Copy as Markdown", |t, _, cx| t.copy_markdown(cx)))
+                        .item(item("Save All Notes to a Folder\u{2026}", |t, _, cx| {
+                            t.save_all_markdown(cx)
+                        }))
+                        .separator()
+                        .item(
+                            item("Keep a Markdown Copy", |t, w, cx| t.toggle_keep_markdown(w, cx))
+                                .checked(keeping.is_some()),
+                        );
+                    if let Some(folder) = &keeping {
+                        let folder = folder.to_string_lossy().into_owned();
+                        menu = menu
+                            .item(PopupMenuItem::new("Show Markdown Copies in Finder").on_click(
+                                move |_, _, cx| {
+                                    crate::open_gate::reveal(
+                                        &folder,
+                                        crate::open_gate::Origin::ThisMac,
+                                        cx,
+                                    )
+                                },
+                            ))
+                            .item(item("Change Markdown Folder\u{2026}", |t, _, cx| {
+                                t.pick_markdown_folder(cx)
+                            }));
+                    }
+                    menu.separator().item(delete)
+                }),
+        )
     }
 
     fn toggle_list(&mut self, cx: &mut Context<Self>) {
@@ -1153,22 +1455,12 @@ impl NotesPage {
         };
         let id = note.id.clone();
         let changed = notes::date_label(note.updated_at, true);
-        let hover = style::primary_opacity(cx, 0.08);
-        let bin = tipped(
-            div()
-                .id("notes-delete")
-                .size(px(24.))
-                .rounded(px(5.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .cursor_pointer()
-                .text_color(secondary)
-                .hover(move |s| s.bg(hover)),
-            "Delete this note",
-        )
-        .on_click(cx.listener(move |this, _, window, cx| this.ask_delete(id.clone(), window, cx)))
-        .child(icons::symbol("trash").with_size(px(13.)));
+        // A reminder, while it's on, that a readable copy is kept too.
+        let changed = match &self.markdown_folder {
+            Some(folder) => format!("{changed} \u{00B7} Markdown copy in {}", tilde(folder)),
+            None => changed,
+        };
+        let more = self.more_menu(id, cx);
         // A holder round the kit's field, named for scripts and VoiceOver.
         let title = tipped_as(
             div().id("notes-title").flex_1().min_w_0(),
@@ -1192,7 +1484,7 @@ impl NotesPage {
             .pb(px(6.))
             .border_b(gpui_kit::px(0.5))
             .border_color(style::hairline(cx))
-            .child(h_flex().gap(px(8.)).items_center().child(title).child(bin))
+            .child(h_flex().gap(px(8.)).items_center().child(title).child(more))
             .child(
                 h_flex()
                     .gap(px(8.))
@@ -1328,6 +1620,7 @@ impl Render for NotesPage {
             .size_full()
             .bg(cx.theme().background)
             .on_action(cx.listener(|this, _: &CloseNotes, _, cx| this.close(cx)))
+            .on_action(cx.listener(|this, _: &SaveNoteMarkdown, _, cx| this.save_markdown(cx)))
             .child(self.header(cx))
             .child(body)
     }
@@ -1517,10 +1810,21 @@ fn context_menu(page: &WeakEntity<NotesPage>, cx: &mut App) -> NativeMenu {
     menu.separator().submenu("Spelling and Grammar", spelling)
 }
 
+/// A path under the home folder written as ~/..., as people say it.
+fn tilde(path: &std::path::Path) -> String {
+    let home = crate::files::home_dir();
+    let shown = path.to_string_lossy();
+    match shown.strip_prefix(&home) {
+        Some(rest) => format!("~{rest}"),
+        None => shown.into_owned(),
+    }
+}
+
 /// The automation's `notes` command (features/notes.feature): Notes opened,
 /// or with `rename` the open note renamed through its title field, `pick` a
-/// note picked from the list, `tick` the box on that line clicked, and
-/// `confirm` the delete that's asking answered Delete.
+/// note picked from the list, `tick` the box on that line clicked, `delete`
+/// the … menu's Delete Note chosen for the open note, and `confirm` the
+/// delete that's asking answered Delete.
 #[cfg(feature = "automation")]
 pub(crate) fn automation(
     app: &Entity<Threadbear>,
@@ -1557,6 +1861,10 @@ pub(crate) fn automation(
             .map(|n| n.id.clone())
             .ok_or_else(|| format!("no note called {title:?}"))?;
         page.update(cx, |p, cx| p.pick(Some(id), window, cx));
+    }
+    if cmd["delete"].as_bool() == Some(true) {
+        let id = page.read(cx).selection.clone().ok_or("no note is open")?;
+        page.update(cx, |p, cx| p.ask_delete(id, window, cx));
     }
     if let Some(line) = cmd["tick"].as_u64() {
         // Through a real click on the box, where it's drawn.

@@ -85,8 +85,8 @@ When('I click {string} in the note', async function (this: ThreadbearWorld, text
   await this.app.do({ cmd: 'notes', clickLink: text });
 });
 
-When("I press the note's bin", async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'click', tip: 'Delete this note' });
+When("I choose Delete Note from the note's menu", async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'notes', delete: true });
 });
 
 Then('Notes asks {string}', async function (this: ThreadbearWorld, question: string) {
