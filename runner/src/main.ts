@@ -2430,6 +2430,7 @@ async function main(): Promise<void> {
   // the backend's env on this Mac's deploy key, the image from this checkout.
   const cloudSetup = new CloudSetup({
     on: () => sync.virtualRunnersReady(),
+    primeEnabled: () => experimentOn(cfg.home, 'primeProvider'),
     call: (kind, fn, args) => sync.ownerCall(kind, fn, args),
     convex: convexCli(cfg.home),
     exec: realExec,

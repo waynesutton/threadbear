@@ -363,7 +363,12 @@ impl SettingsWindow {
     ) {
         let settings = cx.entity().downgrade();
         let client = self.client.clone();
-        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, window, cx));
+        let prime_enabled = self
+            .cloud
+            .status
+            .as_ref()
+            .is_some_and(|s| s.prime_enabled);
+        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, prime_enabled, window, cx));
         self.cloud.sheet = Some(view.downgrade());
         let focus = view.read(cx).token.clone();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -620,27 +625,29 @@ impl SettingsWindow {
             );
         }
 
-        // Always allow adding a second provider (Fly + Prime side by side) or another account.
-        let add_more = PushButton::new(
-            "settings-cloud-add-another",
-            rules::ADD_ANOTHER,
-            rules::ADD_TIP,
-        )
-        .disabled(busy)
-        .render(cx, {
-            let me = me.clone();
-            move |_, window, cx| {
-                me.update(cx, |this, cx| this.open_cloud_sheet(None, window, cx))
-                    .ok();
-            }
-        });
-        rows.push(
-            div()
-                .px(px(10.))
-                .py(px(8.))
-                .child(h_flex().justify_end().w_full().child(add_more))
-                .into_any_element(),
-        );
+        // Offer adding a second provider or account when Prime is enabled or multiple runners exist.
+        if st.prime_enabled || st.services.len() > 1 {
+            let add_more = PushButton::new(
+                "settings-cloud-add-another",
+                rules::ADD_ANOTHER,
+                rules::ADD_TIP,
+            )
+            .disabled(busy)
+            .render(cx, {
+                let me = me.clone();
+                move |_, window, cx| {
+                    me.update(cx, |this, cx| this.open_cloud_sheet(None, window, cx))
+                        .ok();
+                }
+            });
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .child(h_flex().justify_end().w_full().child(add_more))
+                    .into_any_element(),
+            );
+        }
         super::rows_with_dividers(rows, cx)
     }
 
@@ -939,6 +946,7 @@ pub(crate) struct CloudSheet {
     client: Arc<Client>,
     settings: WeakEntity<SettingsWindow>,
     edit: Option<rules::Service>,
+    prime_enabled: bool,
     provider: Provider,
     name: Entity<InputState>,
     pub(crate) token: Entity<InputState>,
@@ -964,6 +972,7 @@ impl CloudSheet {
         client: Arc<Client>,
         settings: WeakEntity<SettingsWindow>,
         edit: Option<rules::Service>,
+        prime_enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -1062,6 +1071,7 @@ impl CloudSheet {
             client,
             settings,
             edit,
+            prime_enabled,
             provider,
             name,
             token,
@@ -1392,6 +1402,8 @@ impl Render for CloudSheet {
             ));
         }
 
+        let show_provider_picker =
+            self.prime_enabled || self.edit.as_ref().is_some_and(|s| s.provider == "prime");
         let mut body = v_flex()
             .gap(px(8.))
             .p(px(4.))
@@ -1411,8 +1423,9 @@ impl Render for CloudSheet {
             } else {
                 rules::SHEET_ABOUT
             }))
-            .child(label("Provider"))
-            .child(provider_picker);
+            .when(show_provider_picker, |d| {
+                d.child(label("Provider")).child(provider_picker)
+            });
 
         if self.provider == Provider::Fly {
             let flyctl = PushButton::new("cloud-flyctl", rules::FLYCTL, rules::FLYCTL_TIP)

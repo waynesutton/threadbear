@@ -1204,3 +1204,30 @@ service in Convex". What changed:
 - **The spike** now tests what the providers don't advertise (a pause
   with a live connection, losing a box, no token in the box) rather than
   their brochure.
+
+## Prime Sandboxes (experimental second provider)
+
+Prime Intellect Sandboxes (`convex/boxProviders/prime.ts`, gated behind the
+`primeProvider` experiment, off by default) implements `BoxProvider` beside Fly
+without changing Fly's default behavior or schema requirements:
+
+- **Capabilities**: pause and resume at any memory size up to 64 GB (`pause`
+  and `resume` return HTTP 202 and poll `GET /{id}` until `PAUSED` or
+  `RUNNING`), explicit `disk_size_gb` (default 10 GB), default outbound
+  `network_allowlist` derived from `THREADBEAR_SYNC_URL` plus standard dev
+  hosts, native `idempotency_key`, and multi-account env keys
+  (`PRIME_API_KEY` or `PRIME_API_KEY_<ACCOUNT>`).
+- **Secrets and boot**: `THREADBEAR_BOX_BOOT` and `THREADBEAR_SYNC_URL` are
+  passed in Prime's encrypted `secrets` map (never `environment_vars`), with
+  explicit `start_command: { executable: '/usr/local/bin/threadbear-box', args: [] }`,
+  `timeout_minutes: -1`, and no `idle_timeout_minutes` so outbound Convex
+  WebSockets are not reaped for inactivity.
+- **Image pinning**: Prime's Images API uses immutable `prime/<owner>/<image>:<tag>`
+  paths rather than sha256 manifest digests. `isPrimePinnedImage` rejects
+  `:latest` and accepts only immutable Prime tags or `@sha256:` digests; Fly
+  remains strictly `@sha256:` only.
+- **Security**: Bearer-authenticated calls enforce `redirect: 'error'` and
+  bounded timeouts, scrub tokens and `pit_` prefixes from all logs and errors,
+  and all mutating `cloud.*` RPCs (`setup`, `testConnection`, `rotateKey`,
+  `check`, `remove`) remain blocked for agent threads in `rpc-gate.ts`.
+

@@ -4,10 +4,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { CloudSetup, type Service } from '../../src/cloud-setup.ts';
+import { CallerGate } from '../../src/rpc-gate.ts';
 import { estimatePrimeCost, estimatePrimeMonthlyUsd, primeHourlyRate } from '../../src/prime-cost.ts';
 import { fakePrime } from '../helpers/fake-prime.ts';
 
-function makeHarness(primeOpts: Parameters<typeof fakePrime>[0] = {}) {
+function makeHarness(
+  primeOpts: Parameters<typeof fakePrime>[0] = {},
+  extra: { primeEnabled?: () => boolean } = {},
+) {
   const prime = fakePrime(primeOpts);
   const env = new Map<string, string>();
   const services: Service[] = [];
@@ -17,6 +21,7 @@ function makeHarness(primeOpts: Parameters<typeof fakePrime>[0] = {}) {
 
   const cloud = new CloudSetup({
     on: () => true,
+    ...(extra.primeEnabled ? { primeEnabled: extra.primeEnabled } : {}),
     call: async (_kind, fn, args) => {
       if (fn === 'boxes:runnerServices') return services.map((s) => ({ ...s }));
       if (fn === 'boxes:setRunnerService') {
@@ -252,4 +257,53 @@ test('prime-cost calculates hourly rates, monthly estimates, and monthly sandbox
   const c = await h.cloud.cost({ provider: 'prime' });
   assert.equal((c as any).provider, 'prime');
   assert.equal((c as any).balanceUsd, 33.25);
+
+  // Malformed accountKey is rejected in cloud.cost too.
+  await assert.rejects(() => h.cloud.cost({ provider: 'prime', accountKey: '../evil' }), /accountKey/);
+});
+
+test('primeProvider experiment flag gates setup, testConnection, and rotateKey while keeping check/remove safe', async () => {
+  let primeOn = false;
+  const h = makeHarness({ balanceUsd: 10 }, { primeEnabled: () => primeOn });
+
+  const stOff = await h.cloud.status();
+  assert.equal(stOff.primeEnabled, false);
+  await assert.rejects(() => h.cloud.testConnection({ provider: 'prime', token: h.prime.token }), /Experiments/);
+  await assert.rejects(() => h.cloud.rotateKey({ provider: 'prime', token: h.prime.token }), /Experiments/);
+  assert.throws(
+    () => h.cloud.setup({ provider: 'prime', token: h.prime.token, image: 'prime/acme/threadbear-box:v1' }),
+    /Experiments/,
+  );
+
+  // Turn experiment on -> setup succeeds.
+  primeOn = true;
+  assert.equal((await h.cloud.status()).primeEnabled, true);
+  h.cloud.setup({ provider: 'prime', token: h.prime.token, image: 'prime/acme/threadbear-box:v1' });
+  await h.cloud.wait();
+  assert.equal((await h.cloud.status()).job?.error, undefined);
+  assert.equal(h.services.length, 1);
+
+  // Turning experiment back off never strands an existing Prime runner: check and remove still work.
+  primeOn = false;
+  h.cloud.check({ provider: 'prime', serviceId: h.services[0]!.serviceId });
+  await h.cloud.wait();
+  assert.equal((await h.cloud.status()).job?.error, undefined);
+});
+
+test('CallerGate blocks agents (even Full access) from calling Prime setup, testConnection, rotateKey, check, or remove', () => {
+  const gate = new CallerGate({
+    runner: {
+      has: () => true,
+      get: () => ({ id: 't1', title: 'Agent thread', permissionMode: 'full', outside: false }),
+      accessOf: () => 'full',
+    } as any,
+    schedules: {} as any,
+  });
+
+  for (const method of ['cloud.testConnection', 'cloud.rotateKey', 'cloud.setup', 'cloud.check', 'cloud.remove']) {
+    assert.throws(() => gate.check('t1', method, { provider: 'prime' }), /user's to do/);
+  }
+  // Read-only status and cost remain allowed.
+  assert.deepEqual(gate.check('t1', 'cloud.status', {}), {});
+  assert.deepEqual(gate.check('t1', 'cloud.cost', { provider: 'prime' }), { provider: 'prime' });
 });

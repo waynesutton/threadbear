@@ -299,3 +299,31 @@ test('prime-e2e harness completes create -> 31m hold -> pause -> resume -> destr
   assert.equal(res.deletedAndAbsent, true);
   assert.equal(prime.live().length, 0);
 });
+
+test('prime security: redirect error enforced, bad accountKey and egress entries rejected, pit_ scrubbed', async () => {
+  const seenRedirects: (string | undefined)[] = [];
+  const prime = fakePrime({ token: 'pit_super_secret_token_9876543210' });
+  const wrappedFetch = async (url: string, init?: RequestInit) => {
+    seenRedirects.push(init?.redirect);
+    return prime.fetch(url, init);
+  };
+  const p = primeProvider({ token: prime.token, fetch: wrappedFetch });
+  await p.list({ tb_service: 'svc1' });
+  assert.deepEqual(seenRedirects, ['error']);
+
+  // Malformed account keys are refused before resolving env vars.
+  assert.throws(() => primeFromEnv({ PRIME_API_KEY: 'pit_ok' }, 2048, undefined, undefined, '../BAD'), /accountKey/);
+  assert.throws(() => primeFromEnv({ PRIME_API_KEY: 'pit_ok' }, 2048, undefined, undefined, 'bad key'), /accountKey/);
+
+  // Malformed egress entries (whitespace, control chars) are dropped.
+  const hosts = buildPrimeEgressAllowlist('https://demo.convex.site', ['good.example.com', 'bad host\nwith spaces']);
+  assert.ok(hosts.includes('good.example.com'));
+  assert.ok(!hosts.some((h: string) => h.includes('bad host')));
+
+  // Any pit_ token echoed back in an error body is scrubbed even if different from opts.token.
+  prime.failNext('GET', '/sandbox', 500, 1, { detail: 'leaked pit_another_secret_token_1234567890 in trace' });
+  await assert.rejects(
+    () => p.list({ tb_service: 'svc1' }),
+    (e: any) => e instanceof ProviderError && !String(e.message).includes('pit_another_secret_token_1234567890'),
+  );
+});

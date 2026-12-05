@@ -143,6 +143,9 @@ export function decodePrimeLabels(labels: string[] | undefined): Record<string, 
   return out;
 }
 
+const ACCOUNT_KEY_RE = /^[a-zA-Z0-9_-]{1,32}$/;
+const EGRESS_ENTRY_RE = /^[a-z0-9._:/-]{1,253}$/i;
+
 /**
  * Builds the default Prime egress allowlist by combining the base developer
  * domains with the Convex deployment host(s) derived from `syncUrl`.
@@ -152,7 +155,7 @@ export function buildPrimeEgressAllowlist(syncUrl?: string, extra?: readonly str
   if (syncUrl) {
     try {
       const host = new URL(syncUrl).hostname.toLowerCase();
-      if (host) {
+      if (host && EGRESS_ENTRY_RE.test(host)) {
         hosts.add(host);
         // Include sibling .convex.site / .convex.cloud host for HTTP actions & uploads.
         if (host.endsWith('.convex.cloud')) hosts.add(host.replace(/\.convex\.cloud$/, '.convex.site'));
@@ -164,15 +167,20 @@ export function buildPrimeEgressAllowlist(syncUrl?: string, extra?: readonly str
   }
   for (const h of extra ?? []) {
     const clean = h.trim().toLowerCase();
-    if (clean) hosts.add(clean);
+    if (clean && EGRESS_ENTRY_RE.test(clean)) hosts.add(clean);
   }
   return Array.from(hosts);
 }
 
 // Normalizes an optional account key into an env-var suffix (e.g. "2" -> "_2").
+// Rejects malformed keys so arbitrary strings can never resolve unexpected env vars.
 export function accountEnvSuffix(accountKey?: string): string {
-  const clean = accountKey?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '_');
-  return clean ? `_${clean}` : '';
+  const trimmed = accountKey?.trim();
+  if (!trimmed) return '';
+  if (!ACCOUNT_KEY_RE.test(trimmed)) {
+    throw new Error('accountKey must be 1 to 32 letters, numbers, underscores or dashes');
+  }
+  return `_${trimmed.toUpperCase().replace(/-/g, '_')}`;
 }
 
 function parseEgressEnv(raw: string | undefined): string[] | null | undefined {
@@ -180,7 +188,10 @@ function parseEgressEnv(raw: string | undefined): string[] | null | undefined {
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
   if (trimmed === '*' || trimmed.toLowerCase() === 'off' || trimmed.toLowerCase() === 'none') return null;
-  return trimmed.split(',').map((s) => s.trim()).filter(Boolean);
+  return trimmed
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => Boolean(s) && EGRESS_ENTRY_RE.test(s));
 }
 
 /** The Prime adapter from a deployment's environment: PRIME_API_KEY (or PRIME_API_KEY_<ACCOUNT>), PRIME_TEAM_ID, PRIME_DISK_GB, PRIME_EGRESS_ALLOWLIST. */
@@ -211,8 +222,9 @@ export function primeFromEnv(
 }
 
 function scrubSecret(text: string, token: string): string {
-  if (!token || !text.includes(token)) return text;
-  return text.split(token).join('[redacted]');
+  let out = text;
+  if (token && out.includes(token)) out = out.split(token).join('[redacted]');
+  return out.replace(/\bpit_[A-Za-z0-9_-]{16,}/g, 'pit_[redacted]');
 }
 
 function friendlyPrimeError(e: unknown, token: string): unknown {
@@ -255,7 +267,9 @@ const isGoneStatus = (status: string): boolean => {
 
 export function primeProvider(opts: PrimeOptions): PrimeBoxProvider {
   const base = (opts.baseUrl ?? PRIME_API).replace(/\/$/, '');
-  const fetchImpl: Fetch = opts.fetch ?? ((url, init) => fetch(url, init));
+  const rawFetch: Fetch = opts.fetch ?? ((url, init) => fetch(url, init));
+  // Never follow 3xx redirects when carrying an Authorization: Bearer token.
+  const fetchImpl: Fetch = (url, init) => rawFetch(url, { ...init, redirect: 'error' });
   const headers = { authorization: `Bearer ${opts.token}` };
   const pollMs = opts.pollMs ?? 500;
   const pollTimeoutMs = opts.pollTimeoutMs ?? Math.min(opts.timeoutMs ?? 30_000, 35_000);

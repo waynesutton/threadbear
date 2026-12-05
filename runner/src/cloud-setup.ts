@@ -48,8 +48,12 @@ export function isPrimeImagePinned(image: string): boolean {
 }
 
 export function primeAccountSuffix(accountKey?: string): string {
-  const clean = accountKey?.trim().toUpperCase().replace(/[^A-Z0-9]/g, '_');
-  return clean ? `_${clean}` : '';
+  const trimmed = accountKey?.trim();
+  if (!trimmed) return '';
+  if (!ACCOUNT_KEY.test(trimmed)) {
+    throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes.');
+  }
+  return `_${trimmed.toUpperCase().replace(/-/g, '_')}`;
 }
 
 export type Run = { ok: boolean; out: string; err: string; code?: number | null };
@@ -149,11 +153,15 @@ export type CloudStatus = {
   cost?: CloudCost;
   primeCost?: PrimeCloudCost;
   health?: Record<string, ServiceHealth>;
+  // Whether the primeProvider experiment is enabled on this runner.
+  primeEnabled?: boolean;
 };
 
 export type CloudDeps = {
   // The virtualRunners experiment on, a backend of API 94 and the owner key.
   on(): boolean;
+  // Whether the primeProvider experiment is enabled (defaults true when omitted in unit tests).
+  primeEnabled?(): boolean;
   call(kind: 'action' | 'query' | 'mutation', fn: string, args: Record<string, unknown>): Promise<unknown>;
   // The Convex CLI on this Mac's deploy key (runner-keys.ts convexCli): env get, set.
   convex(args: string[], input?: string): Run;
@@ -285,6 +293,16 @@ export class CloudSetup {
     if (!this.deps.on()) throw bad("Cloud runners aren't on for this runner (the virtualRunners experiment, a backend of API 94 and the main Mac's key).");
   }
 
+  private isPrimeEnabled(): boolean {
+    return this.deps.primeEnabled ? this.deps.primeEnabled() : true;
+  }
+
+  private mustHavePrime(): void {
+    if (!this.isPrimeEnabled()) {
+      throw bad('Prime Sandboxes is an experimental provider and is off. Turn on "Prime Sandboxes cloud runner" in Settings > Experiments first.');
+    }
+  }
+
   private api(): string {
     return (this.deps.flyApi ?? FLY_API).replace(/\/$/, '');
   }
@@ -310,12 +328,26 @@ export class CloudSetup {
   }
 
   private async prime<T>(token: string, method: string, p: string, body?: unknown): Promise<{ status: number; json?: T; text: string }> {
-    const res = await this.deps.fetch(`${this.primeApiRoot()}${p}`, {
-      method,
-      headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    const text = await res.text();
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), 30_000);
+    let res: Response;
+    let text: string;
+    try {
+      res = await this.deps.fetch(`${this.primeApiRoot()}${p}`, {
+        method,
+        // Never follow redirects when sending an Authorization: Bearer header.
+        redirect: 'error',
+        signal: abort.signal,
+        headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      text = await res.text();
+    } catch (e) {
+      const msg = abort.signal.aborted ? 'Prime did not answer within 30s' : scrub(String((e as Error)?.message ?? e), token);
+      throw new RpcError(ErrorCode.other, `Prime request failed: ${msg.slice(0, 300)}`);
+    } finally {
+      clearTimeout(timer);
+    }
     let json: T | undefined;
     try {
       json = text ? (JSON.parse(text) as T) : undefined;
@@ -335,6 +367,7 @@ export class CloudSetup {
       ...(this.lastCost ? { cost: { ...this.lastCost } } : {}),
       ...(this.lastPrimeCost ? { primeCost: { ...this.lastPrimeCost } } : {}),
       ...(hasHealth ? { health: Object.fromEntries(Object.entries(this.serviceHealth).map(([k, v]) => [k, { ...v }])) } : {}),
+      primeEnabled: this.isPrimeEnabled(),
     };
   }
 
@@ -346,12 +379,17 @@ export class CloudSetup {
   async testConnection(p: TestConnectionParams): Promise<TestConnectionResult> {
     this.mustBeOn();
     if (p.provider !== 'prime') throw bad('testConnection currently supports provider "prime".');
-    const token = cleanToken(p.token ?? '');
+    this.mustHavePrime();
+    return this.testPrimeKey(p.token ?? '', p.teamId);
+  }
+
+  private async testPrimeKey(rawToken: string, teamId?: string): Promise<TestConnectionResult> {
+    const token = cleanToken(rawToken);
     if (!looksLikePrimeToken(token)) throw bad("That doesn't look like a Prime API key.");
     rememberToken(token);
     const last4 = token.slice(-4);
     const warnings: string[] = [];
-    const teamQ = p.teamId?.trim() ? `&team_id=${encodeURIComponent(p.teamId.trim())}` : '';
+    const teamQ = teamId?.trim() ? `&team_id=${encodeURIComponent(teamId.trim())}` : '';
     const ping = await this.prime<{ sandboxes?: unknown[] }>(token, 'GET', `/sandbox?per_page=1${teamQ}`);
     if (ping.status === 401 || ping.status === 403) {
       this.deps.log.warn('cloud prime connection test rejected', { status: ping.status, last4 });
@@ -410,6 +448,7 @@ export class CloudSetup {
   async rotateKey(p: RotateKeyParams): Promise<{ ok: true; last4: string; warnings: string[] }> {
     this.mustBeOn();
     if (p.provider !== 'prime') throw bad('rotateKey currently supports provider "prime".');
+    this.mustHavePrime();
     if (p.accountKey !== undefined && !ACCOUNT_KEY.test(p.accountKey)) throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes.');
     const tested = await this.testConnection({ provider: 'prime', token: p.token, ...(p.teamId ? { teamId: p.teamId } : {}) });
     if (!tested.ok) throw new RpcError(ErrorCode.badParams, tested.error ?? 'Prime rejected the new API key.');
@@ -499,6 +538,7 @@ export class CloudSetup {
   setup(p: SetupParams): { started: true } {
     this.mustBeOn();
     if (p.provider === 'prime') {
+      this.mustHavePrime();
       const params = this.checkPrimeParams(p);
       return this.start('setup', PRIME_SETUP, (steps) => this.runPrimeSetup(params, steps));
     }
@@ -1174,7 +1214,7 @@ export class CloudSetup {
         throw new Error(`${keyEnv} isn't set on your backend.`);
       }
       rememberToken(token);
-      tested = await this.testConnection({ provider: 'prime', token, ...(teamId ? { teamId } : {}) });
+      tested = await this.testPrimeKey(token, teamId);
       if (!tested.ok) {
         if (target) this.serviceHealth[target.serviceId] = { state: 'key_expired', checkedAt: this.deps.now(), detail: tested.error, last4: tested.last4 };
         throw new Error(tested.error ?? 'Prime rejected the API key.');

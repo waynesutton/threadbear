@@ -274,6 +274,7 @@ pub struct Status {
     pub cost: Option<Cost>,
     pub prime_cost: Option<Cost>,
     pub health: std::collections::BTreeMap<String, ServiceHealth>,
+    pub prime_enabled: bool,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -353,12 +354,14 @@ impl Status {
                 }
             }
         }
+        let prime_enabled = v["primeEnabled"].as_bool().unwrap_or(false);
         Status {
             job,
             services,
             cost,
             prime_cost,
             health,
+            prime_enabled,
         }
     }
 
@@ -791,11 +794,13 @@ mod tests {
                     "asleep": 2
                 }
             ],
+            "primeEnabled": true,
             "primeCost": { "usd": 3.45, "hours": 12.1, "boxes": 3, "asOf": 9, "balanceUsd": 21.5 },
             "health": {
                 "s_prime": { "state": "connected", "checkedAt": 100, "balanceUsd": 21.5, "last4": "7890" }
             }
         }));
+        assert!(st.prime_enabled);
         assert_eq!(st.services.len(), 2);
         assert_eq!(service_line(&st.services[0]), "Fly · 1 CPU, 2 GB");
         assert_eq!(service_line(&st.services[1]), "Prime · 2 CPUs, 4 GB, 15 GB disk");
