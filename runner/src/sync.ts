@@ -180,13 +180,16 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 139 in this copy's backend: Mike's 81 to 126, then this copy's own 127 to
-// 139 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 140 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
+// 140 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving; convex/version.ts).
-export const BACKEND_API_VERSION = 139;
+export const BACKEND_API_VERSION = 140;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
-// shifted to 128 when Mike's release took 114 to 123, then 131 when his took 124 to 126).
-export const COMPLETION_API_VERSION = 131;
+// shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
+// to 126, then 132 when his took 127).
+export const COMPLETION_API_VERSION = 132;
+export const SCHEDULE_SAFE_SAVE_API_VERSION = 127;
+export const MOVE_LOOKUP_API_VERSION = 127;
 // From this one project tasks live in Convex (project-tasks-store.ts).
 export const PROJECT_TASKS_API_VERSION = 122;
 // Schedule saves, deletes, run requests and claims compare execution
@@ -231,15 +234,17 @@ const HELD_NOTES = 200;
 // 2026), then to 99 when his took 96 and 97 (21 Nov), then 101 when his
 // took 98 and 99 (25 Nov), then 107 when his took 100 to 105 (27 Nov), then
 // 115 when his took 106 to 113 (28 Nov), then 125 when his took 114 to 123
-// (1 Dec), then 128 when his took 124 to 126 (3 Dec).
-export const WEBHOOKS_API_VERSION = 128;
+// (1 Dec), then 128 when his took 124 to 126 (3 Dec), then 129 when his
+// took 127 (5 Dec).
+export const WEBHOOKS_API_VERSION = 129;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
 // then 100 when his took 98 and 99 (25 Nov), then 106 when his took 100
 // to 105 (27 Nov), then 114 when his took 106 to 113 (28 Nov), then 124
-// when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec).
-export const PRINTS_API_VERSION = 127;
+// when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec),
+// then 128 when his took 127 (5 Dec).
+export const PRINTS_API_VERSION = 128;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -2782,7 +2787,7 @@ export class ConvexSync {
     await this.backend('mutation', 'sync:setRunnerOrder', { key: this.deps.key, runnerIds });
   }
 
-  /** Prints can be published: sync is on and the backend is API 127 or later. */
+  /** Prints can be published: sync is on and the backend is API 128 or later. */
   printsProblem(): string | undefined {
     if (this.off) return 'Publishing needs your Convex backend, which is off on this runner.';
     if ((this.backendApiVersion ?? 0) < PRINTS_API_VERSION) return 'The backend is too old to publish a print: it deploys with the runner\'s next update, so try again in a few minutes.';
@@ -3226,6 +3231,10 @@ export class ConvexSync {
     return {
       watch: (onMoves, onError) => subscriber.subscribe('moves:moves', { key, runnerId: this.runnerId }, (value) => onMoves(Array.isArray(value) ? (value as MoveRow[]) : []), onError),
       call: (fn, args) => this.post(fn === 'moveChunks' ? 'query' : 'mutation', `moves:${fn}`, { key, ...args }),
+      move:
+        (this.backendApiVersion ?? 0) >= MOVE_LOOKUP_API_VERSION
+          ? (moveId, threadId) => this.post('query', 'moves:move', { key, moveId, threadId }) as Promise<{ move: MoveRow | null; owner?: string }>
+          : undefined,
       upload: (url, bytes) => this.upload(url, bytes, 'application/octet-stream'),
       download: (url) => moveDownload(url),
       stream: (url) => moveStream(url),
@@ -4337,6 +4346,7 @@ export class ConvexSync {
     let row: ThreadDoc | undefined;
     const done = await this.rowTurn();
     try {
+      if (this.deps.movedAway?.(threadId)) return;
       this.mark(this.getThread(threadId), true);
       const doc = this.dirty.get(threadId);
       if (!doc) return;
@@ -5824,12 +5834,18 @@ export class ConvexSync {
         }
         return subscriber.subscribe('sync:schedules', { key }, (v) => onRows(Array.isArray(v) ? (v as StoredSchedule[]) : []), onError);
       },
-      save: async (sc, expectedAuthority) => {
+      save: async (sc, expectedAuthority, opts) => {
         if (expectedAuthority !== undefined && (this.backendApiVersion ?? 0) < SCHEDULE_AUTHORITY_API_VERSION) throw new Error('The backend needs an update before restricted schedule edits are safe.');
         if (sc.modelFallback && (this.backendApiVersion ?? 0) < SCHEDULE_MODEL_FALLBACK_API_VERSION) {
           throw new Error('The backend needs an update before this schedule can fall back to another model.');
         }
-        await call('mutation', 'sync:saveSchedule', { schedule: toOwnedScheduleDoc(sc, this.backendApiVersion ?? 0), ...(expectedAuthority !== undefined ? { expectedAuthority } : {}) });
+        const safeSave = (this.backendApiVersion ?? 0) >= SCHEDULE_SAFE_SAVE_API_VERSION;
+        await call('mutation', 'sync:saveSchedule', {
+          schedule: toOwnedScheduleDoc(sc, this.backendApiVersion ?? 0),
+          ...(expectedAuthority !== undefined ? { expectedAuthority } : {}),
+          ...(opts?.mustExist && safeSave ? { mustExist: true } : {}),
+          ...(opts?.rearm && safeSave ? { rearm: true } : {}),
+        });
       },
       remove: async (scheduleId, expectedAuthority) => {
         if (expectedAuthority !== undefined && (this.backendApiVersion ?? 0) < SCHEDULE_AUTHORITY_API_VERSION) throw new Error('The backend needs an update before restricted schedule deletes are safe.');
@@ -5850,7 +5866,12 @@ export class ConvexSync {
         await call('mutation', 'sync:releaseSchedule', { scheduleId, holder });
       },
       ran: async (p) => {
-        await call('mutation', 'sync:scheduleRan', { holder, ...p });
+        const { expectAt, ...rest } = p;
+        await call('mutation', 'sync:scheduleRan', {
+          holder,
+          ...rest,
+          ...(expectAt !== undefined && (this.backendApiVersion ?? 0) >= SCHEDULE_SAFE_SAVE_API_VERSION ? { expectAt } : {}),
+        });
       },
       requestRun: async (scheduleId, at, authority, by) => {
         if ((this.backendApiVersion ?? 0) < SCHEDULE_AUTHORITY_API_VERSION) throw new Error('The backend needs an update before remote schedule runs are safe.');
