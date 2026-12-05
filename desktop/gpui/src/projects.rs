@@ -121,6 +121,14 @@ impl Threadbear {
                 self.projects.open = None;
             }
         }
+        if self
+            .projects
+            .editing
+            .as_ref()
+            .is_some_and(|edit| self.project(&edit.project).is_none())
+        {
+            self.projects.editing = None;
+        }
         self.projects
             .expanded
             .retain(|id| id == rules::UNFILED_ID || self.projects.list.iter().any(|p| &p.id == id));
@@ -334,7 +342,6 @@ impl Threadbear {
             return;
         }
         if self.projects.open.as_deref() != Some(id) {
-            self.projects.editing = None;
             self.refresh_task_board(id, cx);
         }
         self.refresh_bears(cx);
@@ -1262,6 +1269,26 @@ impl Threadbear {
         let Some(text) = self.project(id).map(|p| field.text(p).to_owned()) else {
             return;
         };
+        // Navigation keeps the editor alive. Reopening it must keep the draft,
+        // and starting another editor must never replace unsaved text.
+        if let Some(editing) = &self.projects.editing {
+            if editing.project == id && editing.field == field {
+                editing
+                    .input
+                    .update(cx, |input, cx| input.focus(window, cx));
+                return;
+            }
+            if editing.saving
+                || editing.input.read(cx).value().as_ref() != editing.baseline.as_str()
+            {
+                let title = self
+                    .project(&editing.project)
+                    .map(|p| p.title.as_str())
+                    .unwrap_or(&editing.project);
+                self.show_error(format!("Finish editing {} in {} before opening another editor. Your draft is still there.", editing.field.title(), title), cx);
+                return;
+            }
+        }
         let rows = if field == TextField::Notes {
             (10, 30)
         } else {

@@ -90,6 +90,17 @@ Feature: Project coordinators
     And the coordinator is listed once under Hibernating when idle
 
   @coordinators.home @coordinators
+  Scenario: A project text draft survives visiting another project
+    When I open the project "Threadbear"
+    And I open agent memory
+    And I edit the project notes and add "Keep this draft."
+    And I open the project "Photo sync"
+    And I open the project "Threadbear"
+    Then the project editor still contains "Keep this draft."
+    When I save the project text
+    Then the project notes contain "Keep this draft."
+
+  @coordinators.home @coordinators
   Scenario: A conflicting document edit keeps the draft until the current version is reviewed
     When I open the project "Threadbear"
     And I open agent memory
