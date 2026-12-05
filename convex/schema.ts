@@ -437,14 +437,21 @@ export const appSchema = defineSchema({
   // service that starts a box per thread on a provider as needed.
   runnerServices: defineTable({
     name: v.string(),
-    // Which adapter (convex/boxProviders/<provider>.ts, boxService.ts PROVIDERS): 'fly'.
+    // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts PROVIDERS): 'fly' | 'prime'.
     provider: v.string(),
-    box: v.object({ cpus: v.number(), memoryMb: v.number() }),
+    box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
     // The OCI image every box starts from (the runner in box mode), pinned
     // by digest, or registry.fly.io/<FLY_APP>:latest for one that follows
     // main: its boxes boot the digest promoted then (boxImage.ts), never the tag.
+    // Prime images use immutable commit/version tags (never :latest).
     image: v.string(),
     region: v.optional(v.string()),
+    // Optional account suffix for multiple accounts on the same provider (e.g. "2" -> PRIME_API_KEY_2).
+    accountKey: v.optional(v.string()),
+    // Optional default cloud runner flag; Fly stays default unless another runner is explicitly marked.
+    isDefault: v.optional(v.boolean()),
+    // Optional soft monthly budget alert/cap in USD.
+    monthlyBudgetUsd: v.optional(v.number()),
     // Defaults in BOX_LIMITS (boxes.ts): 5 boxes awake at once, sleep after
     // 10 idle minutes, 8 awake hours a box a day, saves of archived threads
     // kept 14 days.

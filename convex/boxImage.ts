@@ -28,7 +28,7 @@
 import { v } from 'convex/values';
 import { httpAction, internalMutation, type QueryCtx } from './_generated/server';
 import { internal } from './_generated/api';
-import { isPinnedImage } from './boxProviders/types';
+import { isPinnedImage, isPinnedImageFor } from './boxProviders/types';
 import { readCapped } from './uploads';
 
 export const GITHUB_ISSUER = 'https://token.actions.githubusercontent.com';
@@ -104,15 +104,19 @@ export function followMainImage(app: string): string {
 
 /**
  * What a new box of a virtual runner with this image boots: the image itself
- * if pinned by digest, the digest promoted for FLY_APP if it follows main,
+ * if pinned safely for its provider (digest on Fly; digest or immutable Prime
+ * tag on Prime), the digest promoted for FLY_APP if it follows main,
  * else nothing, with why.
  */
-export async function bootImage(ctx: QueryCtx, image: string, app = process.env.FLY_APP?.trim()): Promise<{ image: string } | { why: string }> {
-  if (isPinnedImage(image)) return { image };
-  if (app && image === followMainImage(app)) {
+export async function bootImage(ctx: QueryCtx, image: string, app = process.env.FLY_APP?.trim(), provider = 'fly'): Promise<{ image: string } | { why: string }> {
+  if (isPinnedImageFor(provider, image)) return { image };
+  if (provider === 'fly' && app && image === followMainImage(app)) {
     const promoted = await ctx.db.query('boxImages').withIndex('by_app', (q) => q.eq('app', app)).unique();
     if (promoted && isPinnedImage(promoted.image)) return { image: promoted.image };
     return { why: `No box image has been promoted for ${app} yet: main's box-image workflow promotes one once its image passes its tests (docs/virtual-runners.md).` };
+  }
+  if (provider === 'prime') {
+    return { why: `The Prime virtual runner's image ${image.slice(0, 120)} isn't pinned (use prime/<owner>/<image>:<tag>, never :latest, or name@sha256:...), so no box is made from it.` };
   }
   return { why: `The virtual runner's image ${image.slice(0, 120)} isn't pinned by digest (name@sha256:...), so no box is made from it: give it the image's digest (boxes:setRunnerService).` };
 }
