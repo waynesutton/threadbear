@@ -1385,6 +1385,14 @@ text above a new prompt, once, within 14 days.
 Terminal to open it (Ctrl-click on Windows and Linux). Web addresses underline under the pointer, with a tip showing how to open them. Programs and links
 that start another app ask first, as they do elsewhere in Threadbear.
 
+Every code block in a reply has a save icon beside its copy icon, in the
+GPUI app. It opens the Mac's save dialog in Downloads with a name filled
+in: the file name the agent gave (```` ```tsx title="Hero.tsx" ```` or a
+first line like `// src/Hero.tsx`), or `untitled` with the language's
+extension (`untitled.tsx`, `untitled.md`, `untitled.sh`), or `.txt` for a
+language it doesn't know. The block is saved exactly as it reads, then
+shown in the Finder.
+
 A shell command an agent gives you (a ```` ```bash ````, `sh`, `zsh` or
 `shell` block, or a one-line block with no language) has a play icon and a copy icon at its top right. Play
 opens the Terminal with the command typed at the prompt and the keyboard
