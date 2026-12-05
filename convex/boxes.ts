@@ -25,6 +25,7 @@ import { commandArgs } from './relay';
 import { isPinnedImageFor, PROVIDERS } from './boxProviders/types';
 import { followMainImage } from './boxImage';
 import { FLY_SUSPEND_MAX_MB } from './boxProviders/fly';
+import { INSTABOX_SPEC_HELP, isInstaboxSpec } from './boxProviders/instabox';
 import { ARCHIVES_ASLEEP, PUT_AWAY, UNSTARTED, WAKES_FROM } from './boxHooks';
 import { MOVE_GOING } from './moves';
 import { BOX_KEY_DEAD, BOX_KEY_PREFIX, isThreadId, mayUseStorage } from './runnerAccess';
@@ -59,8 +60,8 @@ export function randomHex(bytes: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// This file's deployment settings (BOX_SEAL_KEY, FLY_APP, PRIME_BOX_IMAGE), read in one place.
-const setting = (name: 'BOX_SEAL_KEY' | 'FLY_APP' | 'PRIME_BOX_IMAGE'): string | undefined => process.env[name];
+// This file's deployment settings (BOX_SEAL_KEY, FLY_APP, PRIME_BOX_IMAGE, INSTABOX_SNAPSHOT_ID), read in one place.
+const setting = (name: 'BOX_SEAL_KEY' | 'FLY_APP' | 'PRIME_BOX_IMAGE' | 'INSTABOX_SNAPSHOT_ID'): string | undefined => process.env[name];
 
 // BOX_SEAL_KEY: 32 random bytes in base64, set once per deployment
 // (`npx convex env set BOX_SEAL_KEY "$(openssl rand -base64 32)"`).
@@ -349,6 +350,13 @@ const IMAGE = /^[\x21-\x7e]{1,300}$/;
 // machines with no credentials. A fork's workflow pushes to its own app
 // (docs/forking.md).
 function defaultBoxImage(provider: string): string {
+  if (provider === 'instabox') {
+    const img = setting('INSTABOX_SNAPSHOT_ID')?.trim();
+    if (!img || !isPinnedImageFor('instabox', img)) {
+      throw bad('image must be given: the id (sn_...) of the InstaBox snapshot the box image was imported as, or set INSTABOX_SNAPSHOT_ID on this deployment');
+    }
+    return img;
+  }
   if (provider === 'prime') {
     const img = setting('PRIME_BOX_IMAGE')?.trim();
     if (!img || !isPinnedImageFor('prime', img)) {
@@ -478,7 +486,9 @@ export const setRunnerService = mutation({
       throw bad(
         a.provider === 'prime'
           ? 'Prime image must use an immutable tag (prime/<owner>/<image>:<tag>, never :latest) or @sha256 digest'
-          : 'image must be pinned by digest (registry/name@sha256:<64 hex>), not a tag; leave it out to follow main',
+          : a.provider === 'instabox'
+            ? "InstaBox image must be a snapshot's id (sn_...), not its name: a name can be given to another snapshot later"
+            : 'image must be pinned by digest (registry/name@sha256:<64 hex>), not a tag; leave it out to follow main',
       );
     }
     if (!Number.isSafeInteger(a.box.cpus) || a.box.cpus < 1 || a.box.cpus > 16) throw bad('box.cpus must be a whole number from 1 to 16');
@@ -489,6 +499,11 @@ export const setRunnerService = mutation({
     // a box smaller than this could take a save its replacement can't read.
     if (a.box.memoryMb < MIN_BOX_MB) throw bad(`box.memoryMb must be ${MIN_BOX_MB} or more: a smaller box may not have the memory to restore its thread's save.`);
     if (a.region !== undefined && !REGION.test(a.region)) throw bad('region must be a provider region code, like syd');
+    // InstaBox sells fixed sizes and picks where a machine runs itself: a size it
+    // doesn't sell would be refused at each box, and a region at each create.
+    if (a.provider === 'instabox' && !isInstaboxSpec(a.box.cpus, a.box.memoryMb)) throw bad(`box must be a size InstaBox sells. ${INSTABOX_SPEC_HELP}.`);
+    if (a.provider === 'instabox' && a.region !== undefined) throw bad("InstaBox picks where a machine runs: leave region out.");
+    if (a.provider === 'instabox' && a.box.diskGb !== undefined) throw bad("InstaBox sets a machine's disk from its size and snapshot: leave box.diskGb out.");
     if (a.accountKey !== undefined && !ACCOUNT_KEY.test(a.accountKey)) throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes');
     if (a.monthlyBudgetUsd !== undefined && (!Number.isFinite(a.monthlyBudgetUsd) || a.monthlyBudgetUsd <= 0 || a.monthlyBudgetUsd > 100_000)) throw bad('monthlyBudgetUsd must be a positive number up to 100000');
     const old = serviceId ? await ctx.db.get("runnerServices", serviceId) : null;

@@ -78,9 +78,18 @@ export const isPinnedImage = (image: string): boolean => PINNED_IMAGE.test(image
 export const PRIME_PINNED_IMAGE = /^prime\/[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._/-]{0,127}:(?!latest$)[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 export const isPrimePinnedImage = (image: string): boolean => isPinnedImage(image) || PRIME_PINNED_IMAGE.test(image);
 
+// InstaBox boots a machine from a snapshot, not an OCI image: the box image
+// is imported once as a snapshot (docs/virtual-runners.md, "InstaBox"), and
+// the virtual runner names that snapshot by its id (`sn_...`, `im_...` for
+// older ones). Never by its name: a name can be given to another snapshot
+// once the first is deleted, an id can't.
+export const INSTABOX_PINNED_IMAGE = /^(?:sn|im)_[a-z0-9]{8,64}$/;
+export const isInstaboxPinnedImage = (image: string): boolean => INSTABOX_PINNED_IMAGE.test(image);
+
 /** Whether `image` is pinned safely for `provider`. Fly strictly requires an OCI @sha256 digest. */
 export function isPinnedImageFor(provider: string, image: string): boolean {
   if (provider === 'prime') return isPrimePinnedImage(image);
+  if (provider === 'instabox') return isInstaboxPinnedImage(image);
   return isPinnedImage(image);
 }
 
@@ -128,4 +137,4 @@ export async function call<T>(fetchImpl: Fetch, method: string, base: string, pa
 
 // The providers there's an adapter for (boxService.ts providerFor): a
 // runnerServices row's `provider` is one of these.
-export const PROVIDERS: readonly string[] = ['fly', 'prime'];
+export const PROVIDERS: readonly string[] = ['fly', 'prime', 'instabox'];

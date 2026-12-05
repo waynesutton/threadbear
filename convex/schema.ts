@@ -457,16 +457,17 @@ export const appSchema = defineSchema({
 
   runnerServices: defineTable({
     name: v.string(),
-    // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts PROVIDERS): 'fly' | 'prime'.
+    // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts PROVIDERS): 'fly' | 'prime' | 'instabox'.
     provider: v.string(),
     box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
     // The OCI image every box starts from (the runner in box mode), pinned
     // by digest, or registry.fly.io/<FLY_APP>:latest for one that follows
     // main: its boxes boot the digest promoted then (boxImage.ts), never the tag.
     // Prime images use immutable commit/version tags (never :latest).
+    // InstaBox names the snapshot the image was imported as, by id (sn_...).
     image: v.string(),
     region: v.optional(v.string()),
-    // Optional account suffix for multiple accounts on the same provider (e.g. "2" -> PRIME_API_KEY_2).
+    // Optional account suffix for multiple accounts on the same provider (e.g. "2" -> PRIME_API_KEY_2, INSTABOX_API_KEY_2).
     accountKey: v.optional(v.string()),
     // Optional default cloud runner flag; Fly stays default unless another runner is explicitly marked.
     isDefault: v.optional(v.boolean()),

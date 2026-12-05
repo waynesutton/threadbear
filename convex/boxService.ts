@@ -34,6 +34,7 @@ import { sha256 } from './lib';
 import { deleteIfUnused, purgeRunnerRows } from './sync';
 import { FLY_SUSPEND_MAX_MB, flyFromEnv } from './boxProviders/fly';
 import { primeFromEnv } from './boxProviders/prime';
+import { instaboxFromEnv } from './boxProviders/instabox';
 import { notFound, transient } from './boxProviders/types';
 import { bootImage } from './boxImage';
 import type { BoxProvider, ListedBox } from './boxProviders/types';
@@ -60,10 +61,10 @@ const BUSY: readonly string[] = ['starting', 'running', 'waiting'];
 // reaper took in): treated as too big to pause.
 const UNKNOWN_MB = Number.MAX_SAFE_INTEGER;
 
-/** Whether the provider can pause a box of `memoryMb`, by its size alone (Fly: 2048 MB or less; Prime: any supported size). */
+/** Whether the provider can pause a box of `memoryMb`, by its size alone (Fly: 2048 MB or less; Prime and InstaBox: any supported size). */
 export function pauseSupported(provider: string, memoryMb: number): boolean {
   if (provider === 'fly') return memoryMb <= FLY_SUSPEND_MAX_MB;
-  if (provider === 'prime') return true;
+  if (provider === 'prime' || provider === 'instabox') return true;
   return false;
 }
 
@@ -76,6 +77,8 @@ export function providerFor(provider: string, memoryMb: number, accountKey?: str
       return flyFromEnv(process.env, memoryMb, undefined, timeoutMs);
     case 'prime':
       return primeFromEnv(process.env, memoryMb, undefined, timeoutMs, accountKey);
+    case 'instabox':
+      return instaboxFromEnv(process.env, memoryMb, undefined, timeoutMs, accountKey);
   }
   throw new Error(`There's no provider called ${provider}.`);
 }
