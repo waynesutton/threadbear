@@ -773,25 +773,81 @@ async function cloudCommand(client: RunnerClient, sub: string, f: Flags): Promis
     for (const r of st.services) console.log(`${r.name}: ${r.box.cpus} CPU, ${r.box.memoryMb / 1024} GB, ${r.running} running, ${r.asleep} asleep (${r.image})`);
     if (!st.services.length && !st.job) console.log('No cloud runner yet: tb cloud setup, or Settings, Runners in the app.');
   };
+  const provider = f.provider === 'prime' ? 'prime' : f.provider === 'fly' ? 'fly' : undefined;
+  const readStdinToken = async (promptHint: string): Promise<string | undefined> => {
+    if (process.stdin.isTTY) throw new Error(promptHint);
+    const chunks: Buffer[] = [];
+    for await (const c of process.stdin) chunks.push(c as Buffer);
+    return Buffer.concat(chunks).toString('utf8').trim() || undefined;
+  };
   if (sub === 'status') {
     print(await client.call<CloudStatusReply>('cloud.status', {}));
     return 0;
   }
+  if (sub === 'test') {
+    const token = await readStdinToken('Give the Prime API key on stdin (echo "$PRIME_API_KEY" | tb cloud test --provider prime), never as an argument.');
+    const res = await client.call<{ ok: boolean; last4: string; balanceUsd?: number; warnings: string[]; error?: string }>('cloud.testConnection', {
+      provider: provider ?? 'prime',
+      token: token ?? '',
+      ...(f['team-id'] ? { teamId: String(f['team-id']) } : {}),
+    });
+    if (f.json) console.log(JSON.stringify(res, null, 2));
+    else if (res.ok) {
+      console.log(`ok   Prime key (...${res.last4})${res.balanceUsd !== undefined ? `, balance $${res.balanceUsd.toFixed(2)}` : ''}`);
+      for (const w of res.warnings) console.log(`warn ${w}`);
+    } else console.error(`FAIL ${res.error ?? 'Connection failed'}`);
+    return res.ok ? 0 : 1;
+  }
+  if (sub === 'rotate') {
+    const token = await readStdinToken('Give the new Prime API key on stdin (echo "$PRIME_API_KEY" | tb cloud rotate --provider prime), never as an argument.');
+    const res = await client.call<{ ok: boolean; last4: string; warnings: string[] }>('cloud.rotateKey', {
+      provider: provider ?? 'prime',
+      token: token ?? '',
+      ...(f.account ? { accountKey: String(f.account) } : {}),
+      ...(f['team-id'] ? { teamId: String(f['team-id']) } : {}),
+    });
+    if (f.json) console.log(JSON.stringify(res, null, 2));
+    else console.log(`ok   Rotated Prime key (...${res.last4})`);
+    return 0;
+  }
+  if (sub === 'cost') {
+    const res = await client.call<Record<string, unknown>>('cloud.cost', {
+      ...(provider ? { provider } : {}),
+      ...(f.account ? { accountKey: String(f.account) } : {}),
+    });
+    console.log(JSON.stringify(res, null, 2));
+    return 0;
+  }
   if (sub === 'setup') {
     let token: string | undefined;
-    if (!f.flyctl) {
-      if (process.stdin.isTTY) throw new Error('Give the Fly token on stdin (echo "$FLY_TOKEN" | tb cloud setup), never as an argument, or use --flyctl.');
-      const chunks: Buffer[] = [];
-      for await (const c of process.stdin) chunks.push(c as Buffer);
-      token = Buffer.concat(chunks).toString('utf8').trim() || undefined;
+    if (provider === 'prime') {
+      token = await readStdinToken('Give the Prime API key on stdin (echo "$PRIME_API_KEY" | tb cloud setup --provider prime --image ...), never as an argument.');
+    } else if (!f.flyctl) {
+      token = await readStdinToken('Give the Fly token on stdin (echo "$FLY_TOKEN" | tb cloud setup), never as an argument, or use --flyctl.');
     }
-    await client.call('cloud.setup', { ...(token ? { token } : {}), useFlyctl: Boolean(f.flyctl), ...(f.org ? { org: String(f.org) } : {}), ...(f.app ? { app: String(f.app) } : {}) });
-  } else if (sub === 'check' || sub === 'rebuild') {
-    await client.call(`cloud.${sub}`, {});
+    await client.call('cloud.setup', {
+      ...(provider ? { provider } : {}),
+      ...(token ? { token } : {}),
+      useFlyctl: Boolean(f.flyctl),
+      ...(f.org ? { org: String(f.org) } : {}),
+      ...(f.app ? { app: String(f.app) } : {}),
+      ...(f.name ? { name: String(f.name) } : {}),
+      ...(f.image ? { image: String(f.image) } : {}),
+      ...(f.account ? { accountKey: String(f.account) } : {}),
+      ...(f['team-id'] ? { teamId: String(f['team-id']) } : {}),
+      ...(f.cpus ? { cpus: Number(f.cpus) } : {}),
+      ...(f['memory-mb'] ? { memoryMb: Number(f['memory-mb']) } : {}),
+      ...(f['disk-gb'] ? { diskGb: Number(f['disk-gb']) } : {}),
+      ...(f.budget ? { monthlyBudgetUsd: Number(f.budget) } : {}),
+    });
+  } else if (sub === 'check') {
+    await client.call('cloud.check', { ...(provider ? { provider } : {}) });
+  } else if (sub === 'rebuild') {
+    await client.call('cloud.rebuild', {});
   } else if (sub === 'remove') {
-    await client.call('cloud.remove', { deleteApp: Boolean(f['delete-app']) });
+    await client.call('cloud.remove', { ...(provider ? { provider } : {}), deleteApp: Boolean(f['delete-app']) });
   } else {
-    console.error('Usage: tb cloud [status|check|setup|rebuild|remove [--delete-app]]');
+    console.error('Usage: tb cloud [status|test|rotate|cost|check|setup|rebuild|remove] [--provider fly|prime]');
     return 2;
   }
   let st: CloudStatusReply;

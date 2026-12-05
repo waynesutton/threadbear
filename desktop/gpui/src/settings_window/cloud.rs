@@ -1,9 +1,9 @@
 // Settings › Runners › Cloud runners, and its Add a cloud runner sheet
-// (docs/virtual-runners.md, "Setting one up"). Mike's plan has a section per
-// virtual runner here; this is it. The runner does
-// every step (`cloud.setup`, runner/src/cloud-setup.ts) and this only starts
-// them and shows them, asking `cloud.status` again while one is under way, so
-// `tb cloud` and the app always say the same. The words are
+// (docs/virtual-runners.md, "Setting one up"). Supports Fly (default) and
+// Prime Sandboxes (experimental) side by side. The runner does every step
+// (`cloud.setup`, runner/src/cloud-setup.ts) and this only starts them and
+// shows them, asking `cloud.status` again while one is under way, so
+// `tb cloud` and the app always agree. The words are
 // threadbear_core::cloud_runners.
 use super::{plain_note, section_with_body, SettingsWindow};
 use crate::push_button::PushButton;
@@ -19,7 +19,7 @@ use serde_json::{json, Value};
 use std::sync::Arc;
 use std::time::Duration;
 use threadbear_client::runner::Client;
-use threadbear_core::cloud_runners::{self as rules, Status, Step, StepState};
+use threadbear_core::cloud_runners::{self as rules, Provider, Status, Step, StepState};
 
 /// How often the status is asked again while a step is under way.
 const POLL: Duration = Duration::from_millis(1500);
@@ -38,6 +38,8 @@ pub(crate) struct CloudDraft {
     cost_asked: bool,
     cost_loading: bool,
     cost_error: Option<String>,
+    prime_cost_loading: bool,
+    prime_cost_error: Option<String>,
     /// The sheet while it's open, for the automation's `cloudSetup`.
     sheet: Option<WeakEntity<CloudSheet>>,
 }
@@ -69,13 +71,27 @@ impl SettingsWindow {
                             if st.cost.is_none() {
                                 st.cost = this.cloud.status.as_ref().and_then(|s| s.cost.clone());
                             }
+                            if st.prime_cost.is_none() {
+                                st.prime_cost = this
+                                    .cloud
+                                    .status
+                                    .as_ref()
+                                    .and_then(|s| s.prime_cost.clone());
+                            }
                             let running = st.running();
-                            // Once each time the tab shows: one read of Fly, no polling.
-                            let cost = !st.services.is_empty() && !this.cloud.cost_asked;
+                            let has_fly = st.services.iter().any(|s| s.provider == "fly");
+                            let has_prime = st.services.iter().any(|s| s.provider == "prime");
+                            let load_costs = !st.services.is_empty() && !this.cloud.cost_asked;
                             this.cloud.status = Some(st);
                             this.cloud.unavailable = None;
-                            if cost {
-                                this.load_cost(cx);
+                            if load_costs {
+                                this.cloud.cost_asked = true;
+                                if has_fly {
+                                    this.load_cost(cx);
+                                }
+                                if has_prime {
+                                    this.load_prime_cost(cx);
+                                }
                             }
                             running
                         }
@@ -131,10 +147,37 @@ impl SettingsWindow {
         .detach();
     }
 
+    /// `cloud.cost` for Prime Sandboxes + optional wallet balance.
+    fn load_prime_cost(&mut self, cx: &mut Context<Self>) {
+        if self.cloud.prime_cost_loading {
+            return;
+        }
+        self.cloud.prime_cost_loading = true;
+        cx.notify();
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let res = call(client, "cloud.cost", json!({ "provider": "prime" })).await;
+            this.update(cx, |this, cx| {
+                this.cloud.prime_cost_loading = false;
+                match res {
+                    Ok(v) => {
+                        this.cloud.prime_cost_error = None;
+                        if let Some(st) = this.cloud.status.as_mut() {
+                            st.prime_cost = rules::Cost::decode(&v);
+                        }
+                    }
+                    Err(e) if e.code == -32601 => {}
+                    Err(e) => this.cloud.prime_cost_error = Some(e.message),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn cost_row(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
         let secondary = style::secondary_label(cx);
-        // Left: the label, and under it how long the boxes ran. Right: the
-        // amount and the refresh button, so a narrow window never overlaps them.
         let detail: Option<(String, Hsla)> = match (&st.cost, &self.cloud.cost_error) {
             (_, Some(e)) => Some((e.clone(), style::failed_text(cx))),
             (Some(c), None) => Some((rules::cost_detail(c), secondary)),
@@ -186,8 +229,61 @@ impl SettingsWindow {
         )
     }
 
-    /// Check again or Rebuild: the button spins until the runner has it, then
-    /// the steps show under the runner as they go.
+    fn prime_cost_row(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
+        let secondary = style::secondary_label(cx);
+        let detail: Option<(String, Hsla)> = match (&st.prime_cost, &self.cloud.prime_cost_error) {
+            (_, Some(e)) => Some((e.clone(), style::failed_text(cx))),
+            (Some(c), None) => {
+                let mut text = rules::cost_detail(c);
+                if let Some(bal) = c.balance_cents {
+                    text.push_str(&format!(" · Balance {}", rules::format_cents(bal)));
+                }
+                Some((text, secondary))
+            }
+            (None, None) => None,
+        };
+        let amount = st
+            .prime_cost
+            .as_ref()
+            .filter(|_| self.cloud.prime_cost_error.is_none())
+            .map(rules::cost_amount)
+            .unwrap_or_else(|| "…".to_owned());
+        let refresh = if self.cloud.prime_cost_loading {
+            gpui_kit::component::spinner::Spinner::new()
+                .with_size(px(12.))
+                .color(secondary)
+                .into_any_element()
+        } else {
+            self.icon_button(
+                "settings-cloud-prime-cost-refresh".to_owned(),
+                "arrow.clockwise",
+                "Ask Prime again",
+                cx,
+                |this, _, cx| this.load_prime_cost(cx),
+            )
+        };
+        let mut left = v_flex()
+            .min_w_0()
+            .pl(px(23.))
+            .child(div().text_color(secondary).child("This month (Prime)"));
+        if let Some((text, colour)) = detail {
+            left = left.child(div().text_size(px(12.)).text_color(colour).child(text));
+        }
+        super::row_with(
+            left.into_any_element(),
+            h_flex()
+                .flex_none()
+                .gap(px(8.))
+                .items_center()
+                .child(div().font_semibold().child(amount))
+                .child(refresh)
+                .into_any_element(),
+            cx,
+        )
+    }
+
+    /// Check again, Rebuild, or Remove: the button spins until the runner has it,
+    /// then the steps show under the runner as they go.
     fn start_cloud(&mut self, method: &'static str, params: Value, cx: &mut Context<Self>) {
         if self.cloud.starting || self.cloud.status.as_ref().is_some_and(Status::running) {
             return;
@@ -218,9 +314,14 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         let settings = cx.entity().downgrade();
+        let app = if svc.provider == "fly" {
+            rules::fly_app(&svc.image)
+        } else {
+            None
+        };
         let view = cx.new(|_| RemoveConfirm {
             settings,
-            app: rules::fly_app(&svc.image),
+            app,
             svc,
             delete_app: false,
         });
@@ -233,6 +334,27 @@ impl SettingsWindow {
         });
     }
 
+    fn open_rotate_dialog(
+        &mut self,
+        svc: rules::Service,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let settings = cx.entity().downgrade();
+        let client = self.client.clone();
+        let view = cx.new(|cx| RotatePrimeKey::new(client, settings, svc, window, cx));
+        let focus = view.read(cx).token.clone();
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog
+                .w(px(480.))
+                .close_button(false)
+                .child(view.clone())
+                .footer(div())
+        });
+        focus.update(cx, |f, cx| f.focus(window, cx));
+        crate::web_panels::keyboard_to_app(window);
+    }
+
     fn open_cloud_sheet(
         &mut self,
         edit: Option<rules::Service>,
@@ -241,12 +363,17 @@ impl SettingsWindow {
     ) {
         let settings = cx.entity().downgrade();
         let client = self.client.clone();
-        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, window, cx));
+        let prime_enabled = self
+            .cloud
+            .status
+            .as_ref()
+            .is_some_and(|s| s.prime_enabled);
+        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, prime_enabled, window, cx));
         self.cloud.sheet = Some(view.downgrade());
         let focus = view.read(cx).token.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
-                .w(px(560.))
+                .w(px(580.))
                 .close_button(false)
                 .overlay_closable(false)
                 .child(view.clone())
@@ -292,7 +419,6 @@ impl SettingsWindow {
                     cx,
                 )];
                 if let Some(job) = st.job.as_ref().filter(|j| j.kind == "remove") {
-                    // What removing it did, the Fly app's step saying how to delete it if kept.
                     rows.extend(
                         job.steps
                             .iter()
@@ -333,7 +459,11 @@ impl SettingsWindow {
         let me = cx.entity().downgrade();
         let busy = self.cloud.starting || st.running();
         let mut rows: Vec<AnyElement> = Vec::new();
-        for svc in &st.services {
+        let has_fly = st.services.iter().any(|s| s.provider == "fly");
+        let has_prime = st.services.iter().any(|s| s.provider == "prime");
+
+        for (idx, svc) in st.services.iter().enumerate() {
+            let prov = Provider::parse(&svc.provider);
             let mut title = h_flex()
                 .min_w_0()
                 .flex_wrap()
@@ -350,27 +480,141 @@ impl SettingsWindow {
                         .text_color(style::secondary_label(cx))
                         .child(rules::service_line(svc)),
                 );
-            if let Some((word, state)) = rules::badge(st) {
+            if prov.is_experimental() {
+                title = title.child(badge("Experimental", StepState::Warn, cx));
+            }
+            if svc.is_default {
+                title = title.child(badge("Default", StepState::Doing, cx));
+            }
+            if let Some(h) = st.health.get(&svc.id) {
+                let (word, state) = h.state.badge();
                 title = title.child(div().flex_1()).child(badge(word, state, cx));
+            } else if idx == 0 {
+                if let Some((word, state)) = rules::badge(st) {
+                    title = title.child(div().flex_1()).child(badge(word, state, cx));
+                }
             }
             rows.push(super::row_with(
                 title.into_any_element(),
                 div().into_any_element(),
                 cx,
             ));
+
+            let mut thread_detail = rules::threads_line(svc);
+            if let Some(budget) = svc.monthly_budget_usd {
+                thread_detail.push_str(&format!(" · Budget ${budget}/mo"));
+            }
             rows.push(super::row_with(
                 div()
                     .pl(px(23.))
                     .text_color(style::secondary_label(cx))
                     .child("Threads")
                     .into_any_element(),
-                div().child(rules::threads_line(svc)).into_any_element(),
+                div().child(thread_detail).into_any_element(),
                 cx,
             ));
+
+            // Per-runner action row (preserves original element IDs for the first runner).
+            let suffix = if idx == 0 {
+                String::new()
+            } else {
+                format!("-{idx}")
+            };
+            let check_id = SharedString::from(format!("settings-cloud-check{suffix}"));
+            let rebuild_id = SharedString::from(format!("settings-cloud-rebuild{suffix}"));
+            let rotate_id = SharedString::from(format!("settings-cloud-rotate{suffix}"));
+            let edit_id = SharedString::from(format!("settings-cloud-edit{suffix}"));
+            let remove_id = SharedString::from(format!("settings-cloud-remove{suffix}"));
+
+            let svc_check = svc.clone();
+            let svc_edit = svc.clone();
+            let svc_remove = svc.clone();
+            let svc_rotate = svc.clone();
+
+            let mut actions = h_flex().gap(px(8.)).justify_end().w_full().child(
+                PushButton::new(check_id, rules::CHECK, rules::CHECK_TIP)
+                    .busy(busy)
+                    .render(cx, {
+                        let me = me.clone();
+                        move |_, _, cx| {
+                            let params = if svc_check.provider == "prime" {
+                                json!({ "provider": "prime", "serviceId": svc_check.id })
+                            } else {
+                                json!({})
+                            };
+                            me.update(cx, |this, cx| this.start_cloud("cloud.check", params, cx))
+                                .ok();
+                        }
+                    }),
+            );
+            if prov == Provider::Fly {
+                actions = actions.child(
+                    PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, _, cx| {
+                                me.update(cx, |this, cx| {
+                                    this.start_cloud("cloud.rebuild", json!({}), cx)
+                                })
+                                .ok();
+                            }
+                        }),
+                );
+            } else {
+                actions = actions.child(
+                    PushButton::new(rotate_id, rules::ROTATE_KEY, rules::ROTATE_KEY_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, window, cx| {
+                                let svc = svc_rotate.clone();
+                                me.update(cx, |this, cx| this.open_rotate_dialog(svc, window, cx))
+                                    .ok();
+                            }
+                        }),
+                );
+            }
+            actions = actions
+                .child(
+                    PushButton::new(edit_id, rules::EDIT, rules::EDIT_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, window, cx| {
+                                let edit = Some(svc_edit.clone());
+                                me.update(cx, |this, cx| this.open_cloud_sheet(edit, window, cx))
+                                    .ok();
+                            }
+                        }),
+                )
+                .child(
+                    PushButton::new(remove_id, rules::REMOVE, rules::REMOVE_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, window, cx| {
+                                let svc = svc_remove.clone();
+                                me.update(cx, |this, cx| this.open_remove_dialog(svc, window, cx))
+                                    .ok();
+                            }
+                        }),
+                );
+
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .child(actions)
+                    .into_any_element(),
+            );
         }
-        // One line for the Fly app all the cloud runners share.
-        if !st.services.is_empty() {
+
+        if has_fly {
             rows.push(self.cost_row(st, cx));
+        }
+        if has_prime {
+            rows.push(self.prime_cost_row(st, cx));
         }
         if let Some(job) = &st.job {
             rows.extend(
@@ -380,67 +624,30 @@ impl SettingsWindow {
                     .map(|s| step_row(s, cx)),
             );
         }
-        let edit_svc = st.services.first().cloned();
-        let buttons = h_flex()
-            .gap(px(8.))
-            .justify_end()
-            .w_full()
-            .child(
-                PushButton::new("settings-cloud-check", rules::CHECK, rules::CHECK_TIP)
-                    .busy(busy)
-                    .render(cx, {
-                        let me = me.clone();
-                        move |_, _, cx| {
-                            me.update(cx, |this, cx| {
-                                this.start_cloud("cloud.check", json!({}), cx)
-                            })
-                            .ok();
-                        }
-                    }),
+
+        // Offer adding a second provider or account when Prime is enabled or multiple runners exist.
+        if st.prime_enabled || st.services.len() > 1 {
+            let add_more = PushButton::new(
+                "settings-cloud-add-another",
+                rules::ADD_ANOTHER,
+                rules::ADD_TIP,
             )
-            .child(
-                PushButton::new("settings-cloud-rebuild", rules::REBUILD, rules::REBUILD_TIP)
-                    .disabled(busy)
-                    .render(cx, {
-                        let me = me.clone();
-                        move |_, _, cx| {
-                            me.update(cx, |this, cx| {
-                                this.start_cloud("cloud.rebuild", json!({}), cx)
-                            })
-                            .ok();
-                        }
-                    }),
-            )
-            .child(
-                PushButton::new("settings-cloud-edit", rules::EDIT, rules::EDIT_TIP)
-                    .disabled(busy)
-                    .render(cx, {
-                        let me = me.clone();
-                        let edit_svc = edit_svc.clone();
-                        move |_, window, cx| {
-                            let edit = edit_svc.clone();
-                            me.update(cx, |this, cx| this.open_cloud_sheet(edit, window, cx))
-                                .ok();
-                        }
-                    }),
-            )
-            .child(
-                PushButton::new("settings-cloud-remove", rules::REMOVE, rules::REMOVE_TIP)
-                    .disabled(busy || edit_svc.is_none())
-                    .render(cx, move |_, window, cx| {
-                        if let Some(svc) = edit_svc.clone() {
-                            me.update(cx, |this, cx| this.open_remove_dialog(svc, window, cx))
-                                .ok();
-                        }
-                    }),
+            .disabled(busy)
+            .render(cx, {
+                let me = me.clone();
+                move |_, window, cx| {
+                    me.update(cx, |this, cx| this.open_cloud_sheet(None, window, cx))
+                        .ok();
+                }
+            });
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .child(h_flex().justify_end().w_full().child(add_more))
+                    .into_any_element(),
             );
-        rows.push(
-            div()
-                .px(px(10.))
-                .py(px(8.))
-                .child(buttons)
-                .into_any_element(),
-        );
+        }
         super::rows_with_dividers(rows, cx)
     }
 
@@ -450,15 +657,16 @@ impl SettingsWindow {
             return json!({ "unavailable": self.cloud.unavailable });
         };
         json!({
-            "runners": st.services.iter().map(|s| json!({ "name": s.name, "line": rules::service_line(s), "threads": rules::threads_line(s) })).collect::<Vec<_>>(),
+            "runners": st.services.iter().map(|s| json!({ "name": s.name, "provider": s.provider, "line": rules::service_line(s), "threads": rules::threads_line(s) })).collect::<Vec<_>>(),
             "steps": st.job.as_ref().map(|j| j.steps.iter().map(rules::step_line).collect::<Vec<_>>()),
             "running": st.running(),
             "cost": st.cost.as_ref().map(|c| format!("{} ({})", rules::cost_amount(c), rules::cost_detail(c))),
+            "primeCost": st.prime_cost.as_ref().map(|c| format!("{} ({})", rules::cost_amount(c), rules::cost_detail(c))),
         })
     }
 }
 
-/// Remove…'s dialog: what goes, the Fly app's own checkbox, Cancel and Remove.
+/// Remove…'s dialog: what goes, the Fly app's own checkbox (for Fly), Cancel and Remove.
 struct RemoveConfirm {
     settings: WeakEntity<SettingsWindow>,
     svc: rules::Service,
@@ -469,6 +677,7 @@ struct RemoveConfirm {
 impl Render for RemoveConfirm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let secondary = style::secondary_label(cx);
+        let is_prime = self.svc.provider == "prime";
         let mut body = v_flex()
             .gap(px(10.))
             .p(px(4.))
@@ -479,7 +688,11 @@ impl Render for RemoveConfirm {
                     .font_semibold()
                     .child(rules::remove_title(&self.svc.name)),
             )
-            .child(div().text_color(secondary).child(rules::REMOVE_ABOUT));
+            .child(div().text_color(secondary).child(if is_prime {
+                rules::REMOVE_PRIME_ABOUT
+            } else {
+                rules::REMOVE_ABOUT
+            }));
         if let Some(app) = &self.app {
             body = body.child(
                 Checkbox::new("cloud-remove-app")
@@ -502,7 +715,11 @@ impl Render for RemoveConfirm {
         let cancel = PushButton::new("cloud-remove-cancel", "Cancel", "Keep it")
             .render(cx, |_, window, cx| window.close_dialog(cx));
         let settings = self.settings.clone();
-        let params = json!({ "serviceId": self.svc.id, "deleteApp": self.delete_app });
+        let params = json!({
+            "serviceId": self.svc.id,
+            "provider": self.svc.provider,
+            "deleteApp": self.delete_app,
+        });
         let go = PushButton::new("cloud-remove-go", rules::REMOVE_GO, rules::REMOVE_GO_TIP).render(
             cx,
             move |_, window, cx| {
@@ -513,6 +730,121 @@ impl Render for RemoveConfirm {
                 window.close_dialog(cx);
             },
         );
+        body.child(
+            h_flex()
+                .mt(px(6.))
+                .gap(px(8.))
+                .justify_end()
+                .child(cancel)
+                .child(go),
+        )
+    }
+}
+
+/// Rotate key… dialog for a Prime runner: tests the new key before swapping it.
+struct RotatePrimeKey {
+    client: Arc<Client>,
+    settings: WeakEntity<SettingsWindow>,
+    svc: rules::Service,
+    token: Entity<InputState>,
+    saving: bool,
+    error: Option<String>,
+}
+
+impl RotatePrimeKey {
+    fn new(
+        client: Arc<Client>,
+        settings: WeakEntity<SettingsWindow>,
+        svc: rules::Service,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let token = cx.new(|cx| {
+            InputState::new(window, cx)
+                .masked(true)
+                .placeholder("Paste new Prime API key")
+        });
+        Self {
+            client,
+            settings,
+            svc,
+            token,
+            saving: false,
+            error: None,
+        }
+    }
+
+    fn save(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.saving {
+            return;
+        }
+        let token = self.token.read(cx).value().trim().to_owned();
+        if token.is_empty() {
+            self.error = Some("Paste the new Prime API key first.".to_owned());
+            cx.notify();
+            return;
+        }
+        self.token.update(cx, |t, cx| t.set_value("", window, cx));
+        self.saving = true;
+        self.error = None;
+        cx.notify();
+        let mut params = json!({ "provider": "prime", "token": token });
+        if let Some(acct) = &self.svc.account_key {
+            params["accountKey"] = Value::from(acct.clone());
+        }
+        let client = self.client.clone();
+        let settings = self.settings.clone();
+        cx.spawn(async move |this, cx| {
+            let res = call(client, "cloud.rotateKey", params).await;
+            this.update(cx, |this, cx| {
+                this.saving = false;
+                match res {
+                    Ok(_) => {
+                        settings.update(cx, |s, cx| s.load_cloud(cx)).ok();
+                        this.error = None;
+                    }
+                    Err(e) => this.error = Some(e.message),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+}
+
+impl Render for RotatePrimeKey {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let secondary = style::secondary_label(cx);
+        let me = cx.entity().downgrade();
+        let mut body = v_flex()
+            .gap(px(10.))
+            .p(px(4.))
+            .text_size(px(13.))
+            .child(
+                div()
+                    .text_size(px(15.))
+                    .font_semibold()
+                    .child(format!("Rotate Prime API key for {}", self.svc.name)),
+            )
+            .child(div().text_color(secondary).child(
+                "Threadbear tests the new key before swapping it. Running boxes and your seal key are untouched.",
+            ))
+            .child(Input::new(&self.token).small().disabled(self.saving));
+        if let Some(e) = &self.error {
+            body = body.child(div().text_color(style::failed_text(cx)).child(e.clone()));
+        }
+        let cancel = PushButton::new("cloud-rotate-cancel", "Close", "Close dialog")
+            .render(cx, |_, window, cx| window.close_dialog(cx));
+        let go = PushButton::new(
+            "cloud-rotate-go",
+            "Test and rotate",
+            "Verify the new key and save it to your backend",
+        )
+        .busy(self.saving)
+        .render(cx, move |_, window, cx| {
+            me.update(cx, |this, cx| this.save(window, cx)).ok();
+        });
         body.child(
             h_flex()
                 .mt(px(6.))
@@ -555,7 +887,6 @@ fn state_mark(state: StepState, cx: &App) -> AnyElement {
 }
 
 fn step_row(step: &Step, cx: &App) -> AnyElement {
-    // The title, and under it what the step found or why it stopped.
     let words = v_flex()
         .flex_1()
         .gap(px(1.))
@@ -608,19 +939,27 @@ fn badge(word: &'static str, state: StepState, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Add a cloud runner, or Edit… one: a name, a Fly token (or flyctl's
-/// sign-in), the app's name and a box size, then the steps as the runner
-/// does them. Nothing is sent until Add; the token field is masked and
-/// cleared once it's sent.
+/// Add a cloud runner, or Edit… one: lets the user pick Fly (default) or
+/// Prime Sandboxes (experimental), enter credentials and box size, test
+/// Prime connections before saving, and watch steps complete.
 pub(crate) struct CloudSheet {
     client: Arc<Client>,
     settings: WeakEntity<SettingsWindow>,
     edit: Option<rules::Service>,
+    prime_enabled: bool,
+    provider: Provider,
     name: Entity<InputState>,
     pub(crate) token: Entity<InputState>,
     app: Entity<InputState>,
+    prime_image: Entity<InputState>,
+    prime_budget: Entity<InputState>,
+    prime_account: Entity<InputState>,
     size: usize,
     flyctl: bool,
+    prime_default: bool,
+    prime_cost_confirmed: bool,
+    testing: bool,
+    test_message: Option<(bool, String)>,
     started: bool,
     sending: bool,
     status: Option<Status>,
@@ -633,29 +972,42 @@ impl CloudSheet {
         client: Arc<Client>,
         settings: WeakEntity<SettingsWindow>,
         edit: Option<rules::Service>,
+        prime_enabled: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let provider = edit
+            .as_ref()
+            .map(|s| Provider::parse(&s.provider))
+            .unwrap_or(Provider::Fly);
         let name = cx.new(|cx| {
-            InputState::new(window, cx).default_value(
-                edit.as_ref()
-                    .map_or_else(|| "Cloud (Fly)".to_owned(), |s| s.name.clone()),
-            )
+            InputState::new(window, cx).default_value(edit.as_ref().map_or_else(
+                || {
+                    if provider == Provider::Prime {
+                        "Cloud (Prime)".to_owned()
+                    } else {
+                        "Cloud (Fly)".to_owned()
+                    }
+                },
+                |s| s.name.clone(),
+            ))
         });
         let token = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
                 .placeholder(if edit.is_some() {
                     "Leave empty to keep the saved token"
+                } else if provider == Provider::Prime {
+                    "Paste Prime API key"
                 } else {
                     "FlyV1 fm2_…"
                 })
         });
-        // The app's name is the image's: registry.fly.io/<app>:latest.
         let app_name = edit
             .as_ref()
+            .filter(|s| s.provider == "fly")
             .and_then(|s| s.image.strip_prefix("registry.fly.io/"))
-            .and_then(|s| s.split(':').next())
+            .and_then(|s| s.split([':', '@']).next())
             .map(str::to_owned);
         let app = cx.new(|cx| {
             let i = InputState::new(window, cx).placeholder("tb-boxes-you");
@@ -664,23 +1016,75 @@ impl CloudSheet {
                 None => i,
             }
         });
-        let size = edit
+        let prime_img_default = edit
             .as_ref()
-            .and_then(|s| {
-                rules::SIZES
-                    .iter()
-                    .position(|&(c, m)| c == s.cpus && m == s.memory_mb)
-            })
-            .unwrap_or(rules::DEFAULT_SIZE);
+            .filter(|s| s.provider == "prime")
+            .map(|s| s.image.clone());
+        let prime_image = cx.new(|cx| {
+            let i = InputState::new(window, cx)
+                .placeholder("prime/<owner>/threadbear-box:<tag>");
+            match prime_img_default {
+                Some(img) => i.default_value(img),
+                None => i,
+            }
+        });
+        let budget_default = edit
+            .as_ref()
+            .and_then(|s| s.monthly_budget_usd)
+            .map(|v| v.to_string());
+        let prime_budget = cx.new(|cx| {
+            let i = InputState::new(window, cx).placeholder("Optional, e.g. 50");
+            match budget_default {
+                Some(v) => i.default_value(v),
+                None => i,
+            }
+        });
+        let acct_default = edit.as_ref().and_then(|s| s.account_key.clone());
+        let prime_account = cx.new(|cx| {
+            let i = InputState::new(window, cx).placeholder("Optional, e.g. team2");
+            match acct_default {
+                Some(v) => i.default_value(v),
+                None => i,
+            }
+        });
+        let size = match provider {
+            Provider::Fly => edit
+                .as_ref()
+                .and_then(|s| {
+                    rules::SIZES
+                        .iter()
+                        .position(|&(c, m)| c == s.cpus && m == s.memory_mb)
+                })
+                .unwrap_or(rules::DEFAULT_SIZE),
+            Provider::Prime => edit
+                .as_ref()
+                .and_then(|s| {
+                    rules::PRIME_SIZES
+                        .iter()
+                        .position(|&(c, m)| c == s.cpus && m == s.memory_mb)
+                })
+                .unwrap_or(rules::PRIME_DEFAULT_SIZE),
+        };
+        let prime_default = edit.as_ref().is_some_and(|s| s.is_default);
+        let prime_cost_confirmed = edit.is_some();
         CloudSheet {
             client,
             settings,
             edit,
+            prime_enabled,
+            provider,
             name,
             token,
             app,
+            prime_image,
+            prime_budget,
+            prime_account,
             size,
             flyctl: false,
+            prime_default,
+            prime_cost_confirmed,
+            testing: false,
+            test_message: None,
             started: false,
             sending: false,
             status: None,
@@ -693,27 +1097,160 @@ impl CloudSheet {
         self.sending || self.status.as_ref().is_some_and(Status::running)
     }
 
+    fn switch_provider(&mut self, next: Provider, window: &mut Window, cx: &mut Context<Self>) {
+        if self.provider == next || self.edit.is_some() || self.running() {
+            return;
+        }
+        self.provider = next;
+        self.error = None;
+        self.test_message = None;
+        self.flyctl = false;
+        self.size = match next {
+            Provider::Fly => rules::DEFAULT_SIZE,
+            Provider::Prime => rules::PRIME_DEFAULT_SIZE,
+        };
+        let cur_name = self.name.read(cx).value().trim().to_owned();
+        if cur_name.is_empty() || cur_name == "Cloud (Fly)" || cur_name == "Cloud (Prime)" {
+            let def = if next == Provider::Prime {
+                "Cloud (Prime)"
+            } else {
+                "Cloud (Fly)"
+            };
+            self.name.update(cx, |n, cx| n.set_value(def, window, cx));
+        }
+        cx.notify();
+    }
+
+    fn test_prime_connection(&mut self, cx: &mut Context<Self>) {
+        if self.testing || self.running() {
+            return;
+        }
+        let token = self.token.read(cx).value().trim().to_owned();
+        if token.is_empty() {
+            self.test_message = Some((false, "Paste your Prime API key above first.".to_owned()));
+            cx.notify();
+            return;
+        }
+        self.testing = true;
+        self.test_message = None;
+        cx.notify();
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let res = call(
+                client,
+                "cloud.testConnection",
+                json!({ "provider": "prime", "token": token }),
+            )
+            .await;
+            this.update(cx, |this, cx| {
+                this.testing = false;
+                match res {
+                    Ok(v) => {
+                        let ok = v["ok"].as_bool().unwrap_or(false);
+                        if ok {
+                            let last4 = v["last4"].as_str().unwrap_or("????");
+                            let mut msg = format!("Connected (key ending in ...{last4})");
+                            if let Some(bal) = v["balanceUsd"].as_f64() {
+                                msg.push_str(&format!(" · Balance ${bal:.2}"));
+                            }
+                            if let Some(warns) = v["warnings"].as_array() {
+                                for w in warns {
+                                    if let Some(s) = w.as_str() {
+                                        msg.push_str(&format!(" · {s}"));
+                                    }
+                                }
+                            }
+                            this.test_message = Some((true, msg));
+                        } else {
+                            let err = v["error"]
+                                .as_str()
+                                .unwrap_or("Prime rejected the API key.")
+                                .to_owned();
+                            this.test_message = Some((false, err));
+                        }
+                    }
+                    Err(e) => this.test_message = Some((false, e.message)),
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.running() {
             return;
         }
         let token = self.token.read(cx).value().trim().to_owned();
-        let mut params = json!({
-            "name": self.name.read(cx).value().trim(),
-            "cpus": rules::SIZES[self.size].0,
-            "memoryMb": rules::SIZES[self.size].1,
-            "useFlyctl": self.flyctl,
-        });
-        let app = self.app.read(cx).value().trim().to_owned();
-        if !app.is_empty() {
-            params["app"] = Value::from(app);
-        }
-        if !token.is_empty() {
-            params["token"] = Value::from(token);
-        }
-        if let Some(svc) = &self.edit {
-            params["serviceId"] = Value::from(svc.id.clone());
-        }
+        let params = match self.provider {
+            Provider::Fly => {
+                let (cpus, mem) = rules::SIZES[self.size.min(rules::SIZES.len() - 1)];
+                let mut p = json!({
+                    "provider": "fly",
+                    "name": self.name.read(cx).value().trim(),
+                    "cpus": cpus,
+                    "memoryMb": mem,
+                    "useFlyctl": self.flyctl,
+                });
+                let app = self.app.read(cx).value().trim().to_owned();
+                if !app.is_empty() {
+                    p["app"] = Value::from(app);
+                }
+                if !token.is_empty() {
+                    p["token"] = Value::from(token);
+                }
+                if let Some(svc) = &self.edit {
+                    p["serviceId"] = Value::from(svc.id.clone());
+                }
+                p
+            }
+            Provider::Prime => {
+                if !self.prime_cost_confirmed {
+                    self.error = Some(
+                        "Confirm the Prime test-box billing note below before continuing."
+                            .to_owned(),
+                    );
+                    cx.notify();
+                    return;
+                }
+                let (cpus, mem) = rules::PRIME_SIZES[self.size.min(rules::PRIME_SIZES.len() - 1)];
+                let mut p = json!({
+                    "provider": "prime",
+                    "name": self.name.read(cx).value().trim(),
+                    "cpus": cpus,
+                    "memoryMb": mem,
+                    "diskGb": 10,
+                    "isDefault": self.prime_default,
+                });
+                let image = self.prime_image.read(cx).value().trim().to_owned();
+                if !image.is_empty() {
+                    p["image"] = Value::from(image);
+                }
+                let budget_raw = self.prime_budget.read(cx).value().trim().to_owned();
+                if !budget_raw.is_empty() {
+                    match budget_raw.parse::<f64>() {
+                        Ok(v) if v > 0.0 => p["monthlyBudgetUsd"] = Value::from(v),
+                        _ => {
+                            self.error = Some("Monthly budget must be a positive number.".to_owned());
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
+                let acct = self.prime_account.read(cx).value().trim().to_owned();
+                if !acct.is_empty() {
+                    p["accountKey"] = Value::from(acct);
+                }
+                if !token.is_empty() {
+                    p["token"] = Value::from(token);
+                }
+                if let Some(svc) = &self.edit {
+                    p["serviceId"] = Value::from(svc.id.clone());
+                }
+                p
+            }
+        };
         // Out of the field as soon as it's sent: the runner has it now.
         self.token.update(cx, |t, cx| t.set_value("", window, cx));
         self.sending = true;
@@ -780,14 +1317,63 @@ impl Render for CloudSheet {
         let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
         let me = cx.entity().downgrade();
 
-        let mut sizes = h_flex().gap(px(6.));
-        for (i, (cpus, mb)) in rules::SIZES.iter().enumerate() {
+        // Provider picker (locked when editing an existing runner).
+        let mut provider_picker = h_flex().gap(px(8.));
+        for prov in [Provider::Fly, Provider::Prime] {
+            let picked = self.provider == prov;
+            let me = me.clone();
+            let locked = self.edit.is_some() || running;
+            let card = v_flex()
+                .id(SharedString::from(format!("cloud-provider-{}", prov.as_str())))
+                .flex_1()
+                .gap(px(2.))
+                .p(px(8.))
+                .rounded(px(8.))
+                .border_1()
+                .border_color(if picked {
+                    style::accent(cx)
+                } else {
+                    style::hairline(cx)
+                })
+                .when(picked, |d| d.bg(style::primary_opacity(cx, 0.04)))
+                .when(!locked, |d| {
+                    d.cursor_pointer().on_click(move |_, window, cx| {
+                        me.update(cx, |this, cx| this.switch_provider(prov, window, cx))
+                            .ok();
+                    })
+                })
+                .child(
+                    h_flex()
+                        .gap(px(6.))
+                        .items_center()
+                        .child(div().font_semibold().child(prov.label()))
+                        .when(prov.is_experimental(), |d| {
+                            d.child(badge("Experimental", StepState::Warn, cx))
+                        }),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.))
+                        .text_color(secondary)
+                        .child(prov.summary()),
+                );
+            provider_picker = provider_picker.child(card);
+        }
+
+        // Size chips with estimated monthly cost.
+        let size_list: &[(u32, u32)] = match self.provider {
+            Provider::Fly => &rules::SIZES,
+            Provider::Prime => &rules::PRIME_SIZES,
+        };
+        let mut sizes = h_flex().gap(px(6.)).flex_wrap();
+        for (i, (cpus, mb)) in size_list.iter().enumerate() {
             let me = me.clone();
             let picked = i == self.size;
+            let est = rules::estimated_monthly_label(self.provider, *cpus, *mb);
             let chip = div()
                 .id(SharedString::from(format!("cloud-size-{i}")))
                 .px(px(9.))
-                .py(px(3.))
+                .py(px(4.))
                 .rounded(px(6.))
                 .text_size(px(12.))
                 .border_1()
@@ -805,29 +1391,19 @@ impl Render for CloudSheet {
                         .ok();
                     })
                 })
-                .child(rules::size_label(*cpus, *mb));
+                .child(format!("{} ({est})", rules::size_label(*cpus, *mb)));
             sizes = sizes.child(crate::highlights::tipped(
                 chip,
-                "The box each thread gets. Fly can pause one of 2 GB or less",
+                if self.provider == Provider::Prime {
+                    "The box each thread gets. Prime pauses any memory size; estimate assumes 2 active hrs/day"
+                } else {
+                    "The box each thread gets. Fly can pause one of 2 GB or less"
+                },
             ));
         }
 
-        let flyctl = PushButton::new("cloud-flyctl", rules::FLYCTL, rules::FLYCTL_TIP)
-            .small()
-            .disabled(running)
-            .render(cx, {
-                let me = me.clone();
-                // One press sets it up: flyctl makes the token, so there's
-                // nothing more to fill in.
-                move |_, window, cx| {
-                    me.update(cx, |this, cx| {
-                        this.flyctl = true;
-                        this.send(window, cx);
-                    })
-                    .ok();
-                }
-            });
-
+        let show_provider_picker =
+            self.prime_enabled || self.edit.as_ref().is_some_and(|s| s.provider == "prime");
         let mut body = v_flex()
             .gap(px(8.))
             .p(px(4.))
@@ -842,32 +1418,133 @@ impl Render for CloudSheet {
                         "Add a cloud runner"
                     }),
             )
-            .child(div().text_color(secondary).child(rules::SHEET_ABOUT))
-            .when(!self.started, |d| d.child(before_you_start(cx)))
-            .child(label("Name"))
-            .child(Input::new(&self.name).small().disabled(running))
-            .child(label("Fly app for the boxes"))
-            .child(Input::new(&self.app).small().disabled(running))
-            .child(
-                h_flex()
-                    .gap(px(8.))
-                    .items_center()
-                    .child(label("Fly token"))
-                    .child(div().flex_1())
-                    .child(flyctl),
-            )
-            .child(
-                Input::new(&self.token)
-                    .small()
-                    .disabled(running || self.flyctl),
-            )
-            .when(self.flyctl, |d| {
-                d.child(div().text_size(px(12.)).text_color(secondary).child(
-                    "flyctl on this Mac makes the token. It must be signed in: fly auth login.",
-                ))
-            })
-            .child(label("Box"))
-            .child(sizes);
+            .child(div().text_color(secondary).child(if self.provider == Provider::Prime {
+                rules::PRIME_SHEET_ABOUT
+            } else {
+                rules::SHEET_ABOUT
+            }))
+            .when(show_provider_picker, |d| {
+                d.child(label("Provider")).child(provider_picker)
+            });
+
+        if self.provider == Provider::Fly {
+            let flyctl = PushButton::new("cloud-flyctl", rules::FLYCTL, rules::FLYCTL_TIP)
+                .small()
+                .disabled(running)
+                .render(cx, {
+                    let me = me.clone();
+                    move |_, window, cx| {
+                        me.update(cx, |this, cx| {
+                            this.flyctl = true;
+                            this.send(window, cx);
+                        })
+                        .ok();
+                    }
+                });
+            body = body
+                .when(!self.started, |d| d.child(before_you_start(cx)))
+                .child(label("Name"))
+                .child(Input::new(&self.name).small().disabled(running))
+                .child(label("Fly app for the boxes"))
+                .child(Input::new(&self.app).small().disabled(running))
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .items_center()
+                        .child(label("Fly token"))
+                        .child(div().flex_1())
+                        .child(flyctl),
+                )
+                .child(
+                    Input::new(&self.token)
+                        .small()
+                        .disabled(running || self.flyctl),
+                )
+                .when(self.flyctl, |d| {
+                    d.child(div().text_size(px(12.)).text_color(secondary).child(
+                        "flyctl on this Mac makes the token. It must be signed in: fly auth login.",
+                    ))
+                })
+                .child(label("Box"))
+                .child(sizes);
+        } else {
+            let test_btn = PushButton::new("cloud-prime-test", rules::PRIME_TEST, rules::PRIME_TEST_TIP)
+                .small()
+                .busy(self.testing)
+                .disabled(running)
+                .render(cx, {
+                    let me = me.clone();
+                    move |_, _, cx| {
+                        me.update(cx, |this, cx| this.test_prime_connection(cx))
+                            .ok();
+                    }
+                });
+            body = body
+                .when(!self.started, |d| d.child(prime_guide(cx)))
+                .child(label("Name"))
+                .child(Input::new(&self.name).small().disabled(running))
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .items_center()
+                        .child(label("Prime API key"))
+                        .child(div().flex_1())
+                        .child(test_btn),
+                )
+                .child(Input::new(&self.token).small().disabled(running))
+                .when_some(self.test_message.clone(), |d, (ok, msg)| {
+                    d.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(if ok {
+                                style::added_text(cx)
+                            } else {
+                                style::failed_text(cx)
+                            })
+                            .child(msg),
+                    )
+                })
+                .child(label("Pinned Prime box image"))
+                .child(Input::new(&self.prime_image).small().disabled(running))
+                .child(label("Box size"))
+                .child(sizes)
+                .child(
+                    h_flex()
+                        .gap(px(8.))
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .gap(px(4.))
+                                .child(label("Monthly budget ($ USD)"))
+                                .child(Input::new(&self.prime_budget).small().disabled(running)),
+                        )
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .gap(px(4.))
+                                .child(label("Account key (multi-account)"))
+                                .child(Input::new(&self.prime_account).small().disabled(running)),
+                        ),
+                )
+                .child(
+                    Checkbox::new("cloud-prime-default")
+                        .label("Make this the default cloud runner")
+                        .checked(self.prime_default)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.prime_default = *on;
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    Checkbox::new("cloud-prime-cost-confirm")
+                        .label(rules::PRIME_COST_CONFIRM)
+                        .checked(self.prime_cost_confirmed)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            this.prime_cost_confirmed = *on;
+                            cx.notify();
+                        })),
+                );
+        }
 
         if self.started {
             if let Some(job) = self.status.as_ref().and_then(|s| s.job.as_ref()) {
@@ -908,11 +1585,44 @@ impl Render for CloudSheet {
                 .mt(px(8.))
                 .gap(px(8.))
                 .justify_end()
-                // Once it's set up there's nothing to cancel: Done alone.
                 .when(main != "Done", |d| d.child(cancel))
                 .child(go),
         )
     }
+}
+
+/// Plain-language Prime API key setup guide with direct dashboard links.
+fn prime_guide(cx: &App) -> impl IntoElement {
+    let secondary = style::secondary_label(cx);
+    let mut box_el = v_flex()
+        .gap(px(4.))
+        .p(px(8.))
+        .rounded(px(8.))
+        .bg(style::primary_opacity(cx, 0.04))
+        .text_size(px(12.))
+        .child(div().font_semibold().child(rules::PRIME_GUIDE_TITLE));
+    for line in rules::PRIME_GUIDE_STEPS {
+        box_el = box_el.child(div().text_color(secondary).child(line));
+    }
+    let billing = PushButton::new(
+        "cloud-prime-open-billing",
+        "Open Prime Billing",
+        "Open app.primeintellect.ai/dashboard/billing in your browser",
+    )
+    .small()
+    .render(cx, |_, _, cx| {
+        crate::files::open_web(rules::PRIME_BILLING_URL, cx);
+    });
+    let tokens = PushButton::new(
+        "cloud-prime-open-tokens",
+        "Open Prime API Keys",
+        "Open app.primeintellect.ai/dashboard/tokens in your browser",
+    )
+    .small()
+    .render(cx, |_, _, cx| {
+        crate::files::open_web(rules::PRIME_TOKENS_URL, cx);
+    });
+    box_el.child(h_flex().mt(px(4.)).gap(px(8.)).child(billing).child(tokens))
 }
 
 /// The commands to run first when flyctl isn't on this Mac or signed in yet.

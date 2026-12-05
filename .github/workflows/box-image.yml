@@ -310,3 +310,68 @@ jobs:
             case "$code" in 404|503|000|5*) sleep 30 ;; *) exit 1 ;; esac
           done
           exit 1
+
+  # Optional Prime Sandboxes image build (experimental second virtual runner
+  # provider beside Fly). Runs only when PRIME_BOX_IMAGE_TOKEN (secret) and
+  # PRIME_BOX_IMAGE_NAME (repo variable, e.g. threadbear-box) are configured.
+  # Uses Prime's Images API directly with immutable commit/release tags.
+  prime-image:
+    needs: [image]
+    if: secrets.PRIME_BOX_IMAGE_TOKEN != '' && vars.PRIME_BOX_IMAGE_NAME != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Build and publish Prime box image
+        env:
+          PRIME_TOKEN: ${{ secrets.PRIME_BOX_IMAGE_TOKEN }}
+          PRIME_TEAM_ID: ${{ vars.PRIME_BOX_TEAM_ID }}
+          IMAGE_NAME: ${{ vars.PRIME_BOX_IMAGE_NAME }}
+          SHA: ${{ github.sha }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          case "$REF" in
+            refs/tags/release/*) TAG="release-${REF#refs/tags/release/}" ;;
+            *) TAG="${SHA:0:12}" ;;
+          esac
+          tar -czf "$RUNNER_TEMP/context.tar.gz" -C runner .
+          FILE_SIZE=$(wc -c < "$RUNNER_TEMP/context.tar.gz" | tr -d ' ')
+          INIT_BODY=$(jq -cn \
+            --arg name "$IMAGE_NAME" \
+            --arg tag "$TAG" \
+            --arg df "box/Dockerfile" \
+            --arg team "$PRIME_TEAM_ID" \
+            --argjson size "$FILE_SIZE" \
+            '{image_name: $name, image_tag: $tag, dockerfile_path: $df, context_size_bytes: $size} + (if $team != "" then {team_id: $team} else {} end)')
+          INIT=$(curl -sSf -X POST \
+            -H "Authorization: Bearer $PRIME_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data "$INIT_BODY" \
+            "https://api.primeintellect.ai/api/v1/images/build")
+          BUILD_ID=$(jq -r '.build_id // .id' <<<"$INIT")
+          UPLOAD_URL=$(jq -r '.upload_url' <<<"$INIT")
+          [ -n "$BUILD_ID" ] && [ "$BUILD_ID" != "null" ] || { echo "::error::Prime build initiate returned no build_id"; exit 1; }
+          [ -n "$UPLOAD_URL" ] && [ "$UPLOAD_URL" != "null" ] || { echo "::error::Prime build initiate returned no upload_url"; exit 1; }
+          curl -sSf -X PUT -H "Content-Type: application/gzip" --data-binary "@$RUNNER_TEMP/context.tar.gz" "$UPLOAD_URL" >/dev/null
+          curl -sSf -X POST -H "Authorization: Bearer $PRIME_TOKEN" "https://api.primeintellect.ai/api/v1/images/build/$BUILD_ID/start" >/dev/null
+          for i in $(seq 1 90); do
+            STATUS_JSON=$(curl -sSf -H "Authorization: Bearer $PRIME_TOKEN" "https://api.primeintellect.ai/api/v1/images/build/$BUILD_ID")
+            STATUS=$(jq -r '.status' <<<"$STATUS_JSON")
+            echo "Prime build $BUILD_ID ($IMAGE_NAME:$TAG): $STATUS"
+            case "$STATUS" in
+              COMPLETED|SUCCEEDED|READY)
+                FULL_PATH=$(jq -r '.full_image_path // .fullImagePath // empty' <<<"$STATUS_JSON")
+                echo "Prime box image ready: ${FULL_PATH:-$IMAGE_NAME:$TAG}"
+                exit 0 ;;
+              FAILED|ERROR|CANCELLED)
+                echo "::error::Prime image build failed: $STATUS_JSON"
+                exit 1 ;;
+            esac
+            sleep 15
+          done
+          echo "::error::Prime image build timed out"
+          exit 1

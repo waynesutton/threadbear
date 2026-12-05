@@ -2442,6 +2442,7 @@ async function main(): Promise<void> {
   // the backend's env on this Mac's deploy key, the image from this checkout.
   const cloudSetup = new CloudSetup({
     on: () => sync.virtualRunnersReady(),
+    primeEnabled: () => experimentOn(cfg.home, 'primeProvider'),
     call: (kind, fn, args) => sync.ownerCall(kind, fn, args),
     convex: convexCli(cfg.home),
     exec: realExec,
@@ -2451,9 +2452,28 @@ async function main(): Promise<void> {
     now: () => Date.now(),
   });
   methods['cloud.status'] = () => cloudSetup.status();
-  methods['cloud.cost'] = () => cloudSetup.cost();
+  methods['cloud.cost'] = (p) =>
+    cloudSetup.cost({
+      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+      ...(typeof p?.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
+    });
+  methods['cloud.testConnection'] = (p) =>
+    cloudSetup.testConnection({
+      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      token: typeof p.token === 'string' ? p.token : '',
+      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
+    });
+  methods['cloud.rotateKey'] = (p) =>
+    cloudSetup.rotateKey({
+      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      token: typeof p.token === 'string' ? p.token : '',
+      ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
+      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
+    });
   methods['cloud.setup'] = (p) =>
     cloudSetup.setup({
+      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
       ...(typeof p.token === 'string' ? { token: p.token } : {}),
       useFlyctl: p.useFlyctl === true,
       ...(typeof p.org === 'string' ? { org: p.org } : {}),
@@ -2462,11 +2482,25 @@ async function main(): Promise<void> {
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
       ...(typeof p.cpus === 'number' ? { cpus: p.cpus } : {}),
       ...(typeof p.memoryMb === 'number' ? { memoryMb: p.memoryMb } : {}),
+      ...(typeof p.image === 'string' ? { image: p.image } : {}),
+      ...(typeof p.diskGb === 'number' ? { diskGb: p.diskGb } : {}),
+      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
+      ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
+      ...(typeof p.monthlyBudgetUsd === 'number' ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
+      ...(typeof p.isDefault === 'boolean' ? { isDefault: p.isDefault } : {}),
     });
-  methods['cloud.check'] = () => cloudSetup.check();
+  methods['cloud.check'] = (p) =>
+    cloudSetup.check({
+      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+    });
   methods['cloud.rebuild'] = () => cloudSetup.rebuild();
   methods['cloud.remove'] = (p) =>
-    cloudSetup.remove({ ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}), deleteApp: p.deleteApp === true });
+    cloudSetup.remove({
+      ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
+      deleteApp: p.deleteApp === true,
+    });
   // Starting threads on other runners, and a runner key's requests for
   // that (docs/protocol/runners.md, "Asking another runner").
   // A request's mode as the card showed it: none is the default (full

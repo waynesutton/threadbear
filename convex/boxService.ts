@@ -33,6 +33,7 @@ import { activeMove, archive, askToSave, BOOT_PREFIX, BOX_LIMITS, isKeyMachine, 
 import { sha256 } from './lib';
 import { deleteIfUnused, purgeRunnerRows } from './sync';
 import { FLY_SUSPEND_MAX_MB, flyFromEnv } from './boxProviders/fly';
+import { primeFromEnv } from './boxProviders/prime';
 import { notFound, transient } from './boxProviders/types';
 import { bootImage } from './boxImage';
 import type { BoxProvider, ListedBox } from './boxProviders/types';
@@ -59,18 +60,22 @@ const BUSY: readonly string[] = ['starting', 'running', 'waiting'];
 // reaper took in): treated as too big to pause.
 const UNKNOWN_MB = Number.MAX_SAFE_INTEGER;
 
-/** Whether the provider can pause a box of `memoryMb`, by its size alone (Fly: 2048 MB or less). */
+/** Whether the provider can pause a box of `memoryMb`, by its size alone (Fly: 2048 MB or less; Prime: any supported size). */
 export function pauseSupported(provider: string, memoryMb: number): boolean {
-  return provider === 'fly' && memoryMb <= FLY_SUSPEND_MAX_MB;
+  if (provider === 'fly') return memoryMb <= FLY_SUSPEND_MAX_MB;
+  if (provider === 'prime') return true;
+  return false;
 }
 
 /** The provider for a virtual runner's box of `memoryMb` (its pause support), from this deployment's environment (docs/forking.md lists them). */
-export function providerFor(provider: string, memoryMb: number): BoxProvider {
+export function providerFor(provider: string, memoryMb: number, accountKey?: string): BoxProvider {
   // BOX_CALL_TIMEOUT_MS: a shorter deadline per call, for tests; never longer than CALL_MS.
   const timeoutMs = Math.min(CALL_MS, Number(process.env.BOX_CALL_TIMEOUT_MS) || CALL_MS);
   switch (provider) {
     case 'fly':
       return flyFromEnv(process.env, memoryMb, undefined, timeoutMs);
+    case 'prime':
+      return primeFromEnv(process.env, memoryMb, undefined, timeoutMs, accountKey);
   }
   throw new Error(`There's no provider called ${provider}.`);
 }
@@ -118,6 +123,7 @@ const seenV = v.object({
   // The provider box's memory, as made (boxes.size), if it's that attempt's.
   memoryMb: v.number(),
   provider: v.union(v.null(), v.string()),
+  accountKey: v.optional(v.string()),
   // Asleep or shelved with work newer than its save (slept unsaved at its
   // day's hours, or archived and its save never came).
   unsaved: v.boolean(),
@@ -156,6 +162,7 @@ export const boxFor = internalQuery({
       ...(row.providerAttempt !== undefined ? { providerAttempt: row.providerAttempt } : {}),
       memoryMb: row.size && row.size.attempt === row.providerAttempt ? row.size.memoryMb : UNKNOWN_MB,
       provider: s ? s.provider : null,
+      ...(s?.accountKey !== undefined ? { accountKey: s.accountKey } : {}),
       // Invariant W's one record: the key holder's box may hold work newer than its save.
       unsaved: row.keyAttempt !== undefined && (row.workAttempts ?? []).includes(row.keyAttempt),
       keptRunning: row.keptRunningSince !== undefined,
@@ -328,10 +335,10 @@ async function mayReportLoss(p: BoxProvider, boxId: string, seen: Seen, attempt:
   return lossMayBeReported(seen, attempt, await retrying(() => p.list({ tb_box: boxId })), id);
 }
 
-function provider(name: string | null, memoryMb: number): BoxProvider | null {
+function provider(name: string | null, memoryMb: number, accountKey?: string): BoxProvider | null {
   if (!name) return null;
   try {
-    return providerFor(name, memoryMb);
+    return providerFor(name, memoryMb, accountKey);
   } catch (e) {
     console.warn('box provider not set up', message(e));
     return null;
@@ -492,7 +499,7 @@ async function reconcile(op: Op, p: BoxProvider, id: string): Promise<void> {
  */
 export const claimAttempt = internalMutation({
   args: { boxId: v.id('boxes'), bootHash: v.string(), op: v.optional(v.string()) },
-  returns: v.union(v.null(), v.object({ attempt: v.number(), image: v.string(), cpus: v.number(), memoryMb: v.number(), region: v.optional(v.string()) }), v.object({ attempt: v.number(), refused: v.string() })),
+  returns: v.union(v.null(), v.object({ attempt: v.number(), image: v.string(), cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()), region: v.optional(v.string()) }), v.object({ attempt: v.number(), refused: v.string() })),
   handler: async (ctx, { boxId, bootHash, op }) => {
     const row = await ctx.db.get(boxId);
     if (!row || (row.boxState.kind !== 'creating' && row.boxState.kind !== 'waking')) return null;
@@ -501,13 +508,20 @@ export const claimAttempt = internalMutation({
     if (row.bootTokenHash && row.bootAttempt === newestAttempt(row) && (row.bootExpiresAt ?? 0) > Date.now()) return null;
     const service = await ctx.db.get(row.serviceId);
     if (!service) return null;
-    // Only an image pinned by digest, worked out now, in the same
-    // transaction as the attempt: never a tag Fly resolves later (boxImage.ts).
-    const boots = await bootImage(ctx, service.image);
+    // Only a pinned image, worked out now, in the same transaction as the
+    // attempt (boxImage.ts): Fly requires an OCI digest, Prime an immutable tag.
+    const boots = await bootImage(ctx, service.image, undefined, service.provider);
     const { attempt } = await newAttempt(ctx, row, bootHash);
     if ('why' in boots) return { attempt, refused: boots.why };
     await ctx.db.patch(boxId, { size: { attempt, cpus: service.box.cpus, memoryMb: service.box.memoryMb } });
-    return { attempt, image: boots.image, cpus: service.box.cpus, memoryMb: service.box.memoryMb, ...(service.region !== undefined ? { region: service.region } : {}) };
+    return {
+      attempt,
+      image: boots.image,
+      cpus: service.box.cpus,
+      memoryMb: service.box.memoryMb,
+      ...(service.box.diskGb !== undefined ? { diskGb: service.box.diskGb } : {}),
+      ...(service.region !== undefined ? { region: service.region } : {}),
+    };
   },
 });
 
@@ -540,7 +554,7 @@ async function bringBack(op: Op): Promise<void> {
   const { ctx, boxId } = op;
   let seen = await ctx.runQuery(internal.boxService.boxFor, { boxId });
   if (!seen || (seen.kind !== 'creating' && seen.kind !== 'waking')) return;
-  const raw = provider(seen.provider, seen.memoryMb);
+  const raw = provider(seen.provider, seen.memoryMb, seen.accountKey);
   // Invariant W(d): no provider set up (or no address to give a box): nothing
   // changes, and it's tried again shortly. Never FAILED, never a new attempt.
   const site = process.env.CONVEX_CLOUD_URL;
@@ -649,7 +663,7 @@ async function bringBack(op: Op): Promise<void> {
     await report(ctx, seen.threadId, { type: 'FAILED', error: claim.refused ?? 'no image to boot', attempt }, op.id);
     return;
   }
-  const made = provider(seen.provider, claim.memoryMb)!;
+  const made = provider(seen.provider, claim.memoryMb, seen.accountKey)!;
   const p = fenced(op, made);
   let providerBoxId: string;
   try {
@@ -658,6 +672,7 @@ async function bringBack(op: Op): Promise<void> {
         image: claim.image,
         cpus: claim.cpus,
         memoryMb: claim.memoryMb,
+        ...(claim.diskGb !== undefined ? { diskGb: claim.diskGb } : {}),
         ...(claim.region ? { region: claim.region } : {}),
         // Nothing reusable (decision 5): the boot token works once, for BOOT_MS.
         // And which variable holds the machine's own id (BoxProvider.machineIdEnv), for its exchange.
@@ -718,7 +733,7 @@ export const sleepBox = internalAction({
     await withOp(ctx, boxId, 'sleepBox', async (op) => {
       const seen = await ctx.runQuery(internal.boxService.boxFor, { boxId });
       if (!seen || (seen.kind !== 'asleep' && seen.kind !== 'shelved') || !seen.providerBoxId) return;
-      const raw = provider(seen.provider, seen.memoryMb);
+      const raw = provider(seen.provider, seen.memoryMb, seen.accountKey);
       if (!raw) return;
       const p = fenced(op, raw);
       const id = seen.providerBoxId;
@@ -868,7 +883,7 @@ export const checkBox = internalAction({
     await withOp(ctx, boxId, 'checkBox', async (op) => {
       let seen = await ctx.runQuery(internal.boxService.boxFor, { boxId });
       if (!seen || !['awake', 'saving'].includes(seen.kind)) return;
-      const raw = provider(seen.provider, seen.memoryMb);
+      const raw = provider(seen.provider, seen.memoryMb, seen.accountKey);
       if (!raw) return;
       const p = fenced(op, raw);
       // Which machine holds the key, made sure of first (identify).
@@ -1013,7 +1028,7 @@ export const destroyBox = internalAction({
     await withOp(ctx, boxId, 'destroyBox', async (op) => {
       const seen = await ctx.runQuery(internal.boxService.boxFor, { boxId });
       if (!seen || !(seen.kind === 'destroying' || (seen.kind === 'expired' && seen.providerBoxId))) return;
-      const raw = provider(seen.provider, seen.memoryMb);
+      const raw = provider(seen.provider, seen.memoryMb, seen.accountKey);
       if (!raw) return;
       const p = fenced(op, raw);
       try {
@@ -1410,7 +1425,8 @@ export const reapService = internalAction({
   returns: v.null(),
   handler: async (ctx, { serviceId, after, chunk }) => {
     const size = chunk ?? REAP_CHUNK;
-    const p = provider(await ctx.runQuery(internal.boxService.serviceProvider, { serviceId }), UNKNOWN_MB);
+    const cfg = await ctx.runQuery(internal.boxService.serviceConfig, { serviceId });
+    const p = provider(cfg?.provider ?? null, UNKNOWN_MB, cfg?.accountKey);
     if (!p) return null;
     let listed;
     // When the listing was asked for: it clears only marks made before (driftPage).
@@ -1496,7 +1512,7 @@ export const driftOne = internalAction({
   returns: v.null(),
   handler: async (ctx, m) => {
     const seen = await ctx.runQuery(internal.boxService.boxFor, { boxId: m.boxId });
-    const raw = seen ? provider(seen.provider, UNKNOWN_MB) : null;
+    const raw = seen ? provider(seen.provider, UNKNOWN_MB, seen.accountKey) : null;
     if (!raw) return null;
     const id = randomHex(8);
     if (!(await ctx.runMutation(internal.boxService.claimOp, { boxId: m.boxId, id, name: 'drift' }))) {
@@ -1599,7 +1615,8 @@ async function reapStepRun(ctx: ActionCtx, args: { serviceId: Id<'runnerServices
   {
     const { serviceId, box: b, do: planned, seen, boxId } = args;
     if (planned === 'destroy') {
-      const p = provider(await ctx.runQuery(internal.boxService.serviceProvider, { serviceId }), UNKNOWN_MB);
+      const cfg = await ctx.runQuery(internal.boxService.serviceConfig, { serviceId });
+    const p = provider(cfg?.provider ?? null, UNKNOWN_MB, cfg?.accountKey);
       if (!p || !(await ctx.runMutation(internal.boxService.reapStep, { serviceId, box: b, do: planned, seen, siblings: args.siblings ?? 0 }))) return false;
       try {
         await retrying(() => p.destroy(b.providerBoxId));
@@ -1612,7 +1629,7 @@ async function reapStepRun(ctx: ActionCtx, args: { serviceId: Id<'runnerServices
     }
     if ((planned !== 'lost' && planned !== 'suspend') || !boxId) return false;
     const seenRow = await ctx.runQuery(internal.boxService.boxFor, { boxId });
-    const raw = seenRow ? provider(seenRow.provider, seenRow.providerBoxId === b.providerBoxId ? seenRow.memoryMb : UNKNOWN_MB) : null;
+    const raw = seenRow ? provider(seenRow.provider, seenRow.providerBoxId === b.providerBoxId ? seenRow.memoryMb : UNKNOWN_MB, seenRow.accountKey) : null;
     if (!raw) return false;
     const id = randomHex(8);
     if (!(await ctx.runMutation(internal.boxService.claimOp, { boxId, id, name: 'reap' }))) {
@@ -1698,6 +1715,15 @@ export const serviceProvider = internalQuery({
   args: { serviceId: v.id('runnerServices') },
   returns: v.union(v.null(), v.string()),
   handler: async (ctx, { serviceId }) => (await ctx.db.get(serviceId))?.provider ?? null,
+});
+
+export const serviceConfig = internalQuery({
+  args: { serviceId: v.id('runnerServices') },
+  returns: v.union(v.null(), v.object({ provider: v.string(), accountKey: v.optional(v.string()) })),
+  handler: async (ctx, { serviceId }) => {
+    const s = await ctx.db.get(serviceId);
+    return s ? { provider: s.provider, ...(s.accountKey !== undefined ? { accountKey: s.accountKey } : {}) } : null;
+  },
 });
 
 /**
@@ -1944,7 +1970,7 @@ export const retireBox = internalAction({
       if (seen?.kind === 'asleep' && asleepSince !== undefined && !(await ctx.runMutation(internal.boxService.retireFence, { boxId, asleepSince, op: op.id }))) return;
       seen = await ctx.runQuery(internal.boxService.boxFor, { boxId });
       if (!seen || seen.kind !== 'retiring') return;
-      const raw = provider(seen.provider, UNKNOWN_MB);
+      const raw = provider(seen.provider, UNKNOWN_MB, seen.accountKey);
       if (!raw) return;
       const p = fenced(op, raw);
       const named = (b: { tags: Record<string, string> }) => seen!.retireAttempts.includes(Number(b.tags.tb_attempt) || 0);

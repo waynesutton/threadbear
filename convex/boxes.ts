@@ -22,7 +22,7 @@ import { box as boxMachine, boxTokenGrant as grantMachine, cloudToken as tokenMa
 import { BOOT_MS } from './boxStates';
 import { checkRunnerId, forbidden, MACHINE_ID, runnerAuth, sha256, withoutCredentials } from './lib';
 import { commandArgs } from './relay';
-import { isPinnedImage, PROVIDERS } from './boxProviders/types';
+import { isPinnedImageFor, PROVIDERS } from './boxProviders/types';
 import { followMainImage } from './boxImage';
 import { FLY_SUSPEND_MAX_MB } from './boxProviders/fly';
 import { ARCHIVES_ASLEEP, PUT_AWAY, UNSTARTED, WAKES_FROM } from './boxHooks';
@@ -59,8 +59,8 @@ export function randomHex(bytes: number): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-// This file's deployment settings (BOX_SEAL_KEY, FLY_APP), read in one place.
-const setting = (name: 'BOX_SEAL_KEY' | 'FLY_APP'): string | undefined => process.env[name];
+// This file's deployment settings (BOX_SEAL_KEY, FLY_APP, PRIME_BOX_IMAGE), read in one place.
+const setting = (name: 'BOX_SEAL_KEY' | 'FLY_APP' | 'PRIME_BOX_IMAGE'): string | undefined => process.env[name];
 
 // BOX_SEAL_KEY: 32 random bytes in base64, set once per deployment
 // (`npx convex env set BOX_SEAL_KEY "$(openssl rand -base64 32)"`).
@@ -349,11 +349,19 @@ const IMAGE = /^[\x21-\x7e]{1,300}$/;
 // machines with no credentials. A fork's workflow pushes to its own app
 // (docs/forking.md).
 function defaultBoxImage(provider: string): string {
+  if (provider === 'prime') {
+    const img = setting('PRIME_BOX_IMAGE')?.trim();
+    if (!img || !isPinnedImageFor('prime', img)) {
+      throw bad("image must be given: set a pinned Prime image (prime/<owner>/<image>:<tag>, never :latest) or set PRIME_BOX_IMAGE on this deployment");
+    }
+    return img;
+  }
   const app = setting('FLY_APP')?.trim();
   if (provider !== 'fly' || !app) throw bad("image must be given: there's no default box image without FLY_APP set on this deployment");
   return followMainImage(app);
 }
 const REGION = /^[a-z0-9-]{1,20}$/;
+const ACCOUNT_KEY = /^[a-zA-Z0-9_-]{1,32}$/;
 // Each limit's whole-number range.
 const LIMIT_RANGE = { maxBoxes: [1, 100], idleSleepMinutes: [1, 24 * 60], maxAwakeHoursPerDay: [1, 24], deleteAfterDays: [1, 365] } as const;
 type Limits = { maxBoxes: number; idleSleepMinutes: number; maxAwakeHoursPerDay: number; deleteAfterDays: number };
@@ -393,12 +401,42 @@ async function countBoxes(ctx: QueryCtx, serviceId: Id<'runnerServices'>, kinds:
 /** Mike's virtual runners, each with how many boxes are up (or on the way) and asleep. */
 export const runnerServices = query({
   args: { key: v.string() },
-  returns: v.array(v.object({ serviceId: v.id('runnerServices'), name: v.string(), provider: v.string(), image: v.string(), box: v.object({ cpus: v.number(), memoryMb: v.number() }), region: v.optional(v.string()), limits: limitsV, createdAt: v.number(), running: v.number(), asleep: v.number() })),
+  returns: v.array(
+    v.object({
+      serviceId: v.id('runnerServices'),
+      name: v.string(),
+      provider: v.string(),
+      image: v.string(),
+      box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
+      region: v.optional(v.string()),
+      accountKey: v.optional(v.string()),
+      isDefault: v.optional(v.boolean()),
+      monthlyBudgetUsd: v.optional(v.number()),
+      limits: limitsV,
+      createdAt: v.number(),
+      running: v.number(),
+      asleep: v.number(),
+    }),
+  ),
   handler: async (ctx, { key }) => {
     await runnerAuth(ctx, key, 'runnerServices');
     const out = [];
     for (const s of await ctx.db.query('runnerServices').take(100)) {
-      out.push({ serviceId: s._id, name: s.name, provider: s.provider, image: s.image, box: s.box, ...(s.region !== undefined ? { region: s.region } : {}), limits: s.limits, createdAt: s.createdAt, running: await countRunning(ctx, s._id, 1000), asleep: await countBoxes(ctx, s._id, ['asleep'], 1000) });
+      out.push({
+        serviceId: s._id,
+        name: s.name,
+        provider: s.provider,
+        image: s.image,
+        box: s.box,
+        ...(s.region !== undefined ? { region: s.region } : {}),
+        ...(s.accountKey !== undefined ? { accountKey: s.accountKey } : {}),
+        ...(s.isDefault !== undefined ? { isDefault: s.isDefault } : {}),
+        ...(s.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: s.monthlyBudgetUsd } : {}),
+        limits: s.limits,
+        createdAt: s.createdAt,
+        running: await countRunning(ctx, s._id, 1000),
+        asleep: await countBoxes(ctx, s._id, ['asleep'], 1000),
+      });
     }
     return out;
   },
@@ -411,7 +449,19 @@ export const runnerServices = query({
  * A provider is a virtual runner's for life: another one is a new runner.
  */
 export const setRunnerService = mutation({
-  args: { key: v.string(), serviceId: v.optional(v.id('runnerServices')), name: v.string(), provider: v.string(), image: v.optional(v.string()), box: v.object({ cpus: v.number(), memoryMb: v.number() }), region: v.optional(v.string()), limits: v.optional(limitsArg) },
+  args: {
+    key: v.string(),
+    serviceId: v.optional(v.id('runnerServices')),
+    name: v.string(),
+    provider: v.string(),
+    image: v.optional(v.string()),
+    box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
+    region: v.optional(v.string()),
+    accountKey: v.optional(v.string()),
+    isDefault: v.optional(v.boolean()),
+    monthlyBudgetUsd: v.optional(v.number()),
+    limits: v.optional(limitsArg),
+  },
   returns: v.id('runnerServices'),
   handler: async (ctx, { key, serviceId, ...a }) => {
     await runnerAuth(ctx, key, 'setRunnerService');
@@ -424,14 +474,23 @@ export const setRunnerService = mutation({
     if (a.image !== undefined && !IMAGE.test(a.image)) throw bad('image must be an image reference, up to 300 characters with no spaces');
     // A tag can be moved by whoever can push to the registry, and the image
     // gets the box's boot token (boxImage.ts): leave it out to follow main.
-    if (a.image !== undefined && !isPinnedImage(a.image)) throw bad('image must be pinned by digest (registry/name@sha256:<64 hex>), not a tag; leave it out to follow main');
+    if (a.image !== undefined && !isPinnedImageFor(a.provider, a.image)) {
+      throw bad(
+        a.provider === 'prime'
+          ? 'Prime image must use an immutable tag (prime/<owner>/<image>:<tag>, never :latest) or @sha256 digest'
+          : 'image must be pinned by digest (registry/name@sha256:<64 hex>), not a tag; leave it out to follow main',
+      );
+    }
     if (!Number.isSafeInteger(a.box.cpus) || a.box.cpus < 1 || a.box.cpus > 16) throw bad('box.cpus must be a whole number from 1 to 16');
     if (!Number.isSafeInteger(a.box.memoryMb) || a.box.memoryMb < 256 || a.box.memoryMb > 65536 || a.box.memoryMb % 256) throw bad('box.memoryMb must be a multiple of 256 from 256 to 65536');
+    if (a.box.diskGb !== undefined && (!Number.isSafeInteger(a.box.diskGb) || a.box.diskGb < 1 || a.box.diskGb > 500)) throw bad('box.diskGb must be a whole number from 1 to 500');
     // A box's runner holds a save in memory to write it and to restore it
     // (runner/src/box-save.ts SAVE_MAX_UNPACKED_BYTES), beside Claude Code:
     // a box smaller than this could take a save its replacement can't read.
     if (a.box.memoryMb < MIN_BOX_MB) throw bad(`box.memoryMb must be ${MIN_BOX_MB} or more: a smaller box may not have the memory to restore its thread's save.`);
     if (a.region !== undefined && !REGION.test(a.region)) throw bad('region must be a provider region code, like syd');
+    if (a.accountKey !== undefined && !ACCOUNT_KEY.test(a.accountKey)) throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes');
+    if (a.monthlyBudgetUsd !== undefined && (!Number.isFinite(a.monthlyBudgetUsd) || a.monthlyBudgetUsd <= 0 || a.monthlyBudgetUsd > 100_000)) throw bad('monthlyBudgetUsd must be a positive number up to 100000');
     const old = serviceId ? await ctx.db.get("runnerServices", serviceId) : null;
     if (serviceId && !old) throw new ConvexError({ kind: 'notFound', message: 'no such virtual runner' });
     if (old && old.provider !== a.provider) throw bad("A virtual runner's provider can't change: make a new one.");
@@ -442,13 +501,33 @@ export const setRunnerService = mutation({
       if (!Number.isSafeInteger(x) || x < lo || x > hi) throw bad(`limits.${k} must be a whole number from ${lo} to ${hi}`);
       limits[k] = x;
     }
-    const fields = { name: a.name.trim(), provider: a.provider, image: a.image ?? old?.image ?? defaultBoxImage(a.provider), box: { cpus: a.box.cpus, memoryMb: a.box.memoryMb }, limits };
+    const box = { cpus: a.box.cpus, memoryMb: a.box.memoryMb, ...(a.box.diskGb !== undefined ? { diskGb: a.box.diskGb } : old?.box.diskGb !== undefined ? { diskGb: old.box.diskGb } : {}) };
+    const fields = { name: a.name.trim(), provider: a.provider, image: a.image ?? old?.image ?? defaultBoxImage(a.provider), box, limits };
+    // Clear previous default flag on other services if this runner is marked default.
+    if (a.isDefault === true) {
+      for (const other of await ctx.db.query('runnerServices').take(100)) {
+        if (other._id !== old?._id && other.isDefault) await ctx.db.patch('runnerServices', other._id, { isDefault: undefined });
+      }
+    }
     if (old) {
       // A region left out goes: the provider picks one.
-      await ctx.db.patch("runnerServices", old._id, { ...fields, region: a.region });
+      await ctx.db.patch("runnerServices", old._id, {
+        ...fields,
+        region: a.region,
+        ...(a.accountKey !== undefined ? { accountKey: a.accountKey } : {}),
+        ...(a.isDefault !== undefined ? { isDefault: a.isDefault || undefined } : {}),
+        ...(a.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: a.monthlyBudgetUsd } : {}),
+      });
       return old._id;
     }
-    return await ctx.db.insert('runnerServices', { ...fields, ...(a.region !== undefined ? { region: a.region } : {}), createdAt: Date.now() });
+    return await ctx.db.insert('runnerServices', {
+      ...fields,
+      ...(a.region !== undefined ? { region: a.region } : {}),
+      ...(a.accountKey !== undefined ? { accountKey: a.accountKey } : {}),
+      ...(a.isDefault ? { isDefault: true } : {}),
+      ...(a.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: a.monthlyBudgetUsd } : {}),
+      createdAt: Date.now(),
+    });
   },
 });
 
