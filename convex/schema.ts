@@ -994,6 +994,7 @@ export const appSchema = defineSchema({
     lapsedAt: v.optional(v.number()),
     // When a lost box's take of it was put back to pending (API 141,
     // commandMachine.ts REQUEUE): once only, so a second loss lapses it.
+    // eslint-disable-next-line machines/no-optional-on-machine-tables -- a once-only mark that must outlive the states it passes through (pending, taken again), so no state owns it
     requeuedAt: v.optional(v.number()),
     resultThreadId: v.optional(v.string()), // for create, once it lands
     result: v.optional(v.string()), // a call's answer as JSON text (API 44), from an allow-listed method (relay.ts CALLS); a slashCommands list (API 62); a design review for the phone (API 86)

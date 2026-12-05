@@ -1360,8 +1360,14 @@ export async function cloudChoicesOf(ctx: QueryCtx) {
   const services = (await ctx.db.query('runnerServices').take(20)).map((s) => ({ serviceId: s._id, name: s.name, provider: s.provider }));
   if (!services.length) return { services, repos: [], logins: [] };
   const repos = (await ctx.db.query('cloudRepos').withIndex('by_usedAt').order('desc').take(CLOUD_REPOS_MAX)).map((r) => ({ repoId: r._id, label: r.label, origin: r.origin, subfolder: r.subfolder, baseBranch: r.baseBranch }));
-  const logins = (await ctx.db.query('cloudTokens').take(50)).filter((t) => t.tokenState.kind !== 'dead').map((t) => t.login);
-  return { services, repos, logins };
+  return { services, repos, logins: await liveCloudLogins(ctx) };
+}
+
+// The logins whose cloud token works. One row per Claude login, so all of them.
+async function liveCloudLogins(ctx: QueryCtx): Promise<string[]> {
+  const logins: string[] = [];
+  for await (const t of ctx.db.query('cloudTokens').withIndex('by_login')) if (t.tokenState.kind !== 'dead') logins.push(t.login);
+  return logins;
 }
 
 /**
@@ -1409,8 +1415,13 @@ export const phoneStartPick = internalQuery({
   returns: v.object({ repo: v.union(v.null(), v.any()), login: v.union(v.null(), v.string()) }),
   handler: async (ctx, { repoId, login }) => {
     const repo = await ctx.db.get('cloudRepos', repoId);
-    const live = (await ctx.db.query('cloudTokens').take(50)).filter((t) => t.tokenState.kind !== 'dead').map((t) => t.login);
-    const pick = login ? (live.includes(login) ? login : null) : (live[0] ?? null);
+    let pick: string | null;
+    if (login) {
+      const t = await ctx.db.query('cloudTokens').withIndex('by_login', (q) => q.eq('login', login)).unique();
+      pick = t && t.tokenState.kind !== 'dead' ? login : null;
+    } else {
+      pick = (await liveCloudLogins(ctx))[0] ?? null;
+    }
     return { repo, login: pick };
   },
 });
