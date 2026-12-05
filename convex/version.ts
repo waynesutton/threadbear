@@ -581,7 +581,7 @@
 // Note: Pocket and Quick Ask were removed without bumping API_VERSION;
 // `phone:pocket`, `phone:removePocketCard`, and `phone:quickAsk` remain as
 // legacy stubs for older mobile clients.
-// 128 to 140 are this copy's: 127 to 139 until Mike's release took 127
+// 128 to 141 are this copy's: 127 to 139 until Mike's release took 127
 //    (5 Dec 2026), 124 to 136 until his took 124 to 126 (3 Dec 2026), 114 to
 //    126 until his took 114 to 123 (1 Dec 2026), 106 to 117 until his took
 //    106 to 113 (28 Nov 2026), 100 to 111 until his took 100 to 105 (27 Nov
@@ -638,4 +638,12 @@
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
 //    columns only from 140.
-export const API_VERSION = 140;
+// 141: (this copy's) virtual runners from the phone and lost boxes.
+//    phone:cloudChoices lists the virtual runners, the repos the main Mac
+//    listed (boxes:noteCloudRepos, the cloudRepos table: origins only) and
+//    the logins with a working cloud token; phone:startCloudThread starts a
+//    thread on one with no Mac awake. An archive of a thread whose box is
+//    asleep or failed archives it there, without waking it. A lost box's
+//    taken commands go back to pending once (commands.requeuedAt). A runner
+//    sends noteCloudRepos only from 141.
+export const API_VERSION = 141;

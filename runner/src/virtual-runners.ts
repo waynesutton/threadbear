@@ -37,6 +37,10 @@ export type VirtualRunnerDeps = {
   // The login a new thread with only a pool would start on (Runner's pool pick).
   poolLogin?(poolId: string): Account | undefined;
   claudePath(): string;
+  // A backend that keeps the repos the phone may start a cloud thread in (API 141).
+  reposOn?(): boolean;
+  // Folders this Mac's projects use: the phone's repos besides those of its cloud threads.
+  projectFolders?(): string[];
   // The new thread, listed and openable at once, before the sidebar's list has its row (relay.ts made).
   made(row: { runnerId: string; threadId: string; cwd: string; accountId: string; title: string; preview: string; createdAt: string }): void;
   log: Logger;
@@ -98,6 +102,15 @@ export async function repoOf(cwd: string): Promise<Repo> {
   const baseBranch = fromOrigin(upstream) ?? fromOrigin(await git(top, ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])) ?? 'main';
   return { origin: reachable, subfolder: rel === '' || rel === '.' ? '' : rel, baseBranch };
 }
+
+/** What the phone shows for a repo: its name from the origin, and the subfolder. */
+export function repoLabel(repo: Pick<Repo, 'origin' | 'subfolder'>): string {
+  const name = repo.origin.replace(/\/+$/, '').split('/').pop()?.replace(/\.git$/i, '') || repo.origin;
+  return repo.subfolder ? `${name}/${repo.subfolder}` : name;
+}
+
+// How many project folders go to the phone's list (boxes.ts CLOUD_REPOS_MAX is 30).
+export const LISTED_REPOS_MAX = 20;
 
 /** The headless helper: its one line of output, or undefined when no token came back. */
 export function runTokenHelper(cli: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string | undefined> {
@@ -184,6 +197,8 @@ export class VirtualRunners {
     const line = text.split('\n').map((l) => l.trim()).find(Boolean) ?? '';
     this.deps.made({ runnerId: res.runnerId, threadId, cwd, accountId: account.id, title: line.slice(0, 120), preview: line.slice(0, 300), createdAt: now });
     this.deps.log.info('started a thread on a virtual runner', { threadId, runnerId: res.runnerId, serviceId, origin: repo.origin, subfolder: repo.subfolder, baseBranch: repo.baseBranch });
+    // First on the phone's list of repos (phone:cloudChoices). Never holds up the start.
+    void this.noteRepos([{ ...repo, label: repoLabel(repo), cwd, used: true }]);
     return {
       thread: {
         id: threadId,
@@ -202,6 +217,42 @@ export class VirtualRunners {
         runnerId: res.runnerId,
       },
     };
+  }
+
+  /**
+   * The repos the phone may start a cloud thread in (boxes:noteCloudRepos):
+   * this Mac's project folders a box can clone, as their origins (no
+   * credentials) and subfolders. Never a repo's contents. Quiet on failure:
+   * the phone keeps the last list.
+   */
+  async listRepos(): Promise<number> {
+    if (!this.deps.on() || !(this.deps.reposOn?.() ?? false)) return 0;
+    const seen = new Set<string>();
+    const repos: (Repo & { label: string; cwd: string })[] = [];
+    for (const cwd of this.deps.projectFolders?.() ?? []) {
+      if (repos.length >= LISTED_REPOS_MAX) break;
+      let repo: Repo;
+      try {
+        repo = await repoOf(cwd);
+      } catch {
+        continue;
+      }
+      const k = `${repo.origin}\n${repo.subfolder}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      repos.push({ ...repo, label: repoLabel(repo), cwd });
+    }
+    if (repos.length) await this.noteRepos(repos);
+    return repos.length;
+  }
+
+  private async noteRepos(repos: (Repo & { label: string; cwd?: string; used?: boolean })[]): Promise<void> {
+    if (!(this.deps.reposOn?.() ?? false)) return;
+    try {
+      await this.deps.call('mutation', 'boxes:noteCloudRepos', { repos });
+    } catch (e) {
+      this.deps.log.warn("couldn't list repos for the phone's cloud threads", { error: String((e as Error)?.message ?? e) });
+    }
   }
 
   // The one way a token leaves: sealed by the backend. Its errors never carry it.

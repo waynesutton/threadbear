@@ -12,6 +12,15 @@ public protocol ConvexTransport: Sendable {
     func subscribe(_ name: String, _ args: [String: JSONValue]) -> AsyncThrowingStream<Data, Error>
     /// `true` while the WebSocket is connected.
     func connectionStates() -> AsyncStream<Bool>
+    /// An action (phone:startCloudThread, API 141).
+    func action(_ name: String, _ args: [String: JSONValue]) async throws -> Data
+}
+
+public extension ConvexTransport {
+    /// Transports that don't run actions (the tests' fakes) say so.
+    func action(_ name: String, _ args: [String: JSONValue]) async throws -> Data {
+        throw TransportError.server("\(name) isn't available here.")
+    }
 }
 
 public enum TransportError: Error, Sendable, Hashable, LocalizedError {
@@ -54,6 +63,10 @@ public final class ConvexMobileTransport: ConvexTransport, @unchecked Sendable {
 
     public func mutation(_ name: String, _ args: [String: JSONValue]) async throws -> Data {
         try await call { try await client.mutation(name: name, args: Self.encode(args)) }
+    }
+
+    public func action(_ name: String, _ args: [String: JSONValue]) async throws -> Data {
+        try await call { try await client.action(name: name, args: Self.encode(args)) }
     }
 
     private func call(_ body: () async throws -> String) async throws -> Data {

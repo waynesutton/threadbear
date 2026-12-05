@@ -180,10 +180,13 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 140 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
-// 140 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
-// favorites, removing a cloud runner, Tasks column archiving; convex/version.ts).
-export const BACKEND_API_VERSION = 140;
+// 141 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
+// 141 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// favorites, removing a cloud runner, Tasks column archiving, virtual
+// runners from the phone; convex/version.ts).
+export const BACKEND_API_VERSION = 141;
+// boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
+export const CLOUD_REPOS_API_VERSION = 141;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, then 132 when his took 127).
@@ -3215,6 +3218,11 @@ export class ConvexSync {
   // main Mac's key, and a backend that has them.
   virtualRunnersReady(): boolean {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
+  }
+
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 141).
+  cloudReposReady(): boolean {
+    return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
 
   /** A call on this runner's own key, its args as given (boxes:startThread, setCloudToken: a token must reach it whole). */

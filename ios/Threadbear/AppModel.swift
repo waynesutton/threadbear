@@ -180,6 +180,8 @@ final class AppModel {
     var canStar: Bool { isFake || (apiVersion ?? 0) >= BackendCompatibility.starsAPIVersion }
     /// Whether a thread can be shared by link from here (backend API 8, phone:share).
     var canShare: Bool { isFake || (apiVersion ?? 0) >= BackendCompatibility.shareAPIVersion }
+    /// A thread on a virtual runner from the phone (API 141).
+    var canStartCloud: Bool { !isFake && (apiVersion ?? 0) >= BackendCompatibility.cloudThreadsAPIVersion }
     /// Where a shared thread's link goes: the website (ThreadSharing.site).
     var shareSite: URL? { ThreadSharing.site(said: siteSaid, deploymentURL: pairing?.deploymentURL) }
     var canSendPhotos: Bool { isFake || (apiVersion ?? 0) >= BackendCompatibility.photosAPIVersion }

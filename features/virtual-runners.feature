@@ -47,3 +47,41 @@ Feature: Virtual runners
     When the runner lets the cloud token request through
     Then there's no token card
     And the row "Fix the flaky move test" says "Starting a machine"
+
+  # The phone, the website and the backend's own steps (API 141). The app
+  # driver can't put the phone to sleep or lose a Fly machine, so these are
+  # run by hand on a real virtual runner (docs/virtual-runners.md,
+  # "Measured"); runner/test/unit/boxes-backend.test.ts covers each against
+  # the in-memory backend.
+  @virtual.phone-start @manual
+  Scenario: The phone starts a thread on a virtual runner with every Mac asleep
+    Given the main Mac has started a cloud thread in "threadbear" once
+    And every Mac is asleep
+    When I start a new thread on the phone
+    And I pick "Cloud (Fly)" in Runs on and "threadbear" as the repo
+    And I send "Reply with the word ok"
+    Then a Fly machine is made for it
+    And the thread replies "ok"
+
+  @virtual.phone-start @manual
+  Scenario: With no cloud token, the phone says to make one on a Mac
+    Given no Claude login has a cloud token
+    When I pick "Cloud (Fly)" in Runs on on the phone
+    Then the phone says "Make a cloud token on a Mac once"
+
+  @virtual.archive-asleep @manual
+  Scenario: Archiving a sleeping cloud thread doesn't wake it
+    Given the cloud thread "Port the usage chart" is asleep
+    When I archive it from the phone
+    Then its row never says "Waking"
+    And its Fly machine is deleted within a minute
+    And unarchiving it later brings it back from its save
+
+  @virtual.lost-box @manual
+  Scenario: A message a lost machine had taken runs again on the next one, once
+    Given the cloud thread "Tidy the sync retries" is working on a message
+    When its Fly machine is deleted
+    Then a new machine restores the thread from its last save
+    And the message runs again there
+    When that machine is deleted too
+    Then the message shows as failed rather than running a third time

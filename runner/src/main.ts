@@ -2416,6 +2416,15 @@ async function main(): Promise<void> {
       return logins.find((a) => a.id === id);
     },
     claudePath: () => cfg.claudePath,
+    reposOn: () => sync.cloudReposReady(),
+    projectFolders: () => {
+      try {
+        // Folders may be written ~/... (projects.ts expands them the same way).
+        return projects.list().flatMap((p) => (p.folders ?? []).map((f) => expandHome(f.trim())));
+      } catch {
+        return [];
+      }
+    },
     made: (row) => relay.noteMade({ ...row, provider: 'claude', status: 'starting', needsYou: false, unread: false, lastActivityAt: row.createdAt }),
     log,
     now: () => Date.now(),
@@ -2424,6 +2433,11 @@ async function main(): Promise<void> {
   methods['cloudTokens.set'] = (p) => virtualRunners.set(String(p.login ?? ''), String(p.token ?? ''));
   methods['cloudTokens.useMac'] = (p) => virtualRunners.useMac(String(p.login ?? ''));
   methods['cloudTokens.list'] = () => virtualRunners.list();
+  // The phone's repos for a cloud thread: soon after start, then every six
+  // hours, while virtual runners are on (virtual-runners.ts listRepos).
+  const listCloudRepos = () => void virtualRunners.listRepos().catch(() => {});
+  setTimeout(listCloudRepos, 2 * 60_000).unref?.();
+  setInterval(listCloudRepos, 6 * 60 * 60_000).unref?.();
   // A Fly cloud runner set up from Settings, Runners or tb cloud (cloud-setup.ts):
   // the backend's env on this Mac's deploy key, the image from this checkout.
   const cloudSetup = new CloudSetup({

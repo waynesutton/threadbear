@@ -7,7 +7,7 @@ import { ProjectTasksLink } from './tasks';
 // Mac or through an agent.
 import { useEffect, useState, type ReactNode } from 'react';
 import { BudgetedPicture } from './budgeted-picture';
-import { useMutation } from 'convex/react';
+import { useAction, useMutation, useQuery } from 'convex/react';
 import { api } from '../../convex/_generated/api';
 import { useLiveQuery, usePageAway } from './live';
 import { useInbox } from './inbox';
@@ -21,7 +21,7 @@ import { bytesWords, statsFresh, isOnline, matchesSchedule, runnersShown, runner
 import { type Row } from './sidebar';
 import { showsWorking } from './sections';
 import * as Icon from './icons';
-import { defaultRunner, effortTitle, efforts, keeps, models as modelsOn, type AccountModels } from './new-thread-choices';
+import { CLOUD_API, CLOUD_PREFIX, cloudPick, defaultRunner, effortTitle, efforts, keeps, models as modelsOn, type AccountModels, type CloudChoices } from './new-thread-choices';
 
 export function useTheme(): [Theme, (t: Theme) => void] {
   const [theme, set] = useState(readTheme);
@@ -724,6 +724,14 @@ export function UsagePage({ token, id }: { token: string; id: string }) {
 export function NewThread({ token }: { token: string }) {
   const create = useMutation(api.phone.create);
   const runners = useLiveQuery(api.phone.runners, { token });
+  // Virtual runners (API 141): picked in the runner select as `cloud:<id>`,
+  // with a repo the main Mac listed, started at once whatever Mac is asleep.
+  const me = useQuery(api.phone.me, { token });
+  const cloud = useQuery(api.phone.cloudChoices, (me?.apiVersion ?? 0) >= CLOUD_API ? { token } : 'skip') as CloudChoices | undefined;
+  const startCloud = useAction(api.phone.startCloudThread);
+  const [repoId, setRepoId] = useState('');
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudError, setCloudError] = useState('');
   const [text, setText] = useState('');
   const [runnerId, setRunnerId] = useState('');
   const accounts = useLiveQuery(api.phone.accounts, { token }) as AccountModels[] | undefined;
@@ -758,7 +766,15 @@ export function NewThread({ token }: { token: string }) {
     const sentEffort = models.length && keeps(effort, model) ? effort : '';
     return { online, sentRunner, modelsFor, models, model, sentModel, sentEffort };
   };
-  const { online, sentRunner, modelsFor, models, model, sentModel, sentEffort } = choicesAt(Math.max(clock, refreshed, Date.now()));
+  const shown = choicesAt(Math.max(clock, refreshed, Date.now()));
+  const { online, sentRunner, modelsFor } = shown;
+  // A virtual runner picked: Claude's models only (a box runs Claude Code).
+  const service = cloud?.services.find((x) => CLOUD_PREFIX + x.serviceId === runnerId);
+  const pick = service && cloud ? cloudPick(cloud, repoId) : undefined;
+  const models = service ? modelsOn(accounts ?? []).filter((m) => (m.provider ?? 'claude') === 'claude') : shown.models;
+  const model = service ? models.find((m) => m.id === modelId) : shown.model;
+  const sentModel = service ? (model ? modelId : '') : shown.sentModel;
+  const sentEffort = service ? (keeps(effort, model) ? effort : '') : shown.sentEffort;
   // A model no login on any runner offers any more is dropped, not kept to
   // come back by itself. Never by which runner it would land on: that turns
   // on heartbeats, and a tab left in the background holds stale ones, which
@@ -771,6 +787,11 @@ export function NewThread({ token }: { token: string }) {
   // A pick that the new runner or model can't take is dropped, not kept
   // hidden to come back when Mike switches back.
   const pickRunner = (id: string) => {
+    setCloudError('');
+    if (id.startsWith(CLOUD_PREFIX)) {
+      setRunnerId(id);
+      return;
+    }
     const next = modelsFor(id);
     const m = next.find((x) => x.id === modelId);
     setRunnerId(id);
@@ -780,13 +801,29 @@ export function NewThread({ token }: { token: string }) {
   // Picking a model or effort keeps the runner shown, so a picked runner
   // that went to sleep doesn't come back under it.
   const pickModel = (id: string) => {
-    setRunnerId(sentRunner);
+    setRunnerId(service ? runnerId : sentRunner);
     setModelId(id);
     if (!keeps(effort, models.find((x) => x.id === id))) setEffort('');
   };
   const submit = async () => {
     const body = text.trim();
     if (!body) return;
+    if (service) {
+      if (!pick?.repo) return setCloudError(pick?.problem ?? 'Pick a repo.');
+      setCloudBusy(true);
+      setCloudError('');
+      try {
+        await startCloud({ token, serviceId: service.serviceId, repoId: pick.repo.repoId, text: body, ...(sentModel ? { model: sentModel } : {}), ...(sentEffort ? { effort: sentEffort } : {}) } as never);
+        // Its box takes a minute or so to start; the thread shows in the list once it's written there.
+        go('/');
+      } catch (e) {
+        const data = (e as { data?: { message?: string } }).data;
+        setCloudError(data?.message ?? (e as Error)?.message ?? String(e));
+      } finally {
+        setCloudBusy(false);
+      }
+      return;
+    }
     // Worked out again now: the page may have sat untouched while a runner
     // went quiet. If that changed what the selects show, show it and send
     // nothing, so a thread never starts on choices Mike didn't see.
@@ -809,6 +846,8 @@ export function NewThread({ token }: { token: string }) {
       </header>
       <div className="new-thread">
         <CommandNote command={cmd} />
+        {cloudError ? <p className="pad error" role="alert">{cloudError}</p> : null}
+        {service && pick?.problem && !cloudError ? <p className="pad">{pick.problem}</p> : null}
         <div className="box">
           <form
             className="composer"
@@ -834,12 +873,26 @@ export function NewThread({ token }: { token: string }) {
             />
             <div className="tools-row">
               {/* Shown too while a picked runner is the only one up, so a send never names one unseen. */}
-              {online.length > 1 || sentRunner ? (
-                <select value={sentRunner} disabled={cmd.busy} onChange={(e) => pickRunner(e.target.value)} aria-label="Runner" title="Which runner it starts on">
+              {online.length > 1 || sentRunner || cloud?.services.length ? (
+                <select value={service ? runnerId : sentRunner} disabled={cmd.busy || cloudBusy} onChange={(e) => pickRunner(e.target.value)} aria-label="Runner" title="Which runner it starts on">
                   <option value="">Main runner</option>
                   {online.map((r) => (
                     <option key={r.runnerId} value={r.runnerId}>
                       {r.name}
+                    </option>
+                  ))}
+                  {(cloud?.services ?? []).map((x) => (
+                    <option key={x.serviceId} value={CLOUD_PREFIX + x.serviceId}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
+              {service && cloud?.repos.length ? (
+                <select value={pick?.repo?.repoId ?? ''} disabled={cloudBusy} onChange={(e) => setRepoId(e.target.value)} aria-label="Repo" title="Which repo its machine clones">
+                  {cloud.repos.map((r) => (
+                    <option key={r.repoId} value={r.repoId}>
+                      {r.label}
                     </option>
                   ))}
                 </select>
@@ -871,8 +924,8 @@ export function NewThread({ token }: { token: string }) {
                 </>
               ) : null}
               <span className="grow" />
-              <button className="send" disabled={!text.trim() || cmd.busy} aria-label="Start the thread" title="Start the thread">
-                {cmd.spinning ? <span className="spinner" /> : <Icon.Up />}
+              <button className="send" disabled={!text.trim() || cmd.busy || cloudBusy || (service !== undefined && !pick?.repo)} aria-label="Start the thread" title="Start the thread">
+                {cmd.spinning || cloudBusy ? <span className="spinner" /> : <Icon.Up />}
               </button>
             </div>
           </form>

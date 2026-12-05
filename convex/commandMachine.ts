@@ -41,11 +41,12 @@ export const command = unlessStepping('commandState', () => defineMachine(
       sender: { QUEUE: {} },
       phone: { CANCEL: {} },
       runner: { TAKE: { attempt: v.optional(v.string()) }, FINISH: { ok: v.boolean() }, THREAD_ELSEWHERE: {} },
-      server: { EXPIRE: {}, LAPSE: {} },
+      server: { EXPIRE: {}, LAPSE: {}, REQUEUE: {} },
     },
     guards: {
       worked: "Its runner said it didn't work.",
       sameAttempt: 'Another take has it.',
+      notRequeued: 'It was put back once already.',
     },
     states: {
       start: {
@@ -70,6 +71,7 @@ export const command = unlessStepping('commandState', () => defineMachine(
           FINISH: finish,
           LEASE_LAPSED: { to: 'lapsed', effect: 'lapse', description: 'It lapses, shown as failed. It is never handed out again, as it may have run.' },
           LAPSE: { to: 'lapsed', effect: 'lapse', description: 'The sweep finds it taken past its lease (rows from before timers).' },
+          REQUEUE: { to: 'pending', guard: 'notRequeued', effect: 'requeue', description: "Its runner was a thread's box, and the provider lost that box: it's put back for the box that replaces it, once (docs/virtual-runners.md, decision 12)." },
         },
       },
       lapsed: {
@@ -85,9 +87,15 @@ export const command = unlessStepping('commandState', () => defineMachine(
     guards: {
       worked: (_ctx, { event }) => event.ok,
       sameAttempt: (_ctx, { state, event }) => state.kind === 'taken' && event.attempt !== undefined && state.attempt === event.attempt,
+      notRequeued: (_ctx, { row }) => row.requeuedAt === undefined,
     },
     effects: {
       queue: async () => ({ kind: 'pending' as const }),
+      // Waiting again, as if never taken: the next take is the new box's.
+      requeue: async (ctx, { id }) => {
+        await (ctx.db as unknown as { patch(id: unknown, value: object): Promise<void> }).patch(id, { state: 'pending', takenAt: undefined, attempt: undefined, requeuedAt: Date.now() });
+        return { kind: 'pending' as const };
+      },
       take: async (ctx, { id, event }) => legacy(ctx, id, { kind: 'taken', takenAt: Date.now(), ...(event.attempt !== undefined ? { attempt: event.attempt } : {}) }),
       done: async (ctx, { id }) => legacy(ctx, id, { kind: 'done', doneAt: Date.now() }),
       failed: async (ctx, { id }) => legacy(ctx, id, { kind: 'failed', doneAt: Date.now() }),

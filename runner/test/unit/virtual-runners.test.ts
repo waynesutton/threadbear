@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Account } from '../../src/protocol.ts';
 import type { Logger } from '../../src/log.ts';
 import { TOKEN_FILE, onYearToken } from '../../src/year-token.ts';
-import { boxOrigin, repoOf, runTokenHelper, VirtualRunners, type VirtualRunnerDeps } from '../../src/virtual-runners.ts';
+import { boxOrigin, repoLabel, repoOf, runTokenHelper, VirtualRunners, type VirtualRunnerDeps } from '../../src/virtual-runners.ts';
 
 const TOKEN = `sk-ant-oat01-${'Ab1_-'.repeat(19)}xyz`;
 
@@ -258,4 +258,24 @@ test("Paste a token and Use this Mac's: only a token's shape, and only a login t
   assert.deepEqual(withYear.calls.map((c) => [c.fn, c.args.token === TOKEN, c.args.madeAt]), [['boxes:setCloudToken', true, Date.parse('2026-11-17T07:00:00.000Z')]]);
   await assert.rejects(harness({ accounts: () => [{ ...ACCOUNTS[0]!, configDir: tmp('tb-vr-none-') }] }).v.useMac('me@example.com'), /no year-long token/);
   assert.deepEqual(await v.list(), { tokens: [{ login: 'me@example.com', madeAt: 1, setAt: 2, state: 'dead' }] });
+});
+
+// Phase 1: the phone picks from repos the main Mac listed (boxes:noteCloudRepos),
+// project folders that are git repos with an origin, each once, never a token.
+test('the phone\'s repo list is the project folders that are repos, once each, without credentials, and only on a backend that has it', async () => {
+  const { dir } = repo();
+  sh(dir, 'remote', 'set-url', 'origin', 'https://mike:ghp_SECRETSECRETSECRET@github.com/mikecann/threadbear.git');
+  const plain = tmp('tb-vr-plain-');
+  const folders = [dir, path.join(dir, 'runner'), dir, plain];
+  const off = harness({ projectFolders: () => folders, reposOn: () => false });
+  assert.equal(await off.v.listRepos(), 0);
+  assert.equal(off.calls.length, 0);
+  const h = harness({ projectFolders: () => folders, reposOn: () => true });
+  assert.equal(await h.v.listRepos(), 2);
+  const sent = h.calls.filter((c) => c.fn === 'boxes:noteCloudRepos');
+  assert.equal(sent.length, 1);
+  const repos = sent[0]!.args.repos as { origin: string; subfolder: string; label: string }[];
+  assert.deepEqual(repos.map((r) => [r.subfolder, r.label]), [['', 'threadbear'], ['runner', 'threadbear/runner']]);
+  assert.ok(!JSON.stringify(sent).includes('SECRET'));
+  assert.equal(repoLabel({ origin: 'https://github.com/a/b.git/', subfolder: '' }), 'b');
 });

@@ -54,6 +54,7 @@ late answer still settles it.
   taken --> failed : FINISH(ok) (runner) [else] / failed
   taken --> lapsed : LEASE_LAPSED after 3 hours / lapse
   taken --> lapsed : LAPSE (server) / lapse
+  taken --> pending : REQUEUE (server) [notRequeued] / requeue
   lapsed --> done : FINISH(ok) (runner) [1. worked] / done
   lapsed --> failed : FINISH(ok) (runner) [else] / failed
   done --> [*]
@@ -81,6 +82,7 @@ From `taken`:
 - `FINISH(ok) (runner)` [else] → `failed`. Its runner says it didn't work, and why.
 - `LEASE_LAPSED after 3 hours` → `lapsed`. It lapses, shown as failed. It is never handed out again, as it may have run.
 - `LAPSE (server)` → `lapsed`. The sweep finds it taken past its lease (rows from before timers).
+- `REQUEUE (server)` [notRequeued] → `pending`. Its runner was a thread's box, and the provider lost that box: it's put back for the box that replaces it, once (docs/virtual-runners.md, decision 12).
 
 From `lapsed`:
 

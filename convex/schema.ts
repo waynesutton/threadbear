@@ -435,6 +435,26 @@ export const appSchema = defineSchema({
   }).index('by_app', ['app']),
   // Virtual runners (docs/virtual-runners.md, decision 2): one row each, a
   // service that starts a box per thread on a provider as needed.
+  // Repos the main Mac says a box can clone (API 141): its recent cloud
+  // threads' and its projects' folders that are on GitHub or https, by
+  // origin (no credentials) and subfolder, so the phone can start a thread
+  // on a virtual runner with every Mac asleep (phone:cloudChoices,
+  // phone:startCloudThread). Only the owner key writes them.
+  cloudRepos: defineTable({
+    origin: v.string(),
+    subfolder: v.string(),
+    baseBranch: v.string(),
+    // What the phone shows: the repo's folder name, and its subfolder.
+    label: v.string(),
+    // The folder on the Mac it came from, for the new thread's sidebar row.
+    cwd: v.optional(v.string()),
+    // Last started on a virtual runner from the Mac or phone, else when the
+    // Mac last listed it: newest first on the phone.
+    usedAt: v.number(),
+  })
+    .index('by_repo', ['origin', 'subfolder'])
+    .index('by_usedAt', ['usedAt']),
+
   runnerServices: defineTable({
     name: v.string(),
     // Which adapter (convex/boxProviders/<provider>.ts, boxService.ts PROVIDERS): 'fly'.
@@ -972,6 +992,9 @@ export const appSchema = defineSchema({
     // When a taken command's lease ran out with no finish (sync:lapseCommands):
     // it shows as failed, and its runner's late finish still says how it went.
     lapsedAt: v.optional(v.number()),
+    // When a lost box's take of it was put back to pending (API 141,
+    // commandMachine.ts REQUEUE): once only, so a second loss lapses it.
+    requeuedAt: v.optional(v.number()),
     resultThreadId: v.optional(v.string()), // for create, once it lands
     result: v.optional(v.string()), // a call's answer as JSON text (API 44), from an allow-listed method (relay.ts CALLS); a slashCommands list (API 62); a design review for the phone (API 86)
     // What it wakes of a sleeping box (boxHooks.ts wakeLevelOf): 1 an asleep

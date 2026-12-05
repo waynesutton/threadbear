@@ -371,6 +371,7 @@ export const box = defineMachine(
       lost: async (ctx, { id, row, state, event }) => {
         await patch(ctx, id, { ...awakeAdded(row, state.since), ...lostBox(row, attemptOf(event)) });
         await provide(ctx, 'wakeBox', id);
+        await requeueTaken(ctx, row);
         return { kind: 'waking' as const, bootBy: Date.now() + BOOT_MS, since: Date.now() };
       },
       askSave: async (_ctx, { state, event }) => ({ kind: 'saving' as const, since: state.since, leaseUntil: state.leaseUntil, saveBy: Date.now() + SAVE_MS, ...(event.capped ? { capped: true } : {}) }),
@@ -481,6 +482,7 @@ export const box = defineMachine(
       bootLost: async (ctx, { id, row, event }) => {
         await patch(ctx, id, lostBox(row, event.attempt));
         await provide(ctx, 'wakeBox', id);
+        await requeueTaken(ctx, row);
         return { kind: 'waking' as const, bootBy: Date.now() + BOOT_MS, since: Date.now() };
       },
       // What was the lost box's (its attempt's or older), not the boot token
@@ -599,6 +601,13 @@ const attemptOf = (event: unknown): number | undefined => (event as { attempt?: 
 // What goes when attempt `attempt`'s box is lost: its key, its unused boot
 // token and the provider's id for it, and any older attempt's. Without an
 // attempt, all of them.
+// Decision 12: what the lost box had taken goes back to pending, once, for
+// the box that replaces it (boxes.ts requeueLost). Scheduled, as a command's
+// own machine takes those steps; `before` keeps it to what the lost box took.
+async function requeueTaken(ctx: { scheduler: { runAfter(ms: number, fn: unknown, args: unknown): Promise<unknown> } }, row: Box): Promise<void> {
+  await ctx.scheduler.runAfter(0, internal.boxes.requeueLost, { runnerId: row.runnerId, before: Date.now() });
+}
+
 function lostBox(row: Box, attempt: number | undefined): Partial<Box> {
   const gone = (a: number | undefined) => attempt === undefined || (a ?? 0) <= attempt;
   return {

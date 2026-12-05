@@ -619,3 +619,167 @@ test("a box's repeated finish of a command already ended (a retry racing the fir
   await call(s.ctx, sync.heartbeat, { key: got.boxKey, runner: { runnerId: BOX_RUNNER, name: 'box', version: 'v', startedAt: new Date().toISOString(), draining: false, threadCount: 1 } });
   assert.deepEqual(s.box().workAttempts, [1]);
 });
+
+// ------------------------------------------------------------ API 141: lost boxes, archiving asleep, the phone
+
+const phone = load('phone');
+const machinesMod = load('machines') as { queued: (ctx: unknown, c: Record<string, unknown>) => Promise<string> };
+const command = (s: Awaited<ReturnType<typeof boxBackend>>, id: string) => s.rows('commands').find((c) => c._id === id)!;
+const listThread = (s: Awaited<ReturnType<typeof boxBackend>>, key: string) =>
+  call(s.ctx, sync.upsertThreads, { key, threads: [{ ...THREAD_BASICS, threadId: THREAD, runnerId: BOX_RUNNER, title: 't', view: 'inbox', needsYou: false }] });
+const pair = async (s: Awaited<ReturnType<typeof boxBackend>>) => s.ctx.db.insert('tokens', { hash: await sha256(PHONE), name: 'iphone', kind: 'phone', expiresAt: Date.now() + 1e9, createdAt: Date.now() });
+
+// Decision 12: a lost box's taken command goes back to pending, once.
+test("a lost box's taken message goes back to pending once, for the box that replaces it; a second loss lapses it", async () => {
+  const s = await boxBackend();
+  const first = await s.boot();
+  await listThread(s, first.boxKey);
+  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { text: 'hello' }, createdAt: Date.now() });
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: first.boxKey, commandId: id }), true);
+  assert.equal(command(s, id).state, 'taken');
+  // The provider says the box is gone: a new one is asked for, and the take is put back.
+  assert.equal(await s.report({ type: 'LOST', attempt: 1 }), true);
+  assert.equal(s.state(), 'waking');
+  const job = (s.scheduled as { fn: string; args: { runnerId: string; before: number } }[]).find((j) => j.fn.endsWith('requeueLost'));
+  assert.ok(job, 'requeueLost is scheduled');
+  assert.deepEqual(await call(s.ctx, boxes.requeueLost, job!.args), { requeued: 1, lapsed: 0 });
+  assert.equal(command(s, id).state, 'pending');
+  assert.equal(command(s, id).takenAt, undefined);
+  assert.ok(command(s, id).requeuedAt > 0);
+  // The lost box's key can't finish it; the new box takes it.
+  assert.equal(await outcome(call(s.ctx, sync.finishCommand, { key: first.boxKey, commandId: id, ok: true })), 'auth');
+  const second = await s.boot();
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: second.boxKey, commandId: id }), true);
+  // Lost again with it: not put back a second time, it lapses (shown as failed).
+  await s.report({ type: 'LOST', attempt: 2 });
+  const again = (s.scheduled as { fn: string; args: { runnerId: string; before: number } }[]).filter((j) => j.fn.endsWith('requeueLost')).at(-1)!;
+  assert.deepEqual(await call(s.ctx, boxes.requeueLost, again.args), { requeued: 0, lapsed: 1 });
+  assert.equal(command(s, id).commandState.kind, 'lapsed');
+});
+
+test("requeueing leaves a lost box's save, and anything taken after the loss, alone", async () => {
+  const s = await boxBackend();
+  const got = await s.boot();
+  await listThread(s, got.boxKey);
+  await s.report({ type: 'IDLE', attempt: 1 });
+  await boxes.askToSave(s.ctx, s.box());
+  const save1 = s.rows('commands').find((c) => c.kind === 'save')!;
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: got.boxKey, commandId: save1._id }), true);
+  const late = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { text: 'later' }, createdAt: Date.now() });
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: got.boxKey, commandId: late }), true);
+  // Its loss was before that take.
+  assert.deepEqual(await call(s.ctx, boxes.requeueLost, { runnerId: BOX_RUNNER, before: Date.now() - 60_000 }), { requeued: 0, lapsed: 0 });
+  assert.equal(command(s, save1._id).state, 'taken');
+  assert.equal(command(s, late).state, 'taken');
+});
+
+// Archiving a sleeping box's thread without waking it.
+test("archiving a thread whose box is asleep archives it there: no wake, the paused box deleted, the save kept", async () => {
+  const s = await boxBackend();
+  const { boxKey } = await s.boot();
+  await s.report({ type: 'CREATED', providerBoxId: 'fly-1', attempt: 1 });
+  await s.report({ type: 'IDLE' });
+  await save(s, boxKey, 'save1');
+  assert.equal(s.state(), 'asleep');
+  await s.ctx.db.insert('threadIndex', { runnerId: BOX_RUNNER, threadId: THREAD, title: 't', cwd: '', accountId: '', provider: 'claude', status: 'idle', needsYou: false, unread: false, preview: '', createdAt: 'x', lastActivityAt: 'x', updatedMs: 1 });
+  const before = (s.scheduled as unknown[]).length;
+  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { archive: true }, createdAt: Date.now() });
+  const jobs = (s.scheduled as { fn: string; args: Record<string, unknown> }[]).slice(before);
+  assert.ok(!jobs.some((j) => j.fn.endsWith('wakeFor')), 'nothing wakes it');
+  const job = jobs.find((j) => j.fn.endsWith('archiveAsleep'));
+  assert.ok(job, 'it is archived where it is');
+  await call(s.ctx, boxes.archiveAsleep, job!.args);
+  assert.equal(s.state(), 'destroying');
+  assert.equal(command(s, id).state, 'done', 'the archive is settled here');
+  assert.ok(s.rows('threadIndex')[0].archivedAt, 'its sidebar row is archived');
+  assert.equal(await outcome(heartbeat(s, boxKey)), 'auth', 'the paused box is done with');
+  assert.equal(await s.report({ type: 'DESTROYED' }), true);
+  assert.equal(s.state(), 'gone');
+  assert.ok(s.hasFile('save1'), 'its save stays, for unarchiving');
+  // A message or an unarchive still brings it back, from the save.
+  await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { unarchive: true }, createdAt: Date.now() });
+  assert.ok((s.scheduled as { fn: string }[]).some((j) => j.fn.endsWith('wakeFor')));
+});
+
+test('an archive for a box that woke meanwhile is left to its runner', async () => {
+  const s = await boxBackend();
+  const { boxKey } = await s.boot();
+  await s.report({ type: 'IDLE' });
+  await save(s, boxKey, 'save1');
+  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { archive: true }, createdAt: Date.now() });
+  await s.report({ type: 'WAKE' });
+  await s.report({ type: 'RESUMED' });
+  await call(s.ctx, boxes.archiveAsleep, { threadId: THREAD, commandId: id });
+  assert.equal(s.state(), 'awake');
+  assert.equal(command(s, id).state, 'pending', 'its runner takes it');
+});
+
+// The phone starts a thread on a virtual runner, with no Mac awake.
+test('the main Mac lists repos for the phone: origins without credentials, newest first, at most 30', async () => {
+  const s = await boxBackend();
+  const repo = { origin: 'https://mike:ghp_SECRETSECRET@github.com/mikecann/threadbear.git', subfolder: 'runner', baseBranch: 'main', label: 'threadbear/runner', cwd: '/Users/m/threadbear/runner' };
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [repo] });
+  const [row] = s.rows('cloudRepos');
+  assert.equal(row.origin, 'https://github.com/mikecann/threadbear.git');
+  assert.ok(!JSON.stringify(s.rows('cloudRepos')).includes('SECRET'));
+  // Listed again: one row.
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [{ ...repo, used: true }] });
+  assert.equal(s.rows('cloudRepos').length, 1);
+  for (const bad of [{ origin: 'http://example.com/x.git' }, { origin: '/Users/m/x' }, { subfolder: '../etc' }, { baseBranch: 'a b' }]) {
+    assert.equal(await outcome(call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [{ ...repo, ...bad }] })), 'badArgs', JSON.stringify(bad));
+  }
+  await s.ctx.db.insert('runnerKeys', { runnerId: MINI, keyHash: await sha256(MINI_KEY), name: 'mac-mini', createdAt: 1 });
+  assert.equal(await outcome(call(s.ctx, boxes.noteCloudRepos, { key: MINI_KEY, repos: [repo] })), 'forbidden');
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...repo, origin: `https://github.com/m/r${i}`, label: `r${i}` }));
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: many });
+  assert.equal(s.rows('cloudRepos').length, 30);
+  assert.ok(s.rows('cloudRepos').some((r) => r.origin === 'https://github.com/mikecann/threadbear.git'), 'the one used stays');
+});
+
+test('the phone starts a thread on a virtual runner from a listed repo, on a login with a cloud token', async () => {
+  const s = await boxBackend();
+  await pair(s);
+  assert.equal(await outcome(call(s.ctx, phone.cloudChoices, { token: 'nobody' })), 'auth');
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [{ origin: 'https://github.com/mikecann/threadbear', subfolder: '', baseBranch: 'main', label: 'threadbear', cwd: '/Users/m/threadbear' }] });
+  const choices = await call(s.ctx, phone.cloudChoices, { token: PHONE });
+  assert.deepEqual(choices.services.map((x: { name: string }) => x.name), ['Cloud (Fly)']);
+  assert.deepEqual(choices.logins, [LOGIN]);
+  const [repo] = choices.repos;
+  assert.equal(repo.label, 'threadbear');
+  const started = await call(s.a, phone.startCloudThread, { token: PHONE, serviceId: s.serviceId, repoId: repo.repoId, text: 'Reply with the word ok' });
+  const row = s.box(started.threadId);
+  assert.equal(row.boxState.kind, 'creating', 'its box is asked for at once');
+  assert.equal(row.repo.origin, 'https://github.com/mikecann/threadbear');
+  assert.equal(row.login, LOGIN);
+  const create = command(s, started.commandId);
+  assert.equal(create.kind, 'create');
+  assert.equal(create.args.from, 'phone');
+  assert.equal(create.runnerId, started.runnerId);
+  assert.ok(s.rows('threadIndex').some((r) => r.threadId === started.threadId && r.status === 'starting' && r.cwd === '/Users/m/threadbear'));
+  assert.ok(s.rows('cloudRepos')[0].usedAt > 1, 'first on the list next time');
+  // No Mac's key was used: a phone token alone can't do anything else on a box.
+  assert.equal(await outcome(call(s.a, phone.startCloudThread, { token: 'nobody', serviceId: s.serviceId, repoId: repo.repoId, text: 'x' })), 'auth');
+});
+
+test("the phone can't start a cloud thread without a working cloud token, or in a repo the Mac didn't list", async () => {
+  const s = await boxBackend({ token: false });
+  await pair(s);
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [{ origin: 'https://github.com/mikecann/threadbear', subfolder: '', baseBranch: 'main', label: 'threadbear' }] });
+  const { repos, logins } = await call(s.ctx, phone.cloudChoices, { token: PHONE });
+  assert.deepEqual(logins, []);
+  const boxesBefore = s.rows('boxes').length;
+  const err = await call(s.a, phone.startCloudThread, { token: PHONE, serviceId: s.serviceId, repoId: repos[0].repoId, text: 'hi' }).catch((e: Error) => e);
+  assert.match(String((err as { data?: { message?: string } }).data?.message ?? err), /Make a cloud token on a Mac once/);
+  assert.equal(s.rows('boxes').length, boxesBefore);
+  await s.setToken();
+  assert.equal(await outcome(call(s.a, phone.startCloudThread, { token: PHONE, serviceId: s.serviceId, repoId: repos[0].repoId, login: 'someone@else.com', text: 'hi' })), 'conflict');
+  await s.ctx.db.delete('cloudRepos', repos[0].repoId);
+  assert.equal(await outcome(call(s.a, phone.startCloudThread, { token: PHONE, serviceId: s.serviceId, repoId: repos[0].repoId, text: 'hi' })), 'notFound');
+});
+
+test('with no virtual runner, the phone is offered none', async () => {
+  const s = await boxBackend();
+  await pair(s);
+  await s.ctx.db.delete('runnerServices', s.serviceId);
+  assert.deepEqual(await call(s.ctx, phone.cloudChoices, { token: PHONE }), { services: [], repos: [], logins: [] });
+});

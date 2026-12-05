@@ -1072,6 +1072,8 @@ public enum BackendCompatibility {
     /// an older backend still gets phone:thread and the runner's paging.
     public static let currentAPIVersion = 124
     public static let messagePagesAPIVersion = 2
+    /// From 141 the phone can start a thread on a virtual runner (phone:cloudChoices, phone:startCloudThread).
+    public static let cloudThreadsAPIVersion = 141
     /// From 79 phone:messages gives a login's notes to an app that asks.
     public static let loginNotesAPIVersion = 79
     /// From 3 each phone chooses when it's notified (phone:setNotifications).
@@ -1543,4 +1545,60 @@ extension KeyedEncodingContainer {
     public mutating func encode(_ value: OptionalCoordinatorProject, forKey key: Key) throws {
         if let id = value.wrappedValue { try encode(id, forKey: key) }
     }
+}
+
+
+/// A thread on a virtual runner from the phone (phone:cloudChoices, backend
+/// API 141): the virtual runners, the repos the main Mac listed (newest
+/// first) and the logins with a cloud token that works. A token can only be
+/// made on a Mac, so with no login the phone says so.
+public struct PhoneCloudChoices: Codable, Sendable, Hashable {
+    public struct Service: Codable, Sendable, Hashable, Identifiable {
+        public let serviceId: String
+        public let name: String
+        public let provider: String
+        public var id: String { serviceId }
+        public init(serviceId: String, name: String, provider: String) {
+            self.serviceId = serviceId
+            self.name = name
+            self.provider = provider
+        }
+    }
+    public struct Repo: Codable, Sendable, Hashable, Identifiable {
+        public let repoId: String
+        public let label: String
+        public let origin: String
+        public let subfolder: String
+        public let baseBranch: String
+        public var id: String { repoId }
+        public init(repoId: String, label: String, origin: String, subfolder: String, baseBranch: String) {
+            self.repoId = repoId
+            self.label = label
+            self.origin = origin
+            self.subfolder = subfolder
+            self.baseBranch = baseBranch
+        }
+    }
+    public var services: [Service]
+    public var repos: [Repo]
+    public var logins: [String]
+    public init(services: [Service] = [], repos: [Repo] = [], logins: [String] = []) {
+        self.services = services
+        self.repos = repos
+        self.logins = logins
+    }
+
+    /// Why a cloud thread can't start from the phone yet, or nil when it can.
+    public var problem: String? {
+        if logins.isEmpty { return "Make a cloud token on a Mac once: start a cloud thread there first." }
+        if repos.isEmpty { return "Start a cloud thread from a Mac once, so its repos are listed here." }
+        return nil
+    }
+}
+
+/// What phone:startCloudThread answers: the new thread, its box's runner and its create command.
+public struct PhoneCloudStart: Codable, Sendable, Hashable {
+    public let threadId: String
+    public let runnerId: String
+    public let commandId: String
 }

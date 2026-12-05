@@ -344,6 +344,8 @@ export const ACCESS: Record<string, Access> = {
   archiveBox: 'owner',
   // Deleting an archived thread on a virtual runner, from the Mac app.
   deleteThread: 'owner',
+  // The repos the phone may start a cloud thread in (API 141).
+  noteCloudRepos: 'owner',
   boxSaved: 'own',
 };
 

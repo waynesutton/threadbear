@@ -12,8 +12,8 @@
 // crates/isolate/src/environment/udf/phase.rs). Determinism alone is not a
 // reason to move atomic capability issuance out of mutations.
 //
-// Not built yet (docs/virtual-runners.md, "What's built"): starting or
-// waking one from the phone.
+// The phone starts a thread on one (API 141, phone:startCloudThread) from a
+// repo the main Mac listed (cloudRepos), so no Mac need be awake.
 import { ConvexError, v, type Infer } from 'convex/values';
 import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
@@ -25,7 +25,7 @@ import { commandArgs } from './relay';
 import { isPinnedImage, PROVIDERS } from './boxProviders/types';
 import { followMainImage } from './boxImage';
 import { FLY_SUSPEND_MAX_MB } from './boxProviders/fly';
-import { PUT_AWAY, UNSTARTED, WAKES_FROM } from './boxHooks';
+import { ARCHIVES_ASLEEP, PUT_AWAY, UNSTARTED, WAKES_FROM } from './boxHooks';
 import { MOVE_GOING } from './moves';
 import { BOX_KEY_DEAD, BOX_KEY_PREFIX, isThreadId, mayUseStorage } from './runnerAccess';
 import { commandStorageIds, deleteIfUnused, endCommandFiles, finishedArgs, MAX_RUNNER_UPLOAD_BYTES, moveView, uploadedBy } from './sync';
@@ -513,7 +513,8 @@ export const startThread = action({
 });
 
 export const beginThread = internalMutation({
-  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string() },
+  // from: who asked, for the create's own `from` (the phone's, API 141; else the main Mac).
+  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string(), from: v.optional(v.literal('phone')) },
   returns: v.object({ runnerId: v.string(), commandId: v.id('commands') }),
   handler: async (ctx, a) => {
     const service = await ctx.db.get("runnerServices", a.serviceId);
@@ -530,9 +531,10 @@ export const beginThread = internalMutation({
     await ctx.db.insert('runners', { runnerId: a.runnerId, name: service.name, version: '', startedAt: '', draining: false, threadCount: 0, lastSeenAt: 0, box: { serviceId: a.serviceId } });
     await addBox(ctx, { serviceId: a.serviceId, threadId: a.threadId, runnerId: a.runnerId, login: a.login, repo: a.repo, sealedThreadKey: a.sealedThreadKey });
     // For its own thread (the box takes only that), from the main Mac.
-    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: 'mac' }, createdAt: Date.now() });
+    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: a.from ?? 'mac' }, createdAt: Date.now() });
     // Listed at once, everywhere, before its box has written anything (it may wait a while for a token).
-    await ctx.db.insert('threadIndex', firstIndexRow(a));
+    const { from: _from, ...indexed } = a;
+    await ctx.db.insert('threadIndex', firstIndexRow(indexed));
     return { runnerId: a.runnerId, commandId };
   },
 });
@@ -1233,6 +1235,191 @@ export const archiveIfStill = internalMutation({
     const row = await ctx.db.query('boxes').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).unique();
     if (!row || PUT_AWAY.includes(row.boxState.kind)) return null;
     await archive(ctx, row);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------ lost boxes (decision 12)
+
+/**
+ * A thread's box was lost on the provider's word (boxMachine.ts lost,
+ * bootLost): every command it had taken before `before` goes back to
+ * pending for the box that replaces it, once (commandMachine.ts REQUEUE). One
+ * put back before is lapsed instead, shown as failed, as two boxes have
+ * now stopped on it. A save is the lost box's own and is left to lapse:
+ * the new box saves when it next sleeps.
+ */
+export const requeueLost = machines.internalMutation({
+  args: { runnerId: v.string(), before: v.number() },
+  returns: v.object({ requeued: v.number(), lapsed: v.number() }),
+  handler: async (machineCtx, { runnerId, before }) => {
+    const ctx = machineCtx as unknown as MutationCtx;
+    let requeued = 0;
+    let lapsed = 0;
+    const taken = await ctx.db.query('commands').withIndex('by_runner_state', (q) => q.eq('runnerId', runnerId).eq('state', 'taken')).take(REQUEUE_BATCH);
+    for (const c of taken) {
+      if (c.kind === 'save' || (c.takenAt ?? 0) > before) continue;
+      if (c.requeuedAt === undefined) {
+        if ((await commandMachine.send(machineCtx, c._id, { type: 'REQUEUE' })).status === 'done') requeued++;
+      } else if ((await commandMachine.send(machineCtx, c._id, { type: 'LAPSE' })).status === 'done') {
+        lapsed++;
+      }
+    }
+    return { requeued, lapsed };
+  },
+});
+const REQUEUE_BATCH = 50;
+
+// ------------------------------------------------------------ archiving asleep (no wake)
+
+/**
+ * Mike archived a thread whose box is asleep or failed (boxHooks.ts): its
+ * box is archived without waking it, the archive command is settled here as
+ * no runner would take it, and its mirror rows move to archived. A box that
+ * woke meanwhile is left to take the command itself.
+ */
+export const archiveAsleep = internalMutation({
+  args: { threadId: v.string(), commandId: v.optional(v.id('commands')) },
+  returns: v.null(),
+  handler: async (ctx, { threadId, commandId }) => {
+    const row = await ctx.db.query('boxes').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).unique();
+    if (!row) return null;
+    if (ARCHIVES_ASLEEP.includes(row.boxState.kind) && !(await archive(ctx, row))) return null;
+    const now = await ctx.db.get('boxes', row._id);
+    if (!now || !PUT_AWAY.includes(now.boxState.kind)) {
+      // Woke for something else meanwhile: its runner takes the archive.
+      if (now && WAKES_FROM.includes(now.boxState.kind)) await ctx.scheduler.runAfter(0, internal.boxes.wakeFor, { runnerId: row.runnerId, ...(commandId ? { commandId } : {}) });
+      return null;
+    }
+    const c = commandId ? await ctx.db.get('commands', commandId) : null;
+    if (c && c.runnerId === row.runnerId && c.state === 'pending') {
+      await commandMachine.send(ctx, c._id, { type: 'TAKE' });
+      await commandMachine.send(ctx, c._id, { type: 'FINISH', ok: true });
+    }
+    await archiveMirrorRows(ctx, row);
+    return null;
+  },
+});
+
+// ------------------------------------------------------------ the phone (API 141)
+
+// How many repos the phone is offered, newest first.
+export const CLOUD_REPOS_MAX = 30;
+const REPO_LABEL_CHARS = 120;
+const BRANCH = /^[A-Za-z0-9._/-]{1,200}$/;
+
+const cloudRepoArg = v.object({ origin: v.string(), subfolder: v.string(), baseBranch: v.string(), label: v.string(), cwd: v.optional(v.string()), used: v.optional(v.boolean()) });
+
+// A repo as a box clones it (runner/src/virtual-runners.ts boxOrigin): an
+// https address with no credentials, a subfolder inside it, and a branch.
+function cloudRepo(r: Infer<typeof cloudRepoArg>): { origin: string; subfolder: string; baseBranch: string; label: string; cwd?: string } {
+  const origin = withoutCredentials(r.origin.trim());
+  if (!/^https:\/\/[^\s]+$/i.test(origin) || origin.length > REPO_CHARS) throw bad('origin must be an https address a box can clone');
+  const subfolder = r.subfolder.trim().replace(/^\/+|\/+$/g, '');
+  if (subfolder.length > REPO_CHARS || /[\u0000-\u001f]/.test(subfolder) || subfolder.split('/').some((p) => p === '..')) throw bad('subfolder must be a path inside the repo');
+  if (!BRANCH.test(r.baseBranch) || r.baseBranch.includes('..')) throw bad('baseBranch must be a branch name');
+  const label = safeScrub(r.label).replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, REPO_LABEL_CHARS) || origin.replace(/^https:\/\//i, '').slice(0, REPO_LABEL_CHARS);
+  const cwd = r.cwd?.trim();
+  return { origin, subfolder, baseBranch: r.baseBranch, label, ...(cwd && cwd.length <= REPO_CHARS && !/[\u0000-\u001f]/.test(cwd) ? { cwd } : {}) };
+}
+
+/**
+ * The main Mac's repos a box can clone (API 141): those it started cloud
+ * threads in (`used`, newest first on the phone) and its projects'
+ * folders. Added or refreshed by origin and subfolder; past
+ * CLOUD_REPOS_MAX, the least recently used go. Origins only, never
+ * credentials or the repo's contents.
+ */
+export const noteCloudRepos = mutation({
+  args: { key: v.string(), repos: v.array(cloudRepoArg) },
+  returns: v.null(),
+  handler: async (ctx, { key, repos }) => {
+    await runnerAuth(ctx, key, 'noteCloudRepos');
+    if (repos.length > CLOUD_REPOS_MAX) throw bad(`at most ${CLOUD_REPOS_MAX} repos at a time`);
+    const now = Date.now();
+    for (const r of repos) {
+      const repo = cloudRepo(r);
+      const old = await ctx.db.query('cloudRepos').withIndex('by_repo', (q) => q.eq('origin', repo.origin).eq('subfolder', repo.subfolder)).first();
+      if (old) {
+        await ctx.db.patch('cloudRepos', old._id, { baseBranch: repo.baseBranch, label: repo.label, cwd: repo.cwd ?? old.cwd, usedAt: r.used ? now : old.usedAt });
+      } else {
+        await ctx.db.insert('cloudRepos', { ...repo, usedAt: r.used ? now : 1 });
+      }
+    }
+    // Only the newest CLOUD_REPOS_MAX are kept.
+    let n = 0;
+    for await (const row of ctx.db.query('cloudRepos').withIndex('by_usedAt').order('desc')) if (++n > CLOUD_REPOS_MAX) await ctx.db.delete('cloudRepos', row._id);
+    return null;
+  },
+});
+
+export const cloudRepoV = v.object({ repoId: v.id('cloudRepos'), label: v.string(), origin: v.string(), subfolder: v.string(), baseBranch: v.string() });
+
+/** The phone's choices for a thread on a virtual runner: the runners, the repos the Mac listed, and the logins with a cloud token that works. */
+export async function cloudChoicesOf(ctx: QueryCtx) {
+  const services = (await ctx.db.query('runnerServices').take(20)).map((s) => ({ serviceId: s._id, name: s.name, provider: s.provider }));
+  if (!services.length) return { services, repos: [], logins: [] };
+  const repos = (await ctx.db.query('cloudRepos').withIndex('by_usedAt').order('desc').take(CLOUD_REPOS_MAX)).map((r) => ({ repoId: r._id, label: r.label, origin: r.origin, subfolder: r.subfolder, baseBranch: r.baseBranch }));
+  const logins = (await ctx.db.query('cloudTokens').take(50)).filter((t) => t.tokenState.kind !== 'dead').map((t) => t.login);
+  return { services, repos, logins };
+}
+
+/**
+ * A thread on a virtual runner started from the phone (API 141): as
+ * startThread, for a repo the main Mac listed (cloudRepos) and a login that
+ * has a cloud token, as only a Mac can make one. Nothing else need be awake.
+ */
+export async function startFromPhone(
+  ctx: ActionCtx,
+  a: { serviceId: Id<'runnerServices'>; repoId: Id<'cloudRepos'>; login?: string; text: string; model?: string; effort?: string; permissionMode?: string; plan?: boolean },
+): Promise<{ threadId: string; runnerId: string; commandId: Id<'commands'> }> {
+  {
+    if (!a.text.trim()) throw bad('text required');
+    const picked: { repo: Doc<'cloudRepos'> | null; login: string | null } = await ctx.runQuery(internal.boxes.phoneStartPick, { repoId: a.repoId, ...(a.login ? { login: a.login } : {}) });
+    if (!picked.repo) throw new ConvexError({ kind: 'notFound', message: "That repo isn't on the list any more: start the thread from the Mac once, then try again." });
+    if (!picked.login) throw new ConvexError({ kind: 'conflict', message: 'Make a cloud token on a Mac once: start a cloud thread there, or Settings, Runners, Cloud.' });
+    const threadId = crypto.randomUUID();
+    const sealedThreadKey = await seal(await sealKey(), crypto.getRandomValues(new Uint8Array(32)), threadKeyPurpose(threadId));
+    const runnerId = randomHex(6);
+    const r = picked.repo;
+    const begun: { runnerId: string; commandId: Id<'commands'> } = await ctx.runMutation(internal.boxes.beginThread, {
+      serviceId: a.serviceId,
+      threadId,
+      repo: { origin: r.origin, subfolder: r.subfolder, baseBranch: r.baseBranch },
+      login: picked.login,
+      text: a.text,
+      ...(a.model ? { model: a.model } : {}),
+      ...(a.effort ? { effort: a.effort } : {}),
+      ...(a.permissionMode ? { permissionMode: a.permissionMode } : {}),
+      ...(a.plan ? { plan: a.plan } : {}),
+      ...(r.cwd ? { cwd: r.cwd } : {}),
+      runnerId,
+      sealedThreadKey,
+      from: 'phone',
+    });
+    await ctx.runMutation(internal.boxes.usedCloudRepo, { repoId: a.repoId });
+    return { threadId, ...begun };
+  }
+}
+
+// The repo, and the login: the one named if its token works, else the only
+// (or first) one with a token that works.
+export const phoneStartPick = internalQuery({
+  args: { repoId: v.id('cloudRepos'), login: v.optional(v.string()) },
+  returns: v.object({ repo: v.union(v.null(), v.any()), login: v.union(v.null(), v.string()) }),
+  handler: async (ctx, { repoId, login }) => {
+    const repo = await ctx.db.get('cloudRepos', repoId);
+    const live = (await ctx.db.query('cloudTokens').take(50)).filter((t) => t.tokenState.kind !== 'dead').map((t) => t.login);
+    const pick = login ? (live.includes(login) ? login : null) : (live[0] ?? null);
+    return { repo, login: pick };
+  },
+});
+
+export const usedCloudRepo = internalMutation({
+  args: { repoId: v.id('cloudRepos') },
+  returns: v.null(),
+  handler: async (ctx, { repoId }) => {
+    if (await ctx.db.get('cloudRepos', repoId)) await ctx.db.patch('cloudRepos', repoId, { usedAt: Date.now() });
     return null;
   },
 });

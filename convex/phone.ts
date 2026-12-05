@@ -20,6 +20,7 @@ import { HEADS_MARK } from './projectHeads';
 import { badProjectTask, TASK_TITLE_MAX } from '../runner/src/project-task-limits';
 import { notesOf } from './projectNotes';
 import { UPLOAD_CLAIM_MS, newClaim } from './uploads';
+import { cloudChoicesOf, cloudRepoV, startFromPhone } from './boxes';
 
 // A runner not heard from for this long is offline, and a command with no
 // runnerId goes to the main one still online (mainRunner).
@@ -1259,6 +1260,30 @@ export const create = mutation({
     const photoArgs = await commandImages(ctx, me.id, images);
     const videoArgs = await commandVideos(ctx, me.id, videos, images?.length ?? 0);
     return queue(ctx, target, 'create', undefined, { text, ...(cwd ? { cwd } : {}), ...(accountId ? { accountId } : {}), ...(poolId ? { poolId } : {}), ...(poolId && provider ? { provider } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...photoArgs, ...videoArgs });
+  },
+});
+
+// A new thread on a virtual runner from the phone (API 141): what it can
+// pick. Empty `services` when there are none, so the phone offers nothing.
+// `logins` are those with a cloud token that works (only a Mac makes one).
+export const cloudChoices = query({
+  args: { token: v.string() },
+  returns: v.object({ services: v.array(v.object({ serviceId: v.id('runnerServices'), name: v.string(), provider: v.string() })), repos: v.array(cloudRepoV), logins: v.array(v.string()) }),
+  handler: async (ctx, { token }) => {
+    await checkPhoneToken(ctx, token);
+    return cloudChoicesOf(ctx);
+  },
+});
+
+// Starts a thread on a virtual runner from the phone (API 141), in a repo
+// from cloudChoices: its box is made at once, whatever Mac is asleep. An
+// action, as the thread's key is made and sealed here (boxes.ts startThread).
+export const startCloudThread = action({
+  args: { token: v.string(), serviceId: v.id('runnerServices'), repoId: v.id('cloudRepos'), login: v.optional(v.string()), text: v.string(), model: v.optional(v.string()), effort: v.optional(v.string()), permissionMode: v.optional(v.string()), plan: v.optional(v.boolean()) },
+  returns: v.object({ threadId: v.string(), runnerId: v.string(), commandId: v.id('commands') }),
+  handler: async (ctx, { token, ...a }): Promise<{ threadId: string; runnerId: string; commandId: Id<'commands'> }> => {
+    await ctx.runQuery(internal.phone.phoneTokenOk, { token });
+    return await startFromPhone(ctx, a);
   },
 });
 
