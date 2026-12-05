@@ -812,8 +812,8 @@ mod tests {
         assert_eq!(pc.balance_cents, Some(2150));
         let h = st.health.get("s_prime").unwrap();
         assert_eq!(h.state.badge(), ("Connected", StepState::Ok));
-        assert_eq!(Provider::Prime.is_experimental(), true);
-        assert_eq!(Provider::Fly.is_experimental(), false);
+        assert!(Provider::Prime.is_experimental());
+        assert!(!Provider::Fly.is_experimental());
         assert!(estimated_monthly_label(Provider::Prime, 2, 2048).starts_with("~$"));
         for step in PRIME_GUIDE_STEPS {
             assert!(!step.contains('\u{2014}'));
