@@ -130,8 +130,9 @@ export type AdapterOutput =
   // the login runs past its plan's limits on extra usage or credits the
   // user paid for (true), or says it doesn't (false).
   // aside: titles of windows shown but never deciding the login's room or
-  // its block (Gemini's Claude and GPT group: agy-usage.ts).
-  | { kind: 'limits'; windows: UsageWindow[]; blocked?: boolean; extraRoom?: boolean; email?: string; plan?: string; resets?: UsageResets; aside?: string[] }
+  // its block (Gemini's Claude and GPT group: agy-usage.ts). blockedUntil
+  // (ms): when a block no window explains ends, as the CLI said.
+  | { kind: 'limits'; windows: UsageWindow[]; blocked?: boolean; blockedUntil?: number; extraRoom?: boolean; email?: string; plan?: string; resets?: UsageResets; aside?: string[] }
   // The CLI got going, and the version of the process actually running this
   // session (not the one that created it) when it says one: Antigravity
   // doesn't, and a start that never says it got going counts as failed.

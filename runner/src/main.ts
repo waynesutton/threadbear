@@ -899,7 +899,7 @@ async function main(): Promise<void> {
   const syncRunnerId = cfg.sync.runnerId ?? ensureRunnerId(cfg.home);
   // The main Mac's logins, one share at a time (login-share.ts applyShared).
   let sharing: Promise<unknown> = Promise.resolve();
-  const takeSharedLogins = (entries: { email: unknown; box: unknown }[]): Promise<unknown> => {
+  const takeSharedLogins = (entries: { email: unknown; box: unknown }[], sentAt: number): Promise<unknown> => {
     const go = async () => {
       const wanted: SharedLogin[] = [];
       const failed: { email: string; message: string }[] = [];
@@ -922,6 +922,7 @@ async function main(): Promise<void> {
         wanted,
         failed,
         runner.safeAccounts(),
+        sentAt,
       );
       accounts.rescanNow();
       runner.rescanAccounts();
@@ -1510,7 +1511,7 @@ async function main(): Promise<void> {
       // The main Mac's Use this Mac's Claude logins (login-share.ts): its
       // logins sealed to this runner's secrets key, set up in accounts/.
       // A box's login is its cloud token, so not there.
-      ...(box ? {} : { loginsSealKey: () => runner.secrets.publicKey(), loginsShare: (logins: { email: unknown; box: unknown }[]) => takeSharedLogins(logins) }),
+      ...(box ? {} : { loginsSealKey: () => runner.secrets.publicKey(), loginsShare: (logins: { email: unknown; box: unknown }[], sentAt: number) => takeSharedLogins(logins, sentAt) }),
       // A box's one thread, under its own id, in its clone, on its one login.
       ...(box
         ? {
@@ -2100,7 +2101,13 @@ async function main(): Promise<void> {
     ...tablesMethods({ tables: () => tables, on: tablesOn }),
     ...bearsMethods({ bears, on: bearsOn, mention: (p) => mentions.ask(p), unseat: (id) => tables.unseatEverywhere(id), touch: () => runner.touchThreads(runner.list(['inbox', 'snoozed', 'archived']).filter((t) => bears.forCwd(t.cwd)).map((t) => t.id)), cwdOf: (id) => (runner.has(id) ? runner.get(id).cwd : undefined), revokeHooks: (folder) => (webhooksOn() ? revokeHooksFor(sync, folder) : Promise.resolve(0)) }),
     ...webhooksMethods({ backend: sync, registry: hookRegistry, on: webhooksOn, runnerId: syncRunnerId, needApi: WEBHOOKS_API_VERSION, modeOf: (id) => (runner.has(id) ? runner.get(id).permissionMode : undefined), bearFolder: (b) => { if (!bearsOn()) return undefined; try { return bears.get(b, { faces: false }).folder; } catch { return undefined; } } }),
-    ...usageStatsMethods({ tally, history: usageHistory, clock: realClock }),
+    ...usageStatsMethods({
+      tally,
+      history: usageHistory,
+      clock: realClock,
+      refreshTokens: cfg.tokenTally !== false ? () => (draining ? Promise.resolve() : tally.pass()) : undefined,
+      refreshLimits: (opts) => (draining ? Promise.resolve() : runner.refreshLimits(opts)),
+    }),
     ...archiveMethods(agentArchive),
   };
   const MAX_ARTIFACT_BYTES = 10 * 1024 * 1024;
