@@ -82,7 +82,7 @@ export function fakeInstabox(
     // The next create's operation fails with this, as when no host has room.
     failCreateWith: undefined as { code: string; message: string; retryable?: boolean } | undefined,
     // What the exec route answers.
-    execResult: { exitCode: 0, stdout: 'threadbear-box ok\n', stderr: '' } as { exitCode: number; stdout: string; stderr: string },
+    execResult: { exitCode: 0, stdout: 'threadbear-box-ok\n', stderr: '' } as { exitCode: number; stdout: string; stderr: string },
     /** The next request of this method whose path ends so gets this answer, once. */
     failNext(method: string, ends: string, status: number, body: unknown = {}) {
       failures.push({ method, ends, status, body });
@@ -181,6 +181,12 @@ export function fakeInstabox(
     };
 
     if (path === '/v1/orgs' && method === 'GET') return json(200, { orgs: [org()] });
+    // Usage per machine this month, filtered by the same metadata tags as the list.
+    if (path === '/v1/usage/machines' && method === 'GET') {
+      const want = u.searchParams.getAll('metadata').map((kv) => kv.split(':'));
+      const rows = machines.filter((m) => want.every(([k, v]) => m.metadata[k!] === v)).map((m) => ({ id: m.id, name: m.name, runningSeconds: 0, computeUSD: 0, diskUSD: 0, egressUSD: 0 }));
+      return needs('machines:read') ?? json(200, { machines: rows, total: rows.length });
+    }
     if (path === '/v1/snapshots' && method === 'GET') return needs('images:read') ?? json(200, { snapshots: state.snapshots.map(({ files: _files, ...s }) => s) });
     const snapFile = /^\/v1\/snapshots\/([^/]+)\/files$/.exec(path);
     if (snapFile && method === 'GET') {

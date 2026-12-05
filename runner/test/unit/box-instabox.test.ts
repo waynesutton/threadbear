@@ -327,3 +327,29 @@ test('INSTABOX_EGRESS_ALLOWLIST adds names, or opens the network', async () => {
   const names = more.seen.find((r) => r.method === 'POST')!.json.networkPolicy.allowDomains;
   assert.ok(names.includes('crates.io') && names.includes('github.com'));
 });
+
+test('the live test script: create, env file look, 31 quiet minutes, suspend, resume, delete, gone from the list', async () => {
+  const { runInstaboxE2E, ENV_FILE_LOOK } = await import('../../box/spike/instabox-e2e.ts');
+  const ib = fakeInstabox();
+  const cmds: string[] = [];
+  const res = await runInstaboxE2E({
+    provider: make(ib, { egressAllowlist: null }),
+    snapshotId: 'sn_threadbearrunner0000000001',
+    syncUrl: 'https://bold-bear-123.convex.cloud',
+    holdMs: 31 * 60_000,
+    pollIntervalMs: 10 * 60_000,
+    exec: async (_id: string, cmd: string) => (cmds.push(cmd), 'THREADBEAR_SYNC_URL=h...'),
+    sleep: async () => {},
+    log: () => {},
+  });
+  assert.equal(res.pollsWhileAlive, 4);
+  assert.equal(res.envFile, 'THREADBEAR_SYNC_URL=h...');
+  assert.deepEqual(cmds, [ENV_FILE_LOOK]);
+  assert.equal(res.pausedAndResumed, true);
+  assert.equal(res.deletedAndAbsent, true);
+  assert.equal(ib.machines.length, 0);
+  // Made as the backend makes one: idle pause off, and here with the network open.
+  const post = ib.seen.find((r) => r.method === 'POST' && r.path === '/v1/machines')!;
+  assert.equal(post.json.autoSuspendAfterSeconds, 0);
+  assert.equal('networkPolicy' in post.json, false);
+});

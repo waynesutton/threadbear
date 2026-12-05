@@ -2443,6 +2443,7 @@ async function main(): Promise<void> {
   const cloudSetup = new CloudSetup({
     on: () => sync.virtualRunnersReady(),
     primeEnabled: () => experimentOn(cfg.home, 'primeProvider'),
+    instaboxEnabled: () => experimentOn(cfg.home, 'instaboxProvider'),
     call: (kind, fn, args) => sync.ownerCall(kind, fn, args),
     convex: convexCli(cfg.home),
     exec: realExec,
@@ -2451,29 +2452,32 @@ async function main(): Promise<void> {
     log,
     now: () => Date.now(),
   });
+  // The providers a cloud.* request may name: anything else is left out (Fly, the default).
+  const cloudProvider = (v: unknown): { provider?: 'fly' | 'prime' | 'instabox' } => (v === 'fly' || v === 'prime' || v === 'instabox' ? { provider: v } : {});
+  const keyProvider = (v: unknown): 'prime' | 'instabox' => (v === 'instabox' ? 'instabox' : v === 'prime' ? 'prime' : (String(v ?? '') as 'prime'));
   methods['cloud.status'] = () => cloudSetup.status();
   methods['cloud.cost'] = (p) =>
     cloudSetup.cost({
-      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p?.provider),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
       ...(typeof p?.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
     });
   methods['cloud.testConnection'] = (p) =>
     cloudSetup.testConnection({
-      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      provider: keyProvider(p.provider),
       token: typeof p.token === 'string' ? p.token : '',
       ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
     });
   methods['cloud.rotateKey'] = (p) =>
     cloudSetup.rotateKey({
-      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      provider: keyProvider(p.provider),
       token: typeof p.token === 'string' ? p.token : '',
       ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
       ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
     });
   methods['cloud.setup'] = (p) =>
     cloudSetup.setup({
-      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p.provider),
       ...(typeof p.token === 'string' ? { token: p.token } : {}),
       useFlyctl: p.useFlyctl === true,
       ...(typeof p.org === 'string' ? { org: p.org } : {}),
@@ -2488,17 +2492,24 @@ async function main(): Promise<void> {
       ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
       ...(typeof p.monthlyBudgetUsd === 'number' ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
       ...(typeof p.isDefault === 'boolean' ? { isDefault: p.isDefault } : {}),
+      ...(typeof p.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
+      ...(typeof p.egress === 'string' ? { egress: p.egress } : {}),
     });
   methods['cloud.check'] = (p) =>
     cloudSetup.check({
-      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p?.provider),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
     });
-  methods['cloud.rebuild'] = () => cloudSetup.rebuild();
+  methods['cloud.rebuild'] = (p) =>
+    cloudSetup.rebuild({
+      ...cloudProvider(p?.provider),
+      ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+      ...(typeof p?.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
+    });
   methods['cloud.remove'] = (p) =>
     cloudSetup.remove({
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p.provider),
       deleteApp: p.deleteApp === true,
     });
   // Starting threads on other runners, and a runner key's requests for
