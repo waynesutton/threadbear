@@ -510,6 +510,7 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `setRunnerService` | owner only | makes a virtual runner, or changes one's name, image, box size, region and limits; its provider is its own for life |
 | `removeRunnerService` | owner only | deletes a virtual runner once none of its boxes is left but finished ones (API 109; `cloud.remove`) |
 | `startThread` | owner only | a thread on a virtual runner: its runner, box and `create` command in one step, refused past `maxBoxes` (Virtual runners) |
+| `noteCloudRepos` | owner only | the repos the phone can start a cloud thread in, origins without credentials, the newest 30 (`convex/boxes.ts`, Boxes, From the phone) |
 | `wakePastHours` | owner only | wakes a thread's box that's waiting for tomorrow's hours, and lets it run the rest of today (Virtual runners) |
 | `setCloudToken` | owner only | a Claude login's cloud token for boxes, sealed under `BOX_SEAL_KEY` (`convex/boxes.ts`, Box keys) |
 | `cloudTokens` | owner only | which logins have a cloud token, when each was made and set, and its `state` (`valid`; `dead` only on old rows) (API 94); never the token |

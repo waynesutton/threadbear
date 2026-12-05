@@ -19,8 +19,10 @@ machine, box keys, cloud tokens and the boot exchange; then the Fly
 adapter, the service's actions, starting a thread, waking, reachable
 boxes and the crons; then the runner's box mode (19 Nov, slice 3) and the
 box image it boots (slice 4); then starting one from the Mac app, with
-its cloud token made just in time in the thread (19 Nov, slice 5). Nothing
-has made a real box through the app yet. A first draft of the plan
+its cloud token made just in time in the thread (19 Nov, slice 5). Real
+boxes ran through the Mac app on Fly by 25 Nov. Starting from the phone,
+archiving a sleeping box without waking it and requeuing a lost box's
+command followed on 5 Dec (API 141, "From the phone, and losing a box"). A first draft of the plan
 went to a review panel (Fable, Opus and Grok, 16 Nov), each reading the
 code; their changes are folded in, and "What the review changed" at the
 end says what moved and why.
@@ -1023,11 +1025,37 @@ Not built yet, in about the order they're needed:
 - TODO a save bigger than one upload, 10 MB, in chunks, as a move's are;
   and the save's push of the branch and `refs/threadbear/save` (decision
   7), with GitHub tokens (decision 11).
-- TODO a lost box's taken command put back to pending once (decision 12).
-- TODO starting and waking from the phone (`startThread` takes the owner
-  key only), and archiving a sleeping box's thread without waking it.
-- TODO the phone (Order, 4), Settings' section per virtual runner and its
+- TODO the phone's own labels for Starting, Asleep and Waking, the
+  Android app's cloud start, Settings' section per virtual runner and its
   cloud tokens, and the experiment made standard (14).
+
+### From the phone, and losing a box (5 Dec, API 141)
+
+- **Starting from the phone.** `phone:startCloudThread` (an action: sealing
+  needs WebCrypto) takes the phone's token, a `runnerServices` id and a
+  `cloudRepos` id, seals a thread key and calls `beginThread` as the Mac's
+  `boxes:startThread` does, with `from: 'phone'`. No Mac needs to be awake:
+  the repo comes from `cloudRepos`, a list the main Mac writes with
+  `boxes:noteCloudRepos` (origins without credentials, subfolder, base
+  branch and a label; the newest 30). The Mac lists its project folders that
+  are repos 2 minutes after it starts and every 6 hours, and notes a repo
+  each time it starts a cloud thread there. `phone:cloudChoices` gives the
+  phone the services, the repos and the Claude logins with a cloud token;
+  a login without one refuses with "Make a cloud token on a Mac once". The
+  iPhone's runner chip and the web's New thread list the services under
+  "In the cloud" with a repo picker. Pictures don't go with a cloud
+  thread's first message yet. Older clients never see the choices (they
+  gate on API 141), and `phone:create` still refuses a box's runner.
+- **Archiving a sleeping box's thread** (`asleep` or `failed`) doesn't wake
+  it: `wakeIfAsleep` hands an archive to `boxes:archiveAsleep`, which sends
+  the box machine `ARCHIVE` (deleting the machine, keeping the save) and
+  settles the command. A box that woke meanwhile takes the command as
+  before.
+- **A lost box's taken command** (decision 12): when the box machine marks a
+  box lost (`lost`, `bootLost`), `boxes:requeueLost` puts each command it
+  had taken back to pending once (`requeuedAt` on the row, the command
+  machine's `REQUEUE`); taken again and lost again, it lapses. Saves and
+  anything taken after the loss are left alone.
 
 ## Order
 
@@ -1074,6 +1102,18 @@ Not built yet, in about the order they're needed:
 
 Everything here goes through the cross-lab review in Mike's global instructions before
 it's called done.
+
+## Measured
+
+On Fly, from the spike (18 Nov, `runner/box/spike/cold-start.ts`): 159 s
+from create to first reply, about 88 s with Claude Code and the runner
+baked into the image, and 5.3 s from resume to a reply.
+
+E2E-A through the app (create to READY to first reply, sleep, wake,
+archive, delete) hasn't been timed since the 5 Dec release: the cloud
+runner and its Fly app were removed after the 25 Nov tests, and setting
+one up again is the user's (Settings, Runners). Its numbers go here once
+it runs.
 
 ## Setting one up
 
