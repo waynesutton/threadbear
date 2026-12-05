@@ -1,6 +1,6 @@
 // Settings › Runners › Cloud runners, and its Add a cloud runner sheet
-// (docs/virtual-runners.md, "Setting one up"). Supports Fly (default) and
-// Prime Sandboxes (experimental) side by side. The runner does every step
+// (docs/virtual-runners.md, "Setting one up"). Supports Fly (default), and
+// Prime Sandboxes and InstaBox (both experiments) side by side. The runner does every step
 // (`cloud.setup`, runner/src/cloud-setup.ts) and this only starts them and
 // shows them, asking `cloud.status` again while one is under way, so
 // `tb cloud` and the app always agree. The words are
@@ -23,6 +23,8 @@ use threadbear_core::cloud_runners::{self as rules, Provider, Status, Step, Step
 
 /// How often the status is asked again while a step is under way.
 const POLL: Duration = Duration::from_millis(1500);
+/// The providers whose month's cost has a row of its own, under Fly's.
+const EXTRA: [Provider; 2] = [Provider::Prime, Provider::Instabox];
 
 #[derive(Default)]
 pub(crate) struct CloudDraft {
@@ -38,8 +40,9 @@ pub(crate) struct CloudDraft {
     cost_asked: bool,
     cost_loading: bool,
     cost_error: Option<String>,
-    prime_cost_loading: bool,
-    prime_cost_error: Option<String>,
+    /// The providers with a cost row of their own (Prime, InstaBox) being asked, and what went wrong.
+    extra_cost_loading: Vec<Provider>,
+    extra_cost_error: Vec<(Provider, String)>,
     /// The sheet while it's open, for the automation's `cloudSetup`.
     sheet: Option<WeakEntity<CloudSheet>>,
 }
@@ -71,16 +74,22 @@ impl SettingsWindow {
                             if st.cost.is_none() {
                                 st.cost = this.cloud.status.as_ref().and_then(|s| s.cost.clone());
                             }
-                            if st.prime_cost.is_none() {
-                                st.prime_cost = this
-                                    .cloud
-                                    .status
-                                    .as_ref()
-                                    .and_then(|s| s.prime_cost.clone());
+                            for prov in EXTRA {
+                                if st.extra_cost(prov).is_none() {
+                                    let kept = this
+                                        .cloud
+                                        .status
+                                        .as_ref()
+                                        .and_then(|s| s.extra_cost(prov).cloned());
+                                    st.set_extra_cost(prov, kept);
+                                }
                             }
                             let running = st.running();
                             let has_fly = st.services.iter().any(|s| s.provider == "fly");
-                            let has_prime = st.services.iter().any(|s| s.provider == "prime");
+                            let extras: Vec<Provider> = EXTRA
+                                .into_iter()
+                                .filter(|p| st.services.iter().any(|s| s.provider == p.as_str()))
+                                .collect();
                             let load_costs = !st.services.is_empty() && !this.cloud.cost_asked;
                             this.cloud.status = Some(st);
                             this.cloud.unavailable = None;
@@ -89,8 +98,8 @@ impl SettingsWindow {
                                 if has_fly {
                                     this.load_cost(cx);
                                 }
-                                if has_prime {
-                                    this.load_prime_cost(cx);
+                                for prov in extras {
+                                    this.load_extra_cost(prov, cx);
                                 }
                             }
                             running
@@ -147,27 +156,27 @@ impl SettingsWindow {
         .detach();
     }
 
-    /// `cloud.cost` for Prime Sandboxes + optional wallet balance.
-    fn load_prime_cost(&mut self, cx: &mut Context<Self>) {
-        if self.cloud.prime_cost_loading {
+    /// `cloud.cost` for Prime or InstaBox, with the balance or credits left where the provider says.
+    fn load_extra_cost(&mut self, prov: Provider, cx: &mut Context<Self>) {
+        if self.cloud.extra_cost_loading.contains(&prov) {
             return;
         }
-        self.cloud.prime_cost_loading = true;
+        self.cloud.extra_cost_loading.push(prov);
         cx.notify();
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
-            let res = call(client, "cloud.cost", json!({ "provider": "prime" })).await;
+            let res = call(client, "cloud.cost", json!({ "provider": prov.as_str() })).await;
             this.update(cx, |this, cx| {
-                this.cloud.prime_cost_loading = false;
+                this.cloud.extra_cost_loading.retain(|p| *p != prov);
+                this.cloud.extra_cost_error.retain(|(p, _)| *p != prov);
                 match res {
                     Ok(v) => {
-                        this.cloud.prime_cost_error = None;
                         if let Some(st) = this.cloud.status.as_mut() {
-                            st.prime_cost = rules::Cost::decode(&v);
+                            st.set_extra_cost(prov, rules::Cost::decode(&v));
                         }
                     }
                     Err(e) if e.code == -32601 => {}
-                    Err(e) => this.cloud.prime_cost_error = Some(e.message),
+                    Err(e) => this.cloud.extra_cost_error.push((prov, e.message)),
                 }
                 cx.notify();
             })
@@ -229,43 +238,74 @@ impl SettingsWindow {
         )
     }
 
-    fn prime_cost_row(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
+    fn extra_cost_row(&self, prov: Provider, st: &Status, cx: &mut Context<Self>) -> AnyElement {
         let secondary = style::secondary_label(cx);
-        let detail: Option<(String, Hsla)> = match (&st.prime_cost, &self.cloud.prime_cost_error) {
+        let error = self
+            .cloud
+            .extra_cost_error
+            .iter()
+            .find(|(p, _)| *p == prov)
+            .map(|(_, e)| e.clone());
+        let cost = st.extra_cost(prov);
+        let (label, tip, again) = match prov {
+            Provider::Instabox => (
+                "This month (InstaBox)",
+                "What this runner's machines cost this month, from InstaBox's own usage figures. A paid plan's monthly credits come off this first. InstaBox is asked only when Settings opens or you press refresh, never by an agent",
+                "Ask InstaBox again",
+            ),
+            _ => (
+                "This month (Prime)",
+                "An estimate from this runner's Prime sandboxes this month. Prime is asked only when Settings opens or you press refresh, never by an agent",
+                "Ask Prime again",
+            ),
+        };
+        let detail: Option<(String, Hsla)> = match (cost, &error) {
             (_, Some(e)) => Some((e.clone(), style::failed_text(cx))),
             (Some(c), None) => {
                 let mut text = rules::cost_detail(c);
                 if let Some(bal) = c.balance_cents {
-                    text.push_str(&format!(" · Balance {}", rules::format_cents(bal)));
+                    text.push_str(&match prov {
+                        Provider::Instabox => {
+                            format!(" · {} of credits left", rules::format_cents(bal))
+                        }
+                        _ => format!(" · Balance {}", rules::format_cents(bal)),
+                    });
                 }
                 Some((text, secondary))
             }
             (None, None) => None,
         };
-        let amount = st
-            .prime_cost
-            .as_ref()
-            .filter(|_| self.cloud.prime_cost_error.is_none())
+        let amount = cost
+            .filter(|_| error.is_none())
             .map(rules::cost_amount)
             .unwrap_or_else(|| "…".to_owned());
-        let refresh = if self.cloud.prime_cost_loading {
+        let refresh = if self.cloud.extra_cost_loading.contains(&prov) {
             gpui_kit::component::spinner::Spinner::new()
                 .with_size(px(12.))
                 .color(secondary)
                 .into_any_element()
         } else {
             self.icon_button(
-                "settings-cloud-prime-cost-refresh".to_owned(),
+                format!("settings-cloud-{}-cost-refresh", prov.as_str()),
                 "arrow.clockwise",
-                "Ask Prime again",
+                again,
                 cx,
-                |this, _, cx| this.load_prime_cost(cx),
+                move |this, _, cx| this.load_extra_cost(prov, cx),
             )
         };
         let mut left = v_flex()
             .min_w_0()
             .pl(px(23.))
-            .child(div().text_color(secondary).child("This month (Prime)"));
+            .child(crate::highlights::tipped(
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-cloud-{}-cost",
+                        prov.as_str()
+                    )))
+                    .text_color(secondary)
+                    .child(label),
+                tip,
+            ));
         if let Some((text, colour)) = detail {
             left = left.child(div().text_size(px(12.)).text_color(colour).child(text));
         }
@@ -342,7 +382,7 @@ impl SettingsWindow {
     ) {
         let settings = cx.entity().downgrade();
         let client = self.client.clone();
-        let view = cx.new(|cx| RotatePrimeKey::new(client, settings, svc, window, cx));
+        let view = cx.new(|cx| RotateKey::new(client, settings, svc, window, cx));
         let focus = view.read(cx).token.clone();
         window.open_dialog(cx, move |dialog, _, _| {
             dialog
@@ -363,12 +403,11 @@ impl SettingsWindow {
     ) {
         let settings = cx.entity().downgrade();
         let client = self.client.clone();
-        let prime_enabled = self
-            .cloud
-            .status
-            .as_ref()
-            .is_some_and(|s| s.prime_enabled);
-        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, prime_enabled, window, cx));
+        let offered: Vec<Provider> = Provider::ALL
+            .into_iter()
+            .filter(|p| self.cloud.status.as_ref().is_some_and(|s| s.offers(*p)))
+            .collect();
+        let view = cx.new(|cx| CloudSheet::new(client, settings, edit, offered, window, cx));
         self.cloud.sheet = Some(view.downgrade());
         let focus = view.read(cx).token.clone();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -455,12 +494,32 @@ impl SettingsWindow {
         Some(section)
     }
 
+    /// Add another cloud runner…: a second provider or account, when an
+    /// experimental provider is on or there's more than one runner already.
+    fn add_another_row(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let me = cx.entity().downgrade();
+        let add_more = PushButton::new(
+            "settings-cloud-add-another",
+            rules::ADD_ANOTHER,
+            rules::ADD_TIP,
+        )
+        .disabled(busy)
+        .render(cx, move |_, window, cx| {
+            me.update(cx, |this, cx| this.open_cloud_sheet(None, window, cx))
+                .ok();
+        });
+        div()
+            .px(px(10.))
+            .py(px(8.))
+            .child(h_flex().justify_end().w_full().child(add_more))
+            .into_any_element()
+    }
+
     fn cloud_runners_body(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
         let busy = self.cloud.starting || st.running();
         let mut rows: Vec<AnyElement> = Vec::new();
         let has_fly = st.services.iter().any(|s| s.provider == "fly");
-        let has_prime = st.services.iter().any(|s| s.provider == "prime");
 
         for (idx, svc) in st.services.iter().enumerate() {
             let prov = Provider::parse(&svc.provider);
@@ -523,6 +582,7 @@ impl SettingsWindow {
             let check_id = SharedString::from(format!("settings-cloud-check{suffix}"));
             let rebuild_id = SharedString::from(format!("settings-cloud-rebuild{suffix}"));
             let rotate_id = SharedString::from(format!("settings-cloud-rotate{suffix}"));
+            let reimport_id = SharedString::from(format!("settings-cloud-reimport{suffix}"));
             let edit_id = SharedString::from(format!("settings-cloud-edit{suffix}"));
             let remove_id = SharedString::from(format!("settings-cloud-remove{suffix}"));
 
@@ -531,14 +591,20 @@ impl SettingsWindow {
             let svc_remove = svc.clone();
             let svc_rotate = svc.clone();
 
-            let mut actions = h_flex().gap(px(8.)).justify_end().w_full().child(
+            // Five buttons for an InstaBox runner: they wrap where the pane is narrow.
+            let mut actions = h_flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .justify_end()
+                .w_full()
+                .child(
                 PushButton::new(check_id, rules::CHECK, rules::CHECK_TIP)
                     .busy(busy)
                     .render(cx, {
                         let me = me.clone();
                         move |_, _, cx| {
-                            let params = if svc_check.provider == "prime" {
-                                json!({ "provider": "prime", "serviceId": svc_check.id })
+                            let params = if svc_check.provider != "fly" {
+                                json!({ "provider": svc_check.provider, "serviceId": svc_check.id })
                             } else {
                                 json!({})
                             };
@@ -562,6 +628,27 @@ impl SettingsWindow {
                         }),
                 );
             } else {
+                if prov == Provider::Instabox {
+                    let params = json!({ "provider": "instabox", "serviceId": svc.id });
+                    actions = actions.child(
+                        PushButton::new(
+                            reimport_id,
+                            rules::INSTABOX_REIMPORT,
+                            rules::INSTABOX_REIMPORT_TIP,
+                        )
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, _, cx| {
+                                let params = params.clone();
+                                me.update(cx, |this, cx| {
+                                    this.start_cloud("cloud.rebuild", params, cx)
+                                })
+                                .ok();
+                            }
+                        }),
+                    );
+                }
                 actions = actions.child(
                     PushButton::new(rotate_id, rules::ROTATE_KEY, rules::ROTATE_KEY_TIP)
                         .disabled(busy)
@@ -613,8 +700,10 @@ impl SettingsWindow {
         if has_fly {
             rows.push(self.cost_row(st, cx));
         }
-        if has_prime {
-            rows.push(self.prime_cost_row(st, cx));
+        for prov in EXTRA {
+            if st.services.iter().any(|s| s.provider == prov.as_str()) {
+                rows.push(self.extra_cost_row(prov, st, cx));
+            }
         }
         if let Some(job) = &st.job {
             rows.extend(
@@ -625,28 +714,8 @@ impl SettingsWindow {
             );
         }
 
-        // Offer adding a second provider or account when Prime is enabled or multiple runners exist.
-        if st.prime_enabled || st.services.len() > 1 {
-            let add_more = PushButton::new(
-                "settings-cloud-add-another",
-                rules::ADD_ANOTHER,
-                rules::ADD_TIP,
-            )
-            .disabled(busy)
-            .render(cx, {
-                let me = me.clone();
-                move |_, window, cx| {
-                    me.update(cx, |this, cx| this.open_cloud_sheet(None, window, cx))
-                        .ok();
-                }
-            });
-            rows.push(
-                div()
-                    .px(px(10.))
-                    .py(px(8.))
-                    .child(h_flex().justify_end().w_full().child(add_more))
-                    .into_any_element(),
-            );
+        if st.prime_enabled || st.instabox_enabled || st.services.len() > 1 {
+            rows.push(self.add_another_row(busy, cx));
         }
         super::rows_with_dividers(rows, cx)
     }
@@ -662,6 +731,7 @@ impl SettingsWindow {
             "running": st.running(),
             "cost": st.cost.as_ref().map(|c| format!("{} ({})", rules::cost_amount(c), rules::cost_detail(c))),
             "primeCost": st.prime_cost.as_ref().map(|c| format!("{} ({})", rules::cost_amount(c), rules::cost_detail(c))),
+            "instaboxCost": st.instabox_cost.as_ref().map(|c| format!("{} ({})", rules::cost_amount(c), rules::cost_detail(c))),
         })
     }
 }
@@ -677,7 +747,11 @@ struct RemoveConfirm {
 impl Render for RemoveConfirm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let secondary = style::secondary_label(cx);
-        let is_prime = self.svc.provider == "prime";
+        let about = match Provider::parse(&self.svc.provider) {
+            Provider::Prime => rules::REMOVE_PRIME_ABOUT,
+            Provider::Instabox => rules::REMOVE_INSTABOX_ABOUT,
+            Provider::Fly => rules::REMOVE_ABOUT,
+        };
         let mut body = v_flex()
             .gap(px(10.))
             .p(px(4.))
@@ -688,11 +762,7 @@ impl Render for RemoveConfirm {
                     .font_semibold()
                     .child(rules::remove_title(&self.svc.name)),
             )
-            .child(div().text_color(secondary).child(if is_prime {
-                rules::REMOVE_PRIME_ABOUT
-            } else {
-                rules::REMOVE_ABOUT
-            }));
+            .child(div().text_color(secondary).child(about));
         if let Some(app) = &self.app {
             body = body.child(
                 Checkbox::new("cloud-remove-app")
@@ -741,8 +811,8 @@ impl Render for RemoveConfirm {
     }
 }
 
-/// Rotate key… dialog for a Prime runner: tests the new key before swapping it.
-struct RotatePrimeKey {
+/// Rotate key… dialog for a Prime or InstaBox runner: tests the new key before swapping it.
+struct RotateKey {
     client: Arc<Client>,
     settings: WeakEntity<SettingsWindow>,
     svc: rules::Service,
@@ -751,7 +821,7 @@ struct RotatePrimeKey {
     error: Option<String>,
 }
 
-impl RotatePrimeKey {
+impl RotateKey {
     fn new(
         client: Arc<Client>,
         settings: WeakEntity<SettingsWindow>,
@@ -762,7 +832,11 @@ impl RotatePrimeKey {
         let token = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder("Paste new Prime API key")
+                .placeholder(if svc.provider == "instabox" {
+                    "Paste new InstaBox API key (ibk_...)"
+                } else {
+                    "Paste new Prime API key"
+                })
         });
         Self {
             client,
@@ -780,7 +854,7 @@ impl RotatePrimeKey {
         }
         let token = self.token.read(cx).value().trim().to_owned();
         if token.is_empty() {
-            self.error = Some("Paste the new Prime API key first.".to_owned());
+            self.error = Some("Paste the new API key first.".to_owned());
             cx.notify();
             return;
         }
@@ -788,7 +862,7 @@ impl RotatePrimeKey {
         self.saving = true;
         self.error = None;
         cx.notify();
-        let mut params = json!({ "provider": "prime", "token": token });
+        let mut params = json!({ "provider": self.svc.provider, "token": token });
         if let Some(acct) = &self.svc.account_key {
             params["accountKey"] = Value::from(acct.clone());
         }
@@ -813,7 +887,7 @@ impl RotatePrimeKey {
     }
 }
 
-impl Render for RotatePrimeKey {
+impl Render for RotateKey {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let secondary = style::secondary_label(cx);
         let me = cx.entity().downgrade();
@@ -825,7 +899,11 @@ impl Render for RotatePrimeKey {
                 div()
                     .text_size(px(15.))
                     .font_semibold()
-                    .child(format!("Rotate Prime API key for {}", self.svc.name)),
+                    .child(format!(
+                        "Rotate {} API key for {}",
+                        Provider::parse(&self.svc.provider).label(),
+                        self.svc.name
+                    )),
             )
             .child(div().text_color(secondary).child(
                 "Threadbear tests the new key before swapping it. Running boxes and your seal key are untouched.",
@@ -939,14 +1017,15 @@ fn badge(word: &'static str, state: StepState, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
-/// Add a cloud runner, or Edit… one: lets the user pick Fly (default) or
-/// Prime Sandboxes (experimental), enter credentials and box size, test
-/// Prime connections before saving, and watch steps complete.
+/// Add a cloud runner, or Edit… one: lets the user pick Fly (default), Prime
+/// Sandboxes or InstaBox (both experiments), enter credentials and box size,
+/// test a Prime or InstaBox key before saving, and watch steps complete.
 pub(crate) struct CloudSheet {
     client: Arc<Client>,
     settings: WeakEntity<SettingsWindow>,
     edit: Option<rules::Service>,
-    prime_enabled: bool,
+    /// The providers Add offers here: Fly, and each experiment that's on.
+    offered: Vec<Provider>,
     provider: Provider,
     name: Entity<InputState>,
     pub(crate) token: Entity<InputState>,
@@ -954,6 +1033,15 @@ pub(crate) struct CloudSheet {
     prime_image: Entity<InputState>,
     prime_budget: Entity<InputState>,
     prime_account: Entity<InputState>,
+    /// InstaBox: the snapshot a box boots (id or name), the image to import
+    /// as one, and hosts added to the outbound allowlist.
+    snapshot: Entity<InputState>,
+    source_image: Entity<InputState>,
+    egress_hosts: Entity<InputState>,
+    /// Index into rules::INSTABOX_EGRESS_CHOICES.
+    egress: usize,
+    /// Fly and Prime: an index into their sizes. InstaBox: 0 is the
+    /// snapshot's own size, then rules::INSTABOX_SIZES from 1.
     size: usize,
     flyctl: bool,
     prime_default: bool,
@@ -972,7 +1060,7 @@ impl CloudSheet {
         client: Arc<Client>,
         settings: WeakEntity<SettingsWindow>,
         edit: Option<rules::Service>,
-        prime_enabled: bool,
+        offered: Vec<Provider>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -981,27 +1069,15 @@ impl CloudSheet {
             .map(|s| Provider::parse(&s.provider))
             .unwrap_or(Provider::Fly);
         let name = cx.new(|cx| {
-            InputState::new(window, cx).default_value(edit.as_ref().map_or_else(
-                || {
-                    if provider == Provider::Prime {
-                        "Cloud (Prime)".to_owned()
-                    } else {
-                        "Cloud (Fly)".to_owned()
-                    }
-                },
-                |s| s.name.clone(),
-            ))
+            InputState::new(window, cx).default_value(
+                edit.as_ref()
+                    .map_or_else(|| provider.default_name().to_owned(), |s| s.name.clone()),
+            )
         });
         let token = cx.new(|cx| {
             InputState::new(window, cx)
                 .masked(true)
-                .placeholder(if edit.is_some() {
-                    "Leave empty to keep the saved token"
-                } else if provider == Provider::Prime {
-                    "Paste Prime API key"
-                } else {
-                    "FlyV1 fm2_…"
-                })
+                .placeholder(token_placeholder(provider, edit.is_some()))
         });
         let app_name = edit
             .as_ref()
@@ -1021,8 +1097,7 @@ impl CloudSheet {
             .filter(|s| s.provider == "prime")
             .map(|s| s.image.clone());
         let prime_image = cx.new(|cx| {
-            let i = InputState::new(window, cx)
-                .placeholder("prime/<owner>/threadbear-box:<tag>");
+            let i = InputState::new(window, cx).placeholder("prime/<owner>/threadbear-box:<tag>");
             match prime_img_default {
                 Some(img) => i.default_value(img),
                 None => i,
@@ -1047,6 +1122,25 @@ impl CloudSheet {
                 None => i,
             }
         });
+        let snapshot_default = edit
+            .as_ref()
+            .filter(|s| s.provider == "instabox")
+            .map(|s| s.image.clone());
+        let snapshot = cx.new(|cx| {
+            let i = InputState::new(window, cx).placeholder("threadbear-runner, or sn_...");
+            match snapshot_default {
+                Some(id) => i.default_value(id),
+                None => i,
+            }
+        });
+        let source_image = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Optional: registry/image@sha256:...")
+        });
+        let egress_hosts = cx.new(|cx| {
+            InputState::new(window, cx).placeholder("Optional extra hosts: crates.io, *.crates.io")
+        });
+        // A new runner gets the allowlist; an edit leaves the backend's setting alone.
+        let egress = usize::from(edit.is_none());
         let size = match provider {
             Provider::Fly => edit
                 .as_ref()
@@ -1064,6 +1158,7 @@ impl CloudSheet {
                         .position(|&(c, m)| c == s.cpus && m == s.memory_mb)
                 })
                 .unwrap_or(rules::PRIME_DEFAULT_SIZE),
+            Provider::Instabox => 0,
         };
         let prime_default = edit.as_ref().is_some_and(|s| s.is_default);
         let prime_cost_confirmed = edit.is_some();
@@ -1071,7 +1166,7 @@ impl CloudSheet {
             client,
             settings,
             edit,
-            prime_enabled,
+            offered,
             provider,
             name,
             token,
@@ -1079,6 +1174,10 @@ impl CloudSheet {
             prime_image,
             prime_budget,
             prime_account,
+            snapshot,
+            source_image,
+            egress_hosts,
+            egress,
             size,
             flyctl: false,
             prime_default,
@@ -1108,26 +1207,33 @@ impl CloudSheet {
         self.size = match next {
             Provider::Fly => rules::DEFAULT_SIZE,
             Provider::Prime => rules::PRIME_DEFAULT_SIZE,
+            Provider::Instabox => 0,
         };
         let cur_name = self.name.read(cx).value().trim().to_owned();
-        if cur_name.is_empty() || cur_name == "Cloud (Fly)" || cur_name == "Cloud (Prime)" {
-            let def = if next == Provider::Prime {
-                "Cloud (Prime)"
-            } else {
-                "Cloud (Fly)"
-            };
-            self.name.update(cx, |n, cx| n.set_value(def, window, cx));
+        if cur_name.is_empty() || Provider::ALL.iter().any(|p| p.default_name() == cur_name) {
+            self.name
+                .update(cx, |n, cx| n.set_value(next.default_name(), window, cx));
         }
+        // A key for one provider is never sent to another.
+        self.token.update(cx, |t, cx| {
+            t.set_value("", window, cx);
+            t.set_placeholder(token_placeholder(next, false), window, cx);
+        });
         cx.notify();
     }
 
-    fn test_prime_connection(&mut self, cx: &mut Context<Self>) {
+    /// Test connection, for Prime or InstaBox: one read with the key, nothing saved.
+    fn test_connection(&mut self, cx: &mut Context<Self>) {
+        let prov = self.provider;
         if self.testing || self.running() {
             return;
         }
         let token = self.token.read(cx).value().trim().to_owned();
         if token.is_empty() {
-            self.test_message = Some((false, "Paste your Prime API key above first.".to_owned()));
+            self.test_message = Some((
+                false,
+                format!("Paste your {} API key above first.", prov.label()),
+            ));
             cx.notify();
             return;
         }
@@ -1139,7 +1245,7 @@ impl CloudSheet {
             let res = call(
                 client,
                 "cloud.testConnection",
-                json!({ "provider": "prime", "token": token }),
+                json!({ "provider": prov.as_str(), "token": token }),
             )
             .await;
             this.update(cx, |this, cx| {
@@ -1147,7 +1253,9 @@ impl CloudSheet {
                 match res {
                     Ok(v) => {
                         let ok = v["ok"].as_bool().unwrap_or(false);
-                        if ok {
+                        if ok && prov == Provider::Instabox {
+                            this.test_message = Some((true, rules::instabox_test_line(&v)));
+                        } else if ok {
                             let last4 = v["last4"].as_str().unwrap_or("????");
                             let mut msg = format!("Connected (key ending in ...{last4})");
                             if let Some(bal) = v["balanceUsd"].as_f64() {
@@ -1162,10 +1270,10 @@ impl CloudSheet {
                             }
                             this.test_message = Some((true, msg));
                         } else {
-                            let err = v["error"]
-                                .as_str()
-                                .unwrap_or("Prime rejected the API key.")
-                                .to_owned();
+                            let err = v["error"].as_str().map_or_else(
+                                || format!("{} refused the API key.", prov.label()),
+                                str::to_owned,
+                            );
                             this.test_message = Some((false, err));
                         }
                     }
@@ -1232,7 +1340,66 @@ impl CloudSheet {
                     match budget_raw.parse::<f64>() {
                         Ok(v) if v > 0.0 => p["monthlyBudgetUsd"] = Value::from(v),
                         _ => {
-                            self.error = Some("Monthly budget must be a positive number.".to_owned());
+                            self.error =
+                                Some("Monthly budget must be a positive number.".to_owned());
+                            cx.notify();
+                            return;
+                        }
+                    }
+                }
+                let acct = self.prime_account.read(cx).value().trim().to_owned();
+                if !acct.is_empty() {
+                    p["accountKey"] = Value::from(acct);
+                }
+                if !token.is_empty() {
+                    p["token"] = Value::from(token);
+                }
+                if let Some(svc) = &self.edit {
+                    p["serviceId"] = Value::from(svc.id.clone());
+                }
+                p
+            }
+            Provider::Instabox => {
+                if !self.prime_cost_confirmed {
+                    self.error = Some(
+                        "Tick the note about the test box below before continuing.".to_owned(),
+                    );
+                    cx.notify();
+                    return;
+                }
+                let mut p = json!({
+                    "provider": "instabox",
+                    "name": self.name.read(cx).value().trim(),
+                    "isDefault": self.prime_default,
+                });
+                // No size sent: the runner takes the snapshot's own.
+                if let Some(&(cpus, mem)) = self
+                    .size
+                    .checked_sub(1)
+                    .and_then(|i| rules::INSTABOX_SIZES.get(i))
+                {
+                    p["cpus"] = Value::from(cpus);
+                    p["memoryMb"] = Value::from(mem);
+                }
+                let snapshot = self.snapshot.read(cx).value().trim().to_owned();
+                if !snapshot.is_empty() {
+                    p["image"] = Value::from(snapshot);
+                }
+                let source = self.source_image.read(cx).value().trim().to_owned();
+                if !source.is_empty() {
+                    p["sourceImage"] = Value::from(source);
+                }
+                let hosts = self.egress_hosts.read(cx).value().to_string();
+                if let Some(egress) = rules::instabox_egress_param(self.egress, &hosts) {
+                    p["egress"] = Value::from(egress);
+                }
+                let budget_raw = self.prime_budget.read(cx).value().trim().to_owned();
+                if !budget_raw.is_empty() {
+                    match budget_raw.parse::<f64>() {
+                        Ok(v) if v > 0.0 => p["monthlyBudgetUsd"] = Value::from(v),
+                        _ => {
+                            self.error =
+                                Some("Monthly budget must be a positive number.".to_owned());
                             cx.notify();
                             return;
                         }
@@ -1310,22 +1477,31 @@ impl CloudSheet {
     }
 }
 
-impl Render for CloudSheet {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+impl CloudSheet {
+    /// The provider cards, and whether to show them: locked when editing an existing runner.
+    fn provider_picker(&self, running: bool, cx: &mut Context<Self>) -> (Div, bool) {
         let secondary = style::secondary_label(cx);
-        let running = self.running();
-        let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
         let me = cx.entity().downgrade();
-
-        // Provider picker (locked when editing an existing runner).
-        let mut provider_picker = h_flex().gap(px(8.));
-        for prov in [Provider::Fly, Provider::Prime] {
+        let mut provider_picker = h_flex().items_stretch().gap(px(8.));
+        let editing = self.edit.as_ref().map(|s| Provider::parse(&s.provider));
+        let cards: Vec<Provider> = Provider::ALL
+            .into_iter()
+            .filter(|p| self.offered.contains(p) || editing == Some(*p))
+            .collect();
+        let show_provider_picker =
+            cards.len() > 1 || editing.is_some_and(Provider::is_experimental);
+        for prov in cards {
             let picked = self.provider == prov;
             let me = me.clone();
             let locked = self.edit.is_some() || running;
             let card = v_flex()
-                .id(SharedString::from(format!("cloud-provider-{}", prov.as_str())))
+                .id(SharedString::from(format!(
+                    "cloud-provider-{}",
+                    prov.as_str()
+                )))
                 .flex_1()
+                // Three cards share the row: each shrinks and its line wraps.
+                .min_w_0()
                 .gap(px(2.))
                 .p(px(8.))
                 .rounded(px(8.))
@@ -1359,13 +1535,50 @@ impl Render for CloudSheet {
                 );
             provider_picker = provider_picker.child(card);
         }
+        (provider_picker, show_provider_picker)
+    }
 
-        // Size chips with estimated monthly cost.
+    /// The size chips: Fly and Prime with a month's estimate, InstaBox with its hourly price.
+    fn size_chips(&self, running: bool, cx: &mut Context<Self>) -> Div {
+        let me = cx.entity().downgrade();
         let size_list: &[(u32, u32)] = match self.provider {
             Provider::Fly => &rules::SIZES,
             Provider::Prime => &rules::PRIME_SIZES,
+            Provider::Instabox => &[],
         };
         let mut sizes = h_flex().gap(px(6.)).flex_wrap();
+        // InstaBox: the snapshot's own size first, then each size with its hourly price.
+        if self.provider == Provider::Instabox {
+            let words = std::iter::once("Same as the snapshot".to_owned()).chain(
+                rules::INSTABOX_SIZES.iter().map(|&(c, m)| {
+                    format!(
+                        "{c} vCPU, {} ({})",
+                        rules::memory_label(m),
+                        rules::instabox_hourly_label(c, m)
+                    )
+                }),
+            );
+            for (i, text) in words.enumerate() {
+                let me = me.clone();
+                sizes = sizes.child(crate::highlights::tipped(
+                    choice_chip(
+                        format!("cloud-size-{i}"),
+                        text,
+                        i == self.size,
+                        !running,
+                        cx,
+                        move |cx| {
+                            me.update(cx, |this, cx| {
+                                this.size = i;
+                                cx.notify();
+                            })
+                            .ok();
+                        },
+                    ),
+                    rules::INSTABOX_SIZE_TIP,
+                ));
+            }
+        }
         for (i, (cpus, mb)) in size_list.iter().enumerate() {
             let me = me.clone();
             let picked = i == self.size;
@@ -1401,9 +1614,303 @@ impl Render for CloudSheet {
                 },
             ));
         }
+        sizes
+    }
 
-        let show_provider_picker =
-            self.prime_enabled || self.edit.as_ref().is_some_and(|s| s.provider == "prime");
+    fn fly_fields(&self, mut body: Div, running: bool, cx: &mut Context<Self>) -> Div {
+        let secondary = style::secondary_label(cx);
+        let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
+        let me = cx.entity().downgrade();
+        let sizes = self.size_chips(running, cx);
+        let flyctl = PushButton::new("cloud-flyctl", rules::FLYCTL, rules::FLYCTL_TIP)
+            .small()
+            .disabled(running)
+            .render(cx, {
+                move |_, window, cx| {
+                    me.update(cx, |this, cx| {
+                        this.flyctl = true;
+                        this.send(window, cx);
+                    })
+                    .ok();
+                }
+            });
+        body = body
+            .when(!self.started, |d| d.child(before_you_start(cx)))
+            .child(label("Name"))
+            .child(Input::new(&self.name).small().disabled(running))
+            .child(label("Fly app for the boxes"))
+            .child(Input::new(&self.app).small().disabled(running))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(label("Fly token"))
+                    .child(div().flex_1())
+                    .child(flyctl),
+            )
+            .child(
+                Input::new(&self.token)
+                    .small()
+                    .disabled(running || self.flyctl),
+            )
+            .when(self.flyctl, |d| {
+                d.child(div().text_size(px(12.)).text_color(secondary).child(
+                    "flyctl on this Mac makes the token. It must be signed in: fly auth login.",
+                ))
+            })
+            .child(label("Box"))
+            .child(sizes);
+        body
+    }
+
+    fn instabox_fields(&self, mut body: Div, running: bool, cx: &mut Context<Self>) -> Div {
+        let secondary = style::secondary_label(cx);
+        let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
+        let me = cx.entity().downgrade();
+        let sizes = self.size_chips(running, cx);
+        let test_btn = PushButton::new(
+            "cloud-instabox-test",
+            rules::PRIME_TEST,
+            rules::PRIME_TEST_TIP,
+        )
+        .small()
+        .busy(self.testing)
+        .disabled(running)
+        .render(cx, {
+            let me = me.clone();
+            move |_, _, cx| {
+                me.update(cx, |this, cx| this.test_connection(cx)).ok();
+            }
+        });
+        let tipped_label = |id: &'static str, text: &'static str, tip: &'static str| {
+            crate::highlights::tipped_as(
+                div()
+                    .id(id)
+                    .text_size(px(12.))
+                    .text_color(secondary)
+                    .child(text),
+                tip,
+                gpui_kit::Role::GenericContainer,
+            )
+        };
+        let mut network = h_flex().gap(px(6.)).flex_wrap();
+        for (i, word) in rules::INSTABOX_EGRESS_CHOICES.iter().enumerate() {
+            // "Leave as it is" is for an edit: a new runner has nothing to leave.
+            if i == 0 && self.edit.is_none() {
+                continue;
+            }
+            let me = me.clone();
+            network = network.child(crate::highlights::tipped(
+                choice_chip(
+                    format!("cloud-egress-{i}"),
+                    (*word).to_owned(),
+                    i == self.egress,
+                    !running,
+                    cx,
+                    move |cx| {
+                        me.update(cx, |this, cx| {
+                            this.egress = i;
+                            cx.notify();
+                        })
+                        .ok();
+                    },
+                ),
+                rules::INSTABOX_EGRESS_TIP,
+            ));
+        }
+        body = body
+            .when(!self.started, |d| d.child(instabox_guide(cx)))
+            .child(label("Name"))
+            .child(Input::new(&self.name).small().disabled(running))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(label("InstaBox API key"))
+                    .child(div().flex_1())
+                    .child(test_btn),
+            )
+            .child(Input::new(&self.token).small().disabled(running))
+            .when_some(self.test_message.clone(), |d, (ok, msg)| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(if ok {
+                            style::added_text(cx)
+                        } else {
+                            style::failed_text(cx)
+                        })
+                        .child(msg),
+                )
+            })
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(tipped_label(
+                                "cloud-instabox-snapshot-label",
+                                "Snapshot",
+                                rules::INSTABOX_SNAPSHOT_TIP,
+                            ))
+                            .child(Input::new(&self.snapshot).small().disabled(running)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(tipped_label(
+                                "cloud-instabox-source-label",
+                                "Image to import",
+                                rules::INSTABOX_SOURCE_TIP,
+                            ))
+                            .child(Input::new(&self.source_image).small().disabled(running)),
+                    ),
+            )
+            .child(label("Machine size"))
+            .child(sizes)
+            .child(tipped_label(
+                "cloud-instabox-egress-label",
+                "Outbound network",
+                rules::INSTABOX_EGRESS_TIP,
+            ))
+            .child(network)
+            .when(self.egress == 1, |d| {
+                d.child(Input::new(&self.egress_hosts).small().disabled(running))
+            })
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(label("Monthly budget ($ USD)"))
+                            .child(Input::new(&self.prime_budget).small().disabled(running)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(label("Account key (multi-account)"))
+                            .child(Input::new(&self.prime_account).small().disabled(running)),
+                    ),
+            )
+            .child(
+                Checkbox::new("cloud-instabox-default")
+                    .label("Make this the default cloud runner")
+                    .checked(self.prime_default)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        this.prime_default = *on;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Checkbox::new("cloud-instabox-cost-confirm")
+                    .label(rules::INSTABOX_COST_CONFIRM)
+                    .checked(self.prime_cost_confirmed)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        this.prime_cost_confirmed = *on;
+                        cx.notify();
+                    })),
+            );
+        body
+    }
+
+    fn prime_fields(&self, mut body: Div, running: bool, cx: &mut Context<Self>) -> Div {
+        let secondary = style::secondary_label(cx);
+        let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
+        let me = cx.entity().downgrade();
+        let sizes = self.size_chips(running, cx);
+        let test_btn =
+            PushButton::new("cloud-prime-test", rules::PRIME_TEST, rules::PRIME_TEST_TIP)
+                .small()
+                .busy(self.testing)
+                .disabled(running)
+                .render(cx, {
+                    move |_, _, cx| {
+                        me.update(cx, |this, cx| this.test_connection(cx)).ok();
+                    }
+                });
+        body = body
+            .when(!self.started, |d| d.child(prime_guide(cx)))
+            .child(label("Name"))
+            .child(Input::new(&self.name).small().disabled(running))
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .items_center()
+                    .child(label("Prime API key"))
+                    .child(div().flex_1())
+                    .child(test_btn),
+            )
+            .child(Input::new(&self.token).small().disabled(running))
+            .when_some(self.test_message.clone(), |d, (ok, msg)| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(if ok {
+                            style::added_text(cx)
+                        } else {
+                            style::failed_text(cx)
+                        })
+                        .child(msg),
+                )
+            })
+            .child(label("Pinned Prime box image"))
+            .child(Input::new(&self.prime_image).small().disabled(running))
+            .child(label("Box size"))
+            .child(sizes)
+            .child(
+                h_flex()
+                    .gap(px(8.))
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(label("Monthly budget ($ USD)"))
+                            .child(Input::new(&self.prime_budget).small().disabled(running)),
+                    )
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap(px(4.))
+                            .child(label("Account key (multi-account)"))
+                            .child(Input::new(&self.prime_account).small().disabled(running)),
+                    ),
+            )
+            .child(
+                Checkbox::new("cloud-prime-default")
+                    .label("Make this the default cloud runner")
+                    .checked(self.prime_default)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        this.prime_default = *on;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Checkbox::new("cloud-prime-cost-confirm")
+                    .label(rules::PRIME_COST_CONFIRM)
+                    .checked(self.prime_cost_confirmed)
+                    .on_click(cx.listener(|this, on: &bool, _, cx| {
+                        this.prime_cost_confirmed = *on;
+                        cx.notify();
+                    })),
+            );
+        body
+    }
+}
+
+impl Render for CloudSheet {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let secondary = style::secondary_label(cx);
+        let running = self.running();
+        let me = cx.entity().downgrade();
+        let (provider_picker, show_provider_picker) = self.provider_picker(running, cx);
+        let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
+
         let mut body = v_flex()
             .gap(px(8.))
             .p(px(4.))
@@ -1418,133 +1925,20 @@ impl Render for CloudSheet {
                         "Add a cloud runner"
                     }),
             )
-            .child(div().text_color(secondary).child(if self.provider == Provider::Prime {
-                rules::PRIME_SHEET_ABOUT
-            } else {
-                rules::SHEET_ABOUT
+            .child(div().text_color(secondary).child(match self.provider {
+                Provider::Prime => rules::PRIME_SHEET_ABOUT,
+                Provider::Instabox => rules::INSTABOX_SHEET_ABOUT,
+                Provider::Fly => rules::SHEET_ABOUT,
             }))
             .when(show_provider_picker, |d| {
                 d.child(label("Provider")).child(provider_picker)
             });
 
-        if self.provider == Provider::Fly {
-            let flyctl = PushButton::new("cloud-flyctl", rules::FLYCTL, rules::FLYCTL_TIP)
-                .small()
-                .disabled(running)
-                .render(cx, {
-                    let me = me.clone();
-                    move |_, window, cx| {
-                        me.update(cx, |this, cx| {
-                            this.flyctl = true;
-                            this.send(window, cx);
-                        })
-                        .ok();
-                    }
-                });
-            body = body
-                .when(!self.started, |d| d.child(before_you_start(cx)))
-                .child(label("Name"))
-                .child(Input::new(&self.name).small().disabled(running))
-                .child(label("Fly app for the boxes"))
-                .child(Input::new(&self.app).small().disabled(running))
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(label("Fly token"))
-                        .child(div().flex_1())
-                        .child(flyctl),
-                )
-                .child(
-                    Input::new(&self.token)
-                        .small()
-                        .disabled(running || self.flyctl),
-                )
-                .when(self.flyctl, |d| {
-                    d.child(div().text_size(px(12.)).text_color(secondary).child(
-                        "flyctl on this Mac makes the token. It must be signed in: fly auth login.",
-                    ))
-                })
-                .child(label("Box"))
-                .child(sizes);
-        } else {
-            let test_btn = PushButton::new("cloud-prime-test", rules::PRIME_TEST, rules::PRIME_TEST_TIP)
-                .small()
-                .busy(self.testing)
-                .disabled(running)
-                .render(cx, {
-                    let me = me.clone();
-                    move |_, _, cx| {
-                        me.update(cx, |this, cx| this.test_prime_connection(cx))
-                            .ok();
-                    }
-                });
-            body = body
-                .when(!self.started, |d| d.child(prime_guide(cx)))
-                .child(label("Name"))
-                .child(Input::new(&self.name).small().disabled(running))
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .items_center()
-                        .child(label("Prime API key"))
-                        .child(div().flex_1())
-                        .child(test_btn),
-                )
-                .child(Input::new(&self.token).small().disabled(running))
-                .when_some(self.test_message.clone(), |d, (ok, msg)| {
-                    d.child(
-                        div()
-                            .text_size(px(12.))
-                            .text_color(if ok {
-                                style::added_text(cx)
-                            } else {
-                                style::failed_text(cx)
-                            })
-                            .child(msg),
-                    )
-                })
-                .child(label("Pinned Prime box image"))
-                .child(Input::new(&self.prime_image).small().disabled(running))
-                .child(label("Box size"))
-                .child(sizes)
-                .child(
-                    h_flex()
-                        .gap(px(8.))
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .gap(px(4.))
-                                .child(label("Monthly budget ($ USD)"))
-                                .child(Input::new(&self.prime_budget).small().disabled(running)),
-                        )
-                        .child(
-                            v_flex()
-                                .flex_1()
-                                .gap(px(4.))
-                                .child(label("Account key (multi-account)"))
-                                .child(Input::new(&self.prime_account).small().disabled(running)),
-                        ),
-                )
-                .child(
-                    Checkbox::new("cloud-prime-default")
-                        .label("Make this the default cloud runner")
-                        .checked(self.prime_default)
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            this.prime_default = *on;
-                            cx.notify();
-                        })),
-                )
-                .child(
-                    Checkbox::new("cloud-prime-cost-confirm")
-                        .label(rules::PRIME_COST_CONFIRM)
-                        .checked(self.prime_cost_confirmed)
-                        .on_click(cx.listener(|this, on: &bool, _, cx| {
-                            this.prime_cost_confirmed = *on;
-                            cx.notify();
-                        })),
-                );
-        }
+        body = match self.provider {
+            Provider::Fly => self.fly_fields(body, running, cx),
+            Provider::Instabox => self.instabox_fields(body, running, cx),
+            Provider::Prime => self.prime_fields(body, running, cx),
+        };
 
         if self.started {
             if let Some(job) = self.status.as_ref().and_then(|s| s.job.as_ref()) {
@@ -1580,15 +1974,117 @@ impl Render for CloudSheet {
                 }
                 me.update(cx, |this, cx| this.send(window, cx)).ok();
             });
-        body.child(
-            h_flex()
-                .mt(px(8.))
-                .gap(px(8.))
-                .justify_end()
-                .when(main != "Done", |d| d.child(cancel))
-                .child(go),
-        )
+        // The form scrolls inside the sheet, so on a short window the steps
+        // and the buttons under them are still in reach.
+        let room = (window.viewport_size().height - gpui_kit::px(170.)).max(gpui_kit::px(260.));
+        v_flex()
+            .child(
+                div()
+                    .id("cloud-sheet-scroll")
+                    .max_h(room)
+                    .overflow_y_scroll()
+                    .child(body),
+            )
+            .child(
+                h_flex()
+                    .mt(px(8.))
+                    .px(px(4.))
+                    .gap(px(8.))
+                    .justify_end()
+                    .when(main != "Done", |d| d.child(cancel))
+                    .child(go),
+            )
     }
+}
+
+/// What the token field says before anything is typed.
+fn token_placeholder(provider: Provider, editing: bool) -> &'static str {
+    match (editing, provider) {
+        (true, Provider::Fly) => "Leave empty to keep the saved token",
+        (true, _) => "Leave empty to keep the saved key",
+        (false, Provider::Prime) => "Paste Prime API key",
+        (false, Provider::Instabox) => "Paste InstaBox API key (ibk_...)",
+        (false, Provider::Fly) => "FlyV1 fm2_…",
+    }
+}
+
+/// One of a row of choices: outlined, with the picked one in the accent colour.
+fn choice_chip(
+    id: String,
+    text: String,
+    picked: bool,
+    enabled: bool,
+    cx: &App,
+    pick: impl Fn(&mut App) + 'static,
+) -> Stateful<Div> {
+    div()
+        .id(SharedString::from(id))
+        .px(px(9.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .text_size(px(12.))
+        .border_1()
+        .border_color(if picked {
+            style::accent(cx)
+        } else {
+            style::hairline(cx)
+        })
+        .when(picked, |d| d.bg(style::primary_opacity(cx, 0.04)))
+        .when(enabled, |d| {
+            d.cursor_pointer().on_click(move |_, _, cx| pick(cx))
+        })
+        .child(text)
+}
+
+/// How to connect InstaBox, in order, with the pages it names one press away.
+fn instabox_guide(cx: &App) -> impl IntoElement {
+    let secondary = style::secondary_label(cx);
+    let mut box_el = v_flex()
+        .gap(px(4.))
+        .p(px(8.))
+        .rounded(px(8.))
+        .bg(style::primary_opacity(cx, 0.04))
+        .text_size(px(12.))
+        .child(div().font_semibold().child(rules::INSTABOX_GUIDE_TITLE));
+    for line in rules::INSTABOX_GUIDE_STEPS {
+        box_el = box_el.child(div().text_color(secondary).child(line));
+    }
+    let keys = PushButton::new(
+        "cloud-instabox-open-keys",
+        "Open InstaBox API keys",
+        "Open dashboard.instabox.sh/api-keys in your browser",
+    )
+    .small()
+    .render(cx, |_, _, cx| {
+        crate::files::open_web(rules::INSTABOX_KEYS_URL, cx);
+    });
+    let plans = PushButton::new(
+        "cloud-instabox-open-pricing",
+        "See plans",
+        "Open instabox.sh/pricing in your browser",
+    )
+    .small()
+    .render(cx, |_, _, cx| {
+        crate::files::open_web(rules::INSTABOX_PRICING_URL, cx);
+    });
+    let snapshots = PushButton::new(
+        "cloud-instabox-open-snapshots",
+        "About snapshots",
+        "Open InstaBox's page on snapshots and importing an image",
+    )
+    .small()
+    .render(cx, |_, _, cx| {
+        crate::files::open_web(rules::INSTABOX_SNAPSHOT_DOCS_URL, cx);
+    });
+    box_el.child(
+        h_flex()
+            .mt(px(4.))
+            .gap(px(8.))
+            .flex_wrap()
+            .child(keys)
+            .child(plans)
+            .child(snapshots),
+    )
 }
 
 /// Plain-language Prime API key setup guide with direct dashboard links.
@@ -1650,7 +2146,7 @@ fn before_you_start(cx: &App) -> impl IntoElement {
     list.child(div().text_color(secondary).child(rules::BEFORE_AFTER))
 }
 
-/// The automation's `{"cmd":"settings", "cloudSetup": {"token": "…", "app"?: "…"}}`:
+/// The automation's `{"cmd":"settings", "cloudSetup": {"token": "…", "app"?: "…", "provider"?: "instabox"}}`:
 /// opens Add a cloud runner…, types the token and app as Mike would, and
 /// presses Add (not with `"press": false`, which only opens it).
 #[cfg(feature = "automation")]
@@ -1680,6 +2176,11 @@ pub(crate) fn automation(
     let token = setup["token"].as_str().unwrap_or_default().to_owned();
     let app_name = setup["app"].as_str().map(str::to_owned);
     sheet.update(cx, |s, cx| {
+        // `"provider": "instabox"` picks that card first, and ticks its test box note.
+        if let Some(name) = setup["provider"].as_str() {
+            s.switch_provider(Provider::parse(name), window, cx);
+            s.prime_cost_confirmed = true;
+        }
         s.token.update(cx, |t, cx| t.set_value(token, window, cx));
         if let Some(a) = app_name {
             s.app.update(cx, |t, cx| t.set_value(a, window, cx));

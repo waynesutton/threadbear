@@ -7,7 +7,7 @@
 use serde_json::Value;
 
 /// Behind the section's ⓘ.
-pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. Threadbear supports Fly (default) and Prime Sandboxes (experimental), and you can run both side by side.";
+pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. Threadbear supports Fly (default), and Prime Sandboxes and InstaBox as experiments, and you can run them side by side.";
 /// The section's Ask a thread line.
 pub const ASK: &str = "explain how cloud runners work, or what a step that failed means. Setting one up is yours to do here, or with tb cloud setup in a terminal.";
 /// The sheet's line under its title.
@@ -18,7 +18,7 @@ pub const PRIME_SHEET_ABOUT: &str =
 pub const EMPTY: &str = "No cloud runner yet";
 pub const ADD: &str = "Add a cloud runner…";
 pub const ADD_ANOTHER: &str = "Add another cloud runner…";
-pub const ADD_TIP: &str = "Set up a cloud runner on Fly or Prime Sandboxes";
+pub const ADD_TIP: &str = "Set up a cloud runner on Fly, Prime Sandboxes or InstaBox";
 pub const TOKEN_TIP: &str =
     "An org token from fly tokens create org, or fly.io/tokens. It goes only to your backend";
 pub const FLYCTL: &str = "Set up with flyctl's sign-in";
@@ -40,8 +40,31 @@ pub const PRIME_COST_CONFIRM: &str =
 pub const PRIME_TEST: &str = "Test connection";
 pub const PRIME_TEST_TIP: &str = "Check the key with one harmless read before saving anything";
 pub const ROTATE_KEY: &str = "Rotate key…";
-pub const ROTATE_KEY_TIP: &str = "Replace the Prime API key without stopping running boxes";
+pub const ROTATE_KEY_TIP: &str = "Replace the API key without stopping running boxes";
 pub const REMOVE_PRIME_ABOUT: &str = "Threadbear stops offering it in Runs on, deletes any leftover Prime sandboxes for this runner, and clears its Prime API key from your backend. Its threads must be archived first. Your seal key stays, so other cloud logins keep working.";
+pub const INSTABOX_SHEET_ABOUT: &str =
+    "Connect your InstaBox workspace with one API key and a snapshot of Threadbear's box image. Fly stays your default unless you change it.";
+pub const INSTABOX_KEYS_URL: &str = "https://dashboard.instabox.sh/api-keys";
+pub const INSTABOX_PRICING_URL: &str = "https://instabox.sh/pricing";
+pub const INSTABOX_SNAPSHOT_DOCS_URL: &str = "https://instabox.sh/docs/machines/snapshots.md";
+pub const INSTABOX_GUIDE_TITLE: &str = "How to connect InstaBox:";
+pub const INSTABOX_GUIDE_STEPS: [&str; 6] = [
+    "1. Sign in at dashboard.instabox.sh and put the workspace on Pro or higher. The free plan pauses a machine after 30 idle minutes and can't turn that off, so a thread would stop under you.",
+    "2. Open API keys and make a key named Threadbear with these scopes: machines:read, machines:write, machines:delete and images:read.",
+    "3. Copy the key (it starts with ibk_) and paste it below. It goes only to your own backend.",
+    "4. Press Test connection. It reads your workspace, plan and sizes, and saves nothing.",
+    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (npm install -g instabox).",
+    "6. Press Add. Threadbear saves the key, adds the runner, then starts one short test box and deletes it.",
+];
+pub const INSTABOX_COST_CONFIRM: &str =
+    "I understand setup starts one short test box on InstaBox (about $0.017 an hour at 2 vCPU / 4 GiB while it runs) and deletes it right after.";
+pub const INSTABOX_SNAPSHOT_TIP: &str = "A snapshot id (sn_...) or name. Empty: Threadbear finds one named threadbear-runner, or imports the image below";
+pub const INSTABOX_SOURCE_TIP: &str = "A registry image to import as the snapshot, pinned by digest: registry/image@sha256:... Empty: the Fly runner's own box image, if you have one. Needs the instabox command line tool on this Mac";
+pub const INSTABOX_SIZE_TIP: &str = "The machine each thread gets. A snapshot made by an import only starts at the size it was imported at, so leave this on Same as the snapshot unless yours isn't locked";
+pub const INSTABOX_EGRESS_TIP: &str = "What a box may reach on the internet. Allowlist keeps it to GitHub, npm, Anthropic, OpenAI and your backend, plus any hosts you add. Open lifts the limit";
+pub const INSTABOX_REIMPORT: &str = "Update image";
+pub const INSTABOX_REIMPORT_TIP: &str = "Find the newest threadbear-runner snapshot on InstaBox, or import the box image again, and move this runner to it";
+pub const REMOVE_INSTABOX_ABOUT: &str = "Threadbear stops offering it in Runs on, deletes any leftover InstaBox machines for this runner, and clears its API key from your backend. Its threads must be archived first. The snapshot stays on InstaBox, and your seal key stays, so other cloud logins keep working.";
 /// The sheet's Before you start: what to run in a terminal first, with flyctl
 /// not yet on this Mac or not signed in.
 pub const BEFORE: &str = "Before you start, in Terminal:";
@@ -80,16 +103,85 @@ pub const DEFAULT_SIZE: usize = 1;
 pub const PRIME_SIZES: [(u32, u32); 4] = [(1, 2048), (2, 2048), (2, 4096), (4, 8192)];
 pub const PRIME_DEFAULT_SIZE: usize = 1;
 
+/// The machine sizes InstaBox sells on Pro: (vCPUs, MiB). There is no 2 GB
+/// one. Index 0 in the sheet is "Same as the snapshot", so these start at 1.
+pub const INSTABOX_SIZES: [(u32, u32); 3] = [(2, 4096), (4, 8192), (8, 16384)];
+
+/// InstaBox's list price for an hour of a running machine, in dollars:
+/// $0.004 a vCPU and $0.00225 a GiB of memory. Disk is billed apart.
+pub fn instabox_hourly_usd(cpus: u32, mb: u32) -> f64 {
+    f64::from(cpus) * 0.004 + f64::from(mb) / 1024.0 * 0.00225
+}
+
+/// "$0.017/hr".
+pub fn instabox_hourly_label(cpus: u32, mb: u32) -> String {
+    format!("${:.3}/hr", instabox_hourly_usd(cpus, mb))
+}
+
+/// What the outbound network choice sends as `egress`: None leaves the backend's setting alone.
+pub fn instabox_egress_param(choice: usize, extra_hosts: &str) -> Option<String> {
+    match choice {
+        1 => Some(match extra_hosts.trim() {
+            "" => "default".to_owned(),
+            hosts => hosts.to_owned(),
+        }),
+        2 => Some("open".to_owned()),
+        _ => None,
+    }
+}
+pub const INSTABOX_EGRESS_CHOICES: [&str; 3] = ["Leave as it is", "Allowlist", "Open"];
+
+/// Under Test connection, from `cloud.testConnection`'s answer for InstaBox.
+pub fn instabox_test_line(v: &Value) -> String {
+    let last4 = v["last4"].as_str().unwrap_or("????");
+    let mut msg = match v["workspace"].as_str() {
+        Some(w) => format!("Connected to {w} (key ending in ...{last4})"),
+        None => format!("Connected (key ending in ...{last4})"),
+    };
+    if let Some(plan) = v["plan"].as_str() {
+        msg.push_str(&format!(" · {plan} plan"));
+    }
+    if let Some(bal) = v["balanceUsd"].as_f64() {
+        msg.push_str(&format!(" · ${bal:.2} of this month's credits left"));
+    }
+    if let Some(sizes) = v["sizes"].as_array().filter(|a| !a.is_empty()) {
+        let list: Vec<String> = sizes
+            .iter()
+            .map(|x| format!("{}/{}", n(x, "cpus"), n(x, "memoryMb") / 1024))
+            .collect();
+        msg.push_str(&format!(" · sizes (vCPU/GiB): {}", list.join(", ")));
+    }
+    for w in v["warnings"].as_array().into_iter().flatten() {
+        if let Some(w) = w.as_str() {
+            msg.push_str(&format!(" · {w}"));
+        }
+    }
+    msg
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Provider {
     Fly,
     Prime,
+    Instabox,
 }
 
 impl Provider {
+    pub const ALL: [Provider; 3] = [Self::Fly, Self::Prime, Self::Instabox];
+
+    /// "Cloud (Fly)": what a new runner is called until you rename it.
+    pub fn default_name(self) -> &'static str {
+        match self {
+            Self::Fly => "Cloud (Fly)",
+            Self::Prime => "Cloud (Prime)",
+            Self::Instabox => "Cloud (InstaBox)",
+        }
+    }
+
     pub fn parse(s: &str) -> Self {
         match s {
             "prime" => Self::Prime,
+            "instabox" => Self::Instabox,
             _ => Self::Fly,
         }
     }
@@ -98,6 +190,7 @@ impl Provider {
         match self {
             Self::Fly => "fly",
             Self::Prime => "prime",
+            Self::Instabox => "instabox",
         }
     }
 
@@ -105,18 +198,20 @@ impl Provider {
         match self {
             Self::Fly => "Fly",
             Self::Prime => "Prime",
+            Self::Instabox => "InstaBox",
         }
     }
 
     pub fn summary(self) -> &'static str {
         match self {
             Self::Fly => "Default · ~$0.019/hr for 2 GB · auto-builds image",
-            Self::Prime => "Experimental · ~$0.047/hr for 2 GB · pauses any RAM",
+            Self::Prime => "~$0.047/hr for 2 GB · pauses any RAM",
+            Self::Instabox => "$0.017/hr for 4 GB · needs Pro, $20/mo",
         }
     }
 
     pub fn is_experimental(self) -> bool {
-        matches!(self, Self::Prime)
+        matches!(self, Self::Prime | Self::Instabox)
     }
 }
 
@@ -133,6 +228,8 @@ pub fn estimated_monthly_label(provider: Provider, cpus: u32, mb: u32) -> String
             let disk = 720.0 * 10.0 * 0.0002;
             compute + disk
         }
+        // Compute only: InstaBox bills disk apart, and Pro's $20 a month covers the first $20 of use.
+        Provider::Instabox => 60.0 * instabox_hourly_usd(cpus, mb),
     };
     format!("~${usd:.2}/mo")
 }
@@ -273,8 +370,38 @@ pub struct Status {
     pub services: Vec<Service>,
     pub cost: Option<Cost>,
     pub prime_cost: Option<Cost>,
+    pub instabox_cost: Option<Cost>,
     pub health: std::collections::BTreeMap<String, ServiceHealth>,
     pub prime_enabled: bool,
+    pub instabox_enabled: bool,
+}
+
+impl Status {
+    /// The month's cost for a provider that has its own row (not Fly).
+    pub fn extra_cost(&self, provider: Provider) -> Option<&Cost> {
+        match provider {
+            Provider::Fly => None,
+            Provider::Prime => self.prime_cost.as_ref(),
+            Provider::Instabox => self.instabox_cost.as_ref(),
+        }
+    }
+
+    pub fn set_extra_cost(&mut self, provider: Provider, cost: Option<Cost>) {
+        match provider {
+            Provider::Fly => {}
+            Provider::Prime => self.prime_cost = cost,
+            Provider::Instabox => self.instabox_cost = cost,
+        }
+    }
+
+    /// Whether Add a cloud runner offers this provider.
+    pub fn offers(&self, provider: Provider) -> bool {
+        match provider {
+            Provider::Fly => true,
+            Provider::Prime => self.prime_enabled,
+            Provider::Instabox => self.instabox_enabled,
+        }
+    }
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -321,7 +448,9 @@ impl Status {
                         image: s(x, "image"),
                         cpus: n(&x["box"], "cpus"),
                         memory_mb: n(&x["box"], "memoryMb"),
-                        disk_gb: x["box"]["diskGb"].as_u64().and_then(|v| u32::try_from(v).ok()),
+                        disk_gb: x["box"]["diskGb"]
+                            .as_u64()
+                            .and_then(|v| u32::try_from(v).ok()),
                         account_key: x["accountKey"].as_str().map(str::to_owned),
                         is_default: x["isDefault"].as_bool().unwrap_or(false),
                         monthly_budget_usd: x["monthlyBudgetUsd"]
@@ -335,6 +464,7 @@ impl Status {
             .unwrap_or_default();
         let cost = v.get("cost").and_then(Cost::decode);
         let prime_cost = v.get("primeCost").and_then(Cost::decode);
+        let instabox_cost = v.get("instaboxCost").and_then(Cost::decode);
         let mut health = std::collections::BTreeMap::new();
         if let Some(map) = v.get("health").and_then(Value::as_object) {
             for (k, val) in map {
@@ -355,13 +485,16 @@ impl Status {
             }
         }
         let prime_enabled = v["primeEnabled"].as_bool().unwrap_or(false);
+        let instabox_enabled = v["instaboxEnabled"].as_bool().unwrap_or(false);
         Status {
             job,
             services,
             cost,
             prime_cost,
+            instabox_cost,
             health,
             prime_enabled,
+            instabox_enabled,
         }
     }
 
@@ -417,6 +550,7 @@ pub fn service_line(svc: &Service) -> String {
     let provider = match svc.provider.as_str() {
         "fly" => "Fly",
         "prime" => "Prime",
+        "instabox" => "InstaBox",
         other => other,
     };
     let mut line = format!("{provider} · {}", size_label(svc.cpus, svc.memory_mb));
@@ -769,6 +903,78 @@ mod tests {
     }
 
     #[test]
+    fn instabox_provider_decoding_sizes_and_copy() {
+        let st = Status::decode(&json!({
+            "services": [{
+                "serviceId": "s_ib",
+                "name": "Cloud (InstaBox)",
+                "provider": "instabox",
+                "image": "sn_threadbearrunner0000000001",
+                "box": { "cpus": 2, "memoryMb": 4096 },
+                "running": 1,
+                "asleep": 2
+            }],
+            "instaboxEnabled": true,
+            "instaboxCost": { "usd": 0.07, "hours": 2.5, "boxes": 2, "asOf": 9, "balanceUsd": 16.79 },
+            "health": { "s_ib": { "state": "connected", "checkedAt": 100, "last4": "abcd" } }
+        }));
+        assert!(st.instabox_enabled);
+        assert!(!st.prime_enabled);
+        assert!(
+            st.offers(Provider::Fly)
+                && st.offers(Provider::Instabox)
+                && !st.offers(Provider::Prime)
+        );
+        assert_eq!(service_line(&st.services[0]), "InstaBox · 2 CPUs, 4 GB");
+        let c = st.extra_cost(Provider::Instabox).unwrap();
+        assert_eq!(
+            (c.cents, c.tenth_hours, c.boxes, c.balance_cents),
+            (7, 25, 2, Some(1679))
+        );
+        assert!(st.extra_cost(Provider::Prime).is_none());
+        assert_eq!(Provider::parse("instabox"), Provider::Instabox);
+        assert_eq!(Provider::Instabox.as_str(), "instabox");
+        assert_eq!(Provider::Instabox.default_name(), "Cloud (InstaBox)");
+        assert!(Provider::Instabox.is_experimental());
+        // InstaBox's published prices: a 4 GiB machine, never called a 2 GB one.
+        assert_eq!(instabox_hourly_label(2, 4096), "$0.017/hr");
+        assert_eq!(instabox_hourly_label(4, 8192), "$0.034/hr");
+        assert_eq!(instabox_hourly_label(8, 16384), "$0.068/hr");
+        assert!(INSTABOX_SIZES.iter().all(|&(_, mb)| mb >= 4096));
+        assert_eq!(
+            estimated_monthly_label(Provider::Instabox, 2, 4096),
+            "~$1.02/mo"
+        );
+        // The outbound network choice: left alone, the default list, extra hosts, or open.
+        assert_eq!(instabox_egress_param(0, "crates.io"), None);
+        assert_eq!(instabox_egress_param(1, "  "), Some("default".to_owned()));
+        assert_eq!(
+            instabox_egress_param(1, "crates.io, *.crates.io"),
+            Some("crates.io, *.crates.io".to_owned())
+        );
+        assert_eq!(
+            instabox_egress_param(2, "crates.io"),
+            Some("open".to_owned())
+        );
+        assert_eq!(
+            instabox_test_line(&json!({ "ok": true, "last4": "abcd", "workspace": "wayne", "plan": "pro", "balanceUsd": 16.79, "sizes": [{ "cpus": 2, "memoryMb": 4096 }, { "cpus": 4, "memoryMb": 8192 }], "warnings": [] })),
+            "Connected to wayne (key ending in ...abcd) · pro plan · $16.79 of this month's credits left · sizes (vCPU/GiB): 2/4, 4/8"
+        );
+        for words in INSTABOX_GUIDE_STEPS.iter().chain([
+            &INSTABOX_SHEET_ABOUT,
+            &INSTABOX_COST_CONFIRM,
+            &REMOVE_INSTABOX_ABOUT,
+            &INSTABOX_SNAPSHOT_TIP,
+            &INSTABOX_SOURCE_TIP,
+            &INSTABOX_SIZE_TIP,
+            &INSTABOX_EGRESS_TIP,
+            &INSTABOX_REIMPORT_TIP,
+        ]) {
+            assert!(!words.contains('\u{2014}'));
+        }
+    }
+
+    #[test]
     fn prime_provider_decoding_health_and_copy() {
         let st = Status::decode(&json!({
             "services": [
@@ -803,7 +1009,10 @@ mod tests {
         assert!(st.prime_enabled);
         assert_eq!(st.services.len(), 2);
         assert_eq!(service_line(&st.services[0]), "Fly · 1 CPU, 2 GB");
-        assert_eq!(service_line(&st.services[1]), "Prime · 2 CPUs, 4 GB, 15 GB disk");
+        assert_eq!(
+            service_line(&st.services[1]),
+            "Prime · 2 CPUs, 4 GB, 15 GB disk"
+        );
         assert_eq!(st.services[1].account_key.as_deref(), Some("team2"));
         assert!(st.services[1].is_default);
         assert_eq!(st.services[1].monthly_budget_usd, Some(50));
