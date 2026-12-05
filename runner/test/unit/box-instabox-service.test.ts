@@ -68,7 +68,7 @@ test('an InstaBox runner takes a snapshot id and an InstaBox size, and nothing I
     assert.equal(await refused({ image: undefined }), 'badArgs');
     const id = await addService(s);
     const rows = await call(s.ctx, boxes.runnerServices, { key: OWNER });
-    const row = rows.find((r: any) => r.serviceId === id);
+    const row = rows.find((r: { serviceId: string }) => r.serviceId === id);
     assert.equal(row.provider, 'instabox');
     assert.equal(row.image, SNAPSHOT);
     assert.deepEqual(row.box, { cpus: 2, memoryMb: 4096 });
@@ -83,7 +83,7 @@ test('with INSTABOX_SNAPSHOT_ID set, a runner made without an image uses it', as
   const s = await setup({ snapshotEnv: true });
   try {
     const id = await addService(s, { image: undefined });
-    const row = (await call(s.ctx, boxes.runnerServices, { key: OWNER })).find((r: any) => r.serviceId === id);
+    const row = (await call(s.ctx, boxes.runnerServices, { key: OWNER })).find((r: { serviceId: string }) => r.serviceId === id);
     assert.equal(row.image, SNAPSHOT);
   } finally {
     s.cleanup();
@@ -95,7 +95,7 @@ test('a thread on InstaBox: create, boot, sleep pauses, wake resumes, archive de
   try {
     const serviceId = await addService(s);
     const started = await call(s.a, boxes.startThread, { key: OWNER, serviceId, threadId: 'ib-thread-1', repo: { origin: 'https://github.com/acme/app', subfolder: '', baseBranch: 'main' }, login: 'me@example.com', text: 'hello from instabox' });
-    const box = s.rows('boxes').find((r: any) => r.threadId === 'ib-thread-1')!;
+    const box = s.rows('boxes').find((r) => r.threadId === 'ib-thread-1')!;
     assert.equal(box.provider, 'instabox');
     assert.equal(box.boxState.kind, 'creating');
 
@@ -153,13 +153,13 @@ test('a second account reads its own key, and Fly beside InstaBox is untouched',
     const repo = { origin: 'https://github.com/acme/app', subfolder: '', baseBranch: 'main' };
     await call(s.a, boxes.startThread, { key: OWNER, serviceId: ibService, threadId: 'ib-thread-2', repo, login: 'me@example.com', text: 'on instabox' });
     await call(s.a, boxes.startThread, { key: OWNER, serviceId: flyService, threadId: 'fly-thread-2', repo, login: 'me@example.com', text: 'on fly' });
-    const ibBox = s.rows('boxes').find((r: any) => r.threadId === 'ib-thread-2')!;
-    const flyBox = s.rows('boxes').find((r: any) => r.threadId === 'fly-thread-2')!;
+    const ibBox = s.rows('boxes').find((r) => r.threadId === 'ib-thread-2')!;
+    const flyBox = s.rows('boxes').find((r) => r.threadId === 'fly-thread-2')!;
     await call(s.a, service.createBox, { boxId: ibBox._id });
     await call(s.a, service.createBox, { boxId: flyBox._id });
     assert.equal(s.ib.machines.length, 1);
     assert.equal(s.ib.machines[0]!.metadata.tb_box, ibBox._id);
-    const flyPosts = s.fly.seen.filter((r: any) => r.method === 'POST' && /\/machines$/.test(r.path));
+    const flyPosts = s.fly.seen.filter((r) => r.method === 'POST' && /\/machines$/.test(r.path));
     assert.equal(flyPosts.length, 1);
     assert.equal(flyPosts[0].json.config.image, FLY_IMAGE);
     // The reaper lists each runner's own provider, by its own tag.

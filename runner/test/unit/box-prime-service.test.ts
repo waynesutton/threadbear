@@ -96,7 +96,7 @@ test('Prime service allows >2 GB pauseable boxes, enforces immutable tags, and r
       login: 'me@example.com',
       text: 'build prime support',
     });
-    const box = s.rows('boxes').find((r: any) => r.threadId === 'prime-thread-1')!;
+    const box = s.rows('boxes').find((r) => r.threadId === 'prime-thread-1')!;
     assert.equal(box.provider, 'prime');
     assert.equal(box.boxState.kind, 'creating');
 
@@ -154,8 +154,8 @@ test('Fly and Prime virtual runners coexist side by side and route independently
     });
 
     const listed = await call(s.ctx, boxes.runnerServices, { key: OWNER });
-    const primeSvc = listed.find((x: any) => x.serviceId === s.primeServiceId);
-    const flySvc = listed.find((x: any) => x.serviceId === flyServiceId);
+    const primeSvc = listed.find((x: { serviceId: string }) => x.serviceId === s.primeServiceId);
+    const flySvc = listed.find((x: { serviceId: string }) => x.serviceId === flyServiceId);
     assert.equal(primeSvc.provider, 'prime');
     assert.equal(primeSvc.accountKey, 'team2');
     assert.equal(primeSvc.monthlyBudgetUsd, 50);
@@ -179,8 +179,8 @@ test('Fly and Prime virtual runners coexist side by side and route independently
       text: 'run on prime',
     });
 
-    const flyBox = s.rows('boxes').find((r: any) => r.threadId === 'fly-side-1')!;
-    const primeBox = s.rows('boxes').find((r: any) => r.threadId === 'prime-side-1')!;
+    const flyBox = s.rows('boxes').find((r) => r.threadId === 'fly-side-1')!;
+    const primeBox = s.rows('boxes').find((r) => r.threadId === 'prime-side-1')!;
     await call(s.a, service.createBox, { boxId: flyBox._id });
     await call(s.a, service.createBox, { boxId: primeBox._id });
 

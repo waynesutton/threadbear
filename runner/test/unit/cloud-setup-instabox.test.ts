@@ -377,8 +377,8 @@ test('an agent thread, even on Full access, cannot set up, test, rotate, rebuild
       has: () => true,
       get: () => ({ id: 't1', title: 'Agent thread', permissionMode: 'full', outside: false }),
       accessOf: () => 'full',
-    } as any,
-    schedules: {} as any,
+    } as never,
+    schedules: {} as never,
   });
   for (const method of ['cloud.testConnection', 'cloud.rotateKey', 'cloud.setup', 'cloud.check', 'cloud.rebuild', 'cloud.remove']) {
     assert.throws(() => gate.check('t1', method, { provider: 'instabox' }), /user's to do/, method);

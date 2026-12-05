@@ -383,6 +383,16 @@
       "count": 2
     }
   },
+  "runner/test/helpers/fake-instabox.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "runner/test/helpers/fake-prime.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
   "runner/test/helpers/fakes.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2

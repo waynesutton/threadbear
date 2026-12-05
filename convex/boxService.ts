@@ -1724,7 +1724,7 @@ export const serviceConfig = internalQuery({
   args: { serviceId: v.id('runnerServices') },
   returns: v.union(v.null(), v.object({ provider: v.string(), accountKey: v.optional(v.string()) })),
   handler: async (ctx, { serviceId }) => {
-    const s = await ctx.db.get(serviceId);
+    const s = await ctx.db.get('runnerServices', serviceId);
     return s ? { provider: s.provider, ...(s.accountKey !== undefined ? { accountKey: s.accountKey } : {}) } : null;
   },
 });
