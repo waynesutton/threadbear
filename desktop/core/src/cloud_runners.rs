@@ -7,20 +7,41 @@
 use serde_json::Value;
 
 /// Behind the section's ⓘ.
-pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. Threadbear sets one up on Fly from one token: the app for the boxes, the box image and the keys.";
+pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. Threadbear supports Fly (default) and Prime Sandboxes (experimental), and you can run both side by side.";
 /// The section's Ask a thread line.
 pub const ASK: &str = "explain how cloud runners work, or what a step that failed means. Setting one up is yours to do here, or with tb cloud setup in a terminal.";
 /// The sheet's line under its title.
 pub const SHEET_ABOUT: &str =
     "Threadbear makes the Fly app, the box image and the keys. You give it one token.";
+pub const PRIME_SHEET_ABOUT: &str =
+    "Connect your Prime Intellect account with one Sandboxes API key. Fly stays your default unless you change it.";
 pub const EMPTY: &str = "No cloud runner yet";
 pub const ADD: &str = "Add a cloud runner…";
-pub const ADD_TIP: &str = "Set up a cloud runner on Fly from one token";
+pub const ADD_ANOTHER: &str = "Add another cloud runner…";
+pub const ADD_TIP: &str = "Set up a cloud runner on Fly or Prime Sandboxes";
 pub const TOKEN_TIP: &str =
     "An org token from fly tokens create org, or fly.io/tokens. It goes only to your backend";
 pub const FLYCTL: &str = "Set up with flyctl's sign-in";
 pub const FLYCTL_TIP: &str =
     "Start now, with a token flyctl makes on this Mac. It must be signed in: fly auth login";
+pub const PRIME_BILLING_URL: &str = "https://app.primeintellect.ai/dashboard/billing";
+pub const PRIME_TOKENS_URL: &str = "https://app.primeintellect.ai/dashboard/tokens";
+pub const PRIME_GUIDE_TITLE: &str = "How to get a Prime API key:";
+pub const PRIME_GUIDE_STEPS: [&str; 6] = [
+    "1. Sign in at app.primeintellect.ai (or create a free account).",
+    "2. Open Billing and add funds (prepaid credit, for example $10). Sandboxes cannot start on a $0 balance.",
+    "3. Open API Keys, click Create New Key, and name it Threadbear.",
+    "4. Turn on Sandboxes: Read and Write. Leave all other permissions off (optional: Billing Read to show balance here).",
+    "5. Click Create, copy the key once (it is only shown once), and paste it below.",
+    "6. Press Test connection first. Nothing is saved until the test passes.",
+];
+pub const PRIME_COST_CONFIRM: &str =
+    "I understand setup starts one short test box on Prime (about $0.047/hr while running) and deletes it right after.";
+pub const PRIME_TEST: &str = "Test connection";
+pub const PRIME_TEST_TIP: &str = "Check the key with one harmless read before saving anything";
+pub const ROTATE_KEY: &str = "Rotate key…";
+pub const ROTATE_KEY_TIP: &str = "Replace the Prime API key without stopping running boxes";
+pub const REMOVE_PRIME_ABOUT: &str = "Threadbear stops offering it in Runs on, deletes any leftover Prime sandboxes for this runner, and clears its Prime API key from your backend. Its threads must be archived first. Your seal key stays, so other cloud logins keep working.";
 /// The sheet's Before you start: what to run in a terminal first, with flyctl
 /// not yet on this Mac or not signed in.
 pub const BEFORE: &str = "Before you start, in Terminal:";
@@ -51,9 +72,70 @@ pub const EDIT_TIP: &str = "Change the name or box size, or give it a new token"
 pub const TOO_OLD: &str =
     "This Mac's runner is too old to set up cloud runners. It updates by itself.";
 
-/// The box sizes offered: (CPUs, MB). Fly can pause a box of 2 GB or less.
+/// The box sizes offered for Fly: (CPUs, MB). Fly can pause a box of 2 GB or less.
 pub const SIZES: [(u32, u32); 3] = [(1, 1024), (1, 2048), (2, 2048)];
 pub const DEFAULT_SIZE: usize = 1;
+
+/// The box sizes offered for Prime: (CPUs, MB). Prime pauses any size up to 64 GB.
+pub const PRIME_SIZES: [(u32, u32); 4] = [(1, 2048), (2, 2048), (2, 4096), (4, 8192)];
+pub const PRIME_DEFAULT_SIZE: usize = 1;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Provider {
+    Fly,
+    Prime,
+}
+
+impl Provider {
+    pub fn parse(s: &str) -> Self {
+        match s {
+            "prime" => Self::Prime,
+            _ => Self::Fly,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Fly => "fly",
+            Self::Prime => "prime",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Fly => "Fly",
+            Self::Prime => "Prime",
+        }
+    }
+
+    pub fn summary(self) -> &'static str {
+        match self {
+            Self::Fly => "Default · ~$0.019/hr for 2 GB · auto-builds image",
+            Self::Prime => "Experimental · ~$0.047/hr for 2 GB · pauses any RAM",
+        }
+    }
+
+    pub fn is_experimental(self) -> bool {
+        matches!(self, Self::Prime)
+    }
+}
+
+/// Rough monthly USD label assuming 2 active hours per day (60 hrs/month).
+pub fn estimated_monthly_label(provider: Provider, cpus: u32, mb: u32) -> String {
+    let gb = f64::from(mb) / 1024.0;
+    let usd = match provider {
+        Provider::Fly => {
+            let month_full = f64::from(cpus) * 2.19 + (gb - 0.25 * f64::from(cpus)).max(0.0) * 6.0;
+            month_full * (60.0 / 720.0)
+        }
+        Provider::Prime => {
+            let compute = 60.0 * (f64::from(cpus) * 0.02 + gb * 0.0125);
+            let disk = 720.0 * 10.0 * 0.0002;
+            compute + disk
+        }
+    };
+    format!("~${usd:.2}/mo")
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StepState {
@@ -113,11 +195,52 @@ pub struct Service {
     pub image: String,
     pub cpus: u32,
     pub memory_mb: u32,
+    pub disk_gb: Option<u32>,
+    pub account_key: Option<String>,
+    pub is_default: bool,
+    pub monthly_budget_usd: Option<u32>,
     pub running: u32,
     pub asleep: u32,
 }
 
-/// `cloud.cost`: this month's estimate, from Fly's start and stop times.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HealthState {
+    Connected,
+    KeyExpired,
+    NoBalance,
+    Error,
+}
+
+impl HealthState {
+    fn parse(s: &str) -> Self {
+        match s {
+            "connected" => Self::Connected,
+            "key_expired" => Self::KeyExpired,
+            "no_balance" => Self::NoBalance,
+            _ => Self::Error,
+        }
+    }
+
+    pub fn badge(self) -> (&'static str, StepState) {
+        match self {
+            Self::Connected => ("Connected", StepState::Ok),
+            Self::KeyExpired => ("Key expired", StepState::Fail),
+            Self::NoBalance => ("No balance", StepState::Warn),
+            Self::Error => ("Error", StepState::Fail),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ServiceHealth {
+    pub state: HealthState,
+    pub checked_at: i64,
+    pub detail: Option<String>,
+    pub balance_cents: Option<u64>,
+    pub last4: Option<String>,
+}
+
+/// `cloud.cost`: this month's estimate, from Fly's start and stop times or Prime's sandboxes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cost {
     pub cents: u64,
@@ -125,16 +248,21 @@ pub struct Cost {
     pub tenth_hours: u64,
     pub boxes: u32,
     pub as_of_ms: i64,
+    pub balance_cents: Option<u64>,
 }
 
 impl Cost {
     pub fn decode(v: &Value) -> Option<Self> {
         let usd = v["usd"].as_f64()?;
+        let balance_cents = v["balanceUsd"]
+            .as_f64()
+            .map(|b| (b.max(0.0) * 100.0).round() as u64);
         Some(Cost {
             cents: (usd.max(0.0) * 100.0).round() as u64,
             tenth_hours: (v["hours"].as_f64().unwrap_or(0.0).max(0.0) * 10.0).round() as u64,
             boxes: n(v, "boxes"),
             as_of_ms: v["asOf"].as_i64().unwrap_or(0),
+            balance_cents,
         })
     }
 }
@@ -144,6 +272,8 @@ pub struct Status {
     pub job: Option<Job>,
     pub services: Vec<Service>,
     pub cost: Option<Cost>,
+    pub prime_cost: Option<Cost>,
+    pub health: std::collections::BTreeMap<String, ServiceHealth>,
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -190,6 +320,12 @@ impl Status {
                         image: s(x, "image"),
                         cpus: n(&x["box"], "cpus"),
                         memory_mb: n(&x["box"], "memoryMb"),
+                        disk_gb: x["box"]["diskGb"].as_u64().and_then(|v| u32::try_from(v).ok()),
+                        account_key: x["accountKey"].as_str().map(str::to_owned),
+                        is_default: x["isDefault"].as_bool().unwrap_or(false),
+                        monthly_budget_usd: x["monthlyBudgetUsd"]
+                            .as_u64()
+                            .and_then(|v| u32::try_from(v).ok()),
                         running: n(x, "running"),
                         asleep: n(x, "asleep"),
                     })
@@ -197,10 +333,32 @@ impl Status {
             })
             .unwrap_or_default();
         let cost = v.get("cost").and_then(Cost::decode);
+        let prime_cost = v.get("primeCost").and_then(Cost::decode);
+        let mut health = std::collections::BTreeMap::new();
+        if let Some(map) = v.get("health").and_then(Value::as_object) {
+            for (k, val) in map {
+                if let Some(state_str) = val["state"].as_str() {
+                    health.insert(
+                        k.clone(),
+                        ServiceHealth {
+                            state: HealthState::parse(state_str),
+                            checked_at: val["checkedAt"].as_i64().unwrap_or(0),
+                            detail: val["detail"].as_str().map(str::to_owned),
+                            balance_cents: val["balanceUsd"]
+                                .as_f64()
+                                .map(|b| (b.max(0.0) * 100.0).round() as u64),
+                            last4: val["last4"].as_str().map(str::to_owned),
+                        },
+                    );
+                }
+            }
+        }
         Status {
             job,
             services,
             cost,
+            prime_cost,
+            health,
         }
     }
 
@@ -251,13 +409,22 @@ pub fn size_label(cpus: u32, mb: u32) -> String {
     )
 }
 
-/// Beside the name: "Fly · 1 CPU, 2 GB".
+/// Beside the name: "Fly · 1 CPU, 2 GB" or "Prime · 2 CPUs, 4 GB".
 pub fn service_line(svc: &Service) -> String {
     let provider = match svc.provider.as_str() {
         "fly" => "Fly",
+        "prime" => "Prime",
         other => other,
     };
-    format!("{provider} · {}", size_label(svc.cpus, svc.memory_mb))
+    let mut line = format!("{provider} · {}", size_label(svc.cpus, svc.memory_mb));
+    if let Some(disk) = svc.disk_gb {
+        line.push_str(&format!(", {disk} GB disk"));
+    }
+    line
+}
+
+pub fn format_cents(cents: u64) -> String {
+    format!("${}.{:02}", cents / 100, cents % 100)
 }
 
 /// "2 running · 6 asleep", or "None running" with none of either.
@@ -596,5 +763,57 @@ mod tests {
             assert!(!w.contains('\u{2014}'));
         }
         assert!(!MENU_NOT_HERE.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn prime_provider_decoding_health_and_copy() {
+        let st = Status::decode(&json!({
+            "services": [
+                {
+                    "serviceId": "s_fly",
+                    "name": "Cloud (Fly)",
+                    "provider": "fly",
+                    "image": "registry.fly.io/x@sha256:1111",
+                    "box": { "cpus": 1, "memoryMb": 2048 },
+                    "running": 1,
+                    "asleep": 0
+                },
+                {
+                    "serviceId": "s_prime",
+                    "name": "Cloud (Prime)",
+                    "provider": "prime",
+                    "image": "prime/acme/threadbear-box:v1",
+                    "box": { "cpus": 2, "memoryMb": 4096, "diskGb": 15 },
+                    "accountKey": "team2",
+                    "isDefault": true,
+                    "monthlyBudgetUsd": 50,
+                    "running": 0,
+                    "asleep": 2
+                }
+            ],
+            "primeCost": { "usd": 3.45, "hours": 12.1, "boxes": 3, "asOf": 9, "balanceUsd": 21.5 },
+            "health": {
+                "s_prime": { "state": "connected", "checkedAt": 100, "balanceUsd": 21.5, "last4": "7890" }
+            }
+        }));
+        assert_eq!(st.services.len(), 2);
+        assert_eq!(service_line(&st.services[0]), "Fly · 1 CPU, 2 GB");
+        assert_eq!(service_line(&st.services[1]), "Prime · 2 CPUs, 4 GB, 15 GB disk");
+        assert_eq!(st.services[1].account_key.as_deref(), Some("team2"));
+        assert!(st.services[1].is_default);
+        assert_eq!(st.services[1].monthly_budget_usd, Some(50));
+        let pc = st.prime_cost.as_ref().unwrap();
+        assert_eq!(cost_amount(pc), "$3.45");
+        assert_eq!(pc.balance_cents, Some(2150));
+        let h = st.health.get("s_prime").unwrap();
+        assert_eq!(h.state.badge(), ("Connected", StepState::Ok));
+        assert_eq!(Provider::Prime.is_experimental(), true);
+        assert_eq!(Provider::Fly.is_experimental(), false);
+        assert!(estimated_monthly_label(Provider::Prime, 2, 2048).starts_with("~$"));
+        for step in PRIME_GUIDE_STEPS {
+            assert!(!step.contains('\u{2014}'));
+        }
+        assert!(!REMOVE_PRIME_ABOUT.contains('\u{2014}'));
+        assert!(!PRIME_COST_CONFIRM.contains('\u{2014}'));
     }
 }
