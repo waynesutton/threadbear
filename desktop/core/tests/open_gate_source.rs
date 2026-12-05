@@ -92,6 +92,9 @@ const ALLOWED_LINES: &[(&str, &str, usize)] = &[
     ("gpui/src/app_update.rs", "let out = Command::new(\"/usr/bin/git\").args([\"-C\", checkout, \"rev-parse\", \"--verify\", \"-q\", \"refs/heads/main\"]).stdin(Stdio::null()).output().ok()?;", 1),
     ("gpui/src/app_update.rs", "let status = Command::new(\"/usr/bin/git\").args([\"-C\", checkout, \"merge-base\", \"--is-ancestor\", want, build]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().ok()?;", 1),
     ("gpui/src/app_update.rs", "let child = Command::new(program).args(arguments).current_dir(installed::home_dir()).stdin(Stdio::null()).stdout(out).stderr(err).spawn();", 1),
+    // Refreshes Launch Services on macOS after swapping in a new app bundle so
+    // Finder picks up updated Info.plist document types. Fixed program, fixed bundle path.
+    ("gpui/src/app_update.rs", "let mut ls = Command::new(LSREGISTER);", 1),
     // Copies the installed web runtime's framework into an app bundle as
     // APFS clones (put_in_app, only from make-bundle.sh). A fixed program,
     // and paths the app works out itself; it opens nothing.

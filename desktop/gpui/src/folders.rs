@@ -2726,15 +2726,8 @@ impl SidePane {
         self.load_folder_panel(panel_id, cx);
     }
 
-    pub(crate) fn load_folder_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
-        let Some(meta) = self.folder_panels.get(panel_id).cloned() else {
-            return;
-        };
-        let Target::Folder(path) = &meta.current.target else {
-            return;
-        };
-        let thread = self
-            .app
+    fn folder_panel_thread(&self, meta: &FolderPanelMeta, cx: &App) -> Option<ThreadSummary> {
+        self.app
             .upgrade()
             .and_then(|a| {
                 a.read(cx)
@@ -2742,8 +2735,26 @@ impl SidePane {
                     .get(&meta.thread_id)
                     .map(|t| (**t).clone())
             })
-            .or_else(|| self.thread(cx));
-        let Some(thread) = thread else {
+            .or_else(|| self.thread(cx))
+            .or_else(|| {
+                (!meta.remote && meta.thread_id.is_empty()).then(|| ThreadSummary {
+                    cwd: match &meta.current.target {
+                        Target::Folder(p) => p.clone(),
+                        _ => String::new(),
+                    },
+                    ..Default::default()
+                })
+            })
+    }
+
+    pub(crate) fn load_folder_panel(&mut self, panel_id: &str, cx: &mut Context<Self>) {
+        let Some(meta) = self.folder_panels.get(panel_id).cloned() else {
+            return;
+        };
+        let Target::Folder(path) = &meta.current.target else {
+            return;
+        };
+        let Some(thread) = self.folder_panel_thread(&meta, cx) else {
             return;
         };
         let key = view_key(&thread.id, path);
@@ -2795,17 +2806,7 @@ impl SidePane {
         let Target::Folder(path) = &meta.current.target else {
             return div().size_full().into_any_element();
         };
-        let thread = self
-            .app
-            .upgrade()
-            .and_then(|a| {
-                a.read(cx)
-                    .threads
-                    .get(&meta.thread_id)
-                    .map(|t| (**t).clone())
-            })
-            .or_else(|| self.thread(cx));
-        let Some(thread) = thread else {
+        let Some(thread) = self.folder_panel_thread(&meta, cx) else {
             return div().size_full().into_any_element();
         };
         let body = self.render_folder(&thread, path, &meta.current, window, cx);

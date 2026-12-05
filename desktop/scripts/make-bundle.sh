@@ -83,6 +83,78 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
             <array><string>threadbear</string></array>
         </dict>
     </array>
+    <!-- Finder Open With (desktop/gpui/src/deep_links.rs): register as an
+         Alternate handler so Threadbear appears in Open With without taking
+         over any default file associations. -->
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key><string>Source Code and Text</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.source-code</string>
+                <string>public.script</string>
+                <string>public.text</string>
+                <string>public.plain-text</string>
+                <string>net.daringfireball.markdown</string>
+                <string>public.json</string>
+                <string>public.xml</string>
+                <string>public.yaml</string>
+                <string>public.html</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Code File Extensions</string>
+            <key>CFBundleTypeRole</key><string>Editor</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>CFBundleTypeExtensions</key>
+            <array>
+                <string>ts</string>
+                <string>tsx</string>
+                <string>mts</string>
+                <string>cts</string>
+                <string>js</string>
+                <string>jsx</string>
+                <string>mjs</string>
+                <string>cjs</string>
+                <string>md</string>
+                <string>mdx</string>
+                <string>toml</string>
+                <string>rs</string>
+                <string>swift</string>
+                <string>py</string>
+                <string>json</string>
+                <string>yaml</string>
+                <string>yml</string>
+                <string>sh</string>
+                <string>css</string>
+                <string>scss</string>
+                <string>sql</string>
+                <string>txt</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Documents and Media</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.image</string>
+                <string>com.adobe.pdf</string>
+            </array>
+        </dict>
+        <dict>
+            <key>CFBundleTypeName</key><string>Folder</string>
+            <key>CFBundleTypeRole</key><string>Viewer</string>
+            <key>LSHandlerRank</key><string>Alternate</string>
+            <key>LSItemContentTypes</key>
+            <array>
+                <string>public.folder</string>
+            </array>
+        </dict>
+    </array>
 </dict>
 </plist>
 PLIST

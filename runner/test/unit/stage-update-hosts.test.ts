@@ -368,6 +368,13 @@ test('make-bundle.sh public release clears checkout/origin and writes the tag ve
   const plist = fs.readFileSync(path.join(bundle, 'Contents', 'Info.plist'), 'utf8');
   assert.match(plist, /<key>CFBundleShortVersionString<\/key>\s*<string>2026\.11\.27<\/string>/);
   assert.match(plist, /<key>CFBundleVersion<\/key>\s*<string>20261127<\/string>/);
+  assert.match(plist, /<key>CFBundleDocumentTypes<\/key>/);
+  assert.match(plist, /<key>LSHandlerRank<\/key>\s*<string>Alternate<\/string>/);
+  assert.match(plist, /<string>public\.source-code<\/string>/);
+  assert.match(plist, /<string>tsx<\/string>/);
+  assert.match(plist, /<string>public\.folder<\/string>/);
+  const lint = spawnSync('plutil', ['-lint', path.join(bundle, 'Contents', 'Info.plist')], { encoding: 'utf8' });
+  assert.equal(lint.status, 0, lint.stderr || lint.stdout);
   const build = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents', 'Resources', 'build.json'), 'utf8')) as {
     checkout: string;
     origin: string;

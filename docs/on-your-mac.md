@@ -139,10 +139,14 @@ output cannot renew image work. Rejected oversized output imports no images.
   `desktop-web-panels.json`. Every file it writes there (those, and its
   drafts, review drafts, crash and hang records) is readable by your account
   only from the moment it's made (`desktop/core/src/private_file.rs`). Where the old
-  Swift app is still installed, both claim `threadbear://` links (BrowserBear's
-  Open thread pill), so install-app.sh makes the GPUI app the one macOS opens
-  them with (`--keep-links` leaves them where they are;
-  `desktop/scripts/thread-links.sh` sets them either way).
+Swift app is still installed, both claim `threadbear://` links (BrowserBear's
+Open thread pill), so install-app.sh makes the GPUI app the one macOS opens
+them with (`--keep-links` leaves them where they are;
+`desktop/scripts/thread-links.sh` sets them either way). The GPUI bundle also
+declares `CFBundleDocumentTypes` with `LSHandlerRank: Alternate` for code,
+text, markdown, images, PDFs and folders so Finder lists it in Open With
+without taking over default apps, and `install-app.sh` and self-updates run
+`lsregister -f` on the installed bundle so Launch Services picks up changes.
 - **Rust, for building the Mac app** (`./threadbear setup` runs
   `desktop/scripts/switch-from-swift.sh`): the app is built on your Mac
   from your checkout's `main` with the exact Rust `rust-toolchain.toml`

@@ -77,6 +77,10 @@ rm -rf "$target"
 # A clone where it can be (the bundle can hold the 300 MB web runtime,
 # make-bundle.sh), a copy where it can't.
 cp -cR "$bundle" "$target" 2>/dev/null || { rm -rf "$target"; ditto "$bundle" "$target"; }
+# Refresh Launch Services so Finder picks up updated document types right away,
+# even when --keep-links skips thread-links.sh.
+lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+[ -x "$lsregister" ] && "$lsregister" -f "$target" >/dev/null 2>&1 || true
 echo "Installed $target"
 if [ -n "$links" ]; then
   # Not fatal: the app's in, and the links can be moved later.

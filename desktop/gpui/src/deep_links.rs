@@ -1,18 +1,20 @@
-// threadbear://thread/<id>, threadbear://new?text= and threadbear://settings[/<section>]
-// links from outside the app: BrowserBear's Open thread pill on an agent's
-// Chrome tab runs `open` on one, and the thread comes up in the window as it
-// does from a notification (the Swift app's `application(_:open:)`). The bundle
-// claims the scheme in its Info.plist (desktop/scripts/install-app.sh, which
-// also says which of the two apps gets the links while both are installed). A
-// link is input from outside the app, so all it can do is name a thread to
-// show, fill in the new-thread box for Mike to send, or open one of Settings'
-// fixed sections (threadbear_core::thread_link); anything else under the scheme
+// threadbear://thread/<id>, threadbear://new?text=, threadbear://settings[/<section>],
+// threadbear://sign-in and file:// URLs from outside the app: BrowserBear's
+// Open thread pill on an agent's Chrome tab runs `open` on one, and Finder's
+// Open With hands over `file://` URLs through AppKit's `application:openURLs:`.
+// The bundle claims both the scheme and document types in its Info.plist
+// (desktop/scripts/make-bundle.sh). A link is input from outside the app, so
+// all it can do is name a thread to show, fill in the new-thread box for the
+// user to send, open a local file or folder beside a new-thread box, or open
+// Settings / the sign-in modal (threadbear_core::thread_link); anything else
 // is left alone.
 use crate::app::Threadbear;
 use crate::settings_window::Tab;
 use futures::channel::mpsc::{unbounded, UnboundedReceiver};
 use futures::StreamExt as _;
 use gpui_kit::*;
+use std::path::{Path, PathBuf};
+use threadbear_core::inbox::ThreadSummary;
 use threadbear_core::thread_link;
 
 /// The links the system hands over, from before the window is made. The
@@ -46,6 +48,12 @@ pub(crate) fn listen(
 ) {
     cx.spawn(async move |cx| {
         while let Some(urls) = links.next().await {
+            let files = thread_link::file_paths(&urls);
+            if !files.is_empty() {
+                let app = app.clone();
+                cx.update(|cx| open_files(&app, window, files, true, cx));
+                continue;
+            }
             for url in urls.iter().rev() {
                 // A new thread to start (Earshot's Ask Claude): the box, filled in.
                 if let Some(link) = thread_link::new_thread(url) {
@@ -157,6 +165,37 @@ pub(crate) fn compose(
         .ok();
 }
 
+/// How many preview tabs one Finder Open With batch opens at most, so
+/// selecting dozens of files doesn't flood the dock (every file still goes
+/// into the composer as a chip).
+const MAX_OPEN_PREVIEW_TABS: usize = 5;
+
+/// Local `file://` URLs handed over by Finder's Open With, dragging onto the
+/// Dock icon, or `open -a`: opens a new thread composer set to the file's
+/// folder with the file(s) attached, plus a side preview/editor tab.
+pub(crate) fn open_files(
+    app: &WeakEntity<Threadbear>,
+    window: AnyWindowHandle,
+    paths: Vec<String>,
+    activate: bool,
+    cx: &mut App,
+) {
+    if activate {
+        cx.activate(true);
+    }
+    window
+        .update(cx, |_, window, cx| {
+            if activate {
+                window.activate_window();
+            }
+            app.update(cx, |this, cx| {
+                this.open_files_from_outside(paths, window, cx)
+            })
+            .ok();
+        })
+        .ok();
+}
+
 /// `~/x` as this user's `/Users/me/x`, as project folders are kept.
 fn expand_home(path: &str) -> String {
     match (path.strip_prefix("~/"), std::env::var("HOME")) {
@@ -166,6 +205,85 @@ fn expand_home(path: &str) -> String {
 }
 
 impl Threadbear {
+    /// Opens local files or folders handed over by macOS Open With: starts a
+    /// new thread in the file's parent folder (or the folder itself), attaches
+    /// files as composer chips, and opens a file preview or folder panel
+    /// beside the composer.
+    pub(crate) fn open_files_from_outside(
+        &mut self,
+        paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let existing: Vec<String> = paths
+            .into_iter()
+            .filter(|p| Path::new(p).exists())
+            .collect();
+        if existing.is_empty() {
+            self.show_error("That file couldn't be found on this Mac.".into(), cx);
+            return;
+        }
+        let mut files = Vec::new();
+        let mut folders = Vec::new();
+        for path in existing {
+            if !crate::files::is_iwork_package(&path) && Path::new(&path).is_dir() {
+                folders.push(path);
+            } else {
+                files.push(path);
+            }
+        }
+        let cwd = if let Some(first_file) = files.first() {
+            Path::new(first_file)
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .filter(|p| !p.is_empty())
+                .unwrap_or_else(|| first_file.clone())
+        } else {
+            folders[0].clone()
+        };
+
+        // Ensure MAIN is selected before `new_thread` so a pinned thread or
+        // draft tab doesn't intercept `new_thread` and leave `self.new_thread`
+        // hidden behind another tab.
+        if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN) {
+            self.dock
+                .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+        }
+        self.set_mode(crate::shell::SidebarMode::Inbox, cx);
+        self.new_thread(cx);
+        self.choose_new_thread_runner(None, true, cx);
+        self.new_thread.picks.cwd = Some(cwd.clone());
+        // Flush any previous thread's per-thread tabs before opening the new
+        // preview panel, so the next render doesn't treat the new tab as
+        // belonging to the thread we just left.
+        self.main_context_maybe_changed(cx);
+        self.warm_new_thread(cx);
+
+        let composer = self.ensure_new_composer(window, cx);
+        if !files.is_empty() {
+            let pathbufs: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
+            composer.update(cx, |c, cx| c.take_paths(pathbufs, window, cx));
+        } else if folders.len() > 1 {
+            let extra: Vec<PathBuf> = folders[1..].iter().map(PathBuf::from).collect();
+            composer.update(cx, |c, cx| c.take_paths(extra, window, cx));
+        }
+
+        let local_thread = ThreadSummary {
+            cwd,
+            ..Default::default()
+        };
+        // Open previews in reverse so the first file or folder ends up active.
+        let preview_paths: Vec<&String> = files
+            .iter()
+            .chain(folders.iter())
+            .take(MAX_OPEN_PREVIEW_TABS)
+            .collect();
+        for path in preview_paths.into_iter().rev() {
+            self.open_preview_panel(path, None, None, false, None, &local_thread, cx);
+        }
+        cx.notify();
+    }
+
     /// The new-thread box from a link. A project this Mac doesn't have, or a
     /// folder that isn't one of the project's, is left out rather than
     /// trusted: the link can come from any app.
@@ -310,7 +428,24 @@ pub(crate) fn automation(
     window: AnyWindowHandle,
     cx: &mut App,
 ) -> Result<serde_json::Value, String> {
+    if let Some(list) = cmd.get("urls").and_then(|v| v.as_array()) {
+        let urls: Vec<String> = list
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect();
+        let files = thread_link::file_paths(&urls);
+        if !files.is_empty() {
+            let weak = app.downgrade();
+            cx.defer(move |cx| open_files(&weak, window, files, false, cx));
+            return Ok(serde_json::json!("ok"));
+        }
+    }
     let url = cmd["url"].as_str().ok_or("url is the link")?;
+    if let Some(path) = thread_link::file_path(url) {
+        let weak = app.downgrade();
+        cx.defer(move |cx| open_files(&weak, window, vec![path], false, cx));
+        return Ok(serde_json::json!("ok"));
+    }
     if let Some(link) = thread_link::new_thread(url) {
         let weak = app.downgrade();
         cx.defer(move |cx| compose(&weak, window, link, false, cx));

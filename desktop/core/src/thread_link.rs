@@ -284,6 +284,47 @@ pub fn last_thread<'a>(urls: impl IntoIterator<Item = &'a str>) -> Option<String
     urls.into_iter().filter_map(thread_id).last()
 }
 
+/// A local filesystem path from a `file://` URL handed over by macOS (Finder's
+/// Open With, dragging onto the Dock icon, or `open -a`). Only local paths
+/// (`file:///...` or `file://localhost/...`) are accepted; remote hosts, empty
+/// paths, relative paths and NUL bytes are ignored.
+pub fn file_path(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once(':')?;
+    if !scheme.eq_ignore_ascii_case("file") {
+        return None;
+    }
+    let rest = rest.strip_prefix("//")?;
+    let rest = &rest[..rest.find(['?', '#']).unwrap_or(rest.len())];
+    let slash = rest.find('/')?;
+    let host = &rest[..slash];
+    if !host.is_empty() && !host.eq_ignore_ascii_case("localhost") {
+        return None;
+    }
+    let decoded = crate::open_policy::percent_decode(&rest[slash..]);
+    if !decoded.starts_with('/') || decoded.contains('\0') {
+        return None;
+    }
+    let trimmed = decoded.trim_end_matches('/');
+    Some(if trimmed.is_empty() {
+        "/".to_owned()
+    } else {
+        trimmed.to_owned()
+    })
+}
+
+/// Every unique local path among the URLs the system handed over, in order.
+pub fn file_paths(urls: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for url in urls {
+        if let Some(path) = file_path(url) {
+            if !out.contains(&path) {
+                out.push(path);
+            }
+        }
+    }
+    out
+}
+
 /// Why a reply's `thread:` link opened nothing, matching `matches` of the
 /// threads in the sidebar (none, or more than one), as the Swift app's
 /// error bar says it (`TranscriptController.openThreadLink`).
@@ -645,6 +686,53 @@ mod tests {
                 }
             ),
             plain
+        );
+    }
+
+    #[test]
+    fn file_path_parses_local_file_urls_and_rejects_remote_or_malformed_ones() {
+        assert_eq!(
+            file_path("file:///Users/wayne/Downloads/Hero.tsx"),
+            Some("/Users/wayne/Downloads/Hero.tsx".to_owned())
+        );
+        assert_eq!(
+            file_path("FILE://localhost/Users/wayne/My%20Docs/notes.md#top"),
+            Some("/Users/wayne/My Docs/notes.md".to_owned())
+        );
+        assert_eq!(
+            file_path("file:///Users/wayne/project/"),
+            Some("/Users/wayne/project".to_owned())
+        );
+        assert_eq!(file_path("file:///"), Some("/".to_owned()));
+
+        for bad in [
+            "file://example.com/Users/wayne/Hero.tsx",
+            "file://192.168.1.5/share/file.txt",
+            "file:///Users/wayne/bad%00name.txt",
+            "file://",
+            "file:relative/path.txt",
+            "https://example.com/Hero.tsx",
+            "threadbear://thread/abc",
+            "",
+        ] {
+            assert_eq!(file_path(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn file_paths_preserves_order_and_deduplicates() {
+        let urls = vec![
+            "file:///Users/wayne/a.tsx".to_owned(),
+            "https://example.com/skip".to_owned(),
+            "file:///Users/wayne/b.tsx".to_owned(),
+            "file://localhost/Users/wayne/a.tsx".to_owned(),
+        ];
+        assert_eq!(
+            file_paths(&urls),
+            vec![
+                "/Users/wayne/a.tsx".to_owned(),
+                "/Users/wayne/b.tsx".to_owned(),
+            ]
         );
     }
 }

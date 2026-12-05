@@ -75,3 +75,17 @@ Feature: Links into the app from outside
     Then the browser sign-in modal is open
     When I click the browser sign-in modal's "Copy link" button
     Then the clipboard holds a sign-in link for "/a/8fd09e30f5903a93471048c1c6c32d33?owner=1"
+
+  @nav.deeplink
+  Scenario: Opening a local file from Finder starts a new thread with its preview beside it
+    When I open the thread "Morning brief"
+    And the file "Hero.tsx" is opened from outside the app
+    Then the new-thread composer holds the opened file "Hero.tsx" in its folder
+    And a file preview panel is showing "Hero.tsx" with "export function Hero"
+
+  @nav.deeplink
+  Scenario: Opening a local folder from Finder starts a new thread in it with its folder browser beside it
+    When I open the thread "Morning brief"
+    And a folder is opened from outside the app
+    Then the new-thread composer is set to the opened folder
+    And a folder panel is showing the opened folder with "README.md"

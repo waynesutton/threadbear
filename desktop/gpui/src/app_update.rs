@@ -220,6 +220,26 @@ fn script() -> Option<PathBuf> {
 /// into the same failure, over and over.
 static LAUNCH_SWAP_FAILED: OnceLock<String> = OnceLock::new();
 
+/// Refreshes macOS Launch Services after swapping in a new app bundle so
+/// Finder picks up any Info.plist document type changes without waiting.
+#[cfg(target_os = "macos")]
+fn register_bundle_with_launch_services(bundle: &Path) {
+    const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
+    if Path::new(LSREGISTER).is_file() {
+        let mut ls = Command::new(LSREGISTER);
+        let _ = ls
+            .arg("-f")
+            .arg(bundle)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn register_bundle_with_launch_services(_bundle: &Path) {}
+
 /// A build staged while the app last ran (it was killed rather than quit, or
 /// quitting couldn't swap it): put in place, and the new app opened once
 /// this one has gone. First thing in main(); true means exit now.
@@ -240,6 +260,7 @@ pub(crate) fn apply_staged_at_launch() -> bool {
     ) {
         Ok(Some(staged)) => {
             note(&format!("swapped in {} at launch", staged.short));
+            register_bundle_with_launch_services(&install_dir());
             relaunch_after_exit(&install_dir(), false);
             true
         }
@@ -1366,6 +1387,7 @@ impl Threadbear {
                 ) {
                     Ok(Some(staged)) => {
                         note(&format!("swapped in {} to hand over to", staged.short));
+                        register_bundle_with_launch_services(&install_dir());
                         self.updater.staged = None;
                         self.hand_over(
                             install_dir(),
@@ -1456,7 +1478,10 @@ impl Threadbear {
             &swapping_note(),
             self.updater.running.as_ref(),
         ) {
-            Ok(Some(staged)) => note(&format!("swapped in {} at quit", staged.short)),
+            Ok(Some(staged)) => {
+                note(&format!("swapped in {} at quit", staged.short));
+                register_bundle_with_launch_services(&install_dir());
+            }
             Ok(None) => {}
             Err(e) => note(&e),
         }

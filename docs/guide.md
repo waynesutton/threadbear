@@ -3433,7 +3433,11 @@ button uses it to start a thread that works out who a voice was). The desktop
 app also takes `threadbear://settings`, which opens Settings on General, and
 `threadbear://settings/<section>`, which opens the section it names (`general`,
 `models`, `pools`, `runners`, `devices` or `keyboard`), both from outside the
-app and from links inside a thread.
+app and from links inside a thread. On macOS, Threadbear also registers in
+Finder's Open With menu as an alternate handler for code, text, markdown,
+images, PDFs and folders: opening a file from Finder starts a new thread in its
+parent folder with the file attached in the composer and opens the file preview
+beside it (opening a folder sets that folder and opens its folder browser).
 
 To let someone else read a thread, click the share button beside a
 thread's ... menu and pick Anyone with the link, then Copy link. It's a
