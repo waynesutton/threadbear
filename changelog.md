@@ -22,6 +22,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Added
 
+- Updates now lists Terminal tabs with a running foreground program under Running terminals (and in the right-click popover when an update is ready), with each row opening that terminal on click. Choosing Restart to Update asks first before stopping running terminal programs. GPUI app.
 - Code blocks in replies have a save icon beside Copy. It opens the save dialog in Downloads with a name from the block (the file name the agent gave, or `untitled` plus the language's extension, like `untitled.tsx`), saves the code as it reads and shows it in the Finder. GPUI app.
 - Notes: the bin beside a note's title is now a … menu with Save as Markdown (⌘⇧S), Copy as Markdown, Save All Notes to a Folder, Keep a Markdown Copy and Delete Note. Keep a Markdown Copy asks first, then keeps a readable .md file of every note in ~/Documents/Threadbear Notes (or a folder you pick) as you type, renaming and removing files with their notes. Notes are still only kept encrypted unless you turn it on. GPUI app.
 - Tasks' quick-add box reads words at the end of a title as fields: a day (`today`, `tomorrow`, `fri`, `next mon`), a time (`3pm`, `9:30am`, `15:00`, `noon`) and a priority (`p1` to `p4`, or `!urgent`, `!high`, `!normal`, `!low`). `Book the venue fri 3pm p1` adds "Book the venue", due Friday at 3 PM, Urgent. A line under the box says what Return will set first. Only words at the very end count, so "Fix the Monday report" keeps its Monday. On the Mac and the web `/tasks` page.

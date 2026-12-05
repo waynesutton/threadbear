@@ -4045,7 +4045,11 @@ out, and a coloured dot means it needs you. Right-click it for a quick
 Restart to Update. Threads waiting for the app to restart onto what they
 landed are listed in the panel's App section, each saying whether its fix
 is in the version that's building, in the one that's ready, or still to
-come in the next build; click one to open it.
+come in the next build; click one to open it. Terminal tabs with a program
+still running are listed under Running terminals in the same section (and
+in the right-click popover when an update is ready), and clicking one
+opens that terminal; choosing Restart to Update asks first before stopping
+them.
 
 If the app's build of a new version fails, it isn't tried again by itself
 until another change to the desktop app lands on `main`, so the icon gets the coloured dot and

@@ -176,6 +176,72 @@ pub(crate) fn holds_a_restart(cx: &App) -> bool {
     })
 }
 
+/// One shell tab currently running a foreground program, for the Updates panel
+/// list and the Restart to Update warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ActiveShell {
+    pub(crate) key: TerminalKey,
+    pub(crate) session_id: EntityId,
+    pub(crate) tab_title: String,
+    pub(crate) program: String,
+}
+
+/// Every shell tab across all threads and projects that currently has a
+/// foreground program running (`Session::busy_with`).
+pub(crate) fn active_shells(cx: &App) -> Vec<ActiveShell> {
+    let Some(terminals) = terminals(cx) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (key, tabs) in &terminals.read(cx).sessions {
+        for tab in &tabs.shells {
+            let s = tab.session.read(cx);
+            if let Some(program) = s.busy_with() {
+                out.push(ActiveShell {
+                    key: key.clone(),
+                    session_id: tab.session.entity_id(),
+                    tab_title: s.tab_title(),
+                    program,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Opens the thread or project that owns `key`, brings up the Terminal panel,
+/// and focuses the specific tab `session_id`.
+pub(crate) fn open_shell(
+    app: &mut Threadbear,
+    key: &TerminalKey,
+    session_id: EntityId,
+    window: &mut Window,
+    cx: &mut Context<Threadbear>,
+) {
+    match key {
+        TerminalKey::Thread(id) => app.open(id.clone(), window, cx),
+        TerminalKey::Project { id, folder } => {
+            app.open_project_page(id, cx);
+            if let Some(terminals) = terminals(cx) {
+                terminals.update(cx, |t, _| {
+                    t.project_folders.insert(id.clone(), folder.clone());
+                    t.seen = None;
+                });
+            }
+        }
+        TerminalKey::Home => {}
+    }
+    bring_up(app, cx);
+    let target = target_of(app, cx);
+    if let Some(terminals) = terminals(cx) {
+        let key = key.clone();
+        terminals.update(cx, |t, cx| {
+            t.set_target(target, cx);
+            t.select(&key, session_id, window, cx);
+        });
+    }
+}
+
 /// What the dock shows for the Terminal panel: the panel's own view, which
 /// draws again only when it or its shell changes, not with the whole app.
 pub(crate) fn panel_view(cx: &mut App) -> AnyElement {

@@ -237,3 +237,39 @@ When('the web runtime needs a security update', async function (this: Threadbear
 When('the web runtime is behind but waiting on cef-rs', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'mock', method: 'updates', params: { state: 'idle', webRuntimeNote: "Web runtime: CEF is over two weeks behind stable. Waiting on cef-rs to support it. Chromium's sandbox is off." } });
 });
+
+type RestartWarning = { title: string | null; detail: string | null; terminals: { location: string; tab: string; program: string }[] };
+
+async function waitRestartWarning(world: ThreadbearWorld, what: string, wanted: (w: RestartWarning) => boolean) {
+  let seen: RestartWarning | undefined;
+  for (let i = 0; i < 60; i += 1) {
+    seen = JSON.parse(okValue(await world.app.do({ cmd: 'updates', restartWarning: true }))) as RestartWarning;
+    if (wanted(seen)) return;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  assert.fail(`restartWarning should show ${what}, but saw ${JSON.stringify(seen)}`);
+}
+
+Then('Restart to Update has no running terminal warning', async function (this: ThreadbearWorld) {
+  await waitRestartWarning(this, 'no warning', (w) => w.title === null && w.terminals.length === 0);
+});
+
+Then('Restart to Update warns about {string} running {string}', async function (this: ThreadbearWorld, location: string, program: string) {
+  await waitRestartWarning(
+    this,
+    `${location} running ${program}`,
+    (w) =>
+      w.title === 'Restart Threadbear?' &&
+      typeof w.detail === 'string' &&
+      w.detail.includes(location) &&
+      w.detail.includes(program) &&
+      w.terminals.some((t) => t.location === location && t.program === program),
+  );
+});
+
+Then('the Updates panel lists a running terminal for {string} running {string}', async function (this: ThreadbearWorld, location: string, program: string) {
+  await this.until(`Updates lists ${location} running ${program}`, (d) => {
+    const lines = (d.updates as { lines?: string[] } | undefined)?.lines ?? [];
+    return lines.some((l) => l.startsWith(`  ${location}: `) && l.includes(program));
+  });
+});

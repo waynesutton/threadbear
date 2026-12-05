@@ -1586,6 +1586,59 @@ pub fn restored_bytes(text: &str, when: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// One terminal tab currently running a foreground program, labelled for the
+/// Updates panel, its popover, and the Restart to Update warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunningTerminal {
+    /// Where the terminal lives: the thread title, project title, or "Home".
+    pub location: String,
+    /// The tab title ("Terminal 1", or a custom name like "Convex dev").
+    pub tab: String,
+    /// The foreground program name ("node", "sleep", "A program").
+    pub program: String,
+}
+
+/// Short right-hand label for one running terminal row, avoiding "node: node"
+/// when the shell set the tab title to the program name itself.
+pub fn running_terminal_detail(tab: &str, program: &str) -> String {
+    let tab = tab.trim();
+    let program = program.trim();
+    if tab.is_empty() || tab.eq_ignore_ascii_case(program) {
+        program.to_owned()
+    } else {
+        format!("{tab}: {program}")
+    }
+}
+
+/// One-line warning for the Updates popover when an update is ready and
+/// terminals are still running foreground programs.
+pub fn restart_stops_line(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("Restarting stops 1 running terminal.".to_owned()),
+        n => Some(format!("Restarting stops {n} running terminals.")),
+    }
+}
+
+/// Confirmation prompt title and body shown before manual Restart to Update
+/// stops running terminal programs. Returns `None` when none are running.
+pub fn restart_warning_text(running: &[RunningTerminal]) -> Option<(String, String)> {
+    const MAX_LISTED: usize = 6;
+    let lead = restart_stops_line(running.len())?;
+    let mut lines = vec![
+        format!("{lead} Threads keep running on the runner."),
+        String::new(),
+    ];
+    for item in running.iter().take(MAX_LISTED) {
+        let detail = running_terminal_detail(&item.tab, &item.program);
+        lines.push(format!("{} ({detail})", item.location));
+    }
+    if running.len() > MAX_LISTED {
+        lines.push(format!("and {} more", running.len() - MAX_LISTED));
+    }
+    Some(("Restart Threadbear?".to_owned(), lines.join("\n")))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2820,5 +2873,50 @@ mod tests {
         assert!(!proj_a.contains('/'));
         assert_ne!(proj_a, proj_b);
         assert_eq!(saved_file_name(&TerminalKey::Home), "home.json");
+    }
+
+    #[test]
+    fn running_terminal_warning_lists_active_programs_and_caps_long_lists() {
+        assert_eq!(restart_stops_line(0), None);
+        assert_eq!(
+            restart_stops_line(1).as_deref(),
+            Some("Restarting stops 1 running terminal.")
+        );
+        assert_eq!(
+            restart_stops_line(3).as_deref(),
+            Some("Restarting stops 3 running terminals.")
+        );
+        assert_eq!(
+            running_terminal_detail("Terminal 1", "node"),
+            "Terminal 1: node"
+        );
+        assert_eq!(running_terminal_detail("node", "node"), "node");
+        assert_eq!(running_terminal_detail("  ", "sleep"), "sleep");
+        assert_eq!(restart_warning_text(&[]), None);
+
+        let one = vec![RunningTerminal {
+            location: "Scheduled bot routines".into(),
+            tab: "Terminal 1".into(),
+            program: "node".into(),
+        }];
+        let (title, detail) = restart_warning_text(&one).unwrap();
+        assert_eq!(title, "Restart Threadbear?");
+        assert_eq!(
+            detail,
+            "Restarting stops 1 running terminal. Threads keep running on the runner.\n\nScheduled bot routines (Terminal 1: node)"
+        );
+
+        let many: Vec<RunningTerminal> = (1..=8)
+            .map(|n| RunningTerminal {
+                location: format!("Thread {n}"),
+                tab: format!("Terminal {n}"),
+                program: "vite".into(),
+            })
+            .collect();
+        let (_, detail) = restart_warning_text(&many).unwrap();
+        assert!(detail.starts_with("Restarting stops 8 running terminals."));
+        assert!(detail.contains("Thread 6 (Terminal 6: vite)"));
+        assert!(!detail.contains("Thread 7"));
+        assert!(detail.ends_with("and 2 more"));
     }
 }
