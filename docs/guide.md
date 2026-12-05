@@ -3549,7 +3549,8 @@ kept for when you turn it back on.
 Notes, under Skills in the bar on the left (⌘6), is a place for your own
 notes. New Note starts one called "Untitled note" (then "Untitled note
 2" and so on); click its title above the text to rename it, and delete it
-with the bin or its right-click menu. The text box has line numbers down
+with the bin (the GPUI app: Delete Note in the … menu beside the title) or
+its right-click menu in the list. The text box has line numbers down
 the side and basic Markdown coloured as you type (headings, **bold**, *italics*, `code`, lists,
 links and quotes). Headings get bigger by level: `#` is the biggest, then
 `##` and `###`. Start a line with `- [ ] ` for a task: click its box to
@@ -3562,6 +3563,18 @@ the Notes title folds the list of notes away for more room to write, and
 brings it back; Threadbear remembers which you left it on. To leave
 Notes, press Esc, click its X, or go anywhere else: ⌘1 to ⌘4, or any
 view in the bar (Threads, Scheduled, Projects, Librarian).
+
+In the GPUI app, the … menu beside a note's title also saves it as a
+Markdown file. Save as Markdown (⌘⇧S) opens the save dialog in Documents,
+named for the note, and writes its text with the title as a `#` heading on
+top (unless the note already starts with one). Copy as Markdown puts the
+same text on the clipboard. Save All Notes to a Folder writes every note
+as its own .md file into a folder you pick, once. Keep a Markdown Copy
+asks first, then keeps a .md copy of every note, readable only by you, in ~/Documents/Threadbear Notes
+as you type: a rename renames its file and a delete removes it. The line under
+the title says where while it's on. Change Markdown Folder picks another
+folder, and turning it off leaves the files where they are. Those copies
+aren't encrypted, so anything that can read that folder can read them.
 
 Your notes stay on this Mac and are yours alone: each is encrypted, with
 a key Threadbear keeps beside its other secrets (readable only by you), so
