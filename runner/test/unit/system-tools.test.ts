@@ -47,6 +47,7 @@ const KNOWN: Record<string, { everywhere: true } | { linux: string; files: strin
   '/usr/bin/lockf': { linux: 'behind a darwin check; flock on Linux', files: ['worktrees.ts', 'build-cache-cleanup.ts'] },
   '/usr/bin/tar': { linux: 'used only if it exists; /bin/tar otherwise', files: ['codex-artifacts.ts'] },
   '/bin/tar': { linux: 'the Linux fallback for non-usrmerge systems', files: ['codex-artifacts.ts'] },
+  '/usr/local/bin/threadbear-box': { linux: "never run by the runner: the box image's own entrypoint, named in the start command a Prime test box is given", files: ['cloud-setup.ts'] },
   '/usr/bin/python3': { linux: 'only when it exists (fs.existsSync), else python3 on the PATH', files: ['year-token-maker.ts'] },
 };
 
