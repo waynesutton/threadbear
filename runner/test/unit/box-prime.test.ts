@@ -86,11 +86,11 @@ test('create refuses unpinned images (:latest or plain tags) and accepts immutab
 
   await assert.rejects(
     p.create({ ...spec, image: 'prime/acme/threadbear-box:latest' }),
-    (e: any) => e instanceof ProviderError && e.status === 400,
+    (e: Error & { status?: number }) => e instanceof ProviderError && e.status === 400,
   );
   await assert.rejects(
     p.create({ ...spec, image: 'ubuntu:24.04' }),
-    (e: any) => e instanceof ProviderError && e.status === 400,
+    (e: Error & { status?: number }) => e instanceof ProviderError && e.status === 400,
   );
   assert.equal(prime.live().length, 0);
 });
@@ -164,7 +164,7 @@ test('pause and resume poll async 202 transitions, stay idempotent on 409, and s
   prime.balanceUsd = 0;
   await assert.rejects(
     p.resume!(id),
-    (e: any) => e instanceof ProviderError && e.status === 402 && /billing/.test(e.message) && !transient(e),
+    (e: Error & { status?: number }) => e instanceof ProviderError && e.status === 402 && /billing/.test(e.message) && !transient(e),
   );
 
   // Refill balance and resume succeeds after async polling.
@@ -242,16 +242,16 @@ test('errors classify transient vs permanent and never leak the API key', async 
   prime.failNext('GET', '/sandbox', 429, 1, { detail: `slow down ${prime.token}` });
   await assert.rejects(
     p.list({ tb_service: 's1' }),
-    (e: any) => e instanceof ProviderError && e.status === 429 && transient(e) && !e.message.includes(prime.token),
+    (e: Error & { status?: number }) => e instanceof ProviderError && e.status === 429 && transient(e) && !e.message.includes(prime.token),
   );
 
   prime.failNext('GET', '/sandbox', 503, 1, { detail: 'upstream unavailable' });
-  await assert.rejects(p.list({ tb_service: 's1' }), (e: any) => e instanceof ProviderError && transient(e));
+  await assert.rejects(p.list({ tb_service: 's1' }), (e: Error & { status?: number }) => e instanceof ProviderError && transient(e));
 
   prime.failNext('GET', '/sandbox', 401, 1, { detail: `bad key ${prime.token}` });
   await assert.rejects(
     p.list({ tb_service: 's1' }),
-    (e: any) =>
+    (e: Error & { status?: number }) =>
       e instanceof ProviderError &&
       e.status === 401 &&
       !transient(e) &&
@@ -328,6 +328,6 @@ test('prime security: redirect error enforced, bad accountKey and egress entries
   prime.failNext('GET', '/sandbox', 500, 1, { detail: 'leaked pit_another_secret_token_1234567890 in trace' });
   await assert.rejects(
     () => p.list({ tb_service: 'svc1' }),
-    (e: any) => e instanceof ProviderError && !String(e.message).includes('pit_another_secret_token_1234567890'),
+    (e: Error & { status?: number }) => e instanceof ProviderError && !String(e.message).includes('pit_another_secret_token_1234567890'),
   );
 });

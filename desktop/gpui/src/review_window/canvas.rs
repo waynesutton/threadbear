@@ -42,6 +42,8 @@ fn page_waiting(state: &threadbear_core::web_runtime::State, not_now: bool) -> P
 
 /// How long a flight between stops takes.
 const FLIGHT_MS: f32 = 650.;
+/// How far one press of ⌘+ or ⌘- zooms the board, as a single shot's keys do.
+const CANVAS_KEY_STEP: f32 = 1.5;
 /// How long a stop's notes take to scribble themselves in.
 const SCRIBBLE_MS: f32 = 700.;
 /// What isn't on the tour's stop, faded back.
@@ -1284,7 +1286,7 @@ impl ReviewWindow {
                     .min_w_0()
                     .text_size(px(13.))
                     .text_color(style::faint_text(cx))
-                    .child("Drag to move, pinch to zoom, double-click to look closer. Circle, highlight or pin a part to talk about it."),
+                    .child("Drag to move, pinch or ⌘+ ⌘- to zoom, double-click to look closer. Circle, highlight or pin a part to talk about it."),
             )
             .into_any_element()
     }
@@ -1365,6 +1367,25 @@ impl ReviewWindow {
             c.go(last);
         }
         self.html_canvas_command(serde_json::json!({ "kind": "seeAll" }));
+        cx.notify();
+    }
+
+    /// ⌘+ and ⌘- on the board: a step closer or further round the middle
+    /// of what's on screen, as on a single shot. Only the trackpad and the
+    /// wheel zoomed the board before, and Wayne reached for the keys (5 Dec).
+    pub(super) fn canvas_zoom_step(&mut self, closer: bool, cx: &mut Context<Self>) {
+        let factor = if closer {
+            CANVAS_KEY_STEP
+        } else {
+            1. / CANVAS_KEY_STEP
+        };
+        if let Some(c) = self.canvas.as_mut() {
+            let (vw, vh) = c.viewport().unwrap_or((1000., 700.));
+            c.camera = c.camera_now().zoom_at((vw / 2., vh / 2.), factor);
+            c.flight = None;
+            c.roaming = true;
+        }
+        self.html_canvas_command(serde_json::json!({ "kind": "zoomBy", "factor": factor }));
         cx.notify();
     }
 

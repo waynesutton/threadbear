@@ -10,8 +10,8 @@ import type { NativeTask } from './tasks.ts';
 export type ReminderChannel = 'none' | 'email' | 'slack';
 export type Reminders = { mac: boolean; channel: ReminderChannel; to: string; lead: number };
 export const DEFAULT_REMINDERS: Reminders = { mac: true, channel: 'none', to: '', lead: 0 };
-// Task due times (backend 134; Mike's releases took the numbers below it).
-export const REMINDERS_API = 134;
+// Task due times (backend 135; Mike's releases took the numbers below it).
+export const REMINDERS_API = 135;
 // A reminder missed while the Mac slept still goes out late, but not one a
 // day old: turning reminders on shouldn't send last week's.
 const LATE_LIMIT_MS = 24 * 60 * 60 * 1000;

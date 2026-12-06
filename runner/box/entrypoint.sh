@@ -10,10 +10,45 @@
 # There's no restart loop: the runner exiting stops the machine, as the
 # Fly adapter's `restart: no` intends (a crashed runner shows as a stopped
 # machine, not a new process passing for the old).
+#
+# On InstaBox the image is laid over a machine and this runs as a systemd
+# unit (instabox-image.service), which gets neither the machine's `env` nor,
+# for all its docs say, the image's own ENV. So the Dockerfile's ENV is
+# given again here where it's missing, and the three variables the service
+# sets are read from the file InstaBox keeps them in
+# (https://instabox.sh/docs/machines/environment, "Not for boot services").
+# Only those three names are taken, and the file is read, never run.
 set -eu
+
+: "${IS_SANDBOX:=1}" "${DISABLE_AUTOUPDATER:=1}" "${THREADBEAR_BOX_WORK:=/work}" "${THREADBEAR_LOG_STDERR:=1}"
+export IS_SANDBOX DISABLE_AUTOUPDATER THREADBEAR_BOX_WORK THREADBEAR_LOG_STDERR
+case ":$PATH:" in *:/root/.local/bin:*) ;; *) PATH="/root/.local/bin:/usr/local/bin:$PATH"; export PATH ;; esac
+
+INSTABOX_ENV="${THREADBEAR_INSTABOX_ENV_FILE:-/run/instabox/env/env}"
+on_instabox=0
+if [ -r "$INSTABOX_ENV" ]; then
+  on_instabox=1
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="${line#export }"
+    name="${line%%=*}"
+    case "$name" in THREADBEAR_BOX_BOOT | THREADBEAR_SYNC_URL | THREADBEAR_MACHINE_ID_ENV) ;; *) continue ;; esac
+    # What the machine was started with wins over the file.
+    eval "already=\${$name:-}"
+    [ -z "$already" ] || continue
+    value="${line#*=}"
+    case "$value" in
+      \"*\") value="${value#\"}"; value="${value%\"}" ;;
+      \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    esac
+    export "$name=$value"
+  done <"$INSTABOX_ENV"
+fi
 
 if [ -z "${THREADBEAR_BOX_BOOT:-}" ]; then
   echo "threadbear-box: THREADBEAR_BOX_BOOT isn't set, so there's nothing to run. This image is a Threadbear virtual runner's box: the backend's service starts it with a boot token and THREADBEAR_SYNC_URL (docs/virtual-runners.md). It doesn't run on its own." >&2
+  # InstaBox restarts a unit that fails: a machine made by hand from the
+  # snapshot (or the import's own check) would loop here, so it ends clean.
+  [ "$on_instabox" = 1 ] && [ -z "${THREADBEAR_BOX_STRICT:-}" ] && exit 0
   exit 64
 fi
 if [ -z "${THREADBEAR_SYNC_URL:-}" ]; then

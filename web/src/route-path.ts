@@ -27,7 +27,8 @@ export function parsePath(pathname: string): Route {
   }
   // A published print (print.tsx), the profile page (profile.tsx; "/@<name>"
   // from before there was one page per site) and how to sign in.
-  const pr = pathname.match(/^\/p\/([A-Za-z0-9_-]{16,64})\/?$/);
+  // A runner's random slug, or a short name its user gave the print.
+  const pr = pathname.match(/^\/p\/([A-Za-z0-9_-]{16,64}|[a-z0-9][a-z0-9-]{1,38}[a-z0-9])\/?$/);
   if (pr) return { page: 'print', slug: pr[1] };
   if (/^\/(profile|@[A-Za-z0-9-]{1,40})\/?$/.test(pathname)) return { page: 'profile' };
   if (/^\/signin\/?$/.test(pathname)) return { page: 'signin' };

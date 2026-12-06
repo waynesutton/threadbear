@@ -336,7 +336,7 @@ pub(crate) struct SettingsWindow {
     resolve_error: Option<String>,
     /// Pools, as edited (`settings_window/pools.rs`).
     pools: pools::PoolsDraft,
-    /// Agent Plugins (experimental, `settings_window/plugins.rs`).
+    /// Agent Plugins (`settings_window/plugins.rs`).
     plugins: plugins::PluginsDraft,
     /// Phone & browser's list and pairing (`settings_window/devices.rs`).
     devices: devices::DevicesDraft,
@@ -664,17 +664,13 @@ impl SettingsWindow {
     }
 
     fn visible_tabs(&self, cx: &App) -> Vec<Tab> {
-        let plugins_on = self
-            .app
-            .upgrade()
-            .is_some_and(|a| a.read(cx).agent_plugins_enabled());
         let voice_on = self
             .app
             .upgrade()
             .is_some_and(|a| crate::voice::experiment_on(a.read(cx)));
         Tab::ALL
             .into_iter()
-            .filter(|t| (*t != Tab::Plugins || plugins_on) && (*t != Tab::Voice || voice_on))
+            .filter(|t| *t != Tab::Voice || voice_on)
             .collect()
     }
 
@@ -1143,6 +1139,7 @@ impl SettingsWindow {
         let mut sections = vec![
             self.appearance_section(None, cx),
             self.panels_section(None, cx),
+            self.message_box_section(None, cx),
         ];
         if let Some(look) = self.look_section(None, cx) {
             sections.push(look);
@@ -2290,6 +2287,42 @@ impl SettingsWindow {
             rows,
             cx,
         ))
+    }
+
+    fn message_box_section(
+        &mut self,
+        crumb: Option<SearchCrumb>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let on = self
+            .app
+            .upgrade()
+            .is_none_or(|a| a.read(cx).settings.shows_send_later_arrow());
+        let switch = self.switch(
+            "settings-send-later-arrow",
+            on,
+            "Show the arrow beside Send that offers to send the message later",
+            cx,
+            |this, on, cx| {
+                this.app
+                    .update(cx, |app, cx| {
+                        app.settings.saved.send_later_arrow = Some(on);
+                        app.save_settings_soon(cx);
+                        cx.notify();
+                    })
+                    .ok();
+                cx.refresh_windows();
+            },
+        );
+        section_in(
+            "settings-message-box",
+            "Message box",
+            "The arrow beside Send offers to send the message tonight, tomorrow morning or when your tokens reset. With it hidden, right-click Send for the same menu.",
+            "change it for you.",
+            crumb,
+            vec![row("Show the Send later arrow", switch, cx)],
+            cx,
+        )
     }
 
     /// `QuitPrompt`'s switch: ticking Don't ask again turns it off, and this
@@ -3686,18 +3719,13 @@ impl Render for SettingsWindow {
                 )
                 .child(crate::tips::window_presses());
         }
-        // A tab whose feature is off (agent plugins, the voice experiment)
-        // falls back to General.
-        let hidden_tab = (self.tab == Tab::Plugins
+        // A tab whose feature is off (the voice experiment) falls back to
+        // General.
+        let hidden_tab = self.tab == Tab::Voice
             && !self
                 .app
                 .upgrade()
-                .is_some_and(|a| a.read(cx).agent_plugins_enabled()))
-            || (self.tab == Tab::Voice
-                && !self
-                    .app
-                    .upgrade()
-                    .is_some_and(|a| crate::voice::experiment_on(a.read(cx))));
+                .is_some_and(|a| crate::voice::experiment_on(a.read(cx)));
         let active_tab = if hidden_tab { Tab::General } else { self.tab };
         let mut sections = if searching {
             self.render_search(&query, settings.as_ref(), window, cx)

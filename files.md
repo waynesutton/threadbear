@@ -1,5 +1,10 @@
 # Files
 
+## Notes dock panel
+
+- `desktop/gpui/src/notes_page.rs` manages the editor and its dock location.
+- `features/notes.feature` covers editing, closing, moving and reopening Notes.
+
 ## Canvas sidebar controls
 
 - `desktop/gpui/src/shell.rs`: leave Canvas before revealing an activity panel in the dock.

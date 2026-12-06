@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultRunner, effortTitle, efforts, keeps, models, type AccountModels } from './new-thread-choices.ts';
+import { cloudPick, defaultRunner, effortTitle, efforts, keeps, models, type AccountModels } from './new-thread-choices.ts';
 
 const opus = { id: 'opus', title: 'Opus', effortLevels: ['low', 'medium', 'high', 'xhigh', 'max'] };
 const gpt = { id: 'gpt', title: 'GPT', effortLevels: ['low', 'medium', 'high', 'ultra'] };
@@ -58,4 +58,15 @@ test('models: malformed rows are passed over, not a crash', () => {
   const list = models(rows, 'a');
   assert.deepEqual(list.map((m) => [m.id, m.title]), [['ok', 'ok'], ['odd', 'Odd']]);
   assert.deepEqual(efforts(list[1]), ['low', 'medium', 'high', 'xhigh', 'max']);
+});
+
+// Virtual runners from the phone (API 141).
+test('a cloud start takes the repo picked, else the newest, and says why it cannot start', () => {
+  const repos = [{ repoId: 'r1', label: 'threadbear', origin: 'https://github.com/m/threadbear', subfolder: '', baseBranch: 'main' }, { repoId: 'r2', label: 'poddle', origin: 'https://github.com/m/poddle', subfolder: '', baseBranch: 'main' }];
+  const c = { services: [{ serviceId: 's', name: 'Cloud (Fly)', provider: 'fly' }], repos, logins: ['me@example.com'] };
+  assert.equal(cloudPick(c, 'r2').repo?.repoId, 'r2');
+  assert.equal(cloudPick(c, '').repo?.repoId, 'r1');
+  assert.equal(cloudPick(c, 'gone').repo?.repoId, 'r1');
+  assert.match(cloudPick({ ...c, logins: [] }, 'r1').problem ?? '', /Make a cloud token on a Mac once/);
+  assert.match(cloudPick({ ...c, repos: [] }, '').problem ?? '', /from a Mac once/);
 });

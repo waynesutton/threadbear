@@ -76,7 +76,7 @@ function makeHarness(
       warn: (msg: string, meta?: unknown) => logs.push({ level: 'warn', msg, meta }),
       error: (msg: string, meta?: unknown) => logs.push({ level: 'error', msg, meta }),
       debug: () => {},
-    } as any,
+    } as never,
     now: () => now,
     primeApi: prime.apiRoot,
     sleep: async () => {},
@@ -258,8 +258,8 @@ test('prime-cost calculates hourly rates, monthly estimates, and monthly sandbox
   const h = makeHarness({ balanceUsd: 33.25 });
   h.env.set('PRIME_API_KEY', h.prime.token);
   const c = await h.cloud.cost({ provider: 'prime' });
-  assert.equal((c as any).provider, 'prime');
-  assert.equal((c as any).balanceUsd, 33.25);
+  assert.equal((c as { provider?: string }).provider, 'prime');
+  assert.equal((c as { balanceUsd?: number }).balanceUsd, 33.25);
 
   // Malformed accountKey is rejected in cloud.cost too.
   await assert.rejects(() => h.cloud.cost({ provider: 'prime', accountKey: '../evil' }), /accountKey/);
@@ -299,8 +299,8 @@ test('CallerGate blocks agents (even Full access) from calling Prime setup, test
       has: () => true,
       get: () => ({ id: 't1', title: 'Agent thread', permissionMode: 'full', outside: false }),
       accessOf: () => 'full',
-    } as any,
-    schedules: {} as any,
+    } as never,
+    schedules: {} as never,
   });
 
   for (const method of ['cloud.testConnection', 'cloud.rotateKey', 'cloud.setup', 'cloud.check', 'cloud.rebuild', 'cloud.remove']) {

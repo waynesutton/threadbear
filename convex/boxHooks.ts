@@ -21,6 +21,8 @@ export const UNSTARTED: readonly string[] = ['needsToken', 'waitingForRoom'];
 export const PUT_AWAY: readonly string[] = ['archiving', 'shelved', 'destroying', 'gone', 'expired'];
 // Archived: woken only for what needs it running (wakesArchived).
 const ARCHIVED: readonly string[] = ['gone', 'shelved', 'archiving'];
+// Archived where they are, never woken for it (boxes.ts archiveAsleep).
+export const ARCHIVES_ASLEEP: readonly string[] = ['asleep', 'failed'];
 
 // Long enough for the box's runner to finish the command that archived its
 // thread before its key stops working.
@@ -57,6 +59,12 @@ export async function wakeIfAsleep(ctx: MutationCtx, runnerId: string, kind: str
   // the box, so settle the command here and move any stale mirror row to den.
   if (PUT_AWAY.includes(row.boxState.kind) && endsWait(kind, args)) {
     await ctx.scheduler.runAfter(0, internal.boxes.archiveUnstarted, { threadId: row.threadId, ...(commandId ? { commandId } : {}) });
+    return;
+  }
+  // Asleep or failed: archiving it needs nothing running (API 141), so it's
+  // archived where it is rather than woken to be archived (boxes.ts archiveAsleep).
+  if (ARCHIVES_ASLEEP.includes(row.boxState.kind) && endsWait(kind, args)) {
+    await ctx.scheduler.runAfter(0, internal.boxes.archiveAsleep, { threadId: row.threadId, ...(commandId ? { commandId } : {}) });
     return;
   }
   if (!WAKES_FROM.includes(row.boxState.kind)) return;

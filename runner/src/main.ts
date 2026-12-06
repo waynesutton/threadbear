@@ -54,7 +54,7 @@ import { Mentions } from './mentions.ts';
 import { Tables, tablesMethods, tablesRoot, EXPERIMENT as TABLES } from './tables.ts';
 import { HookRegistry, revokeHooksFor, webhookCommands, webhooksMethods, EXPERIMENT as WEBHOOKS } from './webhooks.ts';
 import { AgentArchive, ARCHIVE_EXPERIMENT, ARCHIVE_MCP_NAME, archiveMcpServer, archiveMethods } from './agent-archive.ts';
-import { AGENT_PLUGINS_EXPERIMENT, AgentPluginsStore, agentPluginMethods, wrapStdioWithCwd, type RunnerMcpServer } from './agent-plugins.ts';
+import { AgentPluginsStore, agentPluginMethods, wrapStdioWithCwd, type RunnerMcpServer } from './agent-plugins.ts';
 import { MemorySync } from './memory-sync.ts';
 import { MemoryVault, memoryToolControl, memoryVaultMethods, runnerVaultHooks, VAULT_EXPERIMENT } from './memory-vault.ts';
 import { RULES_PATH, rulesForThread, VaultRules, writesGlobalRules } from './vault-rules.ts';
@@ -144,7 +144,7 @@ import { ERROR_EXIT_CODE, ERROR_LEAVE_DEADLINE_MS, ERROR_STOP_DEADLINE_MS, decid
 import { ALWAYS_ASK_TOOLS, NEVER_ASK_TOOLS, LIVE_PAGES_LINE, RICH_BLOCKS_LINE, WEB_PAGES_LINE, SERVER_NAME, buildThreadbearTools, taskLines, threadbearMcpServer, type RemoteControl } from './threadbear-mcp.ts';
 import { moveBoards } from './coordinator-board-move.ts';
 import { CrossRunner } from './cross-runner.ts';
-import { FAILED_SHOWN_MS, MovePreviews, Moves, moveInfoFrom, previewInfo, stillRunner, type ThreadMoving } from './moves.ts';
+import { FAILED_SHOWN_MS, MovePreviews, Moves, moveInfoFrom, movingPacked, previewInfo, stillRunner, type ThreadMoving } from './moves.ts';
 import type { RemoteThreads } from './thread-index.ts';
 import { elsewhereInInbox } from './inbox-empty.ts';
 import { FarReports, ROWS as FAR_ROWS, TICK_MS as FAR_TICK_MS, type FarRow } from './far-reports.ts';
@@ -371,7 +371,13 @@ async function main(): Promise<void> {
   // start() saves threads (THREADBEAR-2D), so it reaches the runner and
   // peers lazily; it only uses them once an app says hello.
   const appRestarts = new AppRestarts({
-    runner: { get: (id) => runner.get(id), has: (id) => runner.has(id), note: (id, text) => runner.note(id, text), send: (...a) => runner.send(...a) },
+    runner: {
+      get: (id) => runner.get(id),
+      has: (id) => runner.has(id),
+      note: (id, text) => runner.note(id, text),
+      send: (...a) => runner.send(...a),
+      isHibernatingForOtherThanApp: (id) => runner.isHibernatingForOtherThanApp(id),
+    },
     home: cfg.home,
     clock: realClock,
     log,
@@ -505,6 +511,7 @@ async function main(): Promise<void> {
     site: () => sync.site(),
     publish: (print) => sync.publishPrint(print),
     unpublish: (id) => sync.unpublishPrint(id),
+    name: (id, name) => sync.namePrint(id, name),
   };
   const publishedKnown = new Map<string, string>();
   // What was published when the runner started, so one deleted later still comes down.
@@ -533,7 +540,6 @@ async function main(): Promise<void> {
     publish: (payload) => runner.publish({ method: 'plugins.updated', params: payload }),
   });
   agentPlugins.syncSkills();
-  let lastPluginsOn = experimentOn(cfg.home, AGENT_PLUGINS_EXPERIMENT);
   const sessionMcpServers = (opts?: { coordinator?: boolean }): Record<string, RunnerMcpServer> => {
     const out: Record<string, RunnerMcpServer> = {};
     const archive = experimentOn(cfg.home, ARCHIVE_EXPERIMENT) ? archiveMcpServer() : undefined;
@@ -1559,7 +1565,7 @@ async function main(): Promise<void> {
     elsewhere: (id) => peers.owns(id) || peers.isArriving(id),
     elsewhereIds: () => [...peers.summaries(['inbox', 'snoozed', 'archived']).map((t) => t.id), ...peers.arrivingIds()],
     elsewhereThread: (id) => peers.find(id),
-    movedAway: (id) => movesRef?.gone(id) ?? false,
+    movedAway: (id) => (movesRef?.gone(id) ?? false) || movingPacked(runner.threads.get(id)?.rt.moving),
     version: RUNNER_VERSION,
     release: RELEASE.release,
     startedAt,
@@ -2027,13 +2033,6 @@ async function main(): Promise<void> {
   runner.onNotification((n) => {
     if (n.method === 'thread.updated') updates.threadChanged(n.params.thread.id);
     else if (n.method === 'thread.deleted') updates.threadChanged(n.params.threadId);
-    else if (n.method === 'settings.updated') {
-      const pluginsOn = experimentOn(cfg.home, AGENT_PLUGINS_EXPERIMENT);
-      if (pluginsOn !== lastPluginsOn) {
-        lastPluginsOn = pluginsOn;
-        agentPlugins.reload();
-      }
-    }
   });
   const artifactWatches = new ArtifactWatches({
     slug: (source) => sync.artifactWatchSlug(source),
@@ -2418,6 +2417,15 @@ async function main(): Promise<void> {
       return logins.find((a) => a.id === id);
     },
     claudePath: () => cfg.claudePath,
+    reposOn: () => sync.cloudReposReady(),
+    projectFolders: () => {
+      try {
+        // Folders may be written ~/... (projects.ts expands them the same way).
+        return projects.list().flatMap((p) => (p.folders ?? []).map((f) => expandHome(f.trim())));
+      } catch {
+        return [];
+      }
+    },
     made: (row) => relay.noteMade({ ...row, provider: 'claude', status: 'starting', needsYou: false, unread: false, lastActivityAt: row.createdAt }),
     log,
     now: () => Date.now(),
@@ -2426,11 +2434,17 @@ async function main(): Promise<void> {
   methods['cloudTokens.set'] = (p) => virtualRunners.set(String(p.login ?? ''), String(p.token ?? ''));
   methods['cloudTokens.useMac'] = (p) => virtualRunners.useMac(String(p.login ?? ''));
   methods['cloudTokens.list'] = () => virtualRunners.list();
+  // The phone's repos for a cloud thread: soon after start, then every six
+  // hours, while virtual runners are on (virtual-runners.ts listRepos).
+  const listCloudRepos = () => void virtualRunners.listRepos().catch(() => {});
+  setTimeout(listCloudRepos, 2 * 60_000).unref?.();
+  setInterval(listCloudRepos, 6 * 60 * 60_000).unref?.();
   // A Fly cloud runner set up from Settings, Runners or tb cloud (cloud-setup.ts):
   // the backend's env on this Mac's deploy key, the image from this checkout.
   const cloudSetup = new CloudSetup({
     on: () => sync.virtualRunnersReady(),
     primeEnabled: () => experimentOn(cfg.home, 'primeProvider'),
+    instaboxEnabled: () => experimentOn(cfg.home, 'instaboxProvider'),
     call: (kind, fn, args) => sync.ownerCall(kind, fn, args),
     convex: convexCli(cfg.home),
     exec: realExec,
@@ -2439,29 +2453,32 @@ async function main(): Promise<void> {
     log,
     now: () => Date.now(),
   });
+  // The providers a cloud.* request may name: anything else is left out (Fly, the default).
+  const cloudProvider = (v: unknown): { provider?: 'fly' | 'prime' | 'instabox' } => (v === 'fly' || v === 'prime' || v === 'instabox' ? { provider: v } : {});
+  const keyProvider = (v: unknown): 'prime' | 'instabox' => (v === 'instabox' ? 'instabox' : v === 'prime' ? 'prime' : (String(v ?? '') as 'prime'));
   methods['cloud.status'] = () => cloudSetup.status();
   methods['cloud.cost'] = (p) =>
     cloudSetup.cost({
-      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p?.provider),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
       ...(typeof p?.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
     });
   methods['cloud.testConnection'] = (p) =>
     cloudSetup.testConnection({
-      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      provider: keyProvider(p.provider),
       token: typeof p.token === 'string' ? p.token : '',
       ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
     });
   methods['cloud.rotateKey'] = (p) =>
     cloudSetup.rotateKey({
-      provider: p.provider === 'prime' ? 'prime' : (String(p.provider ?? '') as 'prime'),
+      provider: keyProvider(p.provider),
       token: typeof p.token === 'string' ? p.token : '',
       ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
       ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
     });
   methods['cloud.setup'] = (p) =>
     cloudSetup.setup({
-      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p.provider),
       ...(typeof p.token === 'string' ? { token: p.token } : {}),
       useFlyctl: p.useFlyctl === true,
       ...(typeof p.org === 'string' ? { org: p.org } : {}),
@@ -2476,21 +2493,24 @@ async function main(): Promise<void> {
       ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
       ...(typeof p.monthlyBudgetUsd === 'number' ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
       ...(typeof p.isDefault === 'boolean' ? { isDefault: p.isDefault } : {}),
+      ...(typeof p.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
+      ...(typeof p.egress === 'string' ? { egress: p.egress } : {}),
     });
   methods['cloud.check'] = (p) =>
     cloudSetup.check({
-      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p?.provider),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
     });
   methods['cloud.rebuild'] = (p) =>
     cloudSetup.rebuild({
-      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p?.provider),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+      ...(typeof p?.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
     });
   methods['cloud.remove'] = (p) =>
     cloudSetup.remove({
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...(p.provider === 'fly' || p.provider === 'prime' ? { provider: p.provider } : {}),
+      ...cloudProvider(p.provider),
       deleteApp: p.deleteApp === true,
     });
   // Starting threads on other runners, and a runner key's requests for
@@ -2639,7 +2659,9 @@ async function main(): Promise<void> {
       describe: (id) => describeMove(id),
       idle: (id) => runner.moveIdle(id),
       setMoving: (id, m) => runner.setMoving(id, m),
+      movingThreads: () => runner.movingThreads(),
       has: (id) => runner.threads.has(id),
+      hasOnDisk: (id) => runner.hasThreadOnDisk(id),
       async pack(id, row) {
         const packed = await runner.packForMove(id, row);
         const keep = scheduler.forMove(id);
@@ -2691,6 +2713,7 @@ async function main(): Promise<void> {
   const movesTimer = setInterval(() => {
     refreshNames();
     moves.start();
+    moves.reconcileMissingMoving();
   }, 30_000);
   movesTimer.unref();
   const startedMoves = new Map<string, string>();

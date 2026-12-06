@@ -43,15 +43,18 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::{json, Value};
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use threadbear_core::terminal::{
-    self as rules, KeyAction, Line, ShellBlock, Step, Target, TerminalKey,
+    self as rules, KeyAction, Line, ShellBlock, SplitDropTarget, SplitGroupState, Step, Target,
+    TerminalKey, TerminalScope,
 };
-use threadbear_dock::{DockDrop, DockEdge, DockNode, DockSplit};
+use threadbear_dock::{DockDrop, DockEdge, DockLayout, DockNode, DockSplit};
 
 // ---------------------------------------------------------------- hooking in
 
@@ -61,9 +64,18 @@ struct TerminalsGlobal(Entity<Terminals>);
 impl Global for TerminalsGlobal {}
 
 /// Made with the app (`Threadbear::new`), before anything can ask for a shell.
-pub(crate) fn install(app: &Entity<Threadbear>, cx: &mut App) {
+pub(crate) fn install(app: &Entity<Threadbear>, saved: &crate::settings::Saved, cx: &mut App) {
     cx.bind_keys(own_keys());
-    let terminals = cx.new(|cx| Terminals::new(app, cx));
+    let open_scopes: HashSet<TerminalScope> = saved
+        .terminal_open_scopes
+        .iter()
+        .flatten()
+        .filter_map(|raw| TerminalScope::from_storage_key(raw))
+        .collect();
+    let terminal_fraction = saved
+        .terminal_height_fraction
+        .map(rules::clamp_terminal_fraction);
+    let terminals = cx.new(|cx| Terminals::new(app, open_scopes, terminal_fraction, cx));
     cx.set_global(TerminalsGlobal(terminals));
 }
 
@@ -82,10 +94,16 @@ pub(crate) fn own_keys() -> Vec<KeyBinding> {
     let ctx = Some(KEY_CONTEXT);
     if !cfg!(target_os = "macos") {
         chords.extend(["ctrl-c", "ctrl-shift-c", "ctrl-shift-v", "ctrl-shift-a"]);
-        return chords
+        let mut keys: Vec<KeyBinding> = chords
             .into_iter()
             .map(|chord| KeyBinding::new(chord, NoAction, ctx))
             .collect();
+        keys.extend([
+            KeyBinding::new("ctrl-shift-\\", SplitTerminal, ctx),
+            KeyBinding::new("ctrl-alt-left", FocusPreviousSplit, ctx),
+            KeyBinding::new("ctrl-alt-right", FocusNextSplit, ctx),
+        ]);
+        return keys;
     }
     // ⌘⌫, ⌘← and ⌘→ are the shell's line editing keys (`rules::command_key`),
     // sent from the key handler, so no command in shortcuts.json takes them.
@@ -111,6 +129,10 @@ pub(crate) fn own_keys() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-g", FindOlder, ctx),
         KeyBinding::new("cmd-shift-g", FindNewer, ctx),
         KeyBinding::new("cmd-t", NewShell, ctx),
+        KeyBinding::new("cmd-\\", SplitTerminal, ctx),
+        KeyBinding::new("cmd-d", SplitTerminal, ctx),
+        KeyBinding::new("alt-cmd-left", FocusPreviousSplit, ctx),
+        KeyBinding::new("alt-cmd-right", FocusNextSplit, ctx),
         KeyBinding::new("ctrl-tab", NextShell, ctx),
         KeyBinding::new("ctrl-shift-tab", PreviousShell, ctx),
         KeyBinding::new("cmd-up", PreviousMark, ctx),
@@ -135,6 +157,9 @@ actions!(
         FindOlder,
         FindNewer,
         NewShell,
+        SplitTerminal,
+        FocusPreviousSplit,
+        FocusNextSplit,
         NextShell,
         PreviousShell,
         PreviousMark,
@@ -176,6 +201,239 @@ pub(crate) fn holds_a_restart(cx: &App) -> bool {
     })
 }
 
+/// One shell tab currently running a foreground program, for the Updates panel
+/// list and the Restart to Update warning.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ActiveShell {
+    pub(crate) key: TerminalKey,
+    pub(crate) session_id: EntityId,
+    pub(crate) tab_title: String,
+    pub(crate) program: String,
+}
+
+/// Every shell tab across all threads and projects that currently has a
+/// foreground program running (`Session::busy_with`).
+pub(crate) fn active_shells(cx: &App) -> Vec<ActiveShell> {
+    let Some(terminals) = terminals(cx) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for (key, tabs) in &terminals.read(cx).sessions {
+        for tab in tabs.all_tabs() {
+            let s = tab.session.read(cx);
+            if let Some(program) = s.busy_with() {
+                out.push(ActiveShell {
+                    key: key.clone(),
+                    session_id: tab.session.entity_id(),
+                    tab_title: s.tab_title(),
+                    program,
+                });
+            }
+        }
+    }
+    out
+}
+
+/// Which main view owns an open Terminal panel right now.
+fn scope_of(app: &Threadbear, cx: &App) -> Option<TerminalScope> {
+    if let Some(id) = app.active_main_thread_id(cx) {
+        if let Some(project) = app
+            .threads
+            .get(&id)
+            .and_then(|thread| app.coordinator_project_of(thread))
+        {
+            return Some(TerminalScope::Project(project.id.clone()));
+        }
+        return Some(TerminalScope::Thread(id));
+    }
+    if let Some(project) = app.active_main_project(cx) {
+        return Some(TerminalScope::Project(project.id.clone()));
+    }
+    if app.home_page().is_none() {
+        return Some(TerminalScope::Home);
+    }
+    None
+}
+
+fn persist_open_scopes(
+    app: &mut Threadbear,
+    scopes: &HashSet<TerminalScope>,
+    cx: &mut Context<Threadbear>,
+) {
+    let mut keys: Vec<String> = scopes.iter().map(TerminalScope::to_storage_key).collect();
+    keys.sort();
+    if keys.len() > rules::MAX_SAVED_OPEN_SCOPES {
+        keys.truncate(rules::MAX_SAVED_OPEN_SCOPES);
+    }
+    if app.settings.saved.terminal_open_scopes.as_ref() != Some(&keys) {
+        app.settings.saved.terminal_open_scopes = Some(keys);
+        app.save_settings_soon(cx);
+    }
+}
+
+fn set_scope_open(
+    app: &mut Threadbear,
+    scope: Option<TerminalScope>,
+    open: bool,
+    cx: &mut Context<Threadbear>,
+) {
+    let Some(scope) = scope else {
+        return;
+    };
+    let Some(terminals) = terminals(cx) else {
+        return;
+    };
+    let snapshot = terminals.update(cx, |t, _| {
+        let changed = if open {
+            t.open_scopes.insert(scope)
+        } else {
+            t.open_scopes.remove(&scope)
+        };
+        changed.then(|| t.open_scopes.clone())
+    });
+    if let Some(scopes) = snapshot {
+        persist_open_scopes(app, &scopes, cx);
+    }
+}
+
+fn set_expected_dock_terminal(expected: bool, cx: &mut App) {
+    if let Some(terminals) = terminals(cx) {
+        terminals.update(cx, |t, _| t.expected_dock_terminal = expected);
+    }
+}
+
+/// Captures the Terminal dock panel's height share when it sits in a 2-child
+/// split under the main panel so reopening it restores the user's resize.
+fn terminal_fraction_in(layout: &DockLayout) -> Option<f64> {
+    let split = split_around(crate::shell::TERMINAL, &layout.root)?;
+    if split.children.len() != 2 {
+        return None;
+    }
+    let ix = split.children.iter().position(|child| {
+        matches!(
+            child,
+            DockNode::Group(g) if g.panels.iter().any(|p| p == crate::shell::TERMINAL)
+        )
+    })?;
+    split
+        .fractions
+        .get(ix)
+        .copied()
+        .map(rules::clamp_terminal_fraction)
+}
+
+fn capture_terminal_fraction(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
+    let layout = app.dock.read(cx).layout().clone();
+    let Some(fraction) = terminal_fraction_in(&layout) else {
+        return;
+    };
+    if let Some(terminals) = terminals(cx) {
+        let changed = terminals.update(cx, |t, _| {
+            let differs = t
+                .terminal_fraction
+                .is_none_or(|prev| (prev - fraction).abs() > 0.005);
+            if differs {
+                t.terminal_fraction = Some(fraction);
+            }
+            differs
+        });
+        if changed {
+            app.settings.saved.terminal_height_fraction = Some(fraction);
+            app.save_settings_soon(cx);
+        }
+    }
+}
+
+/// Keeps the Terminal dock panel aligned with the active thread or project:
+/// switching to a thread where Terminal wasn't open hides it (keeping shells
+/// running in the background), and returning to a thread where it was open
+/// brings it right back with its tabs and split terminals intact.
+pub(crate) fn sync_context_visibility(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
+    let Some(terminals) = terminals(cx) else {
+        return;
+    };
+    let now_scope = scope_of(app, cx);
+    let target = target_of(app, cx);
+    let (scope_changed, should_show) = terminals.update(cx, |t, cx| {
+        t.set_target(target, cx);
+        let changed = t.last_scope.as_ref() != Some(&now_scope);
+        if changed {
+            t.last_scope = Some(now_scope.clone());
+        }
+        let show = now_scope
+            .as_ref()
+            .is_some_and(|scope| t.open_scopes.contains(scope));
+        (changed, show)
+    });
+    if !scope_changed {
+        return;
+    }
+    let is_showing = app.dock.read(cx).is_showing(crate::shell::TERMINAL);
+    let in_layout = app.dock.read(cx).layout().contains(crate::shell::TERMINAL);
+    if should_show && !is_showing {
+        bring_up(app, cx);
+    } else if !should_show && in_layout {
+        capture_terminal_fraction(app, cx);
+        set_expected_dock_terminal(false, cx);
+        app.dock
+            .update(cx, |m, cx| m.close(crate::shell::TERMINAL, cx));
+    }
+}
+
+/// Reacts to dock layout changes (clicking `x` on the Terminal dock tab,
+/// resizing the Terminal divider, or resetting the layout). Reads the live
+/// dock layout so deferred callbacks from rapid thread switches never race.
+pub(crate) fn dock_layout_changed(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
+    let Some(terminals) = terminals(cx) else {
+        return;
+    };
+    let live_in_layout = app.dock.read(cx).layout().contains(crate::shell::TERMINAL);
+    if live_in_layout {
+        capture_terminal_fraction(app, cx);
+    }
+    let expected = terminals.read(cx).expected_dock_terminal;
+    if live_in_layout != expected {
+        terminals.update(cx, |t, _| t.expected_dock_terminal = live_in_layout);
+        let scope = scope_of(app, cx);
+        set_scope_open(app, scope, live_in_layout, cx);
+    }
+}
+
+/// Opens the thread or project that owns `key`, brings up the Terminal panel,
+/// and focuses the specific tab `session_id`.
+pub(crate) fn open_shell(
+    app: &mut Threadbear,
+    key: &TerminalKey,
+    session_id: EntityId,
+    window: &mut Window,
+    cx: &mut Context<Threadbear>,
+) {
+    match key {
+        TerminalKey::Thread(id) => app.open(id.clone(), window, cx),
+        TerminalKey::Project { id, folder } => {
+            app.open_project_page(id, cx);
+            if let Some(terminals) = terminals(cx) {
+                terminals.update(cx, |t, _| {
+                    t.project_folders.insert(id.clone(), folder.clone());
+                    t.seen = None;
+                });
+            }
+        }
+        TerminalKey::Home => {}
+    }
+    let scope = scope_of(app, cx);
+    set_scope_open(app, scope, true, cx);
+    bring_up(app, cx);
+    let target = target_of(app, cx);
+    if let Some(terminals) = terminals(cx) {
+        let key = key.clone();
+        terminals.update(cx, |t, cx| {
+            t.set_target(target, cx);
+            t.select(&key, session_id, window, cx);
+        });
+    }
+}
+
 /// What the dock shows for the Terminal panel: the panel's own view, which
 /// draws again only when it or its shell changes, not with the whole app.
 pub(crate) fn panel_view(cx: &mut App) -> AnyElement {
@@ -191,8 +449,12 @@ pub(crate) fn panel_view(cx: &mut App) -> AnyElement {
 /// up under the thread (a third of its height, as VS Code opens its own) with
 /// the thread's shell, started if it has none, and gives it the keyboard.
 pub(crate) fn toggle(app: &mut Threadbear, window: &mut Window, cx: &mut Context<Threadbear>) {
+    let scope = scope_of(app, cx);
     if app.dock.read(cx).is_showing(crate::shell::TERMINAL) {
         let had_keyboard = has_focus(window, cx);
+        capture_terminal_fraction(app, cx);
+        set_scope_open(app, scope, false, cx);
+        set_expected_dock_terminal(false, cx);
         app.dock
             .update(cx, |m, cx| m.close(crate::shell::TERMINAL, cx));
         // The shell keeps running, but a hidden shell's keyboard is outside
@@ -205,6 +467,7 @@ pub(crate) fn toggle(app: &mut Threadbear, window: &mut Window, cx: &mut Context
         }
         return;
     }
+    set_scope_open(app, scope, true, cx);
     bring_up(app, cx);
     let target = target_of(app, cx);
     if let Some(terminals) = terminals(cx) {
@@ -219,15 +482,18 @@ pub(crate) fn toggle(app: &mut Threadbear, window: &mut Window, cx: &mut Context
 /// Shows the panel with nothing started in it (the automation's `show`, for
 /// what the panel says before a shell is asked for).
 fn show_panel(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
+    let scope = scope_of(app, cx);
+    set_scope_open(app, scope, true, cx);
     if !app.dock.read(cx).is_showing(crate::shell::TERMINAL) {
         bring_up(app, cx);
     }
 }
 
-/// `bringUpTerminal`: under the main panel with a third of its height, or
-/// where it was if it's in the layout already.
+/// `bringUpTerminal`: under the main panel with the saved height share (default
+/// a third), or where it was if it's in the layout already.
 fn bring_up(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
     use crate::shell::{MAIN, TERMINAL};
+    set_expected_dock_terminal(true, cx);
     let layout = app.dock.read(cx).layout().clone();
     if layout.contains(TERMINAL) {
         app.dock.update(cx, |m, cx| {
@@ -246,7 +512,11 @@ fn bring_up(app: &mut Threadbear, cx: &mut Context<Threadbear>) {
     if let Some((id, 2)) =
         split_around(TERMINAL, &layout.root).map(|s| (s.id.clone(), s.children.len()))
     {
-        layout.set_fractions(&id, &[0.68, 0.32]);
+        let term_share = terminals(cx)
+            .and_then(|t| t.read(cx).terminal_fraction)
+            .map(rules::clamp_terminal_fraction)
+            .unwrap_or(rules::DEFAULT_TERMINAL_HEIGHT_FRACTION);
+        layout.set_fractions(&id, &[1.0 - term_share, term_share]);
     }
     app.dock.update(cx, |m, cx| m.set_layout(layout, cx));
 }
@@ -347,6 +617,19 @@ fn target_of_with_folders(
     rules::target_for(None, &home, None, local_is_dir)
 }
 
+fn defer_persist_open_scopes(
+    app: Option<Entity<Threadbear>>,
+    scopes: HashSet<TerminalScope>,
+    cx: &mut App,
+) {
+    let Some(app) = app else {
+        return;
+    };
+    cx.defer(move |cx| {
+        app.update(cx, |app, cx| persist_open_scopes(app, &scopes, cx));
+    });
+}
+
 /// The runner's project list changed: stop shells belonging to any project that
 /// was archived or deleted.
 pub(crate) fn projects_loaded(projects: &[threadbear_core::projects::Project], cx: &mut App) {
@@ -362,6 +645,13 @@ pub(crate) fn projects_loaded(projects: &[threadbear_core::projects::Project], c
     for key in rules::gone_or_archived_projects(&keys, &live) {
         stop(&key, cx);
     }
+    let pruned = terminals.update(cx, |t, _| {
+        rules::prune_open_scopes(&mut t.open_scopes, None, Some(&live))
+            .then(|| (t.app.upgrade(), t.open_scopes.clone()))
+    });
+    if let Some((app, scopes)) = pruned {
+        defer_persist_open_scopes(app, scopes, cx);
+    }
 }
 
 /// The runner said a thread changed (`thread.updated`): an archive it's agreed
@@ -371,12 +661,28 @@ pub(crate) fn projects_loaded(projects: &[threadbear_core::projects::Project], c
 pub(crate) fn thread_updated(thread: &threadbear_core::inbox::ThreadSummary, cx: &mut App) {
     if thread.is_archived() && !thread.is_remote() {
         stop(&TerminalKey::Thread(thread.id.clone()), cx);
+        remove_open_scope(&TerminalScope::Thread(thread.id.clone()), cx);
     }
 }
 
 /// A thread deleted (`forget`): its shell goes with it.
 pub(crate) fn thread_deleted(id: &str, cx: &mut App) {
     stop(&TerminalKey::Thread(id.to_owned()), cx);
+    remove_open_scope(&TerminalScope::Thread(id.to_owned()), cx);
+}
+
+fn remove_open_scope(scope: &TerminalScope, cx: &mut App) {
+    let Some(terminals) = terminals(cx) else {
+        return;
+    };
+    let updated = terminals.update(cx, |t, _| {
+        t.open_scopes
+            .remove(scope)
+            .then(|| (t.app.upgrade(), t.open_scopes.clone()))
+    });
+    if let Some((app, scopes)) = updated {
+        defer_persist_open_scopes(app, scopes, cx);
+    }
 }
 
 /// The runner's whole list came back (on connecting): a shell whose thread
@@ -395,6 +701,18 @@ pub(crate) fn list_loaded(
     going.extend(rules::archived(&keys, threads));
     for key in going {
         stop(&key, cx);
+    }
+    let live: HashSet<&str> = threads
+        .values()
+        .filter(|t| !t.is_archived())
+        .map(|t| t.id.as_str())
+        .collect();
+    let pruned = terminals.update(cx, |t, _| {
+        rules::prune_open_scopes(&mut t.open_scopes, Some(&live), None)
+            .then(|| (t.app.upgrade(), t.open_scopes.clone()))
+    });
+    if let Some((app, scopes)) = pruned {
+        defer_persist_open_scopes(app, scopes, cx);
     }
 }
 
@@ -471,6 +789,8 @@ pub(crate) fn put_in_terminal(
     if !can_put(app, block_thread, cx) {
         return None;
     }
+    let scope = scope_of(app, cx);
+    set_scope_open(app, scope, true, cx);
     let target = target_of(app, cx);
     if !app.dock.read(cx).is_showing(crate::shell::TERMINAL) {
         bring_up(app, cx);
@@ -484,10 +804,36 @@ pub(crate) fn put_in_terminal(
 
 // ---------------------------------------------------------------- the panel
 
-/// A thread's shells, as tabs along the top of the panel (`TerminalTab`s),
-/// one of them showing. Never empty: a thread with none has no entry.
+/// One terminal group: either a single standalone shell or 2+ shells split
+/// side by side inside the Terminal panel, with remembered width fractions.
+struct Group {
+    panes: Vec<Tab>,
+    active: usize,
+    fractions: Vec<f64>,
+}
+
+impl Group {
+    fn single(tab: Tab) -> Self {
+        Self {
+            panes: vec![tab],
+            active: 0,
+            fractions: vec![1.0],
+        }
+    }
+
+    fn active_session(&self) -> &Entity<Session> {
+        &self.panes[self.active.min(self.panes.len() - 1)].session
+    }
+
+    fn normalized_fractions(&self) -> Vec<f64> {
+        rules::normalize_fractions(&self.fractions, self.panes.len())
+    }
+}
+
+/// A thread's shells, grouped into tabs and split groups, one group showing.
+/// Never empty: a thread with none has no entry.
 struct Tabs {
-    shells: Vec<Tab>,
+    groups: Vec<Group>,
     current: usize,
 }
 
@@ -497,13 +843,82 @@ struct Tab {
 }
 
 impl Tabs {
-    fn current(&self) -> &Entity<Session> {
-        &self.shells[self.current.min(self.shells.len() - 1)].session
+    fn current_group(&self) -> &Group {
+        &self.groups[self.current.min(self.groups.len() - 1)]
     }
 
-    fn index_of(&self, id: EntityId) -> Option<usize> {
-        self.shells.iter().position(|t| t.session.entity_id() == id)
+    fn current_group_mut(&mut self) -> &mut Group {
+        let ix = self.current.min(self.groups.len() - 1);
+        &mut self.groups[ix]
     }
+
+    fn current(&self) -> &Entity<Session> {
+        self.current_group().active_session()
+    }
+
+    fn all_tabs(&self) -> impl Iterator<Item = &Tab> {
+        self.groups.iter().flat_map(|g| g.panes.iter())
+    }
+
+    fn total_panes(&self) -> usize {
+        self.groups.iter().map(|g| g.panes.len()).sum()
+    }
+
+    fn locate(&self, id: EntityId) -> Option<(usize, usize)> {
+        self.groups.iter().enumerate().find_map(|(gi, group)| {
+            group
+                .panes
+                .iter()
+                .position(|tab| tab.session.entity_id() == id)
+                .map(|pi| (gi, pi))
+        })
+    }
+}
+
+/// Payload carried while dragging a terminal tab or rail item to split,
+/// unsplit, swap or reorder it.
+#[derive(Clone, Debug)]
+struct DraggedTerminal {
+    key: TerminalKey,
+    session_id: EntityId,
+    title: String,
+}
+
+/// Floating pill drawn under the pointer while dragging a terminal pane.
+struct TerminalDragGhost {
+    title: String,
+}
+
+impl Render for TerminalDragGhost {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        h_flex()
+            .px(px(8.))
+            .py(px(4.))
+            .gap(px(5.))
+            .rounded(px(6.))
+            .bg(cx.theme().popover)
+            .border_1()
+            .border_color(style::control_accent(cx))
+            .shadow_md()
+            .text_size(px(style::size::SMALL))
+            .text_color(cx.theme().foreground)
+            .child(
+                crate::icons::symbol("terminal")
+                    .with_size(px(12.))
+                    .text_color(style::control_accent(cx)),
+            )
+            .child(self.title.clone())
+    }
+}
+
+/// Active divider drag resizing two neighbouring panes in a split group.
+struct SplitResizeDrag {
+    key: TerminalKey,
+    group_ix: usize,
+    divider_ix: usize,
+    start_x: f64,
+    start_fractions: Vec<f64>,
+    container_width: f64,
 }
 
 /// A tab being renamed: its field, in place of its title.
@@ -535,7 +950,24 @@ pub(crate) struct Terminals {
     sessions: HashMap<TerminalKey, Tabs>,
     /// Selected folder per project ID, for projects with more than one folder.
     project_folders: HashMap<String, String>,
+    /// Scopes (threads, projects, home) that currently have the Terminal open.
+    open_scopes: HashSet<TerminalScope>,
+    /// Remembered height share of the Terminal dock panel under the main panel.
+    terminal_fraction: Option<f64>,
+    /// Last main view scope seen by `sync_context_visibility`.
+    last_scope: Option<Option<TerminalScope>>,
+    /// Whether `terminal.rs` expects `TERMINAL` to currently exist in the dock,
+    /// so user-initiated closes (dock `x` button) are distinguished from
+    /// automatic hide/show on thread switch.
+    expected_dock_terminal: bool,
     renaming: Option<Renaming>,
+    /// Measured pixel width of the active split viewport for divider drags.
+    split_width: Rc<Cell<f64>>,
+    /// Active divider drag resizing two split panes.
+    split_resize: Option<SplitResizeDrag>,
+    /// True while a `DraggedTerminal` drag is in flight so viewport left/right
+    /// split drop overlays appear without interfering with normal selection.
+    dragging_terminal: bool,
     /// The open thread or project's shell, as of the app's last change.
     pub(crate) target: Target,
     seen: Option<SeenTarget>,
@@ -549,7 +981,12 @@ pub(crate) struct Terminals {
 }
 
 impl Terminals {
-    fn new(app: &Entity<Threadbear>, cx: &mut Context<Self>) -> Self {
+    fn new(
+        app: &Entity<Threadbear>,
+        open_scopes: HashSet<TerminalScope>,
+        terminal_fraction: Option<f64>,
+        cx: &mut Context<Self>,
+    ) -> Self {
         // Not read here: the app is still being made.
         let watching = cx.observe(app, |this: &mut Terminals, app, cx| {
             let a = app.read(cx);
@@ -640,7 +1077,14 @@ impl Terminals {
             app: app.downgrade(),
             sessions: HashMap::new(),
             project_folders: HashMap::new(),
+            open_scopes,
+            terminal_fraction,
+            last_scope: None,
+            expected_dock_terminal: false,
             renaming: None,
+            split_width: Rc::new(Cell::new(0.0)),
+            split_resize: None,
+            dragging_terminal: false,
             target: Target {
                 key: TerminalKey::Home,
                 cwd: home,
@@ -684,14 +1128,14 @@ impl Terminals {
         cx.notify();
     }
 
-    /// Every shell, in every thread's tabs.
+    /// Every shell, in every thread's tabs and split panes.
     fn all(&self) -> impl Iterator<Item = &Entity<Session>> {
         self.sessions
             .values()
-            .flat_map(|tabs| tabs.shells.iter().map(|t| &t.session))
+            .flat_map(|tabs| tabs.all_tabs().map(|t| &t.session))
     }
 
-    /// The tab showing for a thread, if it has any.
+    /// The active shell showing for a thread, if it has any.
     fn current(&self, key: &TerminalKey) -> Option<&Entity<Session>> {
         self.sessions.get(key).map(Tabs::current)
     }
@@ -709,9 +1153,9 @@ impl Terminals {
         self.add(target, cx)
     }
 
-    /// A thread's shells as they were when Threadbear last quit: each tab
-    /// back with its name and its text above a new shell's prompt, as
-    /// Terminal.app brings back its windows.
+    /// A thread's shells as they were when Threadbear last quit: each tab and
+    /// split group back with its names, split proportions and text above a new
+    /// shell's prompt.
     fn restore(
         &mut self,
         target: &Target,
@@ -719,77 +1163,341 @@ impl Terminals {
         when: &str,
         cx: &mut Context<Self>,
     ) -> Option<Entity<Session>> {
-        let shells: Vec<Tab> = saved
-            .tabs
-            .into_iter()
-            .take(8)
-            .enumerate()
-            .map(|(ix, tab)| {
-                self.make(
+        let (saved_groups, current_group) = saved.into_groups();
+        let mut number = 0usize;
+        let mut groups = Vec::new();
+        for group in saved_groups.into_iter().take(8) {
+            let mut panes = Vec::new();
+            for tab in group.panes.into_iter().take(rules::MAX_SPLIT_PANES) {
+                number += 1;
+                panes.push(self.make(
                     target,
-                    ix + 1,
+                    number,
                     tab.name,
                     rules::restored_bytes(&tab.text, when),
                     cx,
-                )
-            })
-            .collect();
-        if shells.is_empty() {
+                ));
+            }
+            if panes.is_empty() {
+                continue;
+            }
+            let active = group.active.min(panes.len() - 1);
+            let fractions = rules::normalize_fractions(&group.fractions, panes.len());
+            groups.push(Group {
+                panes,
+                active,
+                fractions,
+            });
+        }
+        if groups.is_empty() {
             return None;
         }
-        let current = saved.current.min(shells.len() - 1);
-        let session = shells[current].session.clone();
+        let current = current_group.min(groups.len() - 1);
+        let session = groups[current].active_session().clone();
         self.sessions
-            .insert(target.key.clone(), Tabs { shells, current });
+            .insert(target.key.clone(), Tabs { groups, current });
         cx.notify();
         Some(session)
     }
 
-    /// Every thread's shells' text and names, for `restore` (on quit).
+    /// Every thread's shells' text, names and split layout, for `restore` (on quit).
     fn save_all(&self, cx: &App) {
         let dir = saved_dir();
         for (key, tabs) in &self.sessions {
-            let saved = rules::SavedTabs {
-                tabs: tabs
-                    .shells
-                    .iter()
-                    .filter_map(|t| t.session.read(cx).saved())
-                    .collect(),
-                current: tabs.current,
-            };
-            if saved
-                .tabs
+            let mut saved_groups = Vec::new();
+            for group in &tabs.groups {
+                let mut panes = Vec::new();
+                let mut fractions = Vec::new();
+                let norm = group.normalized_fractions();
+                for (ix, tab) in group.panes.iter().enumerate() {
+                    if let Some(saved_tab) = tab.session.read(cx).saved() {
+                        panes.push(saved_tab);
+                        fractions.push(norm.get(ix).copied().unwrap_or(1.0));
+                    }
+                }
+                if panes.is_empty() {
+                    continue;
+                }
+                let active = group.active.min(panes.len() - 1);
+                let fractions = rules::normalize_fractions(&fractions, panes.len());
+                saved_groups.push(rules::SavedGroup {
+                    panes,
+                    active,
+                    fractions,
+                });
+            }
+            let has_split = saved_groups.iter().any(|g| g.panes.len() > 1);
+            let has_content = saved_groups
                 .iter()
-                .all(|t| t.text.is_empty() && t.name.is_none())
-            {
+                .flat_map(|g| g.panes.iter())
+                .any(|t| !t.text.is_empty() || t.name.is_some());
+            if !has_split && !has_content {
                 continue;
             }
+            let saved = rules::SavedTabs {
+                tabs: Vec::new(),
+                current: tabs.current.min(saved_groups.len().saturating_sub(1)),
+                groups: saved_groups,
+            };
             if let Ok(json) = serde_json::to_vec(&saved) {
                 write_private(&dir, &rules::saved_file_name(key), &json);
             }
         }
     }
 
-    /// A new shell in a tab of its own, after the others, and shown (+).
-    fn add(&mut self, target: &Target, cx: &mut Context<Self>) -> Entity<Session> {
+    fn next_number(&self, key: &TerminalKey, cx: &App) -> usize {
         let taken: Vec<usize> = self
             .sessions
-            .get(&target.key)
-            .map(|t| t.shells.iter().map(|s| s.session.read(cx).number).collect())
+            .get(key)
+            .map(|t| t.all_tabs().map(|s| s.session.read(cx).number).collect())
             .unwrap_or_default();
-        let tab = self.make(target, rules::next_tab_number(&taken), None, Vec::new(), cx);
+        rules::next_tab_number(&taken)
+    }
+
+    /// A new shell in a standalone tab group of its own, after the others, and shown (+).
+    fn add(&mut self, target: &Target, cx: &mut Context<Self>) -> Entity<Session> {
+        let number = self.next_number(&target.key, cx);
+        let tab = self.make(target, number, None, Vec::new(), cx);
         let session = tab.session.clone();
         let tabs = self
             .sessions
             .entry(target.key.clone())
             .or_insert_with(|| Tabs {
-                shells: Vec::new(),
+                groups: Vec::new(),
                 current: 0,
             });
-        tabs.shells.push(tab);
-        tabs.current = tabs.shells.len() - 1;
+        tabs.groups.push(Group::single(tab));
+        tabs.current = tabs.groups.len() - 1;
         cx.notify();
         session
+    }
+
+    /// Splits the currently active terminal side by side with a new shell in
+    /// the same folder, focusing the new pane.
+    fn split_current(
+        &mut self,
+        target: &Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Entity<Session>> {
+        if !self.sessions.contains_key(&target.key) {
+            let _ = self.open(target, cx);
+        }
+        let can_split = self
+            .sessions
+            .get(&target.key)
+            .is_some_and(|tabs| tabs.current_group().panes.len() < rules::MAX_SPLIT_PANES);
+        if !can_split {
+            return None;
+        }
+        let number = self.next_number(&target.key, cx);
+        let tab = self.make(target, number, None, Vec::new(), cx);
+        let session = tab.session.clone();
+        if let Some(tabs) = self.sessions.get_mut(&target.key) {
+            let group = tabs.current_group_mut();
+            let active = group.active.min(group.panes.len().saturating_sub(1));
+            group.fractions = rules::fractions_after_split(&group.fractions, active);
+            let insert_at = (active + 1).min(group.panes.len());
+            group.panes.insert(insert_at, tab);
+            group.active = insert_at;
+        }
+        self.focus(&session, window, cx);
+        cx.notify();
+        Some(session)
+    }
+
+    /// Selects `id` and splits a new shell right beside it.
+    fn split_session(
+        &mut self,
+        key: &TerminalKey,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.select(key, id, window, cx);
+        if let Some(target) = self.find(id).map(|s| s.read(cx).target.clone()) {
+            let _ = self.split_current(&target, window, cx);
+        }
+    }
+
+    /// Pulls a split pane out into its own standalone terminal tab group.
+    fn unsplit(
+        &mut self,
+        key: &TerminalKey,
+        id: EntityId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((group_ix, _)) = self.sessions.get(key).and_then(|t| t.locate(id)) else {
+            return;
+        };
+        if self
+            .sessions
+            .get(key)
+            .is_none_or(|t| t.groups[group_ix].panes.len() <= 1)
+        {
+            return;
+        }
+        self.move_pane(key, id, SplitDropTarget::AfterGroup(group_ix), window, cx);
+    }
+
+    /// Focuses the previous or next pane inside the current split group.
+    fn focus_split_neighbor(
+        &mut self,
+        key: &TerminalKey,
+        next: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tabs) = self.sessions.get_mut(key) else {
+            return;
+        };
+        let group = tabs.current_group_mut();
+        if group.panes.len() < 2 {
+            return;
+        }
+        group.active = rules::cycled_tab(
+            group.active.min(group.panes.len() - 1),
+            group.panes.len(),
+            !next,
+        );
+        let session = group.active_session().clone();
+        session.update(cx, |s, _| s.rang = false);
+        self.focus(&session, window, cx);
+        cx.notify();
+    }
+
+    /// Moves a dragged terminal pane to join a split, swap order inside a
+    /// split, unsplit into its own group, or reorder groups.
+    fn move_pane(
+        &mut self,
+        key: &TerminalKey,
+        dragged_id: EntityId,
+        target: SplitDropTarget,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.dragging_terminal = false;
+        let Some(tabs) = self.sessions.get_mut(key) else {
+            return false;
+        };
+        let mut layout: Vec<SplitGroupState<EntityId>> = tabs
+            .groups
+            .iter()
+            .map(|g| SplitGroupState {
+                panes: g.panes.iter().map(|t| t.session.entity_id()).collect(),
+                active: g.active,
+                fractions: g.normalized_fractions(),
+            })
+            .collect();
+        let mut current = tabs.current;
+        if !rules::move_split_pane(&mut layout, &mut current, &dragged_id, target) {
+            cx.notify();
+            return false;
+        }
+        let mut by_id: HashMap<EntityId, Tab> = HashMap::new();
+        for group in tabs.groups.drain(..) {
+            for tab in group.panes {
+                by_id.insert(tab.session.entity_id(), tab);
+            }
+        }
+        tabs.groups = layout
+            .into_iter()
+            .filter_map(|g| {
+                let panes: Vec<Tab> = g
+                    .panes
+                    .into_iter()
+                    .filter_map(|id| by_id.remove(&id))
+                    .collect();
+                if panes.is_empty() {
+                    return None;
+                }
+                let active = g.active.min(panes.len() - 1);
+                let fractions = rules::normalize_fractions(&g.fractions, panes.len());
+                Some(Group {
+                    panes,
+                    active,
+                    fractions,
+                })
+            })
+            .collect();
+        tabs.current = current.min(tabs.groups.len().saturating_sub(1));
+        if let Some(session) = self.current(key).cloned() {
+            session.update(cx, |s, _| s.rang = false);
+            self.focus(&session, window, cx);
+        }
+        cx.notify();
+        true
+    }
+
+    fn begin_split_resize(
+        &mut self,
+        key: TerminalKey,
+        group_ix: usize,
+        divider_ix: usize,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tabs) = self.sessions.get(&key) else {
+            return;
+        };
+        let Some(group) = tabs.groups.get(group_ix) else {
+            return;
+        };
+        if group.panes.len() < 2 || divider_ix + 1 >= group.panes.len() {
+            return;
+        }
+        let container_width = self.split_width.get().max(120.0);
+        self.split_resize = Some(SplitResizeDrag {
+            key,
+            group_ix,
+            divider_ix,
+            start_x: f64::from(position.x),
+            start_fractions: group.normalized_fractions(),
+            container_width,
+        });
+        cx.notify();
+    }
+
+    fn split_resize_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        let Some(drag) = &self.split_resize else {
+            return false;
+        };
+        let delta_fraction = (f64::from(position.x) - drag.start_x) / drag.container_width.max(1.0);
+        let next = rules::resize_split(
+            &drag.start_fractions,
+            drag.divider_ix,
+            delta_fraction,
+            rules::MIN_SPLIT_FRACTION,
+        );
+        if let Some(group) = self
+            .sessions
+            .get_mut(&drag.key)
+            .and_then(|tabs| tabs.groups.get_mut(drag.group_ix))
+        {
+            group.fractions = next;
+            cx.notify();
+        }
+        true
+    }
+
+    fn split_resize_ended(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.split_resize.take().is_some() {
+            cx.notify();
+            return true;
+        }
+        false
+    }
+
+    fn equalize_split(&mut self, key: &TerminalKey, group_ix: usize, cx: &mut Context<Self>) {
+        if let Some(group) = self
+            .sessions
+            .get_mut(key)
+            .and_then(|tabs| tabs.groups.get_mut(group_ix))
+        {
+            group.fractions = rules::equal_fractions(group.panes.len());
+            cx.notify();
+        }
     }
 
     fn make(
@@ -813,7 +1521,8 @@ impl Terminals {
         }
     }
 
-    /// Shows a thread's tab and gives it the keyboard.
+    /// Shows a thread's tab (or focuses a split pane within its group) and gives
+    /// it the keyboard.
     fn select(
         &mut self,
         key: &TerminalKey,
@@ -824,15 +1533,36 @@ impl Terminals {
         let Some(tabs) = self.sessions.get_mut(key) else {
             return;
         };
-        let Some(ix) = tabs.index_of(id) else { return };
-        tabs.current = ix;
+        let Some((group_ix, pane_ix)) = tabs.locate(id) else {
+            return;
+        };
+        tabs.current = group_ix;
+        tabs.groups[group_ix].active = pane_ix;
         let session = tabs.current().clone();
         session.update(cx, |s, _| s.rang = false);
         self.focus(&session, window, cx);
         cx.notify();
     }
 
-    /// ✕ or Close Terminal: the tab goes and its shell ends. With a program
+    /// Marks `id` as the active pane in its split group (e.g. clicking inside it).
+    fn activate_pane(&mut self, key: &TerminalKey, id: EntityId, cx: &mut Context<Self>) {
+        let Some(tabs) = self.sessions.get_mut(key) else {
+            return;
+        };
+        let Some((group_ix, pane_ix)) = tabs.locate(id) else {
+            return;
+        };
+        if tabs.current != group_ix || tabs.groups[group_ix].active != pane_ix {
+            tabs.current = group_ix;
+            tabs.groups[group_ix].active = pane_ix;
+            tabs.groups[group_ix].panes[pane_ix]
+                .session
+                .update(cx, |s, _| s.rang = false);
+            cx.notify();
+        }
+    }
+
+    /// ✕ or Close Terminal: the tab/pane goes and its shell ends. With a program
     /// still running in it (a dev server, vim), it asks first, as Terminal.app
     /// does, so a stray click doesn't end it.
     fn close(
@@ -873,11 +1603,36 @@ impl Terminals {
         }
         if let Some(session) = self.current(key).cloned() {
             self.focus(&session, window, cx);
+            return;
+        }
+        // Deleting the last terminal of the showing thread/project closes the
+        // Terminal panel for that scope too, rather than leaving an empty box.
+        if self.target.key == *key {
+            let app = self.app.upgrade();
+            let terminals = cx.entity().downgrade();
+            let key = key.clone();
+            cx.defer(move |cx| {
+                let (Some(app), Some(terminals)) = (app, terminals.upgrade()) else {
+                    return;
+                };
+                if terminals.read(cx).sessions.contains_key(&key) {
+                    return;
+                }
+                app.update(cx, |a, cx| {
+                    let scope = scope_of(a, cx);
+                    set_scope_open(a, scope, false, cx);
+                    capture_terminal_fraction(a, cx);
+                    set_expected_dock_terminal(false, cx);
+                    a.dock.update(cx, |d, cx| {
+                        d.close(crate::shell::TERMINAL, cx);
+                    });
+                });
+            });
         }
     }
 
-    /// Takes a tab out, showing the one that took its place (the next, or
-    /// the one before when it was last), as Terminal.app's tabs do.
+    /// Takes a pane out, adjusting its split group (or removing the group if
+    /// it was its last pane) and keeping focus on the remaining shell.
     fn remove_tab(
         &mut self,
         key: &TerminalKey,
@@ -885,13 +1640,23 @@ impl Terminals {
         cx: &mut Context<Self>,
     ) -> Option<Entity<Session>> {
         let tabs = self.sessions.get_mut(key)?;
-        let ix = tabs.index_of(id)?;
-        let tab = tabs.shells.remove(ix);
-        if tabs.current > ix {
-            tabs.current -= 1;
+        let (group_ix, pane_ix) = tabs.locate(id)?;
+        let group = &mut tabs.groups[group_ix];
+        let tab = group.panes.remove(pane_ix);
+        if group.panes.is_empty() {
+            tabs.groups.remove(group_ix);
+            if tabs.current > group_ix {
+                tabs.current -= 1;
+            }
+            tabs.current = tabs.current.min(tabs.groups.len().saturating_sub(1));
+        } else {
+            group.fractions = rules::fractions_after_remove(&group.fractions, pane_ix);
+            if group.active > pane_ix {
+                group.active -= 1;
+            }
+            group.active = group.active.min(group.panes.len() - 1);
         }
-        tabs.current = tabs.current.min(tabs.shells.len().saturating_sub(1));
-        if tabs.shells.is_empty() {
+        if tabs.groups.is_empty() {
             self.sessions.remove(key);
             self.putting.remove(key);
         }
@@ -902,13 +1667,13 @@ impl Terminals {
         Some(tab.session)
     }
 
-    /// A shell ended by itself (`exit`): one of several closes its tab, and
-    /// the last stays, saying so, with New Shell.
+    /// A shell ended by itself (`exit`): one of several closes its pane/tab,
+    /// and the last stays, saying so, with New Shell.
     fn ended(&mut self, id: EntityId, cx: &mut Context<Self>) {
         let Some(key) = self
             .sessions
             .iter()
-            .find(|(_, tabs)| tabs.index_of(id).is_some())
+            .find(|(_, tabs)| tabs.locate(id).is_some())
             .map(|(k, _)| k.clone())
         else {
             return;
@@ -916,13 +1681,13 @@ impl Terminals {
         if self
             .sessions
             .get(&key)
-            .is_some_and(|tabs| tabs.shells.len() > 1)
+            .is_some_and(|tabs| tabs.total_panes() > 1)
         {
             self.remove_tab(&key, id, cx);
         }
     }
 
-    /// A fresh shell in the showing tab's place, keeping its number and name.
+    /// A fresh shell in the showing pane's place, keeping its number and name.
     fn replace_current(
         &mut self,
         key: &TerminalKey,
@@ -937,8 +1702,9 @@ impl Terminals {
         let tab = self.make(&target, number, name, Vec::new(), cx);
         let session = tab.session.clone();
         let tabs = self.sessions.get_mut(key)?;
-        let ix = tabs.current.min(tabs.shells.len() - 1);
-        tabs.shells[ix] = tab;
+        let group = tabs.current_group_mut();
+        let ix = group.active.min(group.panes.len() - 1);
+        group.panes[ix] = tab;
         cx.notify();
         Some(session)
     }
@@ -1017,15 +1783,17 @@ impl Terminals {
         // Its saved text goes with it: nothing comes back for a thread that's gone.
         let _ = std::fs::remove_file(saved_dir().join(rules::saved_file_name(key)));
         if let Some(tabs) = self.sessions.remove(key) {
-            for tab in tabs.shells {
-                tab.session.update(cx, |s, _| s.shut_down());
+            for group in tabs.groups {
+                for tab in group.panes {
+                    tab.session.update(cx, |s, _| s.shut_down());
+                }
             }
             self.putting.remove(key);
             cx.notify();
         }
     }
 
-    /// ⌃Tab and ⌃⇧Tab: the next tab, or the one before, going round.
+    /// ⌃Tab and ⌃⇧Tab: the next terminal tab/pane, or the one before, going round.
     fn cycle(
         &mut self,
         key: &TerminalKey,
@@ -1036,16 +1804,14 @@ impl Terminals {
         let Some(tabs) = self.sessions.get(key) else {
             return;
         };
-        if tabs.shells.len() < 2 {
+        let flat: Vec<EntityId> = tabs.all_tabs().map(|t| t.session.entity_id()).collect();
+        if flat.len() < 2 {
             return;
         }
-        let ix = rules::cycled_tab(
-            tabs.current.min(tabs.shells.len() - 1),
-            tabs.shells.len(),
-            back,
-        );
-        let id = tabs.shells[ix].session.entity_id();
-        self.select(key, id, window, cx);
+        let current_id = tabs.current().entity_id();
+        let cur = flat.iter().position(|&id| id == current_id).unwrap_or(0);
+        let next = rules::cycled_tab(cur, flat.len(), back);
+        self.select(key, flat[next], window, cx);
     }
 
     /// ⌘T: another shell in the same folder, as + does.
@@ -1118,11 +1884,14 @@ impl Terminals {
 
 impl Render for Terminals {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.dragging_terminal && !cx.has_active_drag() {
+            self.dragging_terminal = false;
+        }
         let target = self.target.clone();
-        let session = self.current(&target.key).cloned();
+        let has_session = self.current(&target.key).is_some();
         let folder =
             threadbear_core::new_thread::abbreviate_home(&target.cwd, &crate::files::home_dir());
-        let mut panel = v_flex().id("terminal-panel").size_full();
+        let mut panel = v_flex().id("terminal-panel").relative().size_full();
         if let Some(note) = target.note.clone() {
             // Over the terminal, when its folder isn't the thread's.
             panel = panel.child(crate::highlights::tipped_as(
@@ -1141,7 +1910,7 @@ impl Render for Terminals {
                 gpui_kit::Role::GenericContainer,
             ));
         }
-        if session.is_some() {
+        if has_session {
             panel = panel.child(self.render_tabs(&target, &folder, cx));
         } else if let Some(context) = self.render_project_context(&target, &folder, cx) {
             panel = panel.child(
@@ -1159,73 +1928,654 @@ impl Render for Terminals {
                     .child(div().h(px(1.)).w_full().bg(style::hairline(cx))),
             );
         }
-        let body = match session {
-            Some(session) => div()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .child(session)
-                .into_any_element(),
-            // No shell for this thread or project folder yet: one starts on a
-            // click here or ⌘J, not just from looking.
-            None => {
-                let key = target.key;
-                // Its tip is what a spec presses it by, as in the Swift app.
-                let tip = format!("Start your login shell in {folder}");
-                let context_line = target.project.as_ref().map(|project| {
-                    let subtitle = if matches!(key, TerminalKey::Project { .. }) {
-                        format!("{} · {folder}", project.title)
-                    } else {
-                        project.title.clone()
-                    };
-                    div()
-                        .text_size(px(style::size::DETAIL))
-                        .line_height(px(style::natural_line(style::size::DETAIL)))
-                        .text_color(style::secondary_text(cx))
-                        .opacity(0.8)
-                        .max_w(px(360.))
-                        .truncate()
-                        .child(subtitle)
-                });
-                let start = div()
-                    .id("terminal-start")
-                    .role(Role::Button)
+        let body = if has_session {
+            self.render_body(&target.key, cx)
+        } else {
+            self.render_empty_start(target, &folder, cx)
+        };
+        panel
+            .child(body)
+            .children(self.render_split_resize_watch(cx))
+            .children(self.render_terminal_drag_watch(cx))
+    }
+}
+
+/// Parameters for rendering one tab button in the top strip.
+struct TabView<'a> {
+    key: &'a TerminalKey,
+    group_ix: usize,
+    pane_ix: usize,
+    session: &'a Entity<Session>,
+    selected: bool,
+    group_selected: bool,
+    in_split: bool,
+    can_split: bool,
+    closable: bool,
+}
+
+/// Parameters for rendering one row in the right-side terminal rail.
+struct RailRowView<'a> {
+    key: &'a TerminalKey,
+    group_ix: usize,
+    pane_ix: usize,
+    pane_count: usize,
+    session: &'a Entity<Session>,
+    selected: bool,
+    group_selected: bool,
+    can_split: bool,
+    closable: bool,
+}
+
+impl Terminals {
+    /// Empty panel state when no shell is running yet for the active thread or
+    /// project folder: starts on click or ⌘J, not just from looking.
+    fn render_empty_start(
+        &self,
+        target: Target,
+        folder: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = target.key;
+        // Its tip is what a spec presses it by, as in the Swift app.
+        let tip = format!("Start your login shell in {folder}");
+        let context_line = target.project.as_ref().map(|project| {
+            let subtitle = if matches!(key, TerminalKey::Project { .. }) {
+                format!("{} · {folder}", project.title)
+            } else {
+                project.title.clone()
+            };
+            div()
+                .text_size(px(style::size::DETAIL))
+                .line_height(px(style::natural_line(style::size::DETAIL)))
+                .text_color(style::secondary_text(cx))
+                .opacity(0.8)
+                .max_w(px(360.))
+                .truncate()
+                .child(subtitle)
+        });
+        let start = div()
+            .id("terminal-start")
+            .role(Role::Button)
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap(px(4.))
+            .cursor_pointer()
+            .on_click(cx.listener(move |this, _, window, cx| {
+                let target = this.target.clone();
+                if target.key != key {
+                    return;
+                }
+                let session = this.open(&target, cx);
+                this.focus(&session, window, cx);
+            }))
+            .child(
+                h_flex()
+                    .gap(px(5.))
+                    .text_size(px(style::size::LABEL))
+                    .line_height(px(style::natural_line(style::size::LABEL)))
+                    .text_color(style::secondary_text(cx))
+                    .child(
+                        crate::icons::symbol("terminal")
+                            .with_size(px(14.))
+                            .text_color(style::secondary_text(cx)),
+                    )
+                    .child("Start a shell"),
+            )
+            .children(context_line);
+        crate::highlights::tipped(start, tip).into_any_element()
+    }
+
+    /// Shows the active group's terminal(s) side by side, plus the compact
+    /// right-side terminal rail whenever more than one terminal exists.
+    fn render_body(&self, key: &TerminalKey, cx: &mut Context<Self>) -> AnyElement {
+        let Some(tabs) = self.sessions.get(key) else {
+            return div().flex_1().min_h_0().w_full().into_any_element();
+        };
+        let show_rail = tabs.total_panes() > 1;
+        h_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(self.render_split_body(key, tabs, cx))
+            .children(show_rail.then(|| self.render_terminal_rail(key, tabs, cx)))
+            .into_any_element()
+    }
+
+    /// The active group's panes laid out horizontally with draggable dividers
+    /// and left/right drop targets during a terminal drag.
+    fn render_split_body(
+        &self,
+        key: &TerminalKey,
+        tabs: &Tabs,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let group_ix = tabs.current.min(tabs.groups.len() - 1);
+        let group = &tabs.groups[group_ix];
+        let fractions = group.normalized_fractions();
+        let dragging = self.dragging_terminal && cx.has_active_drag();
+        let width_cell = self.split_width.clone();
+        let measure = canvas(
+            move |bounds, _, _| width_cell.set(f64::from(bounds.size.width)),
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
+        let mut row = h_flex()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(measure);
+        for (pane_ix, tab) in group.panes.iter().enumerate() {
+            if pane_ix > 0 {
+                row = row.child(self.render_split_divider(key, group_ix, pane_ix - 1, cx));
+            }
+            let frac = fractions.get(pane_ix).copied().unwrap_or(1.0);
+            let session_id = tab.session.entity_id();
+            let focus_key = key.clone();
+            let mut pane = div()
+                .id(("terminal-split-pane", session_id))
+                .relative()
+                .flex_basis(px(0.))
+                .flex_grow(frac as f32)
+                .flex_shrink(1.)
+                .min_w_0()
+                .h_full()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                        this.activate_pane(&focus_key, session_id, cx);
+                    }),
+                )
+                .child(tab.session.clone());
+            if dragging {
+                pane = pane.child(self.render_pane_drop_zones(key, group_ix, pane_ix, cx));
+            }
+            row = row.child(pane);
+        }
+        row.into_any_element()
+    }
+
+    /// Left/right drop overlay over a terminal viewport while dragging a tab or
+    /// rail item so dropping onto either half splits or reorders beside it.
+    fn render_pane_drop_zones(
+        &self,
+        key: &TerminalKey,
+        group_ix: usize,
+        pane_ix: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let accent = style::control_accent(cx);
+        let fill = accent.opacity(0.12);
+        let left_key = key.clone();
+        let right_key = key.clone();
+        h_flex()
+            .absolute()
+            .inset_0()
+            .child(
+                div()
+                    .id(("terminal-drop-left", group_ix * 64 + pane_ix))
                     .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(4.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        let target = this.target.clone();
-                        if target.key != key {
+                    .h_full()
+                    .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+                        s.bg(fill).border_2().border_color(accent)
+                    })
+                    .on_drop(
+                        cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                            if drag.key != left_key {
+                                return;
+                            }
+                            this.move_pane(
+                                &left_key,
+                                drag.session_id,
+                                SplitDropTarget::IntoGroup {
+                                    group: group_ix,
+                                    at: pane_ix,
+                                },
+                                window,
+                                cx,
+                            );
+                        }),
+                    ),
+            )
+            .child(
+                div()
+                    .id(("terminal-drop-right", group_ix * 64 + pane_ix))
+                    .flex_1()
+                    .h_full()
+                    .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+                        s.bg(fill).border_2().border_color(accent)
+                    })
+                    .on_drop(
+                        cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                            if drag.key != right_key {
+                                return;
+                            }
+                            this.move_pane(
+                                &right_key,
+                                drag.session_id,
+                                SplitDropTarget::IntoGroup {
+                                    group: group_ix,
+                                    at: pane_ix + 1,
+                                },
+                                window,
+                                cx,
+                            );
+                        }),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    /// Draggable vertical divider between two adjacent split panes using the
+    /// default neutral hairline across all themes.
+    fn render_split_divider(
+        &self,
+        key: &TerminalKey,
+        group_ix: usize,
+        divider_ix: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let hairline = style::hairline(cx);
+        let drag_key = key.clone();
+        let handle = crate::highlights::tipped_as(
+            div()
+                .id(("terminal-split-divider", group_ix * 32 + divider_ix))
+                .flex_none()
+                .w(px(5.))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor(gpui_kit::CursorStyle::ResizeLeftRight)
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if ev.click_count >= 2 {
+                            this.equalize_split(&drag_key, group_ix, cx);
+                        } else {
+                            this.begin_split_resize(
+                                drag_key.clone(),
+                                group_ix,
+                                divider_ix,
+                                ev.position,
+                                cx,
+                            );
+                        }
+                    }),
+                )
+                .child(div().w(px(1.)).h_full().bg(hairline)),
+            "Drag to resize split terminals. Double-click to equalize",
+            gpui_kit::Role::Splitter,
+        );
+        handle.into_any_element()
+    }
+
+    /// Watches window pointer moves and mouse-up while a split divider resize
+    /// drag is active.
+    fn render_split_resize_watch(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        self.split_resize.as_ref()?;
+        let terminals = cx.entity().downgrade();
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    let moving = terminals.clone();
+                    window.on_mouse_event(move |ev: &MouseMoveEvent, phase, _, cx| {
+                        if !phase.bubble() {
                             return;
                         }
-                        let session = this.open(&target, cx);
-                        this.focus(&session, window, cx);
-                    }))
-                    .child(
-                        h_flex()
-                            .gap(px(5.))
-                            .text_size(px(style::size::LABEL))
-                            .line_height(px(style::natural_line(style::size::LABEL)))
-                            .text_color(style::secondary_text(cx))
-                            .child(
-                                crate::icons::symbol("terminal")
-                                    .with_size(px(14.))
-                                    .text_color(style::secondary_text(cx)),
-                            )
-                            .child("Start a shell"),
-                    )
-                    .children(context_line);
-                crate::highlights::tipped(start, tip).into_any_element()
-            }
-        };
-        panel.child(body)
+                        if let Some(t) = moving.upgrade() {
+                            t.update(cx, |this, cx| {
+                                this.split_resize_moved(ev.position, cx);
+                            });
+                        }
+                    });
+                    let ended = terminals;
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if !phase.bubble() {
+                            return;
+                        }
+                        if let Some(t) = ended.upgrade() {
+                            t.update(cx, |this, cx| {
+                                this.split_resize_ended(cx);
+                            });
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+            .into_any_element(),
+        )
     }
+
+    /// Clears `dragging_terminal` as soon as a terminal drag finishes anywhere
+    /// in the window so drop overlays disappear immediately.
+    fn render_terminal_drag_watch(&self, cx: &Context<Self>) -> Option<AnyElement> {
+        if !self.dragging_terminal {
+            return None;
+        }
+        let terminals = cx.entity().downgrade();
+        Some(
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    let up = terminals.clone();
+                    window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                        if !phase.bubble() {
+                            return;
+                        }
+                        if let Some(t) = up.upgrade() {
+                            t.update(cx, |this, cx| {
+                                if this.dragging_terminal {
+                                    this.dragging_terminal = false;
+                                    cx.notify();
+                                }
+                            });
+                        }
+                    });
+                    let moved = terminals;
+                    window.on_mouse_event(move |_: &MouseMoveEvent, phase, _, cx| {
+                        if !phase.capture() {
+                            return;
+                        }
+                        if !cx.has_active_drag() {
+                            if let Some(t) = moved.upgrade() {
+                                t.update(cx, |this, cx| {
+                                    if this.dragging_terminal {
+                                        this.dragging_terminal = false;
+                                        cx.notify();
+                                    }
+                                });
+                            }
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+            .into_any_element(),
+        )
+    }
+
+    /// Compact right-side terminal rail showing split groups with tree
+    /// connectors (`┌` / `├` / `└`) and standalone terminals below, matching
+    /// VS Code and Cursor.
+    fn render_terminal_rail(
+        &self,
+        key: &TerminalKey,
+        tabs: &Tabs,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let closable = tabs.total_panes() > 1;
+        let current_group = tabs.current.min(tabs.groups.len() - 1);
+        let mut rail = v_flex()
+            .id("terminal-rail")
+            .flex_none()
+            .w(px(44.))
+            .h_full()
+            .py(px(4.))
+            .border_l_1()
+            .border_color(style::hairline(cx))
+            .overflow_y_scroll();
+        rail = rail.child(self.render_rail_drop_strip(key, SplitDropTarget::BeforeGroup(0), 0, cx));
+        for (group_ix, group) in tabs.groups.iter().enumerate() {
+            let group_selected = group_ix == current_group;
+            let active_pane = group.active.min(group.panes.len() - 1);
+            let can_split = group.panes.len() < rules::MAX_SPLIT_PANES;
+            let mut group_box = v_flex()
+                .w_full()
+                .when(group_selected && group.panes.len() > 1, |d| {
+                    d.bg(style::primary_opacity(cx, 0.04))
+                });
+            for (pane_ix, tab) in group.panes.iter().enumerate() {
+                group_box = group_box.child(self.render_rail_row(
+                    RailRowView {
+                        key,
+                        group_ix,
+                        pane_ix,
+                        pane_count: group.panes.len(),
+                        session: &tab.session,
+                        selected: group_selected && pane_ix == active_pane,
+                        group_selected,
+                        can_split,
+                        closable,
+                    },
+                    cx,
+                ));
+            }
+            rail = rail.child(group_box).child(self.render_rail_drop_strip(
+                key,
+                SplitDropTarget::AfterGroup(group_ix),
+                group_ix + 1,
+                cx,
+            ));
+        }
+        // Bottom filler accepts drops to unsplit or move a terminal to the end.
+        let end_key = key.clone();
+        let last_group = tabs.groups.len().saturating_sub(1);
+        let accent = style::control_accent(cx);
+        rail = rail.child(
+            div()
+                .id("terminal-rail-drop-end")
+                .flex_1()
+                .min_h(px(24.))
+                .w_full()
+                .drag_over::<DraggedTerminal>(move |s, _, _, _| s.border_t_2().border_color(accent))
+                .on_drop(
+                    cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                        if drag.key != end_key {
+                            return;
+                        }
+                        this.move_pane(
+                            &end_key,
+                            drag.session_id,
+                            SplitDropTarget::AfterGroup(last_group),
+                            window,
+                            cx,
+                        );
+                    }),
+                ),
+        );
+        rail.into_any_element()
+    }
+
+    /// Thin drop zone between groups in the right-side rail for reordering or
+    /// unsplitting a dragged terminal into its own standalone entry.
+    fn render_rail_drop_strip(
+        &self,
+        key: &TerminalKey,
+        target: SplitDropTarget,
+        slot: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let drop_key = key.clone();
+        let accent = style::control_accent(cx);
+        div()
+            .id(("terminal-rail-gap", slot))
+            .flex_none()
+            .h(px(4.))
+            .w_full()
+            .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+                s.bg(accent.opacity(0.25)).border_t_2().border_color(accent)
+            })
+            .on_drop(
+                cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                    if drag.key != drop_key {
+                        return;
+                    }
+                    this.move_pane(&drop_key, drag.session_id, target, window, cx);
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// One icon row in the right-side rail: shows a geometric tree connector
+    /// beside `[>_]` when part of a split group, or centered `[>_]` when alone.
+    fn render_rail_row(&self, view: RailRowView<'_>, cx: &mut Context<Self>) -> AnyElement {
+        let id = view.session.entity_id();
+        let s = view.session.read(cx);
+        let title = s.tab_title();
+        let named = s.name.is_some();
+        let rang = s.rang && !view.selected;
+        let in_split = view.pane_count > 1;
+        let secondary = style::secondary_text(cx);
+        let accent = style::control_accent(cx);
+        let icon_color = if view.selected {
+            cx.theme().foreground
+        } else {
+            secondary
+        };
+        let bg = if view.selected {
+            style::primary_opacity(cx, 0.14)
+        } else if view.group_selected && in_split {
+            style::primary_opacity(cx, 0.06)
+        } else {
+            gpui_kit::transparent_black()
+        };
+        let hover = style::primary_opacity(cx, if view.selected { 0.16 } else { 0.08 });
+        let tip = if s.exited {
+            format!("{title}. This shell has ended")
+        } else {
+            format!("{title}. Click to focus, drag to split or reorder")
+        };
+        let click_key = view.key.clone();
+        let drop_key = view.key.clone();
+        let drag_terminals = cx.entity().downgrade();
+        let drag_payload = DraggedTerminal {
+            key: view.key.clone(),
+            session_id: id,
+            title,
+        };
+        let drop_target = SplitDropTarget::IntoGroup {
+            group: view.group_ix,
+            at: view.pane_ix + 1,
+        };
+        let row = crate::highlights::tipped_as(
+            h_flex()
+                .id(("terminal-rail-row", id))
+                .relative()
+                .w_full()
+                .h(px(28.))
+                .px(px(5.))
+                .gap(px(4.))
+                .items_center()
+                .justify_center()
+                .bg(bg)
+                .hover(move |s| s.bg(hover))
+                .cursor_pointer(),
+            tip,
+            gpui_kit::Role::ListItem,
+        )
+        .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+            if ev.click_count() >= 2 {
+                this.start_rename(&click_key, id, window, cx);
+            } else {
+                this.select(&click_key, id, window, cx);
+            }
+        }))
+        .on_drag(drag_payload, move |drag, _, _, cx| {
+            if let Some(t) = drag_terminals.upgrade() {
+                t.update(cx, |this, cx| {
+                    this.dragging_terminal = true;
+                    cx.notify();
+                });
+            }
+            cx.new(|_| TerminalDragGhost {
+                title: drag.title.clone(),
+            })
+        })
+        .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+            s.bg(accent.opacity(0.18)).border_l_2().border_color(accent)
+        })
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                if drag.key != drop_key {
+                    return;
+                }
+                this.move_pane(&drop_key, drag.session_id, drop_target, window, cx);
+            }),
+        )
+        .children(in_split.then(|| rail_tree_connector(view.pane_ix, view.pane_count, icon_color)))
+        .child(
+            crate::icons::symbol("terminal")
+                .with_size(px(14.))
+                .text_color(icon_color),
+        )
+        .children(rang.then(|| {
+            div()
+                .absolute()
+                .top(px(5.))
+                .right(px(5.))
+                .size(px(5.))
+                .rounded_full()
+                .bg(cx.theme().primary)
+        }));
+        let (weak, menu_key) = (cx.entity().downgrade(), view.key.clone());
+        div()
+            .id(("terminal-rail-menu", id))
+            .w_full()
+            .child(row)
+            .context_menu(move |menu, _, _| {
+                tab_menu(
+                    menu,
+                    TabMenuSpec {
+                        terminals: weak.clone(),
+                        key: menu_key.clone(),
+                        id,
+                        named,
+                        in_split,
+                        can_split: view.can_split,
+                        closable: view.closable,
+                    },
+                )
+            })
+            .into_any_element()
+    }
+}
+
+/// Draws the crisp geometric tree connector (`┌`, `├`, `└`) to the left of
+/// split terminal icons in the right-side rail.
+fn rail_tree_connector(pane_ix: usize, pane_count: usize, color: Hsla) -> AnyElement {
+    let is_first = pane_ix == 0;
+    let is_last = pane_ix + 1 == pane_count;
+    let line = color.opacity(0.75);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(10.))
+        .h(px(28.))
+        // Vertical segment: starts at center for first pane, full height for middle, stops at center for last.
+        .child(
+            div()
+                .absolute()
+                .left(px(2.))
+                .top(px(if is_first { 13. } else { 0. }))
+                .bottom(px(if is_last { 13. } else { 0. }))
+                .w(px(1.5))
+                .bg(line),
+        )
+        // Horizontal arm pointing right to the terminal icon.
+        .child(
+            div()
+                .absolute()
+                .left(px(2.))
+                .top(px(13.))
+                .w(px(7.))
+                .h(px(1.5))
+                .bg(line),
+        )
+        .into_any_element()
 }
 
 impl Terminals {
@@ -1333,25 +2683,223 @@ impl Terminals {
         )
     }
 
-    /// The tabs above the terminal (`TerminalTabStrip`): one per shell, ✕ to
-    /// close one, + for another, then a line under them.
+    /// The tabs above the terminal (`TerminalTabStrip`): standalone tabs and
+    /// grouped split tabs, plus Split Terminal (`rectangle.split.2x1`) and `+`.
     fn render_tabs(&self, target: &Target, folder: &str, cx: &mut Context<Self>) -> AnyElement {
         let Some(tabs) = self.sessions.get(&target.key) else {
             return div().into_any_element();
         };
-        let closable = tabs.shells.len() > 1;
-        let current = tabs.current.min(tabs.shells.len() - 1);
-        let buttons: Vec<AnyElement> = tabs
-            .shells
+        let closable = tabs.total_panes() > 1;
+        let current_group = tabs.current.min(tabs.groups.len() - 1);
+        let group_items: Vec<AnyElement> = tabs
+            .groups
             .iter()
             .enumerate()
-            .map(|(ix, tab)| {
-                self.render_tab(&target.key, ix, &tab.session, ix == current, closable, cx)
+            .map(|(group_ix, group)| {
+                let group_selected = group_ix == current_group;
+                let active_pane = group.active.min(group.panes.len() - 1);
+                let in_split = group.panes.len() > 1;
+                let can_split = group.panes.len() < rules::MAX_SPLIT_PANES;
+                if !in_split {
+                    return self.render_tab(
+                        TabView {
+                            key: &target.key,
+                            group_ix,
+                            pane_ix: 0,
+                            session: &group.panes[0].session,
+                            selected: group_selected,
+                            group_selected,
+                            in_split: false,
+                            can_split,
+                            closable,
+                        },
+                        cx,
+                    );
+                }
+                let border = if group_selected {
+                    style::primary_opacity(cx, 0.22)
+                } else {
+                    style::hairline(cx)
+                };
+                let bg = if group_selected {
+                    style::primary_opacity(cx, 0.05)
+                } else {
+                    gpui_kit::transparent_black()
+                };
+                let mut container = h_flex()
+                    .id(("terminal-split-group-tab", group_ix))
+                    .flex_none()
+                    .h(px(24.))
+                    .px(px(1.))
+                    .gap(px(1.))
+                    .items_center()
+                    .rounded(px(6.))
+                    .bg(bg)
+                    .border_1()
+                    .border_color(border);
+                for (pane_ix, tab) in group.panes.iter().enumerate() {
+                    if pane_ix > 0 {
+                        container = container.child(
+                            div()
+                                .flex_none()
+                                .w(px(1.))
+                                .h(px(12.))
+                                .bg(style::hairline(cx)),
+                        );
+                    }
+                    container = container.child(self.render_tab(
+                        TabView {
+                            key: &target.key,
+                            group_ix,
+                            pane_ix,
+                            session: &tab.session,
+                            selected: group_selected && pane_ix == active_pane,
+                            group_selected,
+                            in_split: true,
+                            can_split,
+                            closable,
+                        },
+                        cx,
+                    ));
+                }
+                container.into_any_element()
             })
             .collect();
         let project_context = self.render_project_context(target, folder, cx);
+        let actions = self.render_tab_actions(target, folder, tabs, cx);
+        // Empty space at the end of the tab strip accepts a dropped pane to
+        // unsplit it into its own standalone tab.
+        let unsplit_key = target.key.clone();
+        let last_group = tabs.groups.len().saturating_sub(1);
+        let accent = style::control_accent(cx);
+        let trailing_drop = div()
+            .id("terminal-tabs-drop-end")
+            .flex_1()
+            .min_w(px(16.))
+            .h(px(24.))
+            .rounded(px(4.))
+            .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+                s.border_l_2().border_color(accent).bg(accent.opacity(0.08))
+            })
+            .on_drop(
+                cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                    if drag.key != unsplit_key {
+                        return;
+                    }
+                    this.move_pane(
+                        &unsplit_key,
+                        drag.session_id,
+                        SplitDropTarget::AfterGroup(last_group),
+                        window,
+                        cx,
+                    );
+                }),
+            );
+        v_flex()
+            .flex_none()
+            .w_full()
+            .child(
+                h_flex()
+                    .h(px(30.))
+                    .px(px(6.))
+                    .gap(px(2.))
+                    .items_center()
+                    .child(
+                        h_flex()
+                            .id("terminal-tabs")
+                            .flex_1()
+                            .min_w_0()
+                            .gap(px(3.))
+                            .items_center()
+                            .overflow_x_scroll()
+                            .children(group_items)
+                            .child(trailing_drop),
+                    )
+                    .children(project_context)
+                    .children(actions),
+            )
+            .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
+            .into_any_element()
+    }
+
+    /// The right-hand buttons in the terminal tab strip: split, trash, and `+`.
+    fn render_tab_actions(
+        &self,
+        target: &Target,
+        folder: &str,
+        tabs: &Tabs,
+        cx: &mut Context<Self>,
+    ) -> [AnyElement; 3] {
+        let split_target = target.clone();
         let add_target = target.clone();
+        let can_split_current = tabs.current_group().panes.len() < rules::MAX_SPLIT_PANES;
         let hover = style::hover_fill(cx);
+        let split_shortcut = if cfg!(target_os = "macos") {
+            "⌘\\"
+        } else {
+            "Ctrl+\\"
+        };
+        let split_tip = if can_split_current {
+            format!("Split terminal side by side ({split_shortcut})")
+        } else {
+            "Maximum split terminals reached in this group".to_owned()
+        };
+        let split_btn = crate::highlights::tipped(
+            div()
+                .id("terminal-split-tab")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .when(can_split_current, |d| {
+                    d.cursor_pointer().hover(move |s| s.bg(hover))
+                })
+                .when(!can_split_current, |d| d.opacity(0.4)),
+            split_tip,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.target.key != split_target.key {
+                return;
+            }
+            let _ = this.split_current(&split_target, window, cx);
+        }))
+        .child(
+            crate::icons::symbol("rectangle.split.2x1")
+                .with_size(px(13.))
+                .text_color(style::secondary_text(cx)),
+        )
+        .into_any_element();
+        let active_session = tabs.current();
+        let active_id = active_session.entity_id();
+        let active_title = active_session.read(cx).tab_title();
+        let delete_key = target.key.clone();
+        let trash_btn = crate::highlights::tipped(
+            div()
+                .id("terminal-delete-tab")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover)),
+            format!("Delete terminal ({active_title})"),
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.target.key != delete_key {
+                return;
+            }
+            this.close(&delete_key, active_id, window, cx);
+        }))
+        .child(
+            crate::icons::symbol("trash")
+                .with_size(px(13.))
+                .text_color(style::secondary_text(cx)),
+        )
+        .into_any_element();
         let add = crate::highlights::tipped(
             div()
                 .id("terminal-add-tab")
@@ -1376,57 +2924,28 @@ impl Terminals {
             crate::icons::symbol("plus")
                 .with_size(px(12.))
                 .text_color(style::secondary_text(cx)),
-        );
-        v_flex()
-            .flex_none()
-            .w_full()
-            .child(
-                h_flex()
-                    .h(px(30.))
-                    .px(px(6.))
-                    .gap(px(2.))
-                    .items_center()
-                    .child(
-                        h_flex()
-                            .id("terminal-tabs")
-                            .flex_1()
-                            .min_w_0()
-                            .gap(px(2.))
-                            .items_center()
-                            .overflow_x_scroll()
-                            .children(buttons),
-                    )
-                    .children(project_context)
-                    .child(add),
-            )
-            .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
-            .into_any_element()
+        )
+        .into_any_element();
+        [split_btn, trash_btn, add]
     }
 
     /// One tab (`TerminalTabButton`): click shows it, double-click or its
-    /// right-click menu's Rename… names it, ✕ closes it.
-    fn render_tab(
-        &self,
-        key: &TerminalKey,
-        ix: usize,
-        session: &Entity<Session>,
-        selected: bool,
-        closable: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let id = session.entity_id();
-        let s = session.read(cx);
+    /// right-click menu's Rename… names it, drag splits/reorders it, ✕ closes it.
+    fn render_tab(&self, view: TabView<'_>, cx: &mut Context<Self>) -> AnyElement {
+        let id = view.session.entity_id();
+        let s = view.session.read(cx);
         let title = s.tab_title();
         let named = s.name.is_some();
         // The bell rang in a tab you weren't looking at, as Terminal.app badges it.
-        let rang = s.rang && !selected;
+        let rang = s.rang && !view.selected;
         let tip = if s.exited {
             "This shell has ended".to_owned()
         } else {
             format!("Switch to {title}. Double-click to rename it")
         };
         let secondary = style::secondary_text(cx);
-        let group: SharedString = format!("terminal-tab-{ix}").into();
+        let accent = style::control_accent(cx);
+        let group_name: SharedString = format!("terminal-tab-{id:?}").into();
         let label = match self.renaming.as_ref().filter(|r| r.session == id) {
             Some(renaming) => div()
                 .id("terminal-tab-name")
@@ -1447,16 +2966,16 @@ impl Terminals {
                 .max_w(px(140.))
                 .truncate()
                 .text_size(px(style::size::SMALL + 0.5))
-                .when(selected, |d| d.font_weight(FontWeight::MEDIUM))
-                .text_color(if selected { cx.theme().foreground } else { secondary })
+                .when(view.selected, |d| d.font_weight(FontWeight::MEDIUM))
+                .text_color(if view.selected { cx.theme().foreground } else { secondary })
                 .child(title.clone())
                 .into_any_element(),
         };
-        let close = closable.then(|| {
-            let (key, hover) = (key.clone(), style::hover_fill(cx));
+        let close = view.closable.then(|| {
+            let (key, hover) = (view.key.clone(), style::hover_fill(cx));
             crate::highlights::tipped(
                 div()
-                    .id(("terminal-tab-close", ix))
+                    .id(("terminal-tab-close", id))
                     .flex_none()
                     .size(px(14.))
                     .flex()
@@ -1464,8 +2983,9 @@ impl Terminals {
                     .justify_center()
                     .rounded(px(3.))
                     .hover(move |s| s.bg(hover))
-                    .when(!selected, |d| {
-                        d.invisible().group_hover(group.clone(), |s| s.visible())
+                    .when(!view.selected, |d| {
+                        d.invisible()
+                            .group_hover(group_name.clone(), |s| s.visible())
                     }),
                 format!("Close {title} and end its shell"),
             )
@@ -1480,22 +3000,35 @@ impl Terminals {
                     .text_color(secondary),
             )
         });
-        let fill = if selected {
-            style::primary_opacity(cx, 0.1)
+        let fill = if view.selected {
+            style::primary_opacity(cx, 0.12)
+        } else if view.group_selected && view.in_split {
+            style::primary_opacity(cx, 0.03)
         } else {
             gpui_kit::transparent_black()
         };
-        let hover = style::primary_opacity(cx, if selected { 0.1 } else { 0.05 });
-        let click_key = key.clone();
+        let hover = style::primary_opacity(cx, if view.selected { 0.12 } else { 0.06 });
+        let click_key = view.key.clone();
+        let drop_key = view.key.clone();
+        let drag_terminals = cx.entity().downgrade();
+        let drag_payload = DraggedTerminal {
+            key: view.key.clone(),
+            session_id: id,
+            title,
+        };
+        let drop_target = SplitDropTarget::IntoGroup {
+            group: view.group_ix,
+            at: view.pane_ix + 1,
+        };
         // A tab to VoiceOver, its tip its label (the automation finds it by that).
         let tab = crate::highlights::tipped_as(
             div()
-                .id(("terminal-tab", ix))
-                .group(group)
+                .id(("terminal-tab", id))
+                .group(group_name)
                 .flex_none()
                 .h(px(22.))
                 .pl(px(8.))
-                .pr(px(if closable { 4. } else { 8. }))
+                .pr(px(if view.closable { 4. } else { 8. }))
                 .flex()
                 .items_center()
                 .gap(px(4.))
@@ -1513,6 +3046,28 @@ impl Terminals {
                 this.select(&click_key, id, window, cx);
             }
         }))
+        .on_drag(drag_payload, move |drag, _, _, cx| {
+            if let Some(t) = drag_terminals.upgrade() {
+                t.update(cx, |this, cx| {
+                    this.dragging_terminal = true;
+                    cx.notify();
+                });
+            }
+            cx.new(|_| TerminalDragGhost {
+                title: drag.title.clone(),
+            })
+        })
+        .drag_over::<DraggedTerminal>(move |s, _, _, _| {
+            s.border_1().border_color(accent).bg(accent.opacity(0.14))
+        })
+        .on_drop(
+            cx.listener(move |this, drag: &DraggedTerminal, window, cx| {
+                if drag.key != drop_key {
+                    return;
+                }
+                this.move_pane(&drop_key, drag.session_id, drop_target, window, cx);
+            }),
+        )
         .children(rang.then(|| {
             div()
                 .flex_none()
@@ -1522,30 +3077,47 @@ impl Terminals {
         }))
         .child(label)
         .children(close);
-        let (weak, menu_key) = (cx.entity().downgrade(), key.clone());
+        let (weak, menu_key) = (cx.entity().downgrade(), view.key.clone());
         div()
-            .id(("terminal-tab-menu", ix))
+            .id(("terminal-tab-menu", id))
             .flex_none()
             .child(tab)
             .context_menu(move |menu, _, _| {
-                tab_menu(menu, weak.clone(), menu_key.clone(), id, named, closable)
+                tab_menu(
+                    menu,
+                    TabMenuSpec {
+                        terminals: weak.clone(),
+                        key: menu_key.clone(),
+                        id,
+                        named,
+                        in_split: view.in_split,
+                        can_split: view.can_split,
+                        closable: view.closable,
+                    },
+                )
             })
             .into_any_element()
     }
 }
 
-/// A tab's right-click menu, with icons as every right-click menu has.
-fn tab_menu(
-    menu: gpui_kit::component::menu::PopupMenu,
+struct TabMenuSpec {
     terminals: WeakEntity<Terminals>,
     key: TerminalKey,
     id: EntityId,
     named: bool,
+    in_split: bool,
+    can_split: bool,
     closable: bool,
+}
+
+/// A tab's or rail row's right-click menu, with icons as every right-click menu has.
+fn tab_menu(
+    menu: gpui_kit::component::menu::PopupMenu,
+    spec: TabMenuSpec,
 ) -> gpui_kit::component::menu::PopupMenu {
     let act =
         |f: fn(&mut Terminals, &TerminalKey, EntityId, &mut Window, &mut Context<Terminals>)| {
-            let (terminals, key) = (terminals.clone(), key.clone());
+            let (terminals, key, id) = (spec.terminals.clone(), spec.key.clone(), spec.id);
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 if let Some(t) = terminals.upgrade() {
                     t.update(cx, |t, cx| f(t, &key, id, window, cx));
@@ -1566,14 +3138,35 @@ fn tab_menu(
                 let _ = t;
             })),
     );
-    if named {
+    if spec.named {
         menu = menu.item(
             PopupMenuItem::new("Use the Shell's Name")
                 .icon(crate::icons::symbol("arrow.uturn.backward"))
                 .on_click(act(|t, _, id, _, cx| t.set_name(id, None, cx))),
         );
     }
-    if closable {
+    if spec.can_split || spec.in_split {
+        menu = menu.separator();
+    }
+    if spec.can_split {
+        menu = menu.item(
+            PopupMenuItem::new("Split Terminal")
+                .icon(crate::icons::symbol("rectangle.split.2x1"))
+                .on_click(act(|t, key, id, window, cx| {
+                    t.split_session(key, id, window, cx);
+                })),
+        );
+    }
+    if spec.in_split {
+        menu = menu.item(
+            PopupMenuItem::new("Unsplit Terminal")
+                .icon(crate::icons::symbol("arrow.up.forward.square"))
+                .on_click(act(|t, key, id, window, cx| {
+                    t.unsplit(key, id, window, cx);
+                })),
+        );
+    }
+    if spec.closable {
         menu = menu.separator().item(
             PopupMenuItem::new("Close Terminal")
                 .icon(crate::icons::symbol("xmark"))
@@ -3127,6 +4720,7 @@ impl Session {
             .menu("Clear Scrollback", Box::new(ClearScrollback))
             .menu("Reset", Box::new(ResetTerminal))
             .separator()
+            .menu("Split Terminal", Box::new(SplitTerminal))
             .menu("New Shell", Box::new(NewShell))
     }
 
@@ -3299,8 +4893,9 @@ impl Render for Session {
             self.rang = false;
         }
         let me = cx.entity();
+        let me_id = me.entity_id();
         let mut view = div()
-            .id("terminal-session")
+            .id(("terminal-session", me_id))
             .relative()
             .size_full()
             .bg(colours.background_hsla())
@@ -3338,6 +4933,21 @@ impl Render for Session {
             .on_action(cx.listener(|this, _: &NewShell, window, cx| {
                 this.with_terminals(window, cx, |t, target, window, cx| {
                     t.new_shell(target, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &SplitTerminal, window, cx| {
+                this.with_terminals(window, cx, |t, target, window, cx| {
+                    let _ = t.split_current(target, window, cx);
+                })
+            }))
+            .on_action(cx.listener(|this, _: &FocusPreviousSplit, window, cx| {
+                this.with_terminals(window, cx, |t, target, window, cx| {
+                    t.focus_split_neighbor(&target.key, false, window, cx)
+                })
+            }))
+            .on_action(cx.listener(|this, _: &FocusNextSplit, window, cx| {
+                this.with_terminals(window, cx, |t, target, window, cx| {
+                    t.focus_split_neighbor(&target.key, true, window, cx)
                 })
             }))
             .on_action(cx.listener(|this, _: &NextShell, window, cx| {
@@ -3389,7 +4999,7 @@ impl Render for Session {
                 };
                 view = view.child(crate::highlights::tipped_as(
                     div()
-                        .id("terminal-link")
+                        .id(("terminal-link", me_id))
                         .absolute()
                         .left(px(10.) + at.cell_width * cols.start as f32)
                         .top(px(6.) + at.cell_height * *row as f32)
@@ -3471,6 +5081,7 @@ impl Session {
     /// The Find bar over the terminal's top corner: the field, "3 of 12",
     /// older and newer, and close.
     fn render_find(&self, finding: &Finding, cx: &mut Context<Self>) -> AnyElement {
+        let me_id = cx.entity_id();
         let secondary = style::secondary_text(cx);
         let hover = style::hover_fill(cx);
         let button =
@@ -3481,7 +5092,7 @@ impl Session {
              f: fn(&mut Session, &mut Window, &mut Context<Session>)| {
                 crate::highlights::tipped(
                     div()
-                        .id(id)
+                        .id((id, me_id))
                         .flex_none()
                         .size(px(20.))
                         .flex()
@@ -3521,7 +5132,7 @@ impl Session {
             |this, window, cx| this.close_find(window, cx),
         );
         div()
-            .id("terminal-find")
+            .id(("terminal-find", me_id))
             .absolute()
             .top(px(5.))
             .right(px(6.))
@@ -3807,10 +5418,52 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
     let target = target_of_with_folders(app, &t.project_folders, cx);
     let session = t.current(&target.key).map(|s| s.read(cx));
     let mut shells: Vec<String> = t.all().map(|s| s.read(cx).summary()).collect();
-    let tabs: Vec<Value> = t.sessions.get(&target.key).map(|tabs| {
-        let current = tabs.current();
-        tabs.shells.iter().map(|tab| json!({ "title": tab.session.read(cx).tab_title(), "current": &tab.session == current })).collect()
-    }).unwrap_or_default();
+    let tabs: Vec<Value> = t
+        .sessions
+        .get(&target.key)
+        .map(|tabs| {
+            let current = tabs.current();
+            tabs.all_tabs()
+                .map(|tab| {
+                    json!({
+                        "title": tab.session.read(cx).tab_title(),
+                        "current": &tab.session == current,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let groups: Vec<Value> = t
+        .sessions
+        .get(&target.key)
+        .map(|tabs| {
+            let current_group = tabs.current.min(tabs.groups.len().saturating_sub(1));
+            tabs.groups
+                .iter()
+                .enumerate()
+                .map(|(gi, group)| {
+                    let active = group.active.min(group.panes.len().saturating_sub(1));
+                    let panes: Vec<String> = group
+                        .panes
+                        .iter()
+                        .map(|tab| tab.session.read(cx).tab_title())
+                        .collect();
+                    json!({
+                        "panes": panes,
+                        "active": active,
+                        "fractions": group.normalized_fractions(),
+                        "current": gi == current_group,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut open_scopes: Vec<String> = t
+        .open_scopes
+        .iter()
+        .map(TerminalScope::to_storage_key)
+        .collect();
+    open_scopes.sort();
     let renaming = t
         .renaming
         .as_ref()
@@ -3838,11 +5491,13 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
         "lines": session.map(|s| s.screen_text_lines()),
         "shells": shells,
         "tabs": tabs,
+        "groups": groups,
+        "openScopes": open_scopes,
         "renaming": renaming,
         "hoveredLink": session.and_then(|s| s.hover.as_ref().map(|h| h.url.clone())),
         "find": session.and_then(|s| s.finding.as_ref().map(|f| json!({ "text": f.field.read(cx).value().to_string(), "count": f.count }))),
         "selection": session.and_then(|s| s.term.lock().selection_to_string()),
-        "rang": t.sessions.get(&target.key).map(|tabs| tabs.shells.iter().filter(|tab| tab.session.read(cx).rang).count()),
+        "rang": t.sessions.get(&target.key).map(|tabs| tabs.all_tabs().filter(|tab| tab.session.read(cx).rang).count()),
     })
 }
 
@@ -4037,6 +5692,114 @@ fn end_shells_now(shells: &[(i32, Born)]) {
     }
 }
 
+/// Split terminal automation helpers (`split`, `unsplit`, `focusSplit`,
+/// `resizeSplit`, `equalizeSplit`, `dragPane`).
+#[cfg(feature = "automation")]
+fn automation_split_cmd(
+    terminals: &Entity<Terminals>,
+    target: &Target,
+    cmd: &Value,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    if cmd["split"].as_bool() == Some(true) {
+        terminals.update(cx, |t, cx| {
+            let _ = t.split_current(target, window, cx);
+        });
+    }
+    if cmd["unsplit"].as_bool() == Some(true) {
+        let id = terminals
+            .read(cx)
+            .current(&target.key)
+            .map(Entity::entity_id)
+            .ok_or("no shell to unsplit")?;
+        terminals.update(cx, |t, cx| t.unsplit(&target.key, id, window, cx));
+    }
+    if let Some(dir) = cmd["focusSplit"].as_str() {
+        let next = match dir {
+            "next" => true,
+            "prev" | "previous" => false,
+            other => return Err(format!("unknown focusSplit direction {other:?}")),
+        };
+        terminals.update(cx, |t, cx| {
+            t.focus_split_neighbor(&target.key, next, window, cx);
+        });
+    }
+    if let Some(resize) = cmd["resizeSplit"].as_object() {
+        let divider = resize.get("divider").and_then(Value::as_u64).unwrap_or(0) as usize;
+        let delta = resize
+            .get("delta")
+            .and_then(Value::as_f64)
+            .ok_or("resizeSplit needs numeric delta")?;
+        terminals.update(cx, |t, cx| {
+            if let Some(tabs) = t.sessions.get_mut(&target.key) {
+                let group = tabs.current_group_mut();
+                group.fractions = rules::resize_split(
+                    &group.normalized_fractions(),
+                    divider,
+                    delta,
+                    rules::MIN_SPLIT_FRACTION,
+                );
+                cx.notify();
+            }
+        });
+    }
+    if cmd["equalizeSplit"].as_bool() == Some(true) {
+        terminals.update(cx, |t, cx| {
+            if let Some(tabs) = t.sessions.get(&target.key) {
+                let gi = tabs.current.min(tabs.groups.len().saturating_sub(1));
+                t.equalize_split(&target.key, gi, cx);
+            }
+        });
+    }
+    if let Some(drag) = cmd["dragPane"].as_object() {
+        let from_title = drag
+            .get("from")
+            .and_then(Value::as_str)
+            .ok_or("dragPane needs from title")?;
+        let from_id = terminals
+            .read(cx)
+            .sessions
+            .get(&target.key)
+            .and_then(|tabs| {
+                tabs.all_tabs()
+                    .find(|tab| tab.session.read(cx).tab_title() == from_title)
+                    .map(|tab| tab.session.entity_id())
+            })
+            .ok_or_else(|| format!("no terminal pane called {from_title:?}"))?;
+        let drop_target = if let Some(into_title) = drag.get("into").and_then(Value::as_str) {
+            let before = drag.get("before").and_then(Value::as_bool).unwrap_or(false);
+            let (gi, pi) = terminals
+                .read(cx)
+                .sessions
+                .get(&target.key)
+                .and_then(|tabs| {
+                    tabs.groups.iter().enumerate().find_map(|(gi, g)| {
+                        g.panes
+                            .iter()
+                            .position(|tab| tab.session.read(cx).tab_title() == into_title)
+                            .map(|pi| (gi, pi))
+                    })
+                })
+                .ok_or_else(|| format!("no target terminal pane called {into_title:?}"))?;
+            SplitDropTarget::IntoGroup {
+                group: gi,
+                at: if before { pi } else { pi + 1 },
+            }
+        } else if let Some(gi) = drag.get("beforeGroup").and_then(Value::as_u64) {
+            SplitDropTarget::BeforeGroup(gi as usize)
+        } else if let Some(gi) = drag.get("afterGroup").and_then(Value::as_u64) {
+            SplitDropTarget::AfterGroup(gi as usize)
+        } else {
+            return Err("dragPane needs into, beforeGroup or afterGroup".into());
+        };
+        terminals.update(cx, |t, cx| {
+            t.move_pane(&target.key, from_id, drop_target, window, cx);
+        });
+    }
+    Ok(())
+}
+
 /// The Swift app's `terminal` command: `{"toggle": true}` is ⌘J, `{"show":
 /// true}` brings the panel up with nothing started, `{"type": "ls\r"}` types
 /// into the showing thread's shell (starting one), `{"put": "ls"}` does what a
@@ -4082,6 +5845,7 @@ pub(crate) fn automation(
         let session = terminals.update(cx, |t, cx| t.add(&target, cx));
         terminals.update(cx, |t, cx| t.focus(&session, window, cx));
     }
+    automation_split_cmd(&terminals, &target, cmd, window, cx)?;
     if let Some(text) = cmd["type"].as_str() {
         let session = terminals.update(cx, |t, cx| t.open(&target, cx));
         let text = text.to_owned();

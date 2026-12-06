@@ -11,6 +11,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { messageButton, projectTask, resetHint, runnerDefaults, threadFields, updateFailedValidator, usagePool, usageResets, userPrefsPatch, userPrefsSnapshot, views } from './schema';
 import { API_VERSION } from './version';
+import { PRINT_NAME } from '../runner/src/print-name';
 import { badProjectTask, MAX_TASKS_PER_CALL, MAX_TASKS_PER_RUNNER } from '../runner/src/project-task-limits';
 import { endpointProblem } from './webPushEndpoint';
 import { clear, command, machines } from './machines';
@@ -1221,6 +1222,21 @@ export const upsertThreads = mutation({
       // it starts clean, so nothing that runner wrote under the id (its
       // messages, pictures, link, sidebar row) shows as the new one's.
       const transfer = existing !== null && existing.runnerId !== t.runnerId;
+      // Don't let the owner's stale sync flush take back (or resurrect after
+      // deletion on T) a thread whose latest switched move involving this
+      // writer moved it away (Moves F2).
+      if (transfer || (!existing && caller.owner)) {
+        let latestForWriter: Doc<'threadMoves'> | undefined;
+        for await (const m of ctx.db.query('threadMoves').withIndex('by_thread', (q) => q.eq('threadId', t.threadId))) {
+          if (m.state !== 'claimed' && m.state !== 'done') continue;
+          if (m.from !== t.runnerId && m.to !== t.runnerId) continue;
+          if (!latestForWriter || m.createdAt > latestForWriter.createdAt) latestForWriter = m;
+        }
+        if (latestForWriter && latestForWriter.from === t.runnerId && latestForWriter.to !== t.runnerId) {
+          skipped.push(t.threadId);
+          continue;
+        }
+      }
       // Its old rows first: with more than this mutation may read, the
       // takeover waits (skipped, sent again) while they go in runs of their
       // own. Likewise any write under an id whose rows are still going.
@@ -2554,12 +2570,38 @@ export const publishPrint = mutation({
     if (sameSlug.some((r) => r.runnerId !== runnerId || r.id !== print.id)) throw bad('that link is taken');
     const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', print.id)).unique();
     if (row) {
-      await ctx.db.replace("prints", row._id, doc);
+      // A new version keeps the short link its user gave it.
+      await ctx.db.replace("prints", row._id, row.name ? { ...doc, name: row.name } : doc);
       return null;
     }
     const have = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId)).take(PRINTS_PER_RUNNER + 1);
     if (have.length >= PRINTS_PER_RUNNER) throw bad(`at most ${PRINTS_PER_RUNNER} prints can be published; unpublish one first`);
     await ctx.db.insert('prints', doc);
+    return null;
+  },
+});
+
+// A short link for a published print (/p/<name>, API 142), only when its
+// user asks: a name is easy to guess, where the slug is not. null clears it.
+export const namePrint = mutation({
+  args: { key: v.string(), runnerId: v.string(), id: v.string(), name: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { key, runnerId, id, name }) => {
+    const caller = await runnerAuth(ctx, key, 'namePrint');
+    await actAs(ctx, caller, runnerId);
+    const bad = (message: string) => new ConvexError({ kind: 'badPrint', message });
+    const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique();
+    if (!row) throw bad('publish the print first');
+    if (name === null) {
+      if (row.name !== undefined) await ctx.db.patch('prints', row._id, { name: undefined });
+      return null;
+    }
+    if (!PRINT_NAME.test(name)) throw bad('a short link is 3 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit');
+    // One print per name, and never another print's random link.
+    const sameName = await ctx.db.query('prints').withIndex('by_name', (q) => q.eq('name', name)).take(2);
+    const sameSlug = await ctx.db.query('prints').withIndex('by_slug', (q) => q.eq('slug', name)).take(2);
+    if ([...sameName, ...sameSlug].some((r) => r._id !== row._id)) throw bad('that short link is taken');
+    await ctx.db.patch('prints', row._id, { name });
     return null;
   },
 });
@@ -2990,7 +3032,7 @@ export const schedules = query({
     const rows = caller.owner ? ctx.db.query('schedules') : ctx.db.query('schedules').withIndex('by_runnerId', (q) => q.eq('runnerId', caller.runnerId));
     for await (const row of rows) {
       if (!row.owned) continue;
-      const { _id, _creationTime, owned, claim, updatedMs: _u, ...rest } = row;
+      const { _id, _creationTime, owned, claim, rearmedAt: _ra, postRearm: _pr, supersededRunAt: _sr, updatedMs: _u, ...rest } = row;
       out.push(rest);
     }
     return out;
@@ -3022,7 +3064,7 @@ export const schedulesSince = query({
     const own = caller.owner ? undefined : caller.runnerId;
     const at = Date.now();
     const shown = (row: Doc<'schedules'>) => {
-      const { _id, _creationTime, owned: _o, claim: _c, ...rest } = row;
+      const { _id, _creationTime, owned: _o, claim: _c, rearmedAt: _ra, postRearm: _pr, supersededRunAt: _sr, ...rest } = row;
       return rest;
     };
     if (since === undefined) {
@@ -3051,9 +3093,9 @@ export const schedulesSince = query({
 // schedules.update has it. A change to when it runs drops a claim on the
 // old time.
 export const saveSchedule = mutation({
-  args: { key: v.string(), schedule: ownedScheduleDoc, expectedAuthority: v.optional(v.string()) },
+  args: { key: v.string(), schedule: ownedScheduleDoc, expectedAuthority: v.optional(v.string()), mustExist: v.optional(v.boolean()), rearm: v.optional(v.boolean()) },
   returns: v.null(),
-  handler: async (ctx, { key, schedule, expectedAuthority }) => {
+  handler: async (ctx, { key, schedule, expectedAuthority, mustExist, rearm }) => {
     const caller = await runnerAuth(ctx, key, 'saveSchedule');
     schedule = clean(schedule);
     delete schedule.runRequestedAt;
@@ -3061,6 +3103,7 @@ export const saveSchedule = mutation({
     delete schedule.runRequestedBy;
     const row = await scheduleRow(ctx, schedule.id);
     if (expectedAuthority !== undefined && (!row || !matchesScheduleAuthority(row, expectedAuthority))) throw new ConvexError({ kind: 'staleAuthority', message: 'The schedule changed. Read it again and retry.' });
+    if (mustExist && !row) throw new ConvexError({ kind: 'notFound', message: 'The schedule was deleted.' });
     // A schedule is its runner sending that text with those permissions,
     // so a runner key puts one only on its own runner (schedules.create
     // with another runnerId needs the main Mac's key).
@@ -3071,25 +3114,57 @@ export const saveSchedule = mutation({
     capDoc(caller, 'A schedule', schedule, CAP.scheduleDoc);
     capDoc(caller, 'A schedule', scheduleRoom(schedule), CAP.scheduleDoc - RUN_ROOM);
     if (!row && !caller.owner && (await ownedCount(ctx, schedule.runnerId)) >= CAP.schedules) throw tooMany('schedules', CAP.schedules);
-    await syncWake(ctx, schedule);
     if (!row) {
+      await syncWake(ctx, schedule);
       await ctx.db.insert('schedules', { ...schedule, owned: true, updatedMs: Date.now() });
       return null;
     }
-    // A legacy save cannot strip a pending request's authority while retaining it.
-    if (row.runRequestedAt && row.runRequestedAuthority === await sha256(storedScheduleAuthority(schedule))) {
-      schedule.runRequestedAt = row.runRequestedAt;
-      schedule.runRequestedAuthority = row.runRequestedAuthority;
-      schedule.runRequestedBy = row.runRequestedBy;
-    } else {
-      schedule.runRequestedAt = undefined;
-      schedule.runRequestedAuthority = undefined;
-      schedule.runRequestedBy = undefined;
+    // Keep server-owned run state so a lagging editor never rolls `lastRun`,
+    // `runs`, `finishedAt`, or `nextRunAt` back to a slot that already ran
+    // (Schedules A/B). Timing fields (`nextRunAt`, `finishedAt`) only come
+    // from the save when the timing itself changed (or an explicit `rearm`),
+    // and a finished one-off stays finished on pause/resume unless rearmed.
+    const timingChanged = rearm === true || schedule.at !== row.at || schedule.cron !== row.cron || schedule.timezone !== row.timezone || schedule.paused !== row.paused;
+    const merged: typeof schedule = { ...schedule, runs: row.runs };
+    if (row.lastRun !== undefined) merged.lastRun = row.lastRun;
+    else delete merged.lastRun;
+    if (!timingChanged) {
+      if (row.nextRunAt !== undefined) merged.nextRunAt = row.nextRunAt;
+      else delete merged.nextRunAt;
+      if (row.finishedAt !== undefined) merged.finishedAt = row.finishedAt;
+      else delete merged.finishedAt;
+    } else if (rearm !== true && schedule.at === row.at && schedule.cron === row.cron && row.finishedAt !== undefined) {
+      merged.finishedAt = row.finishedAt;
+      delete merged.nextRunAt;
     }
-    const claim = row.claim && row.nextRunAt === schedule.nextRunAt ? { claim: row.claim } : {};
+    // A legacy save cannot strip a pending request's authority while retaining it.
+    if (row.runRequestedAt && row.runRequestedAuthority === await sha256(storedScheduleAuthority(merged))) {
+      merged.runRequestedAt = row.runRequestedAt;
+      merged.runRequestedAuthority = row.runRequestedAuthority;
+      merged.runRequestedBy = row.runRequestedBy;
+    } else {
+      merged.runRequestedAt = undefined;
+      merged.runRequestedAuthority = undefined;
+      merged.runRequestedBy = undefined;
+    }
+    const claim = row.claim && row.nextRunAt === merged.nextRunAt ? { claim: row.claim } : {};
+    // Clock-skew-safe rearm generation: track the `updatedAt` strings written
+    // at or after the latest explicit `rearm: true` (capped at 20), plus any
+    // superseded pre-rearm run marker.
+    const postRearm =
+      rearm === true
+        ? [merged.updatedAt]
+        : row.postRearm !== undefined
+          ? [...row.postRearm.filter((u) => u !== merged.updatedAt).slice(-19), merged.updatedAt]
+          : undefined;
+    const rearmMeta = {
+      ...(postRearm !== undefined ? { postRearm } : {}),
+      ...(rearm !== true && row.supersededRunAt !== undefined ? { supersededRunAt: row.supersededRunAt } : {}),
+    };
+    await syncWake(ctx, merged);
     // Moved to another runner: the one it was on follows only its own rows.
-    if (row.runnerId !== schedule.runnerId) await ctx.db.insert('scheduleGone', { id: row.id, runnerId: row.runnerId, at: Date.now() });
-    await ctx.db.replace(row._id, { ...schedule, owned: true, ...claim, updatedMs: Date.now() });
+    if (row.runnerId !== merged.runnerId) await ctx.db.insert('scheduleGone', { id: row.id, runnerId: row.runnerId, at: Date.now() });
+    await ctx.db.replace(row._id, { ...merged, owned: true, ...claim, ...rearmMeta, updatedMs: Date.now() });
     return null;
   },
 });
@@ -3216,9 +3291,10 @@ export const scheduleRan = mutation({
     nextRunAt: v.optional(v.string()),
     finishedAt: v.optional(v.string()),
     request: v.optional(v.string()),
+    expectAt: v.optional(v.string()),
   },
   returns: v.null(),
-  handler: async (ctx, { key, scheduleId, holder, lastRun, sent, expectUpdatedAt, nextRunAt, finishedAt, request }) => {
+  handler: async (ctx, { key, scheduleId, holder, lastRun, sent, expectUpdatedAt, nextRunAt, finishedAt, request, expectAt }) => {
     const caller = await runnerAuth(ctx, key, 'scheduleRan');
     lastRun = clean(lastRun);
     // Another runner's schedule is as good as missing to a runner key: no
@@ -3243,16 +3319,41 @@ export const scheduleRan = mutation({
       patch.runRequestedAuthority = undefined;
       patch.runRequestedBy = undefined;
     }
-    const timing = row.updatedAt === expectUpdatedAt && !older;
+    // A run from before the latest explicit `rearm: true` (checked by set
+    // membership in `postRearm`, never wall-clock comparison) — or a retry of
+    // a run already marked superseded — must never advance/finish the rearmed
+    // replacement (Schedules #14/#15).
+    const fromBeforeRearm = row.postRearm !== undefined && !row.postRearm.includes(expectUpdatedAt);
+    const superseded = fromBeforeRearm || (row.supersededRunAt !== undefined && row.supersededRunAt === lastRun.at);
+    if (fromBeforeRearm && !older) patch.supersededRunAt = caller.owner ? lastRun.at : cutBytes(lastRun.at, 64);
+    const timing = !superseded && row.updatedAt === expectUpdatedAt && !older;
+    // A due or local Run Now one-off paused or renamed between send and record
+    // still finishes if its `at` matches `expectAt` (API 127) and it was not
+    // superseded by an explicit rearm, so resuming it later doesn't run it
+    // twice while an explicit same-time rearm isn't cancelled.
+    const oneOffFinished =
+      !timing &&
+      !older &&
+      !superseded &&
+      request === undefined &&
+      expectAt !== undefined &&
+      finishedAt !== undefined &&
+      row.at !== undefined &&
+      !row.cron &&
+      row.finishedAt === undefined &&
+      row.at === expectAt;
     // The holder's claim goes once the run is done with: its request taken
     // off, or its next time put in. A row edited meanwhile keeps the old
     // nextRunAt (the runner tells the run again with the new updatedAt), so
     // the claim stays, or another process of the runner (a handover) could
     // claim the slot that just ran and send it again (Codex's review).
-    if (row.claim?.holder === holder && (timing || request !== undefined)) patch.claim = undefined;
+    if (row.claim?.holder === holder && (timing || oneOffFinished || request !== undefined)) patch.claim = undefined;
     if (timing) {
       patch.nextRunAt = caller.owner || nextRunAt === undefined ? nextRunAt : cutBytes(nextRunAt, 64);
       patch.finishedAt = caller.owner || finishedAt === undefined ? finishedAt : cutBytes(finishedAt, 64);
+    } else if (oneOffFinished) {
+      patch.nextRunAt = undefined;
+      patch.finishedAt = caller.owner ? finishedAt : cutBytes(finishedAt, 64);
     }
     // And the row as it will be, checked whole. Its note goes first: the
     // run's time is what tells a retry it's been counted.
@@ -3261,7 +3362,7 @@ export const scheduleRan = mutation({
       patch.lastRun = bare;
       if (docBytes({ ...row, ...patch }) > CAP.scheduleDoc) delete patch.lastRun;
     }
-    if (timing) await syncWake(ctx, { ...row, nextRunAt: patch.nextRunAt as string | undefined, finishedAt: patch.finishedAt as string | undefined });
+    if (timing || oneOffFinished) await syncWake(ctx, { ...row, nextRunAt: patch.nextRunAt as string | undefined, finishedAt: patch.finishedAt as string | undefined });
     await ctx.db.patch(row._id, patch);
     return null;
   },

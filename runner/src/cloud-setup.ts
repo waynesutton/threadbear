@@ -29,6 +29,7 @@ import { ErrorCode, RpcError } from './protocol.ts';
 import { rememberToken } from './year-token.ts';
 import { estimate, type CloudCost, type FlyMachine } from './fly-cost.ts';
 import { estimatePrimeCost, type PrimeCloudCost, type PrimeSandboxRecord } from './prime-cost.ts';
+import { instaboxCost, instaboxHourlyRate, type InstaboxCloudCost, type InstaboxMachineUsage, type InstaboxOrgUsage } from './instabox-cost.ts';
 
 export const FLY_API = 'https://api.machines.dev/v1';
 export const PRIME_API_ROOT = 'https://api.primeintellect.ai/api/v1';
@@ -38,6 +39,20 @@ const PRIME_PINNED = /^prime\/[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._/-]{0,
 const OCI_PINNED = /^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}$/;
 const PRIME_TOKEN = /^[\x21-\x7e]{16,1000}$/;
 const ACCOUNT_KEY = /^[a-zA-Z0-9_-]{1,32}$/;
+export const INSTABOX_API = 'https://api.instabox.sh';
+// An InstaBox API key: ibk_ and 52 characters (https://instabox.sh/docs/api.md), with room for a longer one.
+const INSTABOX_TOKEN = /^ibk_[A-Za-z0-9_-]{20,200}$/;
+// A snapshot's id, the only thing a box boots from (convex/boxProviders/types.ts INSTABOX_PINNED_IMAGE).
+const INSTABOX_SNAPSHOT_ID = /^(?:sn|im)_[a-z0-9]{8,64}$/;
+const INSTABOX_SNAPSHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+// The sizes InstaBox sells (convex/boxProviders/instabox.ts INSTABOX_SPECS).
+const INSTABOX_SIZES: readonly (readonly [number, number])[] = [[2, 4096], [4, 8192], [8, 16384], [16, 32768], [32, 65536]];
+// The scopes a restricted key needs: read and change machines, delete them, read snapshots.
+export const INSTABOX_SCOPES = 'machines:read, machines:write, machines:delete and images:read';
+// The name the docs' import command gives the snapshot; setup looks for it when no id is given.
+export const INSTABOX_SNAPSHOT_PREFIX = 'threadbear-runner';
+// An import pulls the image, lays it over a machine, restarts it and saves it: InstaBox's own default bound is 30 minutes.
+const IMPORT_MS = 35 * 60_000;
 /** The app's image named by digest, the only form a box boots (convex/boxImage.ts). */
 export function pinned(app: string, digest: string): string {
   return `registry.fly.io/${app}@${digest}`;
@@ -75,11 +90,31 @@ export type StepId =
   | 'primeScopes'
   | 'primeBalance'
   | 'primeImage'
-  | 'primeCleanup';
+  | 'primeCleanup'
+  | 'instaboxKey'
+  | 'instaboxPlan'
+  | 'instaboxSnapshot'
+  | 'instaboxCleanup';
 export type StepState = 'todo' | 'doing' | 'ok' | 'warn' | 'fail' | 'skipped';
 export type Step = { id: StepId; title: string; state: StepState; detail?: string };
 
-export type CloudProvider = 'fly' | 'prime';
+export type CloudProvider = 'fly' | 'prime' | 'instabox';
+export type KeyProvider = 'prime' | 'instabox';
+
+// What InstaBox's API answers with, as far as setup reads it (https://api.instabox.sh/v1/openapi.json).
+type InstaboxOrg = {
+  id?: string;
+  name?: string;
+  tier?: string;
+  disabledAt?: string;
+  allowedSpecs?: { vcpus?: number; memMiB?: number }[];
+  limits?: { alwaysOn?: boolean; maxRunning?: number; spendCapUSD?: number | null };
+  billing?: { status?: string };
+  usage?: InstaboxOrgUsage;
+};
+type InstaboxSnapshot = { id: string; name?: string; status?: string; sizeLocked?: boolean; defaultSpec?: { vcpus?: number; memMiB?: number } | null; createdAt?: string; error?: string };
+type InstaboxMachineInfo = { id: string; state?: string; autoSuspendAfterSeconds?: number | null; maxRunMinutes?: number };
+type InstaboxOp = { id: string; machineId?: string; state: string; phase?: string; error?: { code?: string; message?: string } | null; machine?: InstaboxMachineInfo | null };
 
 export type SetupParams = {
   provider?: CloudProvider;
@@ -99,17 +134,22 @@ export type SetupParams = {
   accountKey?: string;
   monthlyBudgetUsd?: number;
   isDefault?: boolean;
+  // InstaBox only. `image` is the snapshot's id or name; with none, the OCI
+  // image to import as one (the instabox CLI does it). And the boxes'
+  // outbound network: 'default' (the allowlist), 'open', or extra names, comma separated.
+  sourceImage?: string;
+  egress?: string;
 };
 
 export type TestConnectionParams = {
-  provider: 'prime';
+  provider: KeyProvider;
   token: string;
   teamId?: string;
 };
 
 export type TestConnectionResult = {
   ok: boolean;
-  provider: 'prime';
+  provider: KeyProvider;
   last4: string;
   balanceUsd?: number;
   expiresAt?: string | null;
@@ -117,10 +157,16 @@ export type TestConnectionResult = {
   detectedImage?: string;
   warnings: string[];
   error?: string;
+  // InstaBox: the key's workspace, its plan, whether the plan can turn idle
+  // pause off (a cloud runner needs it), and the sizes it may make.
+  workspace?: string;
+  plan?: string;
+  alwaysOn?: boolean;
+  sizes?: { cpus: number; memoryMb: number; hourUsd: number }[];
 };
 
 export type RotateKeyParams = {
-  provider: 'prime';
+  provider: KeyProvider;
   token: string;
   accountKey?: string;
   teamId?: string;
@@ -154,9 +200,12 @@ export type CloudStatus = {
   // The last cloud.cost this runner worked out, if any since it started.
   cost?: CloudCost;
   primeCost?: PrimeCloudCost;
+  instaboxCost?: InstaboxCloudCost;
   health?: Record<string, ServiceHealth>;
   // Whether the primeProvider experiment is enabled on this runner.
   primeEnabled?: boolean;
+  // Whether the instaboxProvider experiment is.
+  instaboxEnabled?: boolean;
 };
 
 export type CloudDeps = {
@@ -164,6 +213,8 @@ export type CloudDeps = {
   on(): boolean;
   // Whether the primeProvider experiment is enabled (defaults true when omitted in unit tests).
   primeEnabled?(): boolean;
+  // Whether the instaboxProvider experiment is (the same default).
+  instaboxEnabled?(): boolean;
   call(kind: 'action' | 'query' | 'mutation', fn: string, args: Record<string, unknown>): Promise<unknown>;
   // The Convex CLI on this Mac's deploy key (runner-keys.ts convexCli): env get, set.
   convex(args: string[], input?: string): Run;
@@ -176,6 +227,7 @@ export type CloudDeps = {
   now(): number;
   flyApi?: string;
   primeApi?: string;
+  instaboxApi?: string;
   sleep?(ms: number): Promise<void>;
 };
 
@@ -197,11 +249,15 @@ const TITLES: Record<StepId, string> = {
   primeBalance: 'Prime billing balance',
   primeImage: 'Prime box image',
   primeCleanup: 'Prime sandboxes cleaned up',
+  instaboxKey: 'InstaBox API key works',
+  instaboxPlan: 'Plan can keep a box awake',
+  instaboxSnapshot: 'Box image snapshot',
+  instaboxCleanup: 'InstaBox machines cleaned up',
 };
 
 export type RemoveParams = { serviceId?: string; deleteApp?: boolean; provider?: CloudProvider };
 export type CheckParams = { provider?: CloudProvider; serviceId?: string };
-export type RebuildParams = { provider?: CloudProvider; serviceId?: string };
+export type RebuildParams = { provider?: CloudProvider; serviceId?: string; sourceImage?: string };
 export type CostParams = { provider?: CloudProvider; serviceId?: string; accountKey?: string };
 
 const SETUP: StepId[] = ['flyctl', 'token', 'app', 'backend', 'image', 'updates', 'service', 'test'];
@@ -210,6 +266,10 @@ const PRIME_SETUP: StepId[] = ['primeKey', 'primeScopes', 'primeBalance', 'prime
 const PRIME_CHECK: StepId[] = ['primeKey', 'primeBalance', 'backend', 'service'];
 const PRIME_REBUILD: StepId[] = ['primeKey', 'primeImage', 'backend', 'service'];
 const PRIME_REMOVE: StepId[] = ['archived', 'unlist', 'primeCleanup', 'unset'];
+const INSTABOX_SETUP: StepId[] = ['instaboxKey', 'instaboxPlan', 'instaboxSnapshot', 'backend', 'service', 'test'];
+const INSTABOX_CHECK: StepId[] = ['instaboxKey', 'instaboxPlan', 'instaboxSnapshot', 'backend', 'service'];
+const INSTABOX_REBUILD: StepId[] = ['instaboxKey', 'instaboxSnapshot', 'service'];
+const INSTABOX_REMOVE: StepId[] = ['archived', 'unlist', 'instaboxCleanup', 'unset'];
 
 // Fly's names: lower case letters, digits and dashes.
 const APP_NAME = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
@@ -244,6 +304,15 @@ export function looksLikePrimeToken(t: string): boolean {
   return PRIME_TOKEN.test(t);
 }
 
+export function looksLikeInstaboxToken(t: string): boolean {
+  return INSTABOX_TOKEN.test(t);
+}
+
+/** The Convex env var an InstaBox account's key is kept in: INSTABOX_API_KEY, or INSTABOX_API_KEY_<ACCOUNT>. */
+export function instaboxKeyEnv(accountKey?: string): string {
+  return `INSTABOX_API_KEY${primeAccountSuffix(accountKey)}`;
+}
+
 /** The default app name: tb-boxes- and something of this Mac's user, made safe for Fly. */
 export function defaultAppName(user = os.userInfo().username): string {
   const tail = user.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'me';
@@ -261,7 +330,8 @@ function scrub(s: string, token: string | undefined): string {
   return out
     .replace(/FlyV1 [A-Za-z0-9_+/=,.-]{20,}/g, 'FlyV1 [REDACTED]')
     .replace(/\bfo1_[A-Za-z0-9_-]{20,}/g, 'fo1_[REDACTED]')
-    .replace(/\bpit_[A-Za-z0-9_-]{16,}/g, 'pit_[REDACTED]');
+    .replace(/\bpit_[A-Za-z0-9_-]{16,}/g, 'pit_[REDACTED]')
+    .replace(/\bib[ka]_[A-Za-z0-9_-]{16,}/g, 'ibk_[REDACTED]');
 }
 
 /** owner/repo from a GitHub remote URL (https or ssh), else undefined. */
@@ -286,6 +356,7 @@ export class CloudSetup {
   private job: CloudStatus['job'];
   private lastCost: CloudCost | undefined;
   private lastPrimeCost: PrimeCloudCost | undefined;
+  private lastInstaboxCost: InstaboxCloudCost | undefined;
   private serviceHealth: Record<string, ServiceHealth> = {};
   private going: Promise<void> | undefined;
   private deps: CloudDeps;
@@ -304,6 +375,16 @@ export class CloudSetup {
   private mustHavePrime(): void {
     if (!this.isPrimeEnabled()) {
       throw bad('Prime Sandboxes is an experimental provider and is off. Turn on "Prime Sandboxes cloud runner" in Settings > Experiments first.');
+    }
+  }
+
+  private isInstaboxEnabled(): boolean {
+    return this.deps.instaboxEnabled ? this.deps.instaboxEnabled() : true;
+  }
+
+  private mustHaveInstabox(): void {
+    if (!this.isInstaboxEnabled()) {
+      throw bad('InstaBox is an experimental provider and is off. Turn on "InstaBox cloud runner" in Settings > Experiments first.');
     }
   }
 
@@ -370,8 +451,10 @@ export class CloudSetup {
       services: await this.services(),
       ...(this.lastCost ? { cost: { ...this.lastCost } } : {}),
       ...(this.lastPrimeCost ? { primeCost: { ...this.lastPrimeCost } } : {}),
+      ...(this.lastInstaboxCost ? { instaboxCost: { ...this.lastInstaboxCost } } : {}),
       ...(hasHealth ? { health: Object.fromEntries(Object.entries(this.serviceHealth).map(([k, v]) => [k, { ...v }])) } : {}),
       primeEnabled: this.isPrimeEnabled(),
+      instaboxEnabled: this.isInstaboxEnabled(),
     };
   }
 
@@ -382,7 +465,11 @@ export class CloudSetup {
    */
   async testConnection(p: TestConnectionParams): Promise<TestConnectionResult> {
     this.mustBeOn();
-    if (p.provider !== 'prime') throw bad('testConnection currently supports provider "prime".');
+    if (p.provider === 'instabox') {
+      this.mustHaveInstabox();
+      return this.testInstaboxKey(p.token ?? '');
+    }
+    if (p.provider !== 'prime') throw bad('testConnection supports the providers "prime" and "instabox".');
     this.mustHavePrime();
     return this.testPrimeKey(p.token ?? '', p.teamId);
   }
@@ -488,9 +575,20 @@ export class CloudSetup {
    */
   async rotateKey(p: RotateKeyParams): Promise<{ ok: true; last4: string; warnings: string[] }> {
     this.mustBeOn();
-    if (p.provider !== 'prime') throw bad('rotateKey currently supports provider "prime".');
-    this.mustHavePrime();
     if (p.accountKey !== undefined && !ACCOUNT_KEY.test(p.accountKey)) throw bad('accountKey must be 1 to 32 letters, numbers, underscores or dashes.');
+    if (p.provider === 'instabox') {
+      this.mustHaveInstabox();
+      const checked = await this.testInstaboxKey(p.token ?? '');
+      if (!checked.ok) throw new RpcError(ErrorCode.badParams, checked.error ?? 'InstaBox refused the new API key.');
+      // A key of a plan that can't keep a box awake would break every new box.
+      if (checked.alwaysOn === false) throw new RpcError(ErrorCode.badParams, `That key's workspace is on the ${checked.plan ?? 'free'} plan, which can't turn idle pause off. A cloud runner needs Pro or higher.`);
+      const keyEnv = instaboxKeyEnv(p.accountKey);
+      this.envSet(keyEnv, cleanToken(p.token));
+      this.deps.log.info('cloud instabox key rotated', { env: keyEnv, last4: checked.last4 });
+      return { ok: true, last4: checked.last4, warnings: checked.warnings };
+    }
+    if (p.provider !== 'prime') throw bad('rotateKey supports the providers "prime" and "instabox".');
+    this.mustHavePrime();
     const tested = await this.testConnection({ provider: 'prime', token: p.token, ...(p.teamId ? { teamId: p.teamId } : {}) });
     if (!tested.ok) throw new RpcError(ErrorCode.badParams, tested.error ?? 'Prime rejected the new API key.');
     const token = cleanToken(p.token);
@@ -512,18 +610,20 @@ export class CloudSetup {
    */
   async cost(): Promise<CloudCost>;
   async cost(p: CostParams & { provider: 'prime' }): Promise<PrimeCloudCost>;
-  async cost(p?: CostParams): Promise<CloudCost | PrimeCloudCost>;
-  async cost(p: CostParams = {}): Promise<CloudCost | PrimeCloudCost> {
+  async cost(p: CostParams & { provider: 'instabox' }): Promise<InstaboxCloudCost>;
+  async cost(p?: CostParams): Promise<CloudCost | PrimeCloudCost | InstaboxCloudCost>;
+  async cost(p: CostParams = {}): Promise<CloudCost | PrimeCloudCost | InstaboxCloudCost> {
     this.mustBeOn();
     let provider: CloudProvider | undefined = p.provider;
     let accountKey = p.accountKey;
     if (!provider && p.serviceId) {
       const svc = (await this.services()).find((x) => x.serviceId === p.serviceId);
-      if (svc?.provider === 'prime') {
-        provider = 'prime';
+      if (svc?.provider === 'prime' || svc?.provider === 'instabox') {
+        provider = svc.provider;
         accountKey ??= svc.accountKey;
       }
     }
+    if (provider === 'instabox') return this.instaboxMonth(accountKey, p.serviceId);
     if (provider === 'prime') {
       const suffix = primeAccountSuffix(accountKey);
       const keyEnv = `PRIME_API_KEY${suffix}`;
@@ -583,6 +683,11 @@ export class CloudSetup {
       const params = this.checkPrimeParams(p);
       return this.start('setup', PRIME_SETUP, (steps) => this.runPrimeSetup(params, steps));
     }
+    if (p.provider === 'instabox') {
+      this.mustHaveInstabox();
+      const params = this.checkInstaboxParams(p);
+      return this.start('setup', INSTABOX_SETUP, (steps) => this.runInstaboxSetup(params, steps));
+    }
     const params = this.checkParams(p);
     return this.start('setup', SETUP, (steps) => this.runSetup(params, steps));
   }
@@ -593,6 +698,9 @@ export class CloudSetup {
     if (p.provider === 'prime') {
       return this.start('check', PRIME_CHECK, (steps) => this.runPrimeCheck(p, steps));
     }
+    if (p.provider === 'instabox') {
+      return this.start('check', INSTABOX_CHECK, (steps) => this.runInstaboxCheck(p, steps));
+    }
     return this.start('check', CHECK, (steps) => this.runCheck(steps));
   }
 
@@ -602,6 +710,10 @@ export class CloudSetup {
     if (p.provider === 'prime') {
       this.mustHavePrime();
       return this.start('rebuild', PRIME_REBUILD, (steps) => this.runPrimeRebuild(p, steps));
+    }
+    if (p.provider === 'instabox') {
+      this.mustHaveInstabox();
+      return this.start('rebuild', INSTABOX_REBUILD, (steps) => this.runInstaboxRebuild(p, steps));
     }
     return this.start('rebuild', ['flyctl', 'token', 'image', 'service'], (steps) => this.runRebuild(steps));
   }
@@ -616,6 +728,9 @@ export class CloudSetup {
     if (p.serviceId !== undefined && typeof p.serviceId !== 'string') throw bad('serviceId must be a string.');
     if (p.provider === 'prime') {
       return this.start('remove', PRIME_REMOVE, (steps) => this.runPrimeRemove(p, steps));
+    }
+    if (p.provider === 'instabox') {
+      return this.start('remove', INSTABOX_REMOVE, (steps) => this.runInstaboxRemove(p, steps));
     }
     return this.start('remove', ['archived', 'unlist', 'unset', 'flyApp'], (steps) => this.runRemove(p, steps));
   }
@@ -1561,6 +1676,509 @@ export class CloudSetup {
       });
       s.detail = `${target.name}, now on ${image}`;
     });
+  }
+
+  // ------------------------------------------------------------ InstaBox setup, check, rebuild & remove
+  //
+  // InstaBox (https://instabox.sh) boots a machine from a snapshot, not an
+  // OCI image, so the box image is imported once as a snapshot and the cloud
+  // runner names that snapshot by id (convex/boxProviders/instabox.ts). What
+  // setup writes: INSTABOX_API_KEY (or INSTABOX_API_KEY_<ACCOUNT>) and
+  // INSTABOX_SNAPSHOT_ID as Convex env vars, INSTABOX_EGRESS_ALLOWLIST when
+  // asked, BOX_SEAL_KEY only when it isn't set, and a runnerServices row.
+  // The API key goes to the backend's env and, for an import, to the
+  // instabox CLI's environment, and nowhere else.
+
+  private instaboxApi(): string {
+    return (this.deps.instaboxApi ?? INSTABOX_API).replace(/\/$/, '');
+  }
+
+  // One call to InstaBox: the status, the JSON, and what an error said (its code and message, the key scrubbed).
+  private async ib<T>(token: string, method: string, p: string, body?: unknown, o: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<{ status: number; json?: T; text: string; code?: string }> {
+    const abort = new AbortController();
+    const ms = o.timeoutMs ?? 30_000;
+    const timer = setTimeout(() => abort.abort(), ms);
+    let res: Response;
+    let text: string;
+    try {
+      res = await this.deps.fetch(`${this.instaboxApi()}${p}`, {
+        method,
+        // Never follow a redirect with the API key in a header.
+        redirect: 'error',
+        signal: abort.signal,
+        headers: { 'x-api-key': token, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(o.headers ?? {}) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+      text = await res.text();
+    } catch (e) {
+      const msg = abort.signal.aborted ? `InstaBox did not answer within ${Math.round(ms / 1000)}s` : scrub(String((e as Error)?.message ?? e), token);
+      throw new RpcError(ErrorCode.other, `InstaBox request failed: ${msg.slice(0, 300)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    let json: T | undefined;
+    try {
+      json = text ? (JSON.parse(text) as T) : undefined;
+    } catch {
+      json = undefined;
+    }
+    const err = res.status >= 300 ? (json as { error?: { code?: string; message?: string } } | undefined)?.error : undefined;
+    return { status: res.status, json, text: scrub(err?.message ?? text, token).slice(0, 300), ...(err?.code ? { code: err.code } : {}) };
+  }
+
+  private async instaboxOrg(token: string): Promise<{ status: number; text: string; code?: string; org?: InstaboxOrg }> {
+    // A key lists only its own workspace (https://instabox.sh/docs/api.md).
+    const r = await this.ib<{ orgs?: InstaboxOrg[] }>(token, 'GET', '/v1/orgs');
+    return { status: r.status, text: r.text, ...(r.code ? { code: r.code } : {}), ...(r.json?.orgs?.[0] ? { org: r.json.orgs[0] } : {}) };
+  }
+
+  private async testInstaboxKey(rawToken: string): Promise<TestConnectionResult> {
+    const token = cleanToken(rawToken);
+    if (!looksLikeInstaboxToken(token)) throw bad("That doesn't look like an InstaBox API key (ibk_ and 52 characters, from dashboard.instabox.sh/api-keys).");
+    rememberToken(token);
+    const last4 = token.slice(-4);
+    const warnings: string[] = [];
+    const fail = (error: string, status: number): TestConnectionResult => {
+      this.deps.log.warn('cloud instabox connection test failed', { status, last4 });
+      return { ok: false, provider: 'instabox', last4, warnings, error };
+    };
+    const got = await this.instaboxOrg(token);
+    if (got.status === 401) return fail(`InstaBox refused the API key (${got.code ?? 401}). Copy the whole key again, or make a new one at dashboard.instabox.sh/api-keys.`, got.status);
+    if (got.status >= 300 || !got.org) return fail(`InstaBox answered ${got.status}: ${got.text}`, got.status);
+    const org = got.org;
+    if (org.disabledAt) return fail(`The workspace ${org.name ?? ''} is disabled on InstaBox (its plan ended). Subscribe again at dashboard.instabox.sh.`, got.status);
+
+    // A restricted key: reading machines and snapshots is checked here. Making
+    // and deleting one is what the test box at the end of setup checks.
+    const read = await this.ib(token, 'GET', '/v1/machines?limit=1');
+    if (read.status === 403) return fail(`The key can't read machines. A restricted key needs the scopes ${INSTABOX_SCOPES}.`, read.status);
+    if (read.status >= 300) return fail(`InstaBox answered ${read.status}: ${read.text}`, read.status);
+    const snaps = await this.ib(token, 'GET', '/v1/snapshots');
+    if (snaps.status === 403) return fail(`The key can't read snapshots. A restricted key needs the scopes ${INSTABOX_SCOPES}.`, snaps.status);
+
+    const plan = org.tier ?? 'free';
+    const alwaysOn = org.limits?.alwaysOn ?? plan !== 'free';
+    if (!alwaysOn) warnings.push(`The ${plan} plan pauses a machine after 30 idle minutes and can't turn that off, so a cloud runner needs Pro ($20 a month, with $20 of usage included) or higher.`);
+    if (org.billing?.status === 'past_due') warnings.push('A charge failed on this workspace, and InstaBox pauses its machines until it is paid.');
+    if (org.limits?.spendCapUSD === 0) warnings.push("This workspace's spend cap is $0 beyond its credits, so its boxes stop when the month's credits run out.");
+    const left = org.usage?.creditRemainingUSD;
+    const balanceUsd = typeof left === 'number' && Number.isFinite(left) ? Math.round(left * 100) / 100 : undefined;
+    if (alwaysOn && balanceUsd !== undefined && balanceUsd <= 0) warnings.push("This month's included credits are used up: more usage is billed at InstaBox's unit prices.");
+    const sizes = (org.allowedSpecs ?? [])
+      .filter((x): x is { vcpus: number; memMiB: number } => typeof x.vcpus === 'number' && typeof x.memMiB === 'number' && INSTABOX_SIZES.some(([c, m]) => c === x.vcpus && m === x.memMiB))
+      .map((x) => ({ cpus: x.vcpus, memoryMb: x.memMiB, hourUsd: instaboxHourlyRate(x.vcpus, x.memMiB) }))
+      .sort((a, b) => a.cpus - b.cpus);
+    this.deps.log.info('cloud instabox connection test ok', { last4, plan });
+    return { ok: true, provider: 'instabox', last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), warnings, ...(org.name ? { workspace: org.name } : {}), plan, alwaysOn, ...(sizes.length ? { sizes } : {}) };
+  }
+
+  private checkInstaboxParams(p: SetupParams): SetupParams & { name: string } {
+    const token = p.token ? cleanToken(p.token) : undefined;
+    if (token && !looksLikeInstaboxToken(token)) throw bad("That doesn't look like an InstaBox API key (ibk_ and 52 characters).");
+    if (token) rememberToken(token);
+    const name = (p.name ?? 'Cloud (InstaBox)').trim();
+    if (!name || name.length > 60) throw bad('Give the cloud runner a name of 1 to 60 characters.');
+    if ((p.cpus === undefined) !== (p.memoryMb === undefined)) throw bad('Give both CPUs and memory, or neither to take the snapshot\'s own size.');
+    if (p.cpus !== undefined && !INSTABOX_SIZES.some(([c, m]) => c === p.cpus && m === p.memoryMb)) throw bad('InstaBox sizes are 2 vCPU / 4 GiB, 4 / 8, 8 / 16, 16 / 32 and 32 / 64. There is no smaller one.');
+    if (p.diskGb !== undefined) throw bad("InstaBox sets a machine's disk from its size and snapshot, so there is no disk size to give.");
+    if (p.accountKey !== undefined && p.accountKey.trim() && !ACCOUNT_KEY.test(p.accountKey.trim())) throw bad('Account key must be 1 to 32 letters, numbers, underscores or dashes.');
+    if (p.monthlyBudgetUsd !== undefined && (!Number.isFinite(p.monthlyBudgetUsd) || p.monthlyBudgetUsd <= 0 || p.monthlyBudgetUsd > 100_000)) throw bad('Monthly budget must be a positive dollar amount up to 100000.');
+    const image = p.image?.trim();
+    if (image && !INSTABOX_SNAPSHOT_ID.test(image) && !INSTABOX_SNAPSHOT_NAME.test(image)) throw bad('Give the snapshot by its id (sn_...) or its name.');
+    const sourceImage = this.checkSourceImage(p.sourceImage);
+    const egress = p.egress?.trim().toLowerCase();
+    if (egress && egress !== 'default' && egress !== 'open' && !/^[a-z0-9.*:/_-]+(?:\s*,\s*[a-z0-9.*:/_-]+)*$/.test(egress)) throw bad('Outbound network must be "default", "open", or extra host names separated by commas.');
+    return {
+      ...p,
+      ...(token ? { token } : { token: undefined }),
+      ...(image ? { image } : { image: undefined }),
+      ...(sourceImage ? { sourceImage } : { sourceImage: undefined }),
+      ...(egress ? { egress } : { egress: undefined }),
+      ...(p.accountKey?.trim() ? { accountKey: p.accountKey.trim() } : { accountKey: undefined }),
+      name,
+    };
+  }
+
+  // An image to import is handed to the instabox CLI as an argument: an image
+  // reference and nothing that could pass for a flag.
+  private checkSourceImage(raw: string | undefined): string | undefined {
+    const image = raw?.trim();
+    if (!image) return undefined;
+    if (!/^[a-z0-9][\x21-\x7e]{0,299}$/.test(image)) throw bad('The image to import must be a registry image reference, like ghcr.io/you/threadbear-box@sha256:...');
+    return image;
+  }
+
+  private async findSnapshot(token: string, ref: string): Promise<InstaboxSnapshot | undefined> {
+    if (INSTABOX_SNAPSHOT_ID.test(ref)) {
+      const r = await this.ib<InstaboxSnapshot>(token, 'GET', `/v1/snapshots/${encodeURIComponent(ref)}`);
+      if (r.status === 404) return undefined;
+      if (r.status >= 300 || !r.json?.id) throw new Error(`InstaBox answered ${r.status}: ${r.text}`);
+      return r.json;
+    }
+    return (await this.listSnapshots(token)).find((x) => x.name === ref);
+  }
+
+  private async listSnapshots(token: string): Promise<InstaboxSnapshot[]> {
+    const r = await this.ib<{ snapshots?: InstaboxSnapshot[] }>(token, 'GET', '/v1/snapshots');
+    if (r.status >= 300) throw new Error(`InstaBox answered ${r.status}: ${r.text}`);
+    return r.json?.snapshots ?? [];
+  }
+
+  // Where a snapshot's image came from, as InstaBox records it in the
+  // snapshot (/etc/instabox/image.json): for show, so anything unclear is nothing.
+  private async snapshotOrigin(token: string, id: string): Promise<string | undefined> {
+    try {
+      const r = await this.ib<{ content?: unknown }>(token, 'GET', `/v1/snapshots/${encodeURIComponent(id)}/files?path=${encodeURIComponent('/etc/instabox/image.json')}`);
+      if (r.status !== 200 || typeof r.json?.content !== 'string') return undefined;
+      const rec = JSON.parse(r.json.content) as Record<string, unknown>;
+      const ref = [rec.reference, rec.ref, rec.image].find((x): x is string => typeof x === 'string' && x.length > 0);
+      const digest = typeof rec.digest === 'string' && IMAGE_DIGEST.test(rec.digest) ? rec.digest : undefined;
+      if (!ref && !digest) return undefined;
+      const name = (ref ?? '').replace(/@sha256:[0-9a-f]{64}$/, '').slice(0, 80);
+      return `${name}${digest ? `${name ? '@' : ''}${digest.slice(0, 19)}` : ''}`;
+    } catch {
+      return undefined;
+    }
+  }
+
+  // The image as a new snapshot, by the instabox CLI on this Mac: InstaBox
+  // has no API call for an import (its CLI pulls the image in a throwaway
+  // machine and saves that). With no image named it's the Fly cloud runner's
+  // own pinned one, so both providers boot the same build.
+  private async importSnapshot(token: string, sourceImage: string | undefined, s: Step): Promise<InstaboxSnapshot> {
+    const image = sourceImage ?? (await this.services()).find((x) => x.provider === 'fly' && OCI_PINNED.test(x.image))?.image;
+    const byHand = (img: string) => `instabox snapshot import ${img} --name ${INSTABOX_SNAPSHOT_PREFIX}`;
+    if (!image) {
+      throw new Error(`There's no snapshot of the box image on InstaBox yet, and no image to import. Push the box image (runner/box/Dockerfile, linux/amd64) to a registry, run "${byHand('<registry>/<image>@sha256:<digest>')}", and give its snapshot id here.`);
+    }
+    const digest = /@sha256:([0-9a-f]{64})$/.exec(image)?.[1];
+    const name = `${INSTABOX_SNAPSHOT_PREFIX}-${digest ? digest.slice(0, 12) : new Date(this.deps.now()).toISOString().replace(/[-:]/g, '').slice(0, 13).toLowerCase()}`;
+    // The same image imported before: that snapshot is it.
+    const before = await this.findSnapshot(token, name);
+    if (before && before.status !== 'failed') return before;
+    const cli = await this.deps.exec('instabox', ['--version'], { timeoutMs: 15_000 });
+    if (!cli.ok) throw new Error(`There's no snapshot of the box image yet, and the instabox CLI isn't on this Mac to import one. Install it (npm install -g instabox) and try again, or run "${byHand(image)}" yourself and give its snapshot id here.`);
+    let password: string | undefined;
+    if (image.startsWith('registry.fly.io/')) {
+      // Fly's registry takes flyctl's own sign-in, not an org token (imageDigest).
+      const own = await this.deps.exec('fly', ['auth', 'token'], { timeoutMs: 20_000 });
+      password = own.ok ? tokenLine(own.out).trim() : '';
+      if (!password) throw new Error("The box image is in Fly's registry, which takes flyctl's own sign-in. Run fly auth login in a terminal, then try again.");
+      rememberToken(password);
+    }
+    s.detail = `importing ${image.replace(/@sha256:([0-9a-f]{12})[0-9a-f]+$/, '@sha256:$1…')} as ${name} (a few minutes)`;
+    const r = await this.deps.exec('instabox', ['snapshot', 'import', image, '--name', name, '--json', ...(password ? ['--registry-username', 'x', '--registry-password-stdin'] : [])], {
+      env: { INSTABOX_API_KEY: token },
+      ...(password ? { input: password } : {}),
+      timeoutMs: IMPORT_MS,
+    });
+    if (!r.ok) throw new Error(`The import failed: ${scrub(scrub(lastLine(r.err) || lastLine(r.out) || 'no answer', token), password)}`);
+    const made = await this.findSnapshot(token, name);
+    if (!made) throw new Error(`The import finished, but there's no snapshot named ${name} in this key's workspace.`);
+    return made;
+  }
+
+  // The snapshot a box boots from, and the size its boxes are: the one named,
+  // else the one saved on the backend, else the newest the import command
+  // names, else a new import.
+  private async instaboxSnapshot(token: string, p: { image?: string; sourceImage?: string; cpus?: number; memoryMb?: number }, allowed: { cpus: number; memoryMb: number }[] | undefined, s: Step, fresh = false): Promise<{ id: string; cpus: number; memoryMb: number }> {
+    const ref = fresh ? undefined : (p.image ?? this.envGet('INSTABOX_SNAPSHOT_ID'));
+    let snap: InstaboxSnapshot | undefined;
+    if (ref) {
+      snap = await this.findSnapshot(token, ref);
+      if (!snap) throw new Error(`There's no snapshot ${ref} in this key's workspace. See them with: instabox snapshot ls`);
+    } else if (!fresh) {
+      snap = (await this.listSnapshots(token))
+        .filter((x) => x.status === 'ready' && typeof x.name === 'string' && (x.name === INSTABOX_SNAPSHOT_PREFIX || x.name.startsWith(`${INSTABOX_SNAPSHOT_PREFIX}-`)))
+        .sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '') || 0)[0];
+    }
+    snap ??= await this.importSnapshot(token, p.sourceImage, s);
+    if (snap.status === 'pending') throw new Error(`The snapshot ${snap.name ?? snap.id} is still being saved. Try again in a minute.`);
+    if (snap.status === 'failed') throw new Error(`The snapshot ${snap.name ?? snap.id} failed: ${scrub(snap.error ?? 'no reason given', token).slice(0, 200)}`);
+    const fmt = (x: { cpus: number; memoryMb: number }) => `${x.cpus} vCPU / ${x.memoryMb / 1024} GiB`;
+    const own = snap.defaultSpec && typeof snap.defaultSpec.vcpus === 'number' && typeof snap.defaultSpec.memMiB === 'number' ? { cpus: snap.defaultSpec.vcpus, memoryMb: snap.defaultSpec.memMiB } : undefined;
+    const asked = p.cpus !== undefined && p.memoryMb !== undefined ? { cpus: p.cpus, memoryMb: p.memoryMb } : undefined;
+    let size: { cpus: number; memoryMb: number };
+    if (snap.sizeLocked && own) {
+      // InstaBox makes a machine from such a snapshot at the size it was saved from, and no other.
+      if (asked && (asked.cpus !== own.cpus || asked.memoryMb !== own.memoryMb)) throw new Error(`The snapshot was saved from a ${fmt(own)} machine, and InstaBox makes a box from it at that size only. Pick ${fmt(own)}, or import the image again from a machine of the size you want.`);
+      size = own;
+    } else size = asked ?? { cpus: 2, memoryMb: 4096 };
+    if (!INSTABOX_SIZES.some(([c, m]) => c === size.cpus && m === size.memoryMb)) throw new Error(`The snapshot's size, ${fmt(size)}, isn't one a cloud runner can use.`);
+    if (allowed?.length && !allowed.some((x) => x.cpus === size.cpus && x.memoryMb === size.memoryMb)) throw new Error(`This workspace's plan doesn't offer ${fmt(size)} (it has ${allowed.map(fmt).join(', ')}).`);
+    const from = await this.snapshotOrigin(token, snap.id);
+    s.detail = `${snap.name ?? snap.id} (${snap.id}), ${fmt(size)} at $${instaboxHourlyRate(size.cpus, size.memoryMb).toFixed(3)} an hour${from ? `, from ${from}` : ''}`;
+    return { id: snap.id, ...size };
+  }
+
+  // A box from the snapshot made exactly as the backend makes one (idle
+  // pause off, no run cap), looked into, and deleted: so the plan, the
+  // key's write and delete scopes, the snapshot and the size are all proven
+  // before a thread depends on them. It deletes itself after 15 minutes if
+  // this Mac never gets to.
+  private async instaboxTestBox(token: string, snap: { id: string; cpus: number; memoryMb: number }, s: Step): Promise<void> {
+    const tag = crypto.randomBytes(4).toString('hex');
+    const made = await this.ib<InstaboxOp>(
+      token,
+      'POST',
+      '/v1/machines',
+      { name: `tb-test-${tag}`, snapshotId: snap.id, vcpus: snap.cpus, memMiB: snap.memoryMb, autoSuspendAfterSeconds: 0, maxRunMinutes: -1, vault: false, deleteAfterSeconds: 900, metadata: { tb_test: '1' } },
+      { headers: { 'idempotency-key': `tb-test-${tag}` } },
+    );
+    if (made.status === 402) throw new Error(`InstaBox's billing stopped the test box (${made.code ?? 402}): check the plan and credits at dashboard.instabox.sh.`);
+    if (made.status === 403 && made.code !== 'missing_scope') throw new Error(`InstaBox refused a box with idle pause off (${made.text}). That needs the Pro plan or higher.`);
+    if (made.status >= 300 || !made.json?.machineId) throw new Error(`InstaBox couldn't start a test box (${made.status}${made.code ? ` ${made.code}` : ''}): ${made.text}`);
+    const id = made.json.machineId;
+    try {
+      let op = made.json;
+      // Each read waits up to 25 s for the operation to move: about four minutes in all.
+      for (let i = 0; i < 10 && op.state !== 'succeeded' && op.state !== 'failed'; i++) {
+        s.detail = `starting a test box (${op.phase ?? op.state})`;
+        const r = await this.ib<InstaboxOp>(token, 'GET', `/v1/operations/${encodeURIComponent(op.id)}?wait=25s`, undefined, { timeoutMs: 40_000 });
+        if (r.status >= 300 || !r.json) throw new Error(`InstaBox answered ${r.status}: ${r.text}`);
+        op = r.json;
+      }
+      if (op.state === 'failed') throw new Error(`The test box didn't start: ${scrub(op.error?.message ?? op.error?.code ?? 'no reason given', token).slice(0, 200)}`);
+      if (op.state !== 'succeeded') throw new Error("The test box didn't start in 4 minutes.");
+      const m = op.machine ?? (await this.ib<InstaboxMachineInfo>(token, 'GET', `/v1/machines/${encodeURIComponent(id)}`)).json;
+      if (m?.autoSuspendAfterSeconds) throw new Error(`InstaBox left idle pause on for the test box (${m.autoSuspendAfterSeconds} s), so a quiet thread would be paused under Threadbear. Check the workspace's plan.`);
+      const ex = await this.ib<{ exitCode?: number; stdout?: string }>(token, 'POST', `/v1/machines/${encodeURIComponent(id)}/exec`, { cmd: 'test -x /usr/local/bin/threadbear-box && test -d /opt/threadbear/runner/src && echo threadbear-box-ok', noHistory: true, timeoutSeconds: 30 }, { timeoutMs: 45_000 });
+      if (ex.status >= 300) {
+        s.state = 'warn';
+        s.detail = `a box started with idle pause off and was deleted, but a command couldn't be run in it to look at the image (${ex.status}${ex.code ? ` ${ex.code}` : ''})`;
+      } else if (!ex.json?.stdout?.includes('threadbear-box-ok')) {
+        throw new Error("The test box started, but Threadbear's runner isn't in it: the snapshot wasn't imported from the box image (runner/box/Dockerfile).");
+      } else s.detail = 'a box starts from the snapshot with idle pause off, the runner is in it, and it was deleted';
+    } finally {
+      const gone = await this.ib(token, 'DELETE', `/v1/machines/${encodeURIComponent(id)}`, undefined, { headers: { 'idempotency-key': `tb-test-del-${tag}`, 'x-confirm-delete': id } }).catch(() => undefined);
+      if (!gone || (gone.status >= 300 && gone.status !== 404)) this.deps.log.warn('cloud: the test box was left on InstaBox (it deletes itself within 15 minutes)', { machine: id });
+    }
+  }
+
+  // The plan step, shared by setup and check: a cloud runner needs a plan that can keep a box awake.
+  private instaboxPlanStep(tested: TestConnectionResult | undefined, s: Step): void {
+    if (tested?.alwaysOn === false) throw new Error(`The ${tested.plan ?? 'free'} plan pauses a machine after 30 idle minutes and can't turn that off. A cloud runner needs Pro ($20 a month, with $20 of usage included) or higher: upgrade at dashboard.instabox.sh.`);
+    const rest = (tested?.warnings ?? []).filter((w) => !w.includes('30 idle minutes'));
+    if (rest.length) s.state = 'warn';
+    const credits = tested?.balanceUsd !== undefined ? `, $${tested.balanceUsd.toFixed(2)} of this month's credits left` : '';
+    s.detail = `${tested?.workspace ? `${tested.workspace}, ` : ''}${tested?.plan ?? 'paid'} plan${credits}${rest.length ? `. ${rest.join(' ')}` : ''}`;
+  }
+
+  private async runInstaboxSetup(p: SetupParams & { name: string }, steps: Step[]): Promise<void> {
+    const keyEnv = instaboxKeyEnv(p.accountKey);
+    let token = p.token;
+    let tested: TestConnectionResult | undefined;
+    await this.doStep(steps, 'instaboxKey', async (s) => {
+      token ??= this.envGet(keyEnv);
+      if (!token) throw new Error('No InstaBox API key: make one at dashboard.instabox.sh/api-keys and paste it.');
+      tested = await this.testInstaboxKey(token);
+      if (!tested.ok) throw new Error(tested.error ?? 'InstaBox refused the API key.');
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+    const t = cleanToken(token as string);
+    await this.doStep(steps, 'instaboxPlan', async (s) => this.instaboxPlanStep(tested, s));
+    let snap = { id: '', cpus: 2, memoryMb: 4096 };
+    await this.doStep(steps, 'instaboxSnapshot', async (s) => {
+      snap = await this.instaboxSnapshot(t, p, tested?.sizes, s);
+    });
+    await this.doStep(steps, 'backend', async (s) => {
+      const probe = this.deps.convex(['env', 'list']);
+      if (!probe.ok) throw new Error(`This Mac can't change your backend's settings (${scrub(lastLine(probe.err) || 'no deploy key', t)}). Run setup from the Mac that set Threadbear up.`);
+      const done: string[] = [];
+      if (this.envGet(keyEnv) !== t) (this.envSet(keyEnv, t), done.push(keyEnv));
+      if (this.envGet('INSTABOX_SNAPSHOT_ID') !== snap.id) (this.envSet('INSTABOX_SNAPSHOT_ID', snap.id), done.push('INSTABOX_SNAPSHOT_ID'));
+      // Left as it is unless asked: 'default' takes it away (the allowlist), anything else is saved.
+      if (p.egress === 'default' && this.envGet('INSTABOX_EGRESS_ALLOWLIST')) {
+        const r = this.deps.convex(['env', 'remove', 'INSTABOX_EGRESS_ALLOWLIST']);
+        if (!r.ok) throw new Error(`Clearing INSTABOX_EGRESS_ALLOWLIST on your backend failed: ${scrub(r.err || 'no answer', t)}`);
+        done.push('the default network allowlist');
+      } else if (p.egress && p.egress !== 'default' && this.envGet('INSTABOX_EGRESS_ALLOWLIST') !== p.egress) (this.envSet('INSTABOX_EGRESS_ALLOWLIST', p.egress), done.push(p.egress === 'open' ? 'an open network' : 'extra allowed hosts'));
+      // Never replaced: every sealed cloud token is under the one there.
+      if (!this.envGet('BOX_SEAL_KEY')) (this.envSet('BOX_SEAL_KEY', crypto.randomBytes(32).toString('base64')), done.push('a new seal key'));
+      s.detail = done.length ? `set ${done.join(', ')}` : 'already set';
+    });
+    let savedId = '';
+    await this.doStep(steps, 'service', async (s) => {
+      const existing = (await this.services()).find((x) => (p.serviceId ? x.serviceId === p.serviceId : x.provider === 'instabox' && (x.accountKey ?? '') === (p.accountKey ?? '')));
+      savedId = (await this.deps.call('mutation', 'boxes:setRunnerService', {
+        ...(existing ? { serviceId: existing.serviceId } : {}),
+        name: p.name,
+        provider: 'instabox',
+        image: snap.id,
+        box: { cpus: snap.cpus, memoryMb: snap.memoryMb },
+        ...(p.accountKey ? { accountKey: p.accountKey } : {}),
+        ...(p.isDefault !== undefined ? { isDefault: p.isDefault } : {}),
+        ...(p.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
+      })) as string;
+      s.detail = existing ? `${p.name}, updated` : `${p.name}, added`;
+    });
+    await this.doStep(steps, 'test', (s) => this.instaboxTestBox(t, snap, s));
+    if (savedId) this.serviceHealth[savedId] = { state: 'connected', checkedAt: this.deps.now(), ...(tested?.balanceUsd !== undefined ? { balanceUsd: tested.balanceUsd } : {}), last4: tested?.last4 };
+    this.deps.log.info('cloud instabox runner set up', { serviceId: savedId, accountKey: p.accountKey ?? 'default' });
+  }
+
+  private async runInstaboxCheck(p: CheckParams, steps: Step[]): Promise<void> {
+    const all = (await this.services()).filter((x) => x.provider === 'instabox');
+    const target = p.serviceId ? all.find((x) => x.serviceId === p.serviceId) : all[0];
+    const keyEnv = instaboxKeyEnv(target?.accountKey);
+    const token = this.envGet(keyEnv);
+    let tested: TestConnectionResult | undefined;
+    const health = (h: Omit<ServiceHealth, 'checkedAt'>) => {
+      if (target) this.serviceHealth[target.serviceId] = { ...h, checkedAt: this.deps.now() };
+    };
+    await this.doStep(steps, 'instaboxKey', async (s) => {
+      if (!token) {
+        health({ state: 'error', detail: `${keyEnv} not set` });
+        throw new Error(`${keyEnv} isn't set on your backend.`);
+      }
+      tested = await this.testInstaboxKey(token);
+      if (!tested.ok) {
+        health({ state: 'key_expired', detail: tested.error, last4: tested.last4 });
+        throw new Error(tested.error ?? 'InstaBox refused the API key.');
+      }
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+    await this.doStep(steps, 'instaboxPlan', async (s) => {
+      try {
+        this.instaboxPlanStep(tested, s);
+      } catch (e) {
+        health({ state: 'error', detail: String((e as Error).message), last4: tested?.last4 });
+        throw e;
+      }
+    });
+    await this.doStep(steps, 'instaboxSnapshot', async (s) => {
+      const ref = target?.image ?? this.envGet('INSTABOX_SNAPSHOT_ID');
+      if (!ref) throw new Error("There's no snapshot saved: set the cloud runner up first.");
+      const snap = await this.findSnapshot(token as string, ref);
+      if (!snap || snap.status !== 'ready') {
+        const why = snap ? `The snapshot ${ref} is ${snap.status}.` : `The snapshot ${ref} is gone from InstaBox, so no new box can start. Import the box image again (Rebuild).`;
+        health({ state: 'error', detail: why, last4: tested?.last4 });
+        throw new Error(why);
+      }
+      s.detail = `${snap.name ?? snap.id} (${snap.id}) is ready`;
+    });
+    await this.doStep(steps, 'backend', async (s) => {
+      if (!this.envGet('BOX_SEAL_KEY')) throw new Error("BOX_SEAL_KEY isn't set on your backend.");
+      const net = this.envGet('INSTABOX_EGRESS_ALLOWLIST');
+      s.detail = `${keyEnv} and BOX_SEAL_KEY set; outbound network ${!net ? 'kept to the default allowlist' : net.toLowerCase() === 'open' ? 'open' : 'kept to the allowlist and your extra hosts'}`;
+    });
+    await this.doStep(steps, 'service', async (s) => {
+      if (!all.length) throw new Error("There's no InstaBox cloud runner yet.");
+      s.detail = all.map((x) => `${x.name}: ${x.running} running, ${x.asleep} asleep`).join('; ');
+      health({ state: 'connected', ...(tested?.balanceUsd !== undefined ? { balanceUsd: tested.balanceUsd } : {}), last4: tested?.last4 });
+    });
+  }
+
+  // The box image imported again as a new snapshot, and the cloud runner moved onto it: new boxes boot it, and ones already made carry on as they are.
+  private async runInstaboxRebuild(p: { serviceId?: string; sourceImage?: string }, steps: Step[]): Promise<void> {
+    const all = (await this.services()).filter((x) => x.provider === 'instabox');
+    const target = p.serviceId ? all.find((x) => x.serviceId === p.serviceId) : all[0];
+    const sourceImage = this.checkSourceImage(p.sourceImage);
+    const token = this.envGet(instaboxKeyEnv(target?.accountKey));
+    let tested: TestConnectionResult | undefined;
+    await this.doStep(steps, 'instaboxKey', async (s) => {
+      if (!token || !target) throw new Error('Set up an InstaBox cloud runner first.');
+      tested = await this.testInstaboxKey(token);
+      if (!tested.ok) throw new Error(tested.error ?? 'InstaBox refused the API key.');
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+    let snap = { id: '', cpus: 2, memoryMb: 4096 };
+    await this.doStep(steps, 'instaboxSnapshot', async (s) => {
+      snap = await this.instaboxSnapshot(token as string, { ...(sourceImage ? { sourceImage } : {}) }, tested?.sizes, s, true);
+    });
+    await this.doStep(steps, 'service', async (s) => {
+      const svc = target as Service;
+      if (svc.image === snap.id) {
+        s.detail = `${svc.name} is on that snapshot already: the image hasn't changed`;
+        return;
+      }
+      await this.deps.call('mutation', 'boxes:setRunnerService', { serviceId: svc.serviceId, name: svc.name, provider: 'instabox', image: snap.id, box: { cpus: snap.cpus, memoryMb: snap.memoryMb } });
+      if (!svc.accountKey) this.envSet('INSTABOX_SNAPSHOT_ID', snap.id);
+      s.detail = `${svc.name}, now on ${snap.id}. The old snapshot ${svc.image} is kept: delete it with instabox snapshot rm once no box needs it`;
+    });
+  }
+
+  private async runInstaboxRemove(p: RemoveParams, steps: Step[]): Promise<void> {
+    const all = (await this.services()).filter((x) => x.provider === 'instabox');
+    const svc = p.serviceId ? all.find((x) => x.serviceId === p.serviceId) : all[0];
+    if (p.serviceId && !svc) throw new Error('There is no such InstaBox cloud runner.');
+    const keyEnv = instaboxKeyEnv(svc?.accountKey);
+    const token = this.envGet(keyEnv);
+    if (token) rememberToken(token);
+    await this.doStep(steps, 'archived', async (s) => {
+      if (!svc) {
+        s.state = 'skipped';
+        s.detail = 'no InstaBox cloud runner listed';
+        return;
+      }
+      if (svc.running + svc.asleep > 0) throw new Error(`${svc.name} has ${svc.running} running and ${svc.asleep} asleep. Archive those threads first, then remove it.`);
+      s.detail = 'none running or asleep';
+    });
+    await this.doStep(steps, 'unlist', async (s) => {
+      if (!svc) {
+        s.state = 'skipped';
+        return;
+      }
+      await this.deps.call('mutation', 'boxes:removeRunnerService', { serviceId: svc.serviceId });
+      delete this.serviceHealth[svc.serviceId];
+      s.detail = svc.name;
+    });
+    await this.doStep(steps, 'instaboxCleanup', async (s) => {
+      if (!svc || !token) {
+        s.state = 'skipped';
+        s.detail = 'no InstaBox key set to look for leftover machines';
+        return;
+      }
+      // Only machines carrying this runner's own tag, each deleted by its own id.
+      const listed = await this.ib<{ machines?: { id: string; metadata?: Record<string, string> }[] }>(token, 'GET', `/v1/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}`);
+      if (listed.status >= 300) throw new Error(`InstaBox answered ${listed.status}: ${listed.text}`);
+      const left = (listed.json?.machines ?? []).filter((m) => m.metadata?.tb_service === svc.serviceId);
+      let gone = 0;
+      for (const m of left) {
+        const r = await this.ib(token, 'DELETE', `/v1/machines/${encodeURIComponent(m.id)}`, undefined, { headers: { 'idempotency-key': `tb-remove-${m.id}`, 'x-confirm-delete': m.id } });
+        if (r.status >= 300 && r.status !== 404) throw new Error(`InstaBox couldn't delete ${m.id} (${r.status}): ${r.text}`);
+        gone += 1;
+      }
+      s.detail = `${gone ? `deleted ${gone} machine${gone === 1 ? '' : 's'}` : 'no leftover machines'}. The snapshot ${svc.image} is kept: delete it with instabox snapshot rm ${svc.image}`;
+    });
+    await this.doStep(steps, 'unset', async (s) => {
+      const others = all.filter((x) => x.serviceId !== svc?.serviceId);
+      const names = [...(others.some((x) => (x.accountKey ?? '') === (svc?.accountKey ?? '')) ? [] : [keyEnv]), ...(others.length ? [] : ['INSTABOX_SNAPSHOT_ID', 'INSTABOX_EGRESS_ALLOWLIST'])];
+      const gone: string[] = [];
+      for (const name of names) {
+        if (!this.envGet(name)) continue;
+        const r = this.deps.convex(['env', 'remove', name]);
+        if (!r.ok) throw new Error(`Clearing ${name} on your backend failed: ${scrub(r.err || 'no answer', token ?? '')}`);
+        gone.push(name);
+      }
+      s.detail = gone.length ? `cleared ${gone.join(', ')}; the seal key stays` : names.length ? 'nothing was set' : `kept ${keyEnv}: another InstaBox runner uses it`;
+    });
+    this.lastInstaboxCost = undefined;
+    this.deps.log.info('cloud instabox runner removed', { serviceId: svc?.serviceId, keyEnv });
+  }
+
+  // This month on InstaBox: what this runner's boxes used at list prices
+  // (InstaBox's own per-machine usage, filtered by the runner's tag), and
+  // the workspace's credits. Nothing estimated here.
+  private async instaboxMonth(accountKey: string | undefined, serviceId: string | undefined): Promise<InstaboxCloudCost> {
+    const keyEnv = instaboxKeyEnv(accountKey);
+    const token = this.envGet(keyEnv);
+    if (!token) throw new RpcError(ErrorCode.badParams, `There is no InstaBox API key (${keyEnv}) set on your backend yet.`);
+    rememberToken(token);
+    const mine = (await this.services()).filter((x) => x.provider === 'instabox' && (serviceId ? x.serviceId === serviceId : (x.accountKey ?? '') === (accountKey ?? '')));
+    const machines: InstaboxMachineUsage[] = [];
+    for (const svc of mine) {
+      // Pages of 200, until InstaBox's own count is reached (ten pages at most).
+      for (let offset = 0; offset < 2000; offset += 200) {
+        const r = await this.ib<{ machines?: InstaboxMachineUsage[]; total?: number }>(token, 'GET', `/v1/usage/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}&limit=200&offset=${offset}`);
+        if (r.status >= 300 || !Array.isArray(r.json?.machines)) throw new RpcError(ErrorCode.other, `InstaBox answered ${r.status}: ${r.text}`);
+        machines.push(...r.json.machines);
+        if (!r.json.machines.length || offset + r.json.machines.length >= (r.json.total ?? 0)) break;
+      }
+    }
+    const got = await this.instaboxOrg(token).catch(() => undefined);
+    this.lastInstaboxCost = instaboxCost(accountKey || 'default', machines, this.deps.now(), got?.org?.usage, got?.org?.tier);
+    return { ...this.lastInstaboxCost };
   }
 }
 

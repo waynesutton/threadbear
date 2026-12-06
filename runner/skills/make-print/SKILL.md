@@ -190,6 +190,7 @@ If the file doesn't exist the first time you make a print, ask the user once: da
 | "download it", "save a copy" | `export_print({ id, folder })` for HTML. For a PDF, then run `node <this skill's folder>/export-pdf.mjs <folder>/index.html <file.pdf>` |
 | "refresh it every morning", "keep it up to date" | `schedule_message` to this thread with a cron (for example `0 8 * * 1-5`) and the text "Refresh the print <id> from its recipe, then update_print." Say when it will run. `list_schedules` and `delete_schedule` change or stop it |
 | "publish it", "put it on my phone", "give me a link" | `publish_print({ id })`. It always asks the user first. Only when they ask: a print can hold private data. `unpublish_print` takes it down |
+| "give it a clean link", "make it /p/cafebyaura" | `name_print_link({ id, name })` on a published print, with the name they asked for. Only when they ask: a short name is easy to guess. The random link keeps working, and `name: null` takes the short one off |
 | "put it in Poddle", "out of projects" | `add_print_to_project` or `remove_print_from_project` |
 | "what prints do I have" | `list_prints`, with `project` or `none` to narrow it |
 

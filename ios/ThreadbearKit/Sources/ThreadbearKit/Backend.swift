@@ -74,12 +74,22 @@ public extension Backend {
     }
 }
 
+public extension Backend {
+    func cloudChoices() async throws -> PhoneCloudChoices { PhoneCloudChoices() }
+    func startCloudThread(serviceId: String, repoId: String, text: String, settings: NewThreadSettings) async throws -> PhoneCloudStart {
+        throw TransportError.server("Cloud threads aren't available here.")
+    }
+}
+
 public protocol Backend: Sendable {
     func designReviews(threadId: String, reviewId: String?) async throws -> String
     func respondReview(threadId: String, review: PhoneDesignReview, draft: DesignReviewDraft) async throws -> String
     func reviewImages(threadId: String, sources: [String]) -> AsyncThrowingStream<[MessageImage], Error>
     func me() async throws -> PhoneIdentity
     func runners() -> AsyncThrowingStream<[PhoneRunner], Error>
+    /// Virtual runners from the phone (API 141).
+    func cloudChoices() async throws -> PhoneCloudChoices
+    func startCloudThread(serviceId: String, repoId: String, text: String, settings: NewThreadSettings) async throws -> PhoneCloudStart
     /// One-shot read of `phone:runners` used by ConnectionWatchdog to verify
     /// whether a silent WebSocket is stalled or the Macs are genuinely asleep.
     func runnersSnapshot() async throws -> [PhoneRunner]
@@ -376,6 +386,17 @@ public final class ConvexBackend: Backend, @unchecked Sendable {
 
     public func runners() -> AsyncThrowingStream<[PhoneRunner], Error> {
         live("phone:runners", [:], as: [PhoneRunner].self)
+    }
+
+    public func cloudChoices() async throws -> PhoneCloudChoices {
+        try Self.decode(PhoneCloudChoices.self, try await transport.query("phone:cloudChoices", args()))
+    }
+
+    public func startCloudThread(serviceId: String, repoId: String, text: String, settings: NewThreadSettings) async throws -> PhoneCloudStart {
+        var extra: [String: JSONValue] = ["serviceId": .string(serviceId), "repoId": .string(repoId), "text": .string(text)]
+        if let model = settings.model { extra["model"] = .string(model) }
+        if let effort = settings.effort { extra["effort"] = .string(effort) }
+        return try Self.decode(PhoneCloudStart.self, try await transport.action("phone:startCloudThread", args(extra)))
     }
 
     public func runnersSnapshot() async throws -> [PhoneRunner] {

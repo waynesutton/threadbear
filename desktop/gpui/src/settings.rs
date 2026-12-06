@@ -47,9 +47,12 @@ pub struct Saved {
     /// and Archived start folded, as `storedCollapsedSections` makes them).
     pub collapsed_sections: Option<Vec<String>>,
     /// `sectionOrder`: the Threads sidebar's section keys in Mike's chosen
-    /// order. None is the default (Starred above Coordinators, then Inbox,
-    /// Running, Hibernating and Archived).
+    /// order. None is the default (Starred, Inbox, Running, Hibernating and
+    /// Archived).
     pub section_order: Option<Vec<String>>,
+    /// `projectSections`: project IDs whose active (`Inbox` and `Running`)
+    /// threads appear as their own section in the Threads sidebar.
+    pub project_sections: Option<Vec<String>>,
     /// `collapsedScheduleSections`: the Scheduled list's headings folded
     /// away, by `ScheduleSection`'s raw value. None means nothing saved yet
     /// (Done starts folded, as `storedCollapsedScheduleSections` makes it).
@@ -197,6 +200,17 @@ pub struct Saved {
     /// `looks_once`): once, apart from the rest, which had already come
     /// across on most Macs before this app had looks.
     pub swift_look_import: Option<String>,
+    /// `sendLaterArrow`: Settings > Appearance > Message box's Show the Send
+    /// later arrow. None is shown; right-clicking Send offers the same menu
+    /// either way (Mike, 5 Dec).
+    pub send_later_arrow: Option<bool>,
+    /// Threads/projects/home scopes that currently have the Terminal panel
+    /// open, so switching threads hides Terminal where it wasn't opened and
+    /// restores it when returning to threads where it was.
+    pub terminal_open_scopes: Option<Vec<String>>,
+    /// Remembered height share of the Terminal dock panel when reopened under
+    /// the main panel (0.15..=0.75, default 0.32).
+    pub terminal_height_fraction: Option<f64>,
     /// Fields this build doesn't know (a newer build's), kept as they are,
     /// so going back a version and forward again loses nothing.
     #[serde(flatten)]
@@ -355,14 +369,32 @@ impl Settings {
         self.saved.inbox_order = Some(order.name().to_string());
     }
 
-    pub fn section_order(&self) -> Vec<&'static str> {
-        threadbear_core::section_drag::normalize_section_order(self.saved.section_order.as_deref())
+    pub fn project_sections(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for id in self.saved.project_sections.iter().flatten() {
+            if !id.is_empty() && !out.contains(id) {
+                out.push(id.clone());
+            }
+        }
+        out
     }
 
-    pub fn set_section_order(&mut self, order: &[&'static str]) {
+    pub fn set_project_sections(&mut self, ids: &[String]) {
+        self.saved.project_sections = (!ids.is_empty()).then(|| ids.to_vec());
+    }
+
+    pub fn section_order(&self) -> Vec<String> {
+        let project_ids = self.project_sections();
+        threadbear_core::section_drag::normalize_section_order_with_projects(
+            self.saved.section_order.as_deref(),
+            &project_ids,
+        )
+    }
+
+    pub fn set_section_order(&mut self, order: &[String]) {
         self.saved.section_order =
             (!threadbear_core::section_drag::is_default_section_order(order))
-                .then(|| order.iter().map(|k| (*k).to_string()).collect());
+                .then(|| order.to_vec());
     }
 
     pub fn ding_on(&self) -> bool {
@@ -404,6 +436,10 @@ impl Settings {
         self.saved.turn_modes_enabled.unwrap_or(true)
     }
 
+    pub fn shows_send_later_arrow(&self) -> bool {
+        self.saved.send_later_arrow.unwrap_or(true)
+    }
+
     pub fn asks_before_quitting(&self) -> bool {
         self.saved.ask_before_quitting.unwrap_or(true)
     }
@@ -431,7 +467,15 @@ mod tests {
         assert_eq!(s.saved, Saved::default(), "no file yet");
         s.set_zoom_percent(125);
         s.set_inbox_order(InboxOrder::Newest);
-        s.set_section_order(&["starred", "running", "inbox", "hibernating", "archived"]);
+        s.set_project_sections(&["p_tb".to_string()]);
+        s.set_section_order(&[
+            "starred".to_string(),
+            "project:p_tb".to_string(),
+            "running".to_string(),
+            "inbox".to_string(),
+            "hibernating".to_string(),
+            "archived".to_string(),
+        ]);
         s.saved.collapsed_sections = Some(vec!["inbox".into()]);
         s.saved.window_frame = Some(WindowFrame {
             x: 10.,
@@ -443,9 +487,17 @@ mod tests {
         let read = Settings::load_from(path);
         assert_eq!(read.zoom_percent(), 125);
         assert_eq!(read.inbox_order(), InboxOrder::Newest);
+        assert_eq!(read.project_sections(), vec!["p_tb"]);
         assert_eq!(
             read.section_order(),
-            vec!["starred", "running", "inbox", "hibernating", "archived",]
+            vec![
+                "starred",
+                "project:p_tb",
+                "running",
+                "inbox",
+                "hibernating",
+                "archived",
+            ]
         );
         assert_eq!(
             read.saved.collapsed_sections,

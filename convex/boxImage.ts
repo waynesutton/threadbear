@@ -105,7 +105,7 @@ export function followMainImage(app: string): string {
 /**
  * What a new box of a virtual runner with this image boots: the image itself
  * if pinned safely for its provider (digest on Fly; digest or immutable Prime
- * tag on Prime), the digest promoted for FLY_APP if it follows main,
+ * tag on Prime; a snapshot's id on InstaBox), the digest promoted for FLY_APP if it follows main,
  * else nothing, with why.
  */
 export async function bootImage(ctx: QueryCtx, image: string, app = process.env.FLY_APP?.trim(), provider = 'fly'): Promise<{ image: string } | { why: string }> {
@@ -114,6 +114,9 @@ export async function bootImage(ctx: QueryCtx, image: string, app = process.env.
     const promoted = await ctx.db.query('boxImages').withIndex('by_app', (q) => q.eq('app', app)).unique();
     if (promoted && isPinnedImage(promoted.image)) return { image: promoted.image };
     return { why: `No box image has been promoted for ${app} yet: main's box-image workflow promotes one once its image passes its tests (docs/virtual-runners.md).` };
+  }
+  if (provider === 'instabox') {
+    return { why: `The InstaBox virtual runner's image ${image.slice(0, 120)} isn't a snapshot id (sn_...), so no box is made from it: import the box image as a snapshot and give the runner its id (docs/virtual-runners.md).` };
   }
   if (provider === 'prime') {
     return { why: `The Prime virtual runner's image ${image.slice(0, 120)} isn't pinned (use prime/<owner>/<image>:<tag>, never :latest, or name@sha256:...), so no box is made from it.` };

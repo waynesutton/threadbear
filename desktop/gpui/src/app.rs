@@ -50,7 +50,7 @@ pub struct Threadbear {
     pub(crate) kept: crate::pane_cache::PaneCache,
     pub(crate) search: Entity<InputState>,
     /// The sections folded away under their headings, by key.
-    pub(crate) folded: HashSet<&'static str>,
+    pub(crate) folded: HashSet<String>,
     /// The runner's accounts, pools and defaults, from its `hello`, for the
     /// composer's chips.
     pub(crate) logins: RunnerLogins,
@@ -252,10 +252,16 @@ pub struct Threadbear {
     pub(crate) task_counts: std::collections::HashMap<String, Option<usize>>,
     pub(crate) tasks_page: Option<Entity<crate::tasks_page::TasksPage>>,
     pub(crate) tasks_draft_page: Option<Entity<crate::tasks_page::TasksPage>>,
+    /// Tasks is the active tab in the main panel's group (cached for `&self`
+    /// queries like `over_main_panel` and to detect tab `×` closes there).
+    pub(crate) tasks_in_main_front: bool,
     /// Where Tasks was when it closed (list or board, and the open task), so
     /// coming back lands there instead of on the default view.
     pub(crate) tasks_last: (Option<String>, Option<String>),
     pub(crate) notes_page: Option<Entity<crate::notes_page::NotesPage>>,
+    /// Notes is the active tab in the main panel's group (cached for `&self`
+    /// queries like `over_main_panel` and to detect tab `×` closes there).
+    pub(crate) notes_in_main_front: bool,
     /// Skills over the main panel while it's up (skills_page.rs), and what the runner said.
     pub(crate) skills_page: Option<Entity<crate::skills_page::SkillsPage>>,
     pub(crate) skills: crate::skills_page::SkillsState,
@@ -482,7 +488,7 @@ impl Threadbear {
         let side = cx.new(|cx| SidePane::new(weak_app, side_client, window, cx));
         crate::viewer::viewer_handle_global(side.downgrade(), cx);
         crate::open_gate::install(cx.entity().downgrade(), cx);
-        crate::terminal::install(&cx.entity(), cx);
+        crate::terminal::install(&cx.entity(), &settings.saved, cx);
         // A key with ⌘ held puts the keys shown beside the buttons away.
         crate::key_hints::install(cx.entity().downgrade(), cx);
         // Esc lets picked Prints go (print_select.rs).
@@ -615,6 +621,7 @@ impl Threadbear {
 
         let mut sidebar = crate::sidebar::SidebarState::new(cx);
         sidebar.order = settings.inbox_order();
+        sidebar.project_sections = settings.project_sections();
         sidebar.section_order = settings.section_order();
         let scheduled = crate::scheduled::ScheduledState::new(
             settings.saved.collapsed_schedule_sections.as_deref(),
@@ -623,13 +630,18 @@ impl Threadbear {
             settings.saved.usage_chart_range.as_deref(),
             settings.saved.usage_show_model_weeks,
         );
-        let folded: HashSet<&'static str> = match &settings.saved.collapsed_sections {
-            // The section keys are the Swift enum's raw values (plus coordinators).
-            Some(saved) => threadbear_core::section_drag::DEFAULT_SECTION_ORDER
-                .into_iter()
-                .filter(|k| saved.iter().any(|s| s == k))
+        let folded: HashSet<String> = match &settings.saved.collapsed_sections {
+            // The section keys are the built-in keys plus any enabled project:<id>.
+            Some(saved) => saved
+                .iter()
+                .filter(|k| {
+                    threadbear_core::section_drag::section_key(k).is_some()
+                        || threadbear_core::section_drag::project_section_id(k)
+                            .is_some_and(|id| sidebar.project_sections.iter().any(|p| p == id))
+                })
+                .cloned()
                 .collect(),
-            None => HashSet::from(["hibernating", "archived"]),
+            None => HashSet::from(["hibernating".to_owned(), "archived".to_owned()]),
         };
         let mut this = Threadbear {
             milestone: crate::milestones::Milestones::new(window.is_window_active()),
@@ -740,8 +752,10 @@ impl Threadbear {
             small_jobs: vec!["claude".into()],
             settings_window: None,
             notes_page: None,
+            notes_in_main_front: false,
             tasks_page: None,
             tasks_draft_page: None,
+            tasks_in_main_front: false,
             tasks_last: (None, None),
             task_counts: std::collections::HashMap::new(),
             skills_page: None,
@@ -1814,15 +1828,6 @@ impl Threadbear {
 
     pub(crate) fn settings_unsupported(&self) -> bool {
         self.runner_settings_state.unsupported()
-    }
-
-    pub(crate) fn agent_plugins_enabled(&self) -> bool {
-        self.runner_settings().is_some_and(|raw| {
-            threadbear_core::runner_settings::RunnerSettings::decode(raw)
-                .experiments
-                .iter()
-                .any(|e| e.id == "agentPlugins" && e.on)
-        })
     }
 
     /// The runner's settings (`settings.get`), for the pages that show some
@@ -3239,6 +3244,34 @@ impl Threadbear {
         self.sections_cache.borrow_mut().take();
     }
 
+    /// Enabled, non-archived projects in their Threads sidebar section order,
+    /// so a thread belonging to two pinned projects always goes to the higher one.
+    fn pinned_project_sections(&self) -> Vec<(String, String)> {
+        if self.sidebar.project_sections.is_empty() {
+            return Vec::new();
+        }
+        let mut out: Vec<(String, String)> = Vec::new();
+        let mut push_if_live = |id: &str| {
+            if out.iter().any(|(seen, _)| seen == id) {
+                return;
+            }
+            if let Some(project) = self.project(id).filter(|p| !p.archived) {
+                out.push((project.id.clone(), project.title.clone()));
+            }
+        };
+        for key in &self.sidebar.section_order {
+            if let Some(id) = threadbear_core::section_drag::project_section_id(key) {
+                if self.sidebar.project_sections.iter().any(|p| p == id) {
+                    push_if_live(id);
+                }
+            }
+        }
+        for id in &self.sidebar.project_sections {
+            push_if_live(id);
+        }
+        out
+    }
+
     /// The sections with the search applied, as they're drawn.
     /// The sidebar's sections as they stand. Worked out again only when the
     /// threads, the search, the order or the schedules changed, or a snooze
@@ -3260,12 +3293,14 @@ impl Threadbear {
         // while searching: a search lists what it found, each on its own row.
         let nested = query.is_empty() && self.nested_threads_on();
         let coordinators_on = self.coordinators_on();
+        let pinned_projects = self.pinned_project_sections();
         if let Some(c) = self.sections_cache.borrow().as_ref() {
             if c.changes == changes
                 && c.outbox == outbox
                 && c.query == query
                 && c.order == self.sidebar.order
                 && c.section_order == self.sidebar.section_order
+                && c.pinned_projects == pinned_projects
                 && c.wakes == wakes
                 && c.nested == nested
                 && c.coordinators == coordinators_on
@@ -3299,6 +3334,13 @@ impl Threadbear {
             Some(n) => inbox::sections_nested(shown, now, self.sidebar.order, &wakes, n),
             None => inbox::sections_ordered(shown, now, self.sidebar.order, &wakes),
         };
+        // Count Inbox threads before splitting pinned project sections out, so
+        // waiting threads inside a project section still count on the rail badge.
+        let inbox_count = sections
+            .iter()
+            .find(|s| s.key == "inbox")
+            .map_or(0, |s| s.rows.len());
+        let sections = inbox::apply_project_sections(sections, &pinned_projects);
         let _ = coordinators_on;
         let sections = Rc::new(threadbear_core::section_drag::reorder_sections(
             sections,
@@ -3320,6 +3362,8 @@ impl Threadbear {
             query,
             order: self.sidebar.order,
             section_order: self.sidebar.section_order.clone(),
+            pinned_projects,
+            inbox_count,
             wakes,
             nested,
             coordinators: coordinators_on,
@@ -3329,6 +3373,15 @@ impl Threadbear {
             nesting,
         });
         sections
+    }
+
+    /// Total Inbox threads, including those currently shown under pinned project sections.
+    pub(crate) fn shown_inbox_count(&self, cx: &App, now: i64) -> usize {
+        self.shown_sections(cx, now);
+        self.sections_cache
+            .borrow()
+            .as_ref()
+            .map_or(0, |c| c.inbox_count)
     }
 
     /// Which threads nest under which, as the sections were last worked out:
@@ -3557,7 +3610,9 @@ struct SectionsCache {
     outbox: u64,
     query: String,
     order: inbox::InboxOrder,
-    section_order: Vec<&'static str>,
+    section_order: Vec<String>,
+    pinned_projects: Vec<(String, String)>,
+    inbox_count: usize,
     wakes: HashMap<String, inbox::Wake>,
     /// The clock it was worked out at, and when it next needs to be again.
     from: i64,

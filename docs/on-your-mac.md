@@ -1112,7 +1112,7 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   wake a thread, pass an email to an open thread's agent (after a second,
   stronger model call agrees, at most three a day per thread), add an email
   to a thread's next turn, start a thread (to act on an email, or the
-  twice-daily list) and keeps `runner/mail-watch.json` in the data folder
+  twice-daily list unless `mailWatch.digestAt` is `[]`) and keeps `runner/mail-watch.json` in the data folder
   (the ids it has seen, the list's emails and the day's counts). A thread an
   email woke or was passed to is held to Auto, with sending tools asking you,
   until you next write in it (guide, "What an agent may do after an email").
@@ -1446,6 +1446,7 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
 | xAI (cli-chat-proxy.grok.com and Grok's other services) | theirs | Only with a thread on Grok: the same, on your own login, and small jobs' text when a pool with Grok logins is picked for them in Settings (according to your provider order, or when earlier providers in the pool are out of room). After a Grok turn fails because the API couldn't be reached, the runner opens (and closes) a connection to cli-chat-proxy.grok.com as it does for the others |
 | Google (cloudcode-pa.googleapis.com and Antigravity's other services) | theirs | With a thread on Gemini: the same, on your own Google login. When Gemini is set up, also its every-10-minute `/usage` read, which asks Google for your plan's quota. After a Gemini turn fails because the API couldn't be reached, the runner opens (and closes) a connection to cloudcode-pa.googleapis.com as it does for the others |
 | Fly.io from the Mac (api.machines.dev, and flyctl's own services) | yours, if you set it up | From the Mac only while you set up a cloud runner in Settings > Runners or with `tb cloud setup`, `check` or `rebuild` (`runner/src/cloud-setup.ts`): the runner checks the token you gave and makes the app on api.machines.dev, runs your flyctl to make a token (Set up with flyctl's sign-in), to build the box image from this Mac's checkout on Fly's remote builder (the runner/ folder is uploaded to it), and to make the image's own deploy token; runs your `gh` to set `FLY_BOX_APP` and `FLY_BOX_IMAGE_TOKEN` on the checkout's GitHub repo; sets `FLY_API_TOKEN`, `FLY_APP`, `FLY_ORG` and, if missing, `BOX_SEAL_KEY` on your deployment with your deploy key; and starts and deletes one test Machine. Otherwise only from your Convex deployment, and only once you've made a virtual runner there (`boxes:setRunnerService`, docs/virtual-runners.md) and set `FLY_API_TOKEN` and `FLY_APP` on the deployment. It makes, pauses, resumes, lists and deletes a Fly Machine for each thread on a virtual runner (`convex/boxService.ts`, `convex/boxProviders/fly.ts`), and every 10 minutes lists them to delete any nobody wants. A machine's environment holds only your deployment's address and a single-use boot token that lapses in 10 minutes, and its tags name the box's rows. |
+| InstaBox (api.instabox.sh) | yours, if you set it up | Only with the `instaboxProvider` experiment on and an InstaBox cloud runner set up. From the Mac, while you set one up in Settings > Runners or with `tb cloud ... --provider instabox` (`runner/src/cloud-setup.ts`): the runner tests the key you gave, reads the workspace's plan and snapshots, runs your `instabox` command line tool to import the box image as a snapshot when there isn't one (the key goes in that tool's environment, never an argument), sets `INSTABOX_API_KEY`, `INSTABOX_SNAPSHOT_ID` and, if missing, `BOX_SEAL_KEY` on your deployment with your deploy key, starts and deletes one test machine, and reads the month's usage for the cost line. From your Convex deployment (`convex/boxProviders/instabox.ts`): it makes, suspends, resumes, lists and deletes a machine for each thread on that runner. A machine's environment holds only your deployment's address and a single-use boot token that lapses in 10 minutes, and its metadata names the box's rows. |
 | Fly.io from your backend (api.machines.dev) | yours, if you set it up | From your Convex deployment, and only once you've made a virtual runner there (`boxes:setRunnerService`, docs/virtual-runners.md) and set `FLY_API_TOKEN` and `FLY_APP` on the deployment. It makes, pauses, resumes, lists and deletes a Fly Machine for each thread on a virtual runner (`convex/boxService.ts`, `convex/boxProviders/fly.ts`), and every 10 minutes lists them to delete any nobody wants. A machine's environment holds only your deployment's address and a single-use boot token that lapses in 10 minutes, and its tags name the box's rows. |
 | Mike's push relay | Mike's | Only when a paired iPhone or Android phone gets a notification (an Android phone's goes on to Google's Firebase Cloud Messaging, from the relay). It's sent from your Convex deployment, not the Mac. The text is encrypted for the phone; the relay sees the device token and thread id (`convex/push.ts`, `docs/push-relay.md`). The first time, your deployment registers with it, giving its own address; the relay keeps that address and checks it by posting a one-time code back to your deployment's `/relay/verify` (`convex/http.ts`). A deployment with an Apple push key of its own (`APNS_*` env vars) sends iPhone notifications straight to Apple's push service instead. |
 | A UnifiedPush server (ntfy.sh or whichever distributor the phone uses) | the distributor's | Only with the Android app's F-Droid build paired: each notification is posted from your Convex deployment, not the Mac, to the https address the phone's distributor gave it, encrypted so the server sees neither the text nor the thread (`convex/push.ts` `sendWebPush`, `docs/push-relay.md`, "UnifiedPush"). Private and local addresses are refused. |
@@ -1592,16 +1593,16 @@ The publishing runner also keeps `<home>/release-builds-requested.json`, the las
 release tags and whether their Mac builds are pending or requested on GitHub's `main`. A failed dispatch
 retries at the next hourly release check. This file contains tag names only.
 
-**Agent plugins** (`agentPlugins` experiment, off by default; `runner/src/agent-plugins.ts`).
-When switched on, Threadbear stores your added local plugin folders and trust
+**Agent plugins** (`runner/src/agent-plugins.ts`).
+Threadbear stores your added local plugin folders and trust
 digests in `<home>/agent-plugins.json`, keeps per-plugin writable `PLUGIN_DATA`
 folders under `<home>/agent-plugins-data/<id>/`, and records the exact skill
 symlinks it creates in `<home>/agent-plugins-links.json`. Enabled plugins link
 their `skills/<name>` folders into existing `~/.claude/skills`, `~/.codex/skills`
 and `~/.config/opencode/skills` folders (never overwriting user-owned skills)
-and pass trusted `mcp.json` servers into new threads. Turning the experiment
-off removes every Threadbear-managed skill symlink and stops injecting plugin
-MCP servers.
+and pass trusted `mcp.json` servers into new threads. Turning a plugin off or
+removing it removes its Threadbear-managed skill symlinks and stops injecting
+its MCP servers.
 
 Managed Codex downloads use approved SHA-256 pins in the runner release for the
 OpenAI GitHub npm archives. They are hashed before extraction, without npm lifecycle

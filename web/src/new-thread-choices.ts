@@ -65,3 +65,19 @@ export function effortTitle(level: string): string {
 export function keeps(effort: string, model?: ModelChoice): boolean {
   return !effort || efforts(model).includes(effort);
 }
+
+// Virtual runners from the phone (phone:cloudChoices, API 141).
+export const CLOUD_API = 141;
+// A virtual runner in the runner select, apart from machines' ids.
+export const CLOUD_PREFIX = 'cloud:';
+export type CloudRepo = { repoId: string; label: string; origin: string; subfolder: string; baseBranch: string };
+export type CloudChoices = { services: { serviceId: string; name: string; provider: string }[]; repos: CloudRepo[]; logins: string[] };
+
+// The repo a cloud start would use (the one picked, else the newest), or
+// why it can't start: no repo listed yet, or no login with a cloud token.
+export function cloudPick(c: CloudChoices, repoId: string): { repo?: CloudRepo; problem?: string } {
+  if (!c.logins.length) return { problem: 'Make a cloud token on a Mac once: start a cloud thread there first.' };
+  const repo = c.repos.find((r) => r.repoId === repoId) ?? c.repos[0];
+  if (!repo) return { problem: 'Start a cloud thread from a Mac once, so its repos are listed here.' };
+  return { repo };
+}

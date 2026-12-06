@@ -19,8 +19,10 @@ machine, box keys, cloud tokens and the boot exchange; then the Fly
 adapter, the service's actions, starting a thread, waking, reachable
 boxes and the crons; then the runner's box mode (19 Nov, slice 3) and the
 box image it boots (slice 4); then starting one from the Mac app, with
-its cloud token made just in time in the thread (19 Nov, slice 5). Nothing
-has made a real box through the app yet. A first draft of the plan
+its cloud token made just in time in the thread (19 Nov, slice 5). Real
+boxes ran through the Mac app on Fly by 25 Nov. Starting from the phone,
+archiving a sleeping box without waking it and requeuing a lost box's
+command followed on 5 Dec (API 141, "From the phone, and losing a box"). A first draft of the plan
 went to a review panel (Fable, Opus and Grok, 16 Nov), each reading the
 code; their changes are folded in, and "What the review changed" at the
 end says what moved and why.
@@ -1023,11 +1025,37 @@ Not built yet, in about the order they're needed:
 - TODO a save bigger than one upload, 10 MB, in chunks, as a move's are;
   and the save's push of the branch and `refs/threadbear/save` (decision
   7), with GitHub tokens (decision 11).
-- TODO a lost box's taken command put back to pending once (decision 12).
-- TODO starting and waking from the phone (`startThread` takes the owner
-  key only), and archiving a sleeping box's thread without waking it.
-- TODO the phone (Order, 4), Settings' section per virtual runner and its
+- TODO the phone's own labels for Starting, Asleep and Waking, the
+  Android app's cloud start, Settings' section per virtual runner and its
   cloud tokens, and the experiment made standard (14).
+
+### From the phone, and losing a box (5 Dec, API 141)
+
+- **Starting from the phone.** `phone:startCloudThread` (an action: sealing
+  needs WebCrypto) takes the phone's token, a `runnerServices` id and a
+  `cloudRepos` id, seals a thread key and calls `beginThread` as the Mac's
+  `boxes:startThread` does, with `from: 'phone'`. No Mac needs to be awake:
+  the repo comes from `cloudRepos`, a list the main Mac writes with
+  `boxes:noteCloudRepos` (origins without credentials, subfolder, base
+  branch and a label; the newest 30). The Mac lists its project folders that
+  are repos 2 minutes after it starts and every 6 hours, and notes a repo
+  each time it starts a cloud thread there. `phone:cloudChoices` gives the
+  phone the services, the repos and the Claude logins with a cloud token;
+  a login without one refuses with "Make a cloud token on a Mac once". The
+  iPhone's runner chip and the web's New thread list the services under
+  "In the cloud" with a repo picker. Pictures don't go with a cloud
+  thread's first message yet. Older clients never see the choices (they
+  gate on API 141), and `phone:create` still refuses a box's runner.
+- **Archiving a sleeping box's thread** (`asleep` or `failed`) doesn't wake
+  it: `wakeIfAsleep` hands an archive to `boxes:archiveAsleep`, which sends
+  the box machine `ARCHIVE` (deleting the machine, keeping the save) and
+  settles the command. A box that woke meanwhile takes the command as
+  before.
+- **A lost box's taken command** (decision 12): when the box machine marks a
+  box lost (`lost`, `bootLost`), `boxes:requeueLost` puts each command it
+  had taken back to pending once (`requeuedAt` on the row, the command
+  machine's `REQUEUE`); taken again and lost again, it lapses. Saves and
+  anything taken after the loss are left alone.
 
 ## Order
 
@@ -1074,6 +1102,18 @@ Not built yet, in about the order they're needed:
 
 Everything here goes through the cross-lab review in Mike's global instructions before
 it's called done.
+
+## Measured
+
+On Fly, from the spike (18 Nov, `runner/box/spike/cold-start.ts`): 159 s
+from create to first reply, about 88 s with Claude Code and the runner
+baked into the image, and 5.3 s from resume to a reply.
+
+E2E-A through the app (create to READY to first reply, sleep, wake,
+archive, delete) hasn't been timed since the 5 Dec release: the cloud
+runner and its Fly app were removed after the 25 Nov tests, and setting
+one up again is the user's (Settings, Runners). Its numbers go here once
+it runs.
 
 ## Setting one up
 
@@ -1240,3 +1280,125 @@ without changing Fly's default behavior or schema requirements:
   all mutating `cloud.*` RPCs (`setup`, `testConnection`, `rotateKey`,
   `check`, `rebuild`, `remove`) blocked for agent threads in `rpc-gate.ts`.
 
+## InstaBox (experimental third provider)
+
+InstaBox (https://instabox.sh, `convex/boxProviders/instabox.ts`) implements
+`BoxProvider` beside Fly and Prime, behind the `instaboxProvider` experiment,
+off by default. Fly's behavior and the schema are unchanged. It was built and
+tested against a fake InstaBox API on 5 Dec 2026 and has not run against a
+real account yet. "Not checked" below lists what only a real account can
+answer.
+
+### What's different from Fly
+
+- **A snapshot, not an image.** InstaBox can't boot a container image at
+  create. A box boots from a snapshot (`sn_...`), and a snapshot is made by
+  importing a registry image with InstaBox's command line tool
+  (`instabox snapshot import <image> --name <name>`, linux/amd64 only). There
+  is no REST endpoint for the import. So a runner's `image` is a snapshot id,
+  never a name, and `isInstaboxPinnedImage` refuses anything else.
+- **Sizes are InstaBox's own.** Pro sells 2 vCPU / 4 GiB, 4 / 8 and 8 / 16.
+  There is no 2 GB machine, and Threadbear never rounds a size up. A snapshot
+  made by an import is locked to the size it was imported at, so setup takes
+  the runner's size from the snapshot. No region and no disk size are sent:
+  InstaBox refuses both.
+- **Idle pause is turned off.** InstaBox pauses a machine after 30 idle
+  minutes by default. Each box is made with `autoSuspendAfterSeconds: 0` and
+  `maxRunMinutes: -1`, so only Threadbear's own sleep pauses it. The free plan
+  can't turn idle pause off, so setup stops at the plan step on Free.
+- **Pause keeps memory at every size.** Sleep is `POST /suspend`, wake is
+  `POST /resume`, each followed by a long poll of the operation.
+- **The boot token comes from a file.** The image's entrypoint runs as a
+  systemd unit that doesn't get the environment given at create. InstaBox
+  writes it to `/run/instabox/env/env`, and `runner/box/entrypoint.sh` reads
+  `THREADBEAR_BOX_BOOT`, `THREADBEAR_SYNC_URL` and `THREADBEAR_MACHINE_ID_ENV`
+  from there. The file is parsed, never sourced, and a value already in the
+  environment wins.
+- **Outbound network.** The default is an allowlist: GitHub, npm, Anthropic,
+  OpenAI and your Convex deployment's hosts (Prime's base list).
+  `INSTABOX_EGRESS_ALLOWLIST` on the backend adds hosts (`crates.io,
+  *.crates.io`) or, set to `open`, lifts the limit.
+- **Deleting needs a confirmation header.** `DELETE /v1/machines/{id}` is sent
+  with `X-Confirm-Delete: <id>` and an idempotency key.
+
+### Setting one up
+
+You need an InstaBox workspace on Pro or higher, and an API key with the
+scopes `machines:read`, `machines:write`, `machines:delete` and `images:read`
+(https://dashboard.instabox.sh/api-keys). To let setup import the image for
+you, install InstaBox's tool on the Mac: `npm install -g instabox`.
+
+1. Turn the experiment on: Settings > Experiments > InstaBox cloud runner.
+2. Open Settings > Runners and press Add a cloud runner… Pick InstaBox.
+3. Paste the key and press Test connection. It reads the workspace, plan,
+   sizes and credits left, and saves nothing.
+4. Leave Snapshot empty, or give a snapshot's id or name. Empty means: use
+   `INSTABOX_SNAPSHOT_ID` if the backend has one, else the newest snapshot
+   named `threadbear-runner...`, else import one. The import takes Image to
+   import, or with that empty the Fly runner's own pinned box image (signed in
+   to Fly's registry with flyctl's own sign-in).
+5. Tick the note about the test box and press Add.
+
+Setup then runs six steps and shows each: the key works; the plan can keep a
+box awake; the snapshot is there and ready; `INSTABOX_API_KEY`,
+`INSTABOX_SNAPSHOT_ID` and, if missing, `BOX_SEAL_KEY` are saved to the
+backend; the runner is added; and a test box starts from the snapshot with
+idle pause off, is looked into for the runner's files, and is deleted. The
+test box deletes itself after 15 minutes if the Mac never gets to.
+
+From a terminal, the same thing:
+
+```sh
+echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox
+# with choices
+echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox \
+  --image threadbear-runner --egress "crates.io, *.crates.io"
+tb cloud test --provider instabox     # the key test alone, key on stdin
+tb cloud check --provider instabox    # reads everything back, changes nothing
+tb cloud rebuild --provider instabox  # newest snapshot, or a fresh import
+tb cloud cost --provider instabox     # this month, from InstaBox's usage API
+tb cloud rotate --provider instabox   # new key on stdin, tested before it's saved
+tb cloud remove --provider instabox
+```
+
+A second workspace is a second runner with an account key (`team2` reads
+`INSTABOX_API_KEY_TEAM2`).
+
+### What it costs
+
+InstaBox's list prices are $0.004 a vCPU-hour and $0.00225 a GiB-hour of
+memory, so 2 vCPU / 4 GiB is $0.017 an hour while it runs. Disk is $0.00011 a
+GiB-hour, billed apart. Pro is $20 a month and includes $20 of use. One box
+running all month is $12.24 of compute, inside the credits. Three running all
+month are $36.72, and five are $61.20. Five running 8 hours a day are $20.40.
+`runner/src/instabox-cost.ts` holds these and `cloud.cost` reads the month's
+real figures from `GET /v1/usage/machines`, filtered by the runner's
+`tb_service` tag.
+
+### Not checked
+
+Each of these needs a real account. `runner/box/spike/instabox-e2e.ts`
+(`TB_LIVE_INSTABOX=1`) answers the first four in one run of about 35 minutes.
+
+- The exact format of `/run/instabox/env/env` (quotes, an `export ` prefix).
+  The entrypoint handles both, and the script prints the format with values
+  masked.
+- That a machine with a quiet outbound connection stays running past 30
+  minutes with idle pause off.
+- That the runner reconnects after suspend and resume.
+- Cold start time from a snapshot.
+- The import tool's JSON output, and whether an import can pick the size.
+- Which scope `POST /v1/machines/{id}/exec` needs. Setup only warns when it
+  can't run a command in the test box.
+- The default disk size.
+- Claude and Codex logins on a box (the cloud token flow is the same as
+  Fly's, and hasn't run here).
+
+### Security
+
+The key goes only to the backend's environment and, for an import, the
+`instabox` tool's environment. It is never an argument, and it is scrubbed
+(`ibk_`, `iba_`) from logs, steps and errors. Calls use `redirect: 'error'`
+and bounded timeouts. From a thread's own key only `cloud.status` and
+`cloud.cost` are taken; setup, the key test, rotation, check, rebuild and
+remove are the user's to do (`rpc-gate.ts`).

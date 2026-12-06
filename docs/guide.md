@@ -88,6 +88,12 @@ You can drag any section heading up or down to rearrange the sidebar's
 sections; open sections fold while you drag and reopen in the new order when
 you drop, and Threadbear remembers your order.
 
+To group a project's active threads in a section of their own, choose Show
+section in Threads from the project's menu or page. It pulls only that
+project's Inbox and Running threads (never Hibernating or Archived, and Starred
+still wins), hides itself when the project has no active threads, and drags up
+or down like any other section heading.
+
 The search box at the top, beside the New thread button, looks through
 every thread, the put-away ones too. Type part of a title, or of a thread's
 last reply, and each section shows only the threads that match, with folded
@@ -411,7 +417,7 @@ the clip or sound you're on. A note with a small coloured ring points at part of
 picture, circled there in the same colour; the pen on the pane's bar hides
 those marks, and then one shows only while you point at its note. Along the
 bottom is a small picture of every option: click one to see it, and tick the
-ones you want, or None of them at the end of the row. Ticks show as chips over the message box, each with × to take
+ones you want. Ticks show as chips over the message box, each with × to take
 it back, and your next message (or Return with nothing typed) sends them as
 the review's answer with whatever you wrote or pasted. Another chip names the
 option you're looking at, the picture, and how far into a clip: your next
@@ -730,7 +736,7 @@ shown on the composer (the box you type in) and changed by clicking it.
   harm, it goes ahead and the thread says "Allowed by the reviewer" with its
   reason. If the reviewer has doubts, or can't run (no pool, a private folder,
   a card or brief too long to read whole), the card comes to you after a note
-  with its reason. It treats everything it reads as data, and text trying to
+  with its reason. If it ran out of time or failed, the note says just that. It treats everything it reads as data, and text trying to
   tell it what to answer is a reason to hand you the card. Cards that hand out
   access lasting past the one action (switching a thread to more access,
   starting a thread with more, a schedule, moving a thread, changing its
@@ -1174,6 +1180,12 @@ started, and ones a tool or a schedule started, don't archive this way,
 unless you turn on Settings > Notifications > Quiet inbox (`"quietInbox": true`
 in `runner.json`, off by default).
 
+Any thread, yours too, can archive itself when another thread messages it
+that its work is done or handled there and it has nothing left for you: the
+thread that fixed what a Sentry thread was asking about tells it so, and it
+goes. Not over a reply to your own message you haven't read yet: that one
+stays in the inbox, with a note saying why.
+
 With Quiet inbox on, one of your own threads that finishes with nothing for
 you is archived too when a strong model (Opus, or Codex when your pool's
 Claude logins are out of room) judges you didn't need to read the reply, with
@@ -1343,25 +1355,34 @@ started. Threadbear remembers your layout between launches.
 <!-- slug: terminal -->
 
 ⌘J (or ⌘`) opens a terminal under the thread, and the same key again hides it.
-Press it again to return to the same running shell. It's a real
-one, with your login shell, its colours and full-screen programs like vim
-or htop, and it takes the keyboard as it opens. Each thread has a shell
+Press it again to return to the same running shell. Each thread (and each project)
+remembers whether its Terminal is open or closed: switching to a thread where you
+did not open the Terminal hides the panel automatically, and switching back to a
+thread where it was open brings it back with its running tabs and split panes
+intact. It's a real one, with your login shell, its colours and full-screen programs
+like vim or htop, and it takes the keyboard as it opens. Each thread has a shell
 of its own, started in the thread's folder (its worktree, when it has
 one), and it keeps running while you look at other threads, so going back
 finds it as you left it. A thread on another Mac or the cloud gets a shell
 on this Mac in your home folder, with a line saying so, and so do an
 archived thread (its worktree may be another thread's by now) and the
 new-thread page. Click + above it for another shell in the same folder,
-so a dev server can keep running in one while you work in the next; each
-shows as a tab, and its ✕ closes it and ends its shell. `exit` closes
-that tab, and in the last one New Shell starts another. Double-click a
-tab, or right-click it and choose Rename…, to give it a name of your own
-(like Dev server); an empty name goes back to the shell's own. A shell
-only starts when you ask for one, with ⌘J, a click on the empty panel or
-a command's play icon (below), so looking through threads with it open starts nothing. A thread's shell
-stops when the thread is archived or deleted, and they all stop when you
-quit Threadbear. The Terminal is a panel like the others: drag it
-beside the thread, into a tab, or out into a window of its own.
+so a dev server can keep running in one while you work in the next; click the
+split icon beside + (or press ⌘\ or ⌘D) to split the active terminal side by
+side. When a thread has more than one terminal, a compact rail on the right
+groups split panes with tree connectors and lists standalone terminals below.
+Drag the divider between split panes to resize them (double-click to equalize),
+or drag tabs and rail items to join splits, swap pane order, reorder groups, or
+unsplit a pane into its own tab. Each tab shows an ✕ to close it and end its
+shell, and the trash icon beside split deletes the active terminal (hiding the
+panel when it's the last one). `exit` closes that tab or split pane, and in the last one New Shell starts
+another. Double-click a tab or rail item, or right-click it and choose Rename…,
+to give it a name of your own (like Dev server); an empty name goes back to the
+shell's own. A shell only starts when you ask for one, with ⌘J, a click on the
+empty panel or a command's play icon (below), so looking through threads starts
+nothing. A thread's shell stops when the thread is archived or deleted, and they
+all stop when you quit Threadbear. The Terminal is a panel like the others: drag
+it beside the thread, into a tab, or out into a window of its own.
 
 It has Terminal.app's keys, except where Threadbear already uses one:
 
@@ -1378,6 +1399,8 @@ It has Terminal.app's keys, except where Threadbear already uses one:
 | ⌘↑ / ⌘↓ | Jumps to the command before or after, each line you pressed Return on |
 | ⌘Home / ⌘End | Top or bottom of the scrollback |
 | ⌘T | Another shell in a new tab |
+| ⌘\ / ⌘D | Split the current terminal side by side |
+| ⌥⌘← / ⌥⌘→ | Focus the previous or next split pane |
 | ⌃Tab / ⌃⇧Tab | The next or previous tab |
 | ⌃⌘V | Pastes the clipboard escaped for the shell, as one word |
 
@@ -1599,7 +1622,9 @@ From the top, and only when there's something to show:
   check, an open review thread, changes asked for, or a new review or
   comment from someone else goes to the thread as a message to fix it. If
   `~/.threadbear/pr-auto-fix.md` is there, the message says to follow its
-  rules. Once the PR is approved, the thread asks you whether to merge it:
+  rules. A merge conflict is resolved by merging the base branch into the
+  PR branch rather than rebasing or force-pushing. Once the PR is approved,
+  the thread asks you whether to merge it:
   it never merges by itself. While all the PRs a thread watches wait for
   review, the thread snoozes for a day. A thread on Auto can turn the wand
   on for its own PRs.
@@ -2034,6 +2059,8 @@ editor on Once with that time filled in, ready to check and save, and
 a minute after the thread's login has room again (or, on a pool, the first
 of its logins of that kind), or with room left, after the next reset of a
 limit it has used. With old readings, or none saying when, it's greyed out.
+To hide the arrow, turn off Settings > Appearance > Message box > Show
+the Send later arrow; right-clicking Send still offers the same menu.
 A schedule sends only words, so pictures in the box stay there.
 
 The Scheduled view lists them under Active, Paused and Done, with
@@ -2219,6 +2246,17 @@ token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
 `tb cloud setup` in a terminal does the same.
 
+With the `instaboxProvider` experiment on, the same window offers InstaBox
+beside Fly. It needs an InstaBox workspace on Pro or higher and one API key.
+The window lists the steps and has buttons to InstaBox's API keys and plans
+pages: paste the key, press Test connection, then Add. InstaBox boots a
+machine from a snapshot of the box image, and Threadbear finds one named
+threadbear-runner or imports it for you with InstaBox's `instabox` tool
+(`npm install -g instabox`). The smallest machine is 2 vCPU / 4 GB at $0.017
+an hour while it runs. Its row has Check again, Update image, Rotate key…,
+Edit… and Remove…, and a line with what its machines cost this month.
+`echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox` does the same.
+
 With the `virtualRunners` experiment on and a virtual runner set up in your
 backend (docs/virtual-runners.md), Runs on also lists it after the Macs,
 for example "Cloud (Fly)": the thread gets a machine of its own in the
@@ -2304,8 +2342,8 @@ experiment off ends them all. It needs your backend's public
 <!-- picture: /docs-img/usage.webp alt: The Usage panel: how much of each login's limits your threads have used -->
 
 In the GPUI desktop app, the gear or ⌘, opens Settings inside the main
-window. Its section list stays beside the form. Back, Esc or ⌘W returns to
-the previous view; selecting a thread or another page also leaves Settings.
+window. Its section list stays beside the form. Back, Esc, ⌘W, ⌘, again or
+the gear again returns to the previous view; selecting a thread or another page also leaves Settings.
 Your thread and its draft stay where they were, and pending instruction
 edits save when you leave. While recording a keyboard shortcut, Esc cancels
 the recording first.
@@ -2725,7 +2763,10 @@ lists. Every change lists who reviews, in order: drag them into the order you wa
 provider you have a login for (Grok, say), and pick each one's model and
 effort in the same model picker as the message box. The first that isn't the thread's own provider and has a login
 with room does the review, so when one runs out for the week, the next
-takes over. You can list a provider more than once on different models.
+takes over. A reviewer that only finds out it's out once it starts (a
+spent Grok balance, say) hands the review to the next with room straight
+away, and its login is passed over until it has room again (on a panel,
+to a lab not already on it). You can list a provider more than once on different models.
 Gemini reviews through the Gemini login on a Google plan (above), or
 through OpenCode: give OpenCode a Google AI Studio key
 (`opencode auth login google`) and its Gemini models show up under
@@ -2750,11 +2791,20 @@ its severity dot, clickable file and line, and claim (click a row for the
 reviewer's case and what the agent did about it, and Full reply for the
 reviewer's own words). Your thread is asked to answer each one before it finishes,
 and anything left for you comes as a question. Anything it fixed gets reviewed
-again, just the new change, until a round finds nothing. Once the review rounds
+again, just the new change, until a round finds nothing.
+
+A review shouldn't grow the job. The reviewer says of each finding whether
+your change caused it or it was already there, and one that was already
+there, in code the change didn't touch, is set aside: not fixed, and listed
+in the reply and on the checklist as Set aside, with what it is, so you can
+ask for it as a job of its own. The fixes may come to as many lines as the
+change itself (50 at least). Past that the thread stops and asks you whether
+to keep the bigger fix, and no further review runs until you answer. A
+fix is reviewed by one reviewer unless the change itself went to the panel. Once the review rounds
 finish, any round that ended quietly (nothing asked of you and no error) folds
 into `Worked for …`, including its wait and wake lines, checklist, tool steps,
 and fix reply (expanding `Worked for …` shows each round's checklist with Fixed,
-Disputed or Left for you), leaving one quiet line over the reply saying who
+Disputed, Set aside or Left for you), leaving one quiet line over the reply saying who
 reviewed and how it came out (how many are still open); click it to see every
 finding. A round that asks you something or hits an error stays visible. Either
 way it stays off the done card, as it happens in the background. The review thread is archived when it's
@@ -3250,7 +3300,7 @@ Notion).
 
 Agent plugins let you load portable [agent-plugins.org](https://agent-plugins.org/) v1.0.0 folders into Threadbear once and use their skills and MCP servers across Claude Code, Codex and OpenCode threads.
 
-This feature is currently an experiment, so it starts off. Turn on **Agent plugins** in **Settings > Advanced > Experiments** to add **Settings > Plugins** (⌘,).
+You add and manage them in **Settings > Plugins** (⌘,).
 
 ### What a plugin folder looks like
 
@@ -3278,7 +3328,7 @@ my-plugin/
 
 ### How plugins bridge across harnesses
 
-- **Skills** from enabled plugins are symlinked into your Claude Code (`~/.claude/skills`), Codex (`~/.codex/skills`) and OpenCode (`~/.config/opencode/skills`) skills folders. Threadbear records the exact links it created in `agent-plugins-links.json` inside its data folder, never overwrites a skill you already have, and removes its own links when you turn a plugin or the experiment off.
+- **Skills** from enabled plugins are symlinked into your Claude Code (`~/.claude/skills`), Codex (`~/.codex/skills`) and OpenCode (`~/.config/opencode/skills`) skills folders. Threadbear records the exact links it created in `agent-plugins-links.json` inside its data folder, never overwrites a skill you already have, and removes its own links when you turn a plugin off or remove it.
 - **MCP servers** from enabled, trusted plugins are passed into new sessions on Claude Code, Codex and OpenCode, with each plugin given its own writable `PLUGIN_DATA` folder.
 - **Safety boundaries:** Read-only project coordinators never receive plugin MCP servers, and agent threads cannot add, trust, enable, reload or remove plugins over RPC. Only you can manage plugins in **Settings > Plugins**.
 
@@ -3295,7 +3345,7 @@ Threadbear can watch your inbox for emails your threads care about. Every few mi
 
 The runner holds no mail login: your command reads the mail. The easiest way to connect an inbox is through **Recipes > Email watcher > Add**, where an agent asks which mail provider you use (Gmail, iCloud, Fastmail, work IMAP or a PlugBear Connectors gateway), writes a small script that reads credentials from the macOS Keychain, tests it, and updates `runner.json`.
 
-You can also configure `mailWatch` in `runner.json` directly: `command` (prints a JSON list of emails, each with `id`, `from`, `subject` and the start of its `text`, plus optional `account`, `date`, `url` and `threadId`; it receives `THREADBEAR_MAIL_STATE`, a file it may keep its place in), `enabled` (`false` pauses it without removing `command`), `everyMinutes` (default `5`, down to `0.25`), `watchCommand` (the doorbell, below), `markCommand` (optional command run after sorting with a JSON array of `{ email, outcome, actions, threads, why }` on stdin, e.g. to apply Gmail status labels so you can see in your inbox whether each email was handled, saved for later or ignored), `digestAt` (default `["09:00", "16:00"]`), `folder` (where new threads start; default home), `decisions` (files of standing decisions; none means it never acts) and `act: false` to never act. Only the main Mac's runner looks. Each new email's sender, subject and first 1,500 characters go to the model with your recent threads' titles and briefs (never a private folder's).
+You can also configure `mailWatch` in `runner.json` directly: `command` (prints a JSON list of emails, each with `id`, `from`, `subject` and the start of its `text`, plus optional `account`, `date`, `url` and `threadId`; it receives `THREADBEAR_MAIL_STATE`, a file it may keep its place in), `enabled` (`false` pauses it without removing `command`), `everyMinutes` (default `5`, down to `0.25`), `watchCommand` (the doorbell, below), `markCommand` (optional command run after sorting with a JSON array of `{ email, outcome, actions, threads, why }` on stdin, e.g. to apply Gmail status labels so you can see in your inbox whether each email was handled, saved for later or ignored), `digestAt` (default `["09:00", "16:00"]`; set to `[]` to turn off piling and the twice-daily list so it only wakes, passes, holds or acts), `folder` (where new threads start; default home), `decisions` (files of standing decisions; none means it never acts) and `act: false` to never act. Only the main Mac's runner looks. Each new email's sender, subject and first 1,500 characters go to the model with your recent threads' titles and briefs (never a private folder's).
 
 ### What an agent may do after an email
 
@@ -3605,7 +3655,19 @@ passwords: keep those in a password manager. To hide Notes, turn off Show Notes 
 Experiments in Settings (⌘,); the notes are kept.
 
 The GPUI desktop app has Notes too, in the bar under the Librarian (⌘6),
-with the same notes as the Swift app. Back and ⌘W leave it as Esc does.
+with the same notes as the Swift app. Notes opens as its own draggable Notes
+tab in the main panel by default. Grab the Notes title at the top and drag it
+anywhere at any time: next to Highlights, into its own right hand column,
+beside the thread, or out into a window of its own. You can click the side
+panel button in the Notes toolbar (Open in Side Panel) or right click the tab
+to jump straight to the right side panel. In a side panel, Notes stays open
+when you switch threads, and the app remembers whether you left it in the main
+panel or a side panel after a restart. Closing Notes from the main panel
+(Close, the tab's ×, Esc, Back, ⌘W or ⌘6) returns straight to the thread view
+rather than a previous tab or sidebar section; closing it in a side panel just
+closes that Notes panel. To move it back to the main panel, drag the Notes tab
+back, click the expand button in the toolbar, or right click the tab and choose
+Move to Main Panel.
 There a note reads like a doc rather than code: it's set in the app's own
 type on roomy lines, with the line numbers level with each line. Under the
 note's title, − and + make the text smaller or larger (12 to 22 points),
@@ -4045,7 +4107,11 @@ out, and a coloured dot means it needs you. Right-click it for a quick
 Restart to Update. Threads waiting for the app to restart onto what they
 landed are listed in the panel's App section, each saying whether its fix
 is in the version that's building, in the one that's ready, or still to
-come in the next build; click one to open it.
+come in the next build; click one to open it. Terminal tabs with a program
+still running are listed under Running terminals in the same section (and
+in the right-click popover when an update is ready), and clicking one
+opens that terminal; choosing Restart to Update asks first before stopping
+them.
 
 If the app's build of a new version fails, it isn't tried again by itself
 until another change to the desktop app lands on `main`, so the icon gets the coloured dot and
@@ -4576,16 +4642,20 @@ show when your Threadbear has a Convex deployment for them to use.
 Tasks keeps a simple shared list for your account. Turn on Tasks in Settings >
 Experiments, then use Tasks below Notes or Command-7.
 
-Tasks opens over the main panel. On the Mac you can keep it beside your threads
-instead: click the side panel button in the Tasks toolbar (Open in Side Panel)
-and Tasks becomes a tab next to Highlights, with the list, board and task pages
-all working there. Drag its tab like any other panel: into another group,
-beside the thread, or out into a window of its own. It stays open while you
-open threads, and opening a task's thread puts that thread in the main panel
-next to it. Command-7 and the Tasks button show or hide the tab, closing the
-tab keeps Tasks in the side panel for next time, and the app remembers where
-you put it after a restart. To go back to the default, click the expand button
-in the Tasks toolbar or right-click the tab and choose Move to Main Panel.
+Tasks opens as its own Tasks tab in the main panel by default. Grab the Tasks
+title at the top and drag it anywhere at any time: next to Highlights, into its
+own right-hand column, beside the thread, or out into a window of its own. You
+can also click the side panel button in the Tasks toolbar (Open in Side Panel)
+or right-click the tab to jump straight to the right side panel. In a side
+panel, Tasks stays open while you switch threads, and opening a task's thread
+puts that thread in the main panel next to it. Command-7 and the Tasks button
+show or hide Tasks, and the app remembers whether you left it in the main panel
+or a side panel after a restart. Closing Tasks from the main panel (Close, the
+tab's ×, Escape or Command-7) returns straight to the thread view rather than a
+previous tab or sidebar section; closing it in a side panel just closes that
+Tasks panel. To move it back to the main panel, drag the Tasks tab back, click
+the expand button in the toolbar, or right-click the tab and choose Move to
+Main Panel.
 
 It opens on the list. Type a task in the box at the top and press Return; Shift-Return
 starts a new line, and anything after the first line becomes the task's note.
@@ -4806,8 +4876,15 @@ calls from your Mac, with no model involved, so they cost no tokens. Your Mac
 has to be awake: it catches up when it wakes. If the issue is deleted, the task
 says "Not found in Linear" and stops syncing.
 
-**Bring Linear issues in.** Add from Linear (in the Tasks toolbar, or "Start
-from your Linear issues" on an empty board) opens a search of your Linear
+**The Linear menu.** With Linear connected, the Tasks toolbar shows a Linear
+menu. Add from Linear brings issues in. Send a task to Linear lists your open
+tasks that aren't in Linear yet: pick one and the send sheet opens, no need to
+open the task. Below those, the task you last clicked has its own items: Send
+or Link while it isn't in Linear, Open in Linear once it is. Right-click any
+task row for the same Send and Link.
+
+**Bring Linear issues in.** Add from Linear (in the toolbar's Linear menu, or
+"Start from your Linear issues" on an empty board) opens a search of your Linear
 issues: yours and open ones to start, by team or project if you like. Tick the
 ones you want, pick a Threadbear project, and Add. Each becomes a task linked to
 its issue, with its description copied once into the note, its comments in

@@ -95,6 +95,7 @@ pub(crate) struct Editing {
 #[derive(Clone, Debug)]
 pub(crate) enum ProjectAction {
     Open(String),
+    ToggleSidebarSection(String),
     Archive(String, bool),
     Merge(String, String),
     CopyId(String),
@@ -1029,6 +1030,45 @@ impl Threadbear {
         MenuRow::submenu("Projects", "square.stack", rows)
     }
 
+    /// Whether this project's active (`Inbox` and `Running`) threads show as
+    /// their own section in the Threads sidebar.
+    pub(crate) fn project_has_sidebar_section(&self, id: &str) -> bool {
+        self.sidebar.project_sections.iter().any(|p| p == id)
+    }
+
+    pub(crate) fn set_project_sidebar_section(
+        &mut self,
+        id: &str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_has_sidebar_section(id) != on {
+            self.toggle_project_sidebar_section(id, cx);
+        }
+    }
+
+    /// Turns a project's own section in the Threads sidebar on or off, stored
+    /// locally in `desktop-settings.json` beside `sectionOrder`.
+    pub(crate) fn toggle_project_sidebar_section(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(pos) = self.sidebar.project_sections.iter().position(|p| p == id) {
+            self.sidebar.project_sections.remove(pos);
+            let key = threadbear_core::section_drag::project_section_key(id);
+            self.sidebar.section_order.retain(|k| k != &key);
+            self.folded.remove(&key);
+        } else {
+            self.sidebar.project_sections.push(id.to_owned());
+            self.sidebar.section_order =
+                threadbear_core::section_drag::normalize_section_order_with_projects(
+                    Some(&self.sidebar.section_order),
+                    &self.sidebar.project_sections,
+                );
+        }
+        self.invalidate_coordinator_sections();
+        self.inbox_count_cache.set(None);
+        self.sidebar_settings_changed(cx);
+        cx.notify();
+    }
+
     /// `ProjectMenu`: archive, merge and delete. On a
     /// card, a sidebar heading and the bar's ... over its page.
     pub(crate) fn project_menu_rows(&self, project: &Project) -> Vec<MenuRow> {
@@ -1040,6 +1080,15 @@ impl Threadbear {
                 "Open",
                 "arrow.right.circle",
                 act(ProjectAction::Open(id.clone())),
+            ));
+            rows.push(MenuRow::separator());
+        }
+        if !project.archived {
+            rows.push(MenuRow::check(
+                "Show section in Threads",
+                "sidebar.left",
+                self.project_has_sidebar_section(&id),
+                act(ProjectAction::ToggleSidebarSection(id.clone())),
             ));
             rows.push(MenuRow::separator());
         }
@@ -1122,6 +1171,7 @@ impl Threadbear {
     ) {
         match action {
             ProjectAction::Open(id) => self.open_project_page(&id, cx),
+            ProjectAction::ToggleSidebarSection(id) => self.toggle_project_sidebar_section(&id, cx),
             ProjectAction::Archive(id, archived) => self.update_project(
                 &id,
                 Update {

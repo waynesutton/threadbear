@@ -335,12 +335,14 @@ Feature: Tasks
     Then Tasks shows "Cal Hacks prizes"
     And Tasks shows "Tinyfish follow up"
 
-  # Tasks over the main panel is the default. Moved into the side panel, it's
-  # a dock tab beside the thread that stays while threads are opened, and the
-  # app remembers it there after a relaunch.
+  # Tasks opens as its own draggable dock tab in the main panel by default.
+  # Moved or dragged into the side panel, it stays beside threads across
+  # switches and relaunches. Closing Tasks from the main panel returns to the
+  # thread view rather than a previous section or tab.
   @tasks.side
-  Scenario: Tasks can live in the side panel beside the thread
+  Scenario: Tasks opens as a draggable dock tab in the main panel and can move to the side panel
     When I open Tasks
+    Then Tasks covers the main panel
     And I add the task "Draft the launch post"
     And I move Tasks to the side panel
     Then Tasks is a panel beside the thread
@@ -360,3 +362,23 @@ Feature: Tasks
     Then Tasks is closed
     When I open Tasks
     Then Tasks is a panel beside the thread
+
+  @tasks.side
+  Scenario: Closing Tasks in the main panel returns to the thread view, not a previous section or tab
+    When I open the thread "Morning brief"
+    And I click "Scheduled" in the activity bar
+    Then the sidebar shows the "scheduled" view
+    When I open Tasks
+    Then Tasks covers the main panel
+    When I close Tasks with its Close button
+    Then Tasks is closed in the main panel
+    And the sidebar shows the "inbox" view
+    And the main thread panel is showing
+    And the open thread is "Morning brief"
+    When I open a new tab in the main panel
+    And I open Tasks
+    Then Tasks covers the main panel
+    When I close the Tasks side panel
+    Then Tasks is closed in the main panel
+    And the main thread panel is showing
+    And the open thread is "Morning brief"

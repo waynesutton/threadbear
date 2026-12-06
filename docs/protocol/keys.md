@@ -408,6 +408,7 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `upsertProjects` | its own | `runnerId` |
 | `publishPrint` | its own | `runnerId` |
 | `unpublishPrint` | its own | `runnerId` |
+| `namePrint` | its own | `runnerId` |
 | `projectIcons` | its own | `runnerId` |
 | `setProjectIcon` | its own | `runnerId`, and the file no other runner's row uses |
 | `iconUploadUrl` | any runner | a one-use URL, tied to the key that asked, that records the upload as its runner's; 300 an hour, 10 MB a file, 200 MB an hour |
@@ -495,6 +496,7 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `startMove` | owner only | starts moving a thread to another runner (`convex/moves.ts`, Moving a thread to another runner) |
 | `cancelMove` | owner only | before anything is unpacked |
 | `moves` | its own | the moves its runner is in, either side |
+| `move` | its own | looks up a single move by id (API 127), for a runner whose persisted move aged out of `moves` |
 | `moveInfo` | its own | the move's old runner: what the thread is (folder, repo, login), once |
 | `moveReady` | its own | the move's new runner: its plan and sealing key |
 | `moveFrozen` | its own | the move's old runner: the thread is frozen |
@@ -509,6 +511,7 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `setRunnerService` | owner only | makes a virtual runner, or changes one's name, image, box size, region and limits; its provider is its own for life |
 | `removeRunnerService` | owner only | deletes a virtual runner once none of its boxes is left but finished ones (API 109; `cloud.remove`) |
 | `startThread` | owner only | a thread on a virtual runner: its runner, box and `create` command in one step, refused past `maxBoxes` (Virtual runners) |
+| `noteCloudRepos` | owner only | the repos the phone can start a cloud thread in, origins without credentials, the newest 30 (`convex/boxes.ts`, Boxes, From the phone) |
 | `wakePastHours` | owner only | wakes a thread's box that's waiting for tomorrow's hours, and lets it run the rest of today (Virtual runners) |
 | `setCloudToken` | owner only | a Claude login's cloud token for boxes, sealed under `BOX_SEAL_KEY` (`convex/boxes.ts`, Box keys) |
 | `cloudTokens` | owner only | which logins have a cloud token, when each was made and set, and its `state` (`valid`; `dead` only on old rows) (API 94); never the token |
@@ -663,6 +666,27 @@ has to be on for it.
   (`fly apps destroy <app>`).
   From a thread's own key only `cloud.status` and `cloud.cost` are taken
   (rpc-gate.ts).
+  **InstaBox** (experiment `instaboxProvider`; docs/virtual-runners.md,
+  "InstaBox"). `provider: "instabox"` on `cloud.setup`, `check`, `rebuild`,
+  `remove`, `cost`, `testConnection` and `rotateKey` works on an InstaBox
+  runner instead. `cloud.setup { provider, token?, image?, sourceImage?,
+  egress?, cpus?, memoryMb?, name?, serviceId?, accountKey?, isDefault?,
+  monthlyBudgetUsd? }`: `image` is a snapshot's id or name, `sourceImage` a
+  registry image to import as one, and `egress` is `default`, `open` or a
+  comma-separated list of hosts to add to the allowlist (left out, the
+  backend's setting stays). Its step ids are `instaboxKey`, `instaboxPlan`,
+  `instaboxSnapshot`, `backend`, `service` and `test`; remove's are
+  `archived`, `unlist`, `instaboxCleanup` and `unset`. `cloud.rebuild {
+  provider, serviceId?, sourceImage? }` moves the runner to the newest
+  `threadbear-runner` snapshot or a fresh import. `cloud.testConnection {
+  provider, token }` answers `{ ok, provider, last4?, workspace?, plan?,
+  alwaysOn?, balanceUsd?, sizes?: { cpus, memoryMb, hourUsd }[], warnings,
+  error? }` and saves nothing. `cloud.cost { provider }` answers `{ provider,
+  account, monthStart, asOf, usd, hours, boxes, plan?, workspaceUsd?,
+  balanceUsd?, overageUsd? }` from InstaBox's usage API. `cloud.status`
+  carries the last one as `instaboxCost`, and `instaboxEnabled` says whether
+  the experiment is on. With it off, setup, the key test, rotation and
+  rebuild answer `-32602`; check and remove still work.
 - **Starting from the Mac.** `threads.create` with `serviceId` (a virtual
   runner's id from `RemoteThreads.services`) starts the thread on it:
   the runner reads the repo from `cwd` on this Mac (`origin` without

@@ -129,6 +129,20 @@ SHA-256 (`boxKeyHash`).
   `peekBoot` (the exchange's read), `claimBoot` (its one step) and `report` (what the service saw
   of the provider, as the machine's `server` events; `FAILED` names its
   attempt too, and one for an older attempt changes nothing).
+  `requeueLost` (a lost box's taken commands back to pending once, then
+  lapsed), `archiveAsleep` (an archive of an asleep or failed box's thread,
+  without waking it), `phoneStartPick` and `usedCloudRepo` (the phone's
+  start, below).
+- **From the phone (API 141).** `boxes:noteCloudRepos({ repos })`, owner
+  key: the main Mac's list of repos a cloud thread can clone (`origin`
+  over https without credentials, `subfolder`, `baseBranch`, `label`, `cwd?`,
+  `used?`), kept to the newest 30 in `cloudRepos`.
+  `phone:cloudChoices({ token })` gives the phone the `runnerServices`, those
+  repos and the Claude logins with a live cloud token, all empty with no
+  service. `phone:startCloudThread({ token, serviceId, repoId, login?, text,
+  model?, effort?, permissionMode?, plan? })`, an action, starts the thread
+  as `boxes:startThread` does and returns `{ threadId, runnerId, commandId }`;
+  a login with no cloud token is refused, as the token is only made on a Mac.
 
 A box key may call:
 
@@ -138,7 +152,7 @@ A box key may call:
 `replyImages`, `addReplyImage`, `shareImages`, `addShareImage`,
 `dropShareImages`, `addHeldPicture`, `iconUploadUrl`, `setThreadIndex`,
 `pendingCommands`, `takeCommand`, `finishCommand`, `fileRequest`,
-`runnerRequest`, `closeRequest`, `moves`, `moveInfo`, `moveReady`,
+`runnerRequest`, `closeRequest`, `moves`, `move`, `moveInfo`, `moveReady`,
 `moveFrozen`, `moveChunkUrl`, `movePacked`, `moveChunks`, `moveClaim`,
 `moveDone`, `moveFailed`, `boxSaved`, `tokenRefused`, `boxCloudToken`
 <!-- /box-calls -->

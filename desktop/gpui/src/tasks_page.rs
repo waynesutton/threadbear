@@ -190,24 +190,59 @@ fn strings(value: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
+fn tasks_in_main_group(layout: &threadbear_dock::DockLayout) -> bool {
+    let Some(main) = layout.group_containing(crate::shell::MAIN) else {
+        return false;
+    };
+    layout
+        .group_containing(crate::shell::TASKS)
+        .is_some_and(|g| g.id == main.id)
+}
+
+fn tasks_showing_in_main(layout: &threadbear_dock::DockLayout) -> bool {
+    layout
+        .group_containing(crate::shell::MAIN)
+        .is_some_and(|g| g.selected == crate::shell::TASKS)
+}
+
 impl Threadbear {
-    /// Tasks lives in the dock (Settings-free: "Open in Side Panel" on its
-    /// page, "Move to Main Panel" on the tab's right-click menu), kept on
-    /// this Mac. Off is the default: Tasks over the main panel.
+    /// Remembered preference for where Tasks opens when reopened: true for the
+    /// right side panel, false (the default) for a tab in the main panel's
+    /// group. Dragging the Tasks tab updates this automatically.
     pub(crate) fn tasks_docked(&self) -> bool {
         self.new_thread.prefs.tasks_side_panel
     }
-    /// Tasks has the main panel's place (the default), not a dock tab.
-    pub(crate) fn tasks_over_main(&self) -> bool {
-        self.tasks_page.is_some() && !self.tasks_docked()
+    /// Tasks is currently a tab in the main panel's group.
+    pub(crate) fn tasks_in_main(&self, cx: &App) -> bool {
+        tasks_in_main_group(self.dock.read(cx).layout())
     }
-    /// Tasks can be seen: over the main panel, or its dock tab in front.
+    /// Tasks can be seen: its dock panel is open and selected (or floating).
     pub(crate) fn tasks_showing(&self, cx: &App) -> bool {
-        if self.tasks_docked() {
-            self.tasks_page.is_some() && self.dock.read(cx).is_showing(crate::shell::TASKS)
-        } else {
-            self.tasks_page.is_some()
+        self.tasks_page.is_some() && self.dock.read(cx).is_showing(crate::shell::TASKS)
+    }
+    fn tasks_main_drop(&self, cx: &App) -> threadbear_dock::DockDrop {
+        match self
+            .dock
+            .read(cx)
+            .layout()
+            .group_containing(crate::shell::MAIN)
+        {
+            Some(main) => threadbear_dock::DockDrop::tab(main.id),
+            None => threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right),
         }
+    }
+    fn tasks_side_drop(&self, cx: &App) -> threadbear_dock::DockDrop {
+        use crate::shell::{FILES, HIGHLIGHTS, MAIN};
+        let layout = self.dock.read(cx).layout();
+        let main_id = layout.group_containing(MAIN).map(|g| g.id);
+        for candidate in [HIGHLIGHTS, FILES] {
+            if let Some(group) = layout.group_containing(candidate) {
+                if Some(&group.id) != main_id.as_ref() {
+                    return threadbear_dock::DockDrop::tab(group.id);
+                }
+            }
+        }
+        threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right)
     }
     /// The page, made if there's none: a kept draft page where it was, or a
     /// new one on the view and task Tasks closed on. Not focused here, as
@@ -233,7 +268,12 @@ impl Threadbear {
             })
         });
         let wrap = self.new_thread.prefs.tasks_wrap_columns;
-        let docked = self.tasks_docked();
+        let layout = self.dock.read(cx).layout();
+        let docked = if layout.contains(crate::shell::TASKS) {
+            !tasks_in_main_group(layout)
+        } else {
+            self.tasks_docked()
+        };
         page.update(cx, |p, cx| {
             p.wrap_columns = wrap;
             p.docked = docked;
@@ -264,85 +304,123 @@ impl Threadbear {
         if !self.experiment_on("tasks") {
             return;
         }
-        // Docked, it comes and goes like the Terminal: hidden if it's in
-        // front, else brought up with the keyboard.
-        if self.tasks_docked() {
-            if self.tasks_showing(cx) {
-                self.close_tasks_panel(cx);
-            } else {
-                self.show_tasks_panel(window, cx);
-            }
+        if self.tasks_showing(cx) {
+            self.close_tasks_user(cx);
             return;
         }
-        if self.close_tasks(cx) {
-            return;
-        }
-        self.close_settings(cx);
-        self.close_notes(cx);
-        self.close_skills(cx);
-        let page = self.tasks_page_or_new(window, cx);
-        self.focus_tasks(&page, window, cx);
+        self.show_tasks_panel(window, cx);
     }
     /// Tasks brought up wherever it lives, never hidden (a project's tasks,
     /// one task's page, Scheduled's Open Tasks).
     pub(crate) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tasks_docked() {
-            if self.experiment_on("tasks") {
-                self.show_tasks_panel(window, cx);
-            }
-        } else if self.tasks_page.is_none() {
-            self.toggle_tasks(window, cx);
+        if self.experiment_on("tasks") {
+            self.show_tasks_panel(window, cx);
         }
     }
-    /// The dock's Tasks tab in front: where it was if it's in the layout,
-    /// else a tab beside Highlights or Files, else a column at the right.
+    /// Brings the Tasks dock panel to the front: where it already is in the
+    /// layout, else in the side panel if remembered there, else as a draggable
+    /// tab in the main panel's group.
     fn show_tasks_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use crate::shell::{FILES, HIGHLIGHTS, TASKS};
+        use crate::shell::TASKS;
+        let in_layout = self.dock.read(cx).layout().contains(TASKS);
+        if !in_layout && !self.tasks_docked() {
+            self.close_settings(cx);
+            self.close_notes(cx);
+            self.close_skills(cx);
+        }
         let page = self.tasks_page_or_new(window, cx);
-        self.dock.update(cx, |m, cx| {
-            m.show(
-                TASKS,
-                &[HIGHLIGHTS, FILES],
-                threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right),
-                cx,
-            )
+        let fallback = if self.tasks_docked() {
+            self.tasks_side_drop(cx)
+        } else {
+            self.tasks_main_drop(cx)
+        };
+        self.dock
+            .update(cx, |m, cx| m.show(TASKS, &[], fallback, cx));
+        let layout = self.dock.read(cx).layout();
+        let in_main = tasks_in_main_group(layout);
+        self.tasks_in_main_front = tasks_showing_in_main(layout);
+        page.update(cx, |p, cx| {
+            if p.docked != !in_main {
+                p.docked = !in_main;
+                cx.notify();
+            }
         });
         self.focus_tasks(&page, window, cx);
     }
-    /// Closes the dock's Tasks tab; `tasks_layout_changed` lets the page go.
+    /// Closes the dock's Tasks tab directly (used by automation to exercise the
+    /// dock tab's × path through `tasks_layout_changed`).
     pub(crate) fn close_tasks_panel(&mut self, cx: &mut Context<Self>) {
         self.dock
             .update(cx, |m, cx| m.close(crate::shell::TASKS, cx));
     }
-    /// Close on Tasks' own page, or its last Esc: the tab when docked.
-    pub(crate) fn close_tasks_anywhere(&mut self, cx: &mut Context<Self>) {
-        if self.tasks_docked() {
-            self.close_tasks_panel(cx);
-        } else {
-            self.close_tasks(cx);
-        }
+    /// Switches the main panel back to the thread view (Inbox) rather than
+    /// falling back to a previous sidebar section (Recipes, Scheduled, etc.).
+    pub(crate) fn return_main_to_thread_view(&mut self, cx: &mut Context<Self>) {
+        self.mode = crate::shell::SidebarMode::Inbox;
+        self.shows_home = false;
+        self.projects.open = None;
+        self.archive.open = None;
+        self.close_settings(cx);
+        self.close_tasks(cx);
+        self.close_notes(cx);
+        self.close_skills(cx);
+        self.notify_threads_panel(cx);
+        self.sync_menus(cx);
+        cx.notify();
     }
-    /// Open in Side Panel: the same page, its draft and open task with it,
-    /// moved into the dock, and the thread back in the main panel.
+    /// Explicit user close (Close button, Esc, ⌘7, ⌘W, Back/swipe-back):
+    /// closes Tasks, and when Tasks was the active tab in the main panel,
+    /// returns straight to the thread view instead of a previous tab or
+    /// sidebar section.
+    pub(crate) fn close_tasks_user(&mut self, cx: &mut Context<Self>) -> bool {
+        let layout = self.dock.read(cx).layout();
+        if !layout.contains(crate::shell::TASKS) {
+            self.tasks_in_main_front = false;
+            return self.release_tasks_page(cx);
+        }
+        let in_main_front = tasks_showing_in_main(layout);
+        self.tasks_in_main_front = false;
+        self.dock.update(cx, |m, cx| {
+            m.update_controller(cx, |c| {
+                c.close(crate::shell::TASKS);
+                if in_main_front && c.layout.contains(crate::shell::MAIN) {
+                    c.select(crate::shell::MAIN);
+                }
+            });
+        });
+        self.release_tasks_page(cx);
+        if in_main_front {
+            self.return_main_to_thread_view(cx);
+        }
+        true
+    }
+    /// Open in Side Panel: moves the Tasks dock tab out of the main panel into
+    /// a side panel beside Highlights (or a right-hand column).
     pub(crate) fn move_tasks_to_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_tasks_docked(true);
-        if let Some(page) = &self.tasks_page {
-            page.update(cx, |p, cx| {
-                p.docked = true;
-                cx.notify();
-            });
-        }
-        self.show_tasks_panel(window, cx);
+        self.tasks_in_main_front = false;
+        let page = self.tasks_page_or_new(window, cx);
+        let drop = self.tasks_side_drop(cx);
+        self.dock
+            .update(cx, |m, cx| m.open(crate::shell::TASKS, drop, cx));
+        page.update(cx, |p, cx| {
+            p.docked = true;
+            cx.notify();
+        });
+        self.focus_tasks(&page, window, cx);
     }
-    /// Move to Main Panel: back to the default, over the main panel.
+    /// Move to Main Panel: moves the Tasks dock tab into the main panel's tab
+    /// group so it stays draggable from its own Tasks tab at any time.
     pub(crate) fn move_tasks_to_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // The setting first, so the tab closing below doesn't let the page go.
         self.set_tasks_docked(false);
-        self.close_tasks_panel(cx);
         self.close_settings(cx);
         self.close_notes(cx);
         self.close_skills(cx);
         let page = self.tasks_page_or_new(window, cx);
+        let drop = self.tasks_main_drop(cx);
+        self.dock
+            .update(cx, |m, cx| m.open(crate::shell::TASKS, drop, cx));
+        self.tasks_in_main_front = tasks_showing_in_main(self.dock.read(cx).layout());
         page.update(cx, |p, cx| {
             p.docked = false;
             cx.notify();
@@ -355,18 +433,42 @@ impl Threadbear {
             crate::prefs::save(&self.new_thread.prefs);
         }
     }
-    /// The dock changed: its Tasks tab closed (×, Close, Esc) lets the page
-    /// go as closing the full page does. A layout with the tab (a saved one,
-    /// or one dragged back from a window) means Tasks is docked.
+    /// The dock changed: syncs Tasks' wide/compact mode and remembered side
+    /// preference when dragged between the main panel and a side panel, and
+    /// handles closing Tasks via its dock tab's × button.
     pub(crate) fn tasks_layout_changed(
         &mut self,
         layout: &threadbear_dock::DockLayout,
         cx: &mut Context<Self>,
     ) {
         if layout.contains(crate::shell::TASKS) {
-            self.set_tasks_docked(true);
-        } else if self.tasks_docked() && self.tasks_page.is_some() {
+            let in_main = tasks_in_main_group(layout);
+            self.tasks_in_main_front = tasks_showing_in_main(layout);
+            self.set_tasks_docked(!in_main);
+            if let Some(page) = &self.tasks_page {
+                page.update(cx, |p, cx| {
+                    if p.docked != !in_main {
+                        p.docked = !in_main;
+                        cx.notify();
+                    }
+                });
+            }
+            return;
+        }
+        let was_in_main_front = std::mem::replace(&mut self.tasks_in_main_front, false);
+        if self.tasks_page.is_some() {
             self.release_tasks_page(cx);
+        }
+        // Closed via the dock tab's × while active in the main panel: go back
+        // to the thread view rather than a neighbouring tab or section.
+        if was_in_main_front {
+            if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN)
+                && self.dock.read(cx).layout().contains(crate::shell::MAIN)
+            {
+                self.dock
+                    .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+            }
+            self.return_main_to_thread_view(cx);
         }
     }
     /// What `draw` needs for the dock's Tasks panel: the page, made on the
@@ -381,16 +483,28 @@ impl Threadbear {
         if ghost || !self.experiment_on("tasks") {
             return div().size_full().into_any_element();
         }
+        let layout = self.dock.read(cx).layout();
+        let in_main = tasks_in_main_group(layout);
+        self.tasks_in_main_front = tasks_showing_in_main(layout);
         let page = self.tasks_page_or_new(window, cx);
+        if page.read(cx).docked != !in_main {
+            page.update(cx, |p, _| p.docked = !in_main);
+        }
         div().size_full().child(page).into_any_element()
     }
-    /// Takes Tasks off the main panel. Docked, Tasks stays beside whatever
-    /// takes the main panel next, so this leaves it alone.
+    /// Takes Tasks out of the main panel when navigation moves on (opening a
+    /// thread, another sidebar section, Settings, Notes or Skills). When Tasks
+    /// lives in a side panel or window, it stays open beside whatever takes
+    /// the main panel next.
     pub(crate) fn close_tasks(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.tasks_docked() {
+        if !self.tasks_in_main(cx) {
             return false;
         }
-        self.release_tasks_page(cx)
+        self.tasks_in_main_front = false;
+        self.dock
+            .update(cx, |m, cx| m.close(crate::shell::TASKS, cx));
+        self.release_tasks_page(cx);
+        true
     }
     fn release_tasks_page(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(page) = self.tasks_page.take() else {
@@ -485,7 +599,7 @@ impl Threadbear {
     }
     pub(crate) fn tasks_dump(&self, cx: &App) -> Value {
         let page = self.tasks_page.as_ref().map(|p| p.read(cx));
-        json!({"open":page.is_some(), "docked":self.tasks_docked(), "showing":self.tasks_showing(cx), "inDock":self.dock.read(cx).layout().contains(crate::shell::TASKS), "loaded":page.is_some_and(|p| !p.loading && !p.busy && p.prefs["defaultView"].is_string()),
+        json!({"open":page.is_some(), "docked":self.tasks_docked(), "inMain":self.tasks_in_main(cx), "showing":self.tasks_showing(cx), "inDock":self.dock.read(cx).layout().contains(crate::shell::TASKS), "loaded":page.is_some_and(|p| !p.loading && !p.busy && p.prefs["defaultView"].is_string()),
             "view":page.map(|p| p.view_name()),
             "defaultView":page.map(|p| p.prefs["defaultView"].clone()),
             "grouping":page.map(|p| p.prefs["grouping"].clone()),
@@ -519,16 +633,11 @@ impl Threadbear {
     }
     pub(crate) fn tasks_board_takes_scroll(&self, position: Point<Pixels>, cx: &App) -> bool {
         self.settings_window.is_none()
+            && self.tasks_showing(cx)
             && self
                 .tasks_page
                 .as_ref()
                 .is_some_and(|p| p.read(cx).board_takes_scroll(position))
-    }
-    pub(crate) fn render_tasks_page(&self) -> AnyElement {
-        match &self.tasks_page {
-            Some(page) => div().size_full().child(page.clone()).into_any_element(),
-            None => div().into_any_element(),
-        }
     }
 }
 
@@ -630,6 +739,8 @@ pub(crate) struct TasksPage {
     collapsed: HashSet<String>,
     // What the last row change was, and the call that puts it back.
     toast: Option<(String, &'static str, Value)>,
+    /// The last change Cmd-Z takes back; kept after the toast fades.
+    last_undo: Option<(&'static str, Value)>,
     toast_timer: Option<Task<()>>,
     scroll: ScrollHandle,
     scrolls: RefCell<HashMap<String, ScrollHandle>>,
@@ -962,6 +1073,7 @@ impl TasksPage {
             show_done: false,
             collapsed: HashSet::new(),
             toast: None,
+            last_undo: None,
             toast_timer: None,
             scroll: ScrollHandle::new(),
             scrolls: RefCell::new(HashMap::new()),
@@ -1435,6 +1547,17 @@ impl TasksPage {
         cx: &mut Context<Self>,
     ) {
         let before = self.rows.clone();
+        // Moving a task into Done by drag or picker had no way back; every
+        // move into Done now leaves an undo, as the checkbox's always did.
+        let undo = undo.or_else(|| {
+            let row = self.rows.iter().find(|r| r.id == id)?;
+            (patch["status"].as_str() == Some("done") && row.status != "done").then(|| {
+                (
+                    format!("Done: {}", row.title),
+                    json!({"id": row.id, "status": row.status, "columnId": column_id(row), "position": row.position}),
+                )
+            })
+        });
         if let Some(row) = self.rows.iter_mut().find(|r| r.id == id) {
             if let Some(s) = patch["status"].as_str() {
                 row.status = s.into();
@@ -1523,6 +1646,9 @@ impl TasksPage {
         args: Value,
         cx: &mut Context<Self>,
     ) {
+        if !method.is_empty() {
+            self.last_undo = Some((method, args.clone()));
+        }
         self.toast = Some((text, method, args));
         self.toast_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1535,13 +1661,14 @@ impl TasksPage {
             .ok();
         }));
     }
-    fn undo(&mut self, cx: &mut Context<Self>) {
-        let Some((_, method, args)) = self.toast.take() else {
-            return;
+    /// Takes back the last change, from the toast's Undo or Cmd-Z.
+    /// False when there's nothing to take back.
+    fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        self.toast = None;
+        let Some((method, args)) = self.last_undo.take() else {
+            cx.notify();
+            return false;
         };
-        if method.is_empty() {
-            return;
-        }
         if method == "tasks.update" {
             let id = args["id"].as_str().unwrap_or("").to_string();
             let mut patch = args;
@@ -1552,6 +1679,7 @@ impl TasksPage {
         } else {
             self.change(method, args, cx);
         }
+        true
     }
     fn complete(&mut self, task: &TaskRow, cx: &mut Context<Self>) {
         let next = if task.status == "done" {
@@ -3648,6 +3776,130 @@ impl TasksPage {
         }
         out.into_any_element()
     }
+    /// The toolbar's Linear menu: both directions in one control, so the
+    /// toolbar doesn't carry two Linear buttons all the time. The word sits
+    /// beside the mark because the mark alone isn't findable at a glance. "To" acts
+    /// on the selected task, the same one the row and detail menus send.
+    fn linear_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let page = cx.entity().downgrade();
+        let selected = self
+            .selected_task
+            .as_ref()
+            .and_then(|id| self.rows.iter().find(|r| &r.id == id))
+            .cloned();
+        // Open tasks with no Linear issue yet, in the order the page shows
+        // them, so any task can go without opening or selecting it first.
+        let sendable: Vec<TaskRow> = self
+            .visible()
+            .into_iter()
+            .filter(|t| {
+                t.status != "done"
+                    && t.linear
+                        .as_ref()
+                        .is_none_or(|l| !l.linked() && l.state != "creating")
+            })
+            .take(20)
+            .collect();
+        Button::new("tasks-linear")
+            .label("Linear")
+            .dropdown_caret(true)
+            .icon(crate::linear_send::linear_mark(
+                13.,
+                style::secondary_label(cx),
+            ))
+            .small()
+            .ghost()
+            .tooltip("Linear: add issues as tasks, or send a task")
+            .dropdown_menu(move |menu: PopupMenu, window, cx| {
+                let p = page.clone();
+                let mut menu = menu.item(
+                    PopupMenuItem::new("Add from Linear…")
+                        .icon(icons::symbol("arrow.down.circle"))
+                        .on_click(move |_, window, cx| {
+                            p.update(cx, |p, cx| p.open_linear_import(window, cx)).ok();
+                        }),
+                );
+                let (p, list) = (page.clone(), sendable.clone());
+                menu = if list.is_empty() {
+                    menu.item(
+                        PopupMenuItem::new("Send a task to Linear: none left to send")
+                            .icon(icons::symbol("paperplane"))
+                            .disabled(true),
+                    )
+                } else {
+                    menu.submenu_with_icon(
+                        Some(icons::symbol("paperplane")),
+                        "Send a task to Linear",
+                        window,
+                        cx,
+                        move |sub, _, _| {
+                            let mut sub = sub;
+                            for t in &list {
+                                let (p, row) = (p.clone(), t.clone());
+                                sub = sub.item(PopupMenuItem::new(short_title(&t.title)).on_click(
+                                    move |_, window, cx| {
+                                        p.update(cx, |p, cx| p.open_linear_send(&row, window, cx))
+                                            .ok();
+                                    },
+                                ));
+                            }
+                            sub
+                        },
+                    )
+                };
+                // The selected task's own actions, when one is selected.
+                let Some(t) = selected.clone() else {
+                    return menu;
+                };
+                menu = menu.separator();
+                let linear = t.linear.clone().unwrap_or_default();
+                let title = short_title(&t.title);
+                if linear.linked() {
+                    let url = linear.url.clone();
+                    let key = linear.identifier.unwrap_or_default();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("Open {key} in Linear"))
+                            .icon(icons::symbol("arrow.up.forward.square"))
+                            .disabled(url.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let Some(url) = &url {
+                                    crate::open_gate::open_web(url, cx);
+                                }
+                            }),
+                    );
+                } else if linear.state == "creating" {
+                    menu = menu.item(
+                        PopupMenuItem::new("Sending to Linear…")
+                            .icon(icons::symbol("paperplane"))
+                            .disabled(true),
+                    );
+                } else if t.status == "done" {
+                    return menu;
+                } else {
+                    let (p, row) = (page.clone(), t.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("Send \u{201c}{title}\u{201d} to Linear…"))
+                            .icon(icons::symbol("paperplane"))
+                            .on_click(move |_, window, cx| {
+                                p.update(cx, |p, cx| p.open_linear_send(&row, window, cx))
+                                    .ok();
+                            }),
+                    );
+                    let (p, row) = (page.clone(), t);
+                    menu = menu.item(
+                        PopupMenuItem::new("Link to Linear issue…")
+                            .icon(icons::symbol("link"))
+                            .on_click(move |_, window, cx| {
+                                p.update(cx, |p, cx| p.open_linear_link(&row, window, cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     fn display_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = cx.entity().downgrade();
         let (prefs, filter, view, show_done, wrap, show_archived) = (
@@ -4329,6 +4581,16 @@ impl TasksPage {
     }
 }
 
+/// A task title short enough to sit inside a menu item.
+fn short_title(title: &str) -> String {
+    let title = title.trim();
+    if title.chars().count() <= 32 {
+        return title.to_string();
+    }
+    let cut: String = title.chars().take(31).collect();
+    format!("{}…", cut.trim_end())
+}
+
 /// The ⋯ menu's Linear items, only when Linear is ready (linear.status).
 fn linear_items(mut menu: PopupMenu, page: &WeakEntity<TasksPage>, t: &TaskRow) -> PopupMenu {
     let linear = t.linear.clone().unwrap_or_default();
@@ -4981,20 +5243,7 @@ impl Render for TasksPage {
         }
         let mut actions = h_flex().ml_auto().flex_wrap().justify_end().gap(px(6.));
         if self.linear_ready {
-            actions = actions.child(
-                Button::new("tasks-add-linear")
-                    .label("Add from Linear")
-                    .icon(crate::linear_send::linear_mark(
-                        13.,
-                        style::secondary_label(cx),
-                    ))
-                    .small()
-                    .ghost()
-                    .tooltip("Pick Linear issues to add as tasks")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_linear_import(window, cx)),
-                    ),
-            );
+            actions = actions.child(self.linear_menu(cx));
         }
         actions = actions
             .child(segment.flex_none())
@@ -5093,7 +5342,7 @@ impl Render for TasksPage {
                 })
                 .on_click(move |_, _, cx| {
                     app.update(cx, |app, cx| {
-                        app.close_tasks_anywhere(cx);
+                        app.close_tasks_user(cx);
                     })
                     .ok();
                 }),
@@ -5260,6 +5509,14 @@ impl Render for TasksPage {
                     this.focus_search(window, cx);
                 }
             }))
+            // Cmd-Z outside a text box takes back the last task change.
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Undo, _, cx| {
+                    if !this.undo(cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &CloseTasks, window, cx| {
                 if this.quick_pick.is_some() {
                     this.close_quick_pick(window, cx);
@@ -5291,7 +5548,7 @@ impl Render for TasksPage {
                 let app = this.app.clone();
                 cx.defer(move |cx| {
                     app.update(cx, |app, cx| {
-                        app.close_tasks(cx);
+                        app.close_tasks_user(cx);
                     })
                     .ok();
                 });
@@ -5398,7 +5655,9 @@ impl Render for TasksPage {
                                         .small()
                                         .outline()
                                         .tooltip("Undo the last change")
-                                        .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.undo(cx);
+                                        })),
                                 )
                             }),
                     ),
@@ -5445,7 +5704,7 @@ pub(crate) fn automation(
     if let Some(done) = dock_automation(app, cmd, window, cx) {
         return Ok(done);
     }
-    if app.read(cx).tasks_page.is_none() {
+    if app.read(cx).tasks_page.is_none() || !app.read(cx).tasks_showing(cx) {
         app.update(cx, |app, cx| app.show_tasks(window, cx));
     }
     let page = app
