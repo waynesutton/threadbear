@@ -22,6 +22,8 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Added
 
+- Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
+
 - Updates now lists Terminal tabs with a running foreground program under Running terminals (and in the right-click popover when an update is ready), with each row opening that terminal on click. Choosing Restart to Update asks first before stopping running terminal programs. GPUI app.
 - Code blocks in replies have a save icon beside Copy. It opens the save dialog in Downloads with a name from the block (the file name the agent gave, or `untitled` plus the language's extension, like `untitled.tsx`), saves the code as it reads and shows it in the Finder. GPUI app.
 - Notes: the bin beside a note's title is now a … menu with Save as Markdown (⌘⇧S), Copy as Markdown, Save All Notes to a Folder, Keep a Markdown Copy and Delete Note. Keep a Markdown Copy asks first, then keeps a readable .md file of every note in ~/Documents/Threadbear Notes (or a folder you pick) as you type, renaming and removing files with their notes. Notes are still only kept encrypted unless you turn it on. GPUI app.

@@ -91,48 +91,334 @@ fn bind_keys(cx: &mut App) {
     });
 }
 
+fn notes_in_main_group(layout: &threadbear_dock::DockLayout) -> bool {
+    let Some(main) = layout.group_containing(crate::shell::MAIN) else {
+        return false;
+    };
+    layout
+        .group_containing(crate::shell::NOTES)
+        .is_some_and(|g| g.id == main.id)
+}
+
+fn notes_showing_in_main(layout: &threadbear_dock::DockLayout) -> bool {
+    layout
+        .group_containing(crate::shell::MAIN)
+        .is_some_and(|g| g.selected == crate::shell::NOTES)
+}
+
 impl Threadbear {
     pub(crate) fn notes_shown(&self) -> bool {
         self.settings.notes_shown()
     }
 
-    /// ⌘6 and the bar's button: Notes up, or put away if it's up.
-    pub(crate) fn toggle_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.close_notes(cx) {
-            self.open_notes(window, cx);
+    /// Remembered preference for where Notes opens when reopened: true for the
+    /// right side panel, false (the default) for a tab in the main panel's
+    /// group. Dragging the Notes tab updates this automatically.
+    pub(crate) fn notes_docked(&self) -> bool {
+        self.new_thread.prefs.notes_side_panel
+    }
+
+    /// Notes is currently a tab in the main panel's group.
+    pub(crate) fn notes_in_main(&self, cx: &App) -> bool {
+        notes_in_main_group(self.dock.read(cx).layout())
+    }
+
+    /// Notes can be seen: its dock panel is open and selected (or floating).
+    pub(crate) fn notes_showing(&self, cx: &App) -> bool {
+        self.notes_page.is_some() && self.dock.read(cx).is_showing(crate::shell::NOTES)
+    }
+
+    fn notes_main_drop(&self, cx: &App) -> threadbear_dock::DockDrop {
+        match self
+            .dock
+            .read(cx)
+            .layout()
+            .group_containing(crate::shell::MAIN)
+        {
+            Some(main) => threadbear_dock::DockDrop::tab(main.id),
+            None => threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right),
         }
     }
 
-    /// Notes over the main panel, in place of Settings if that's up. Nothing
-    /// while Show Notes is off, so a stale key can't bring it back.
-    pub(crate) fn open_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.notes_shown() || self.notes_page.is_some() {
-            return;
+    fn notes_side_drop(&self, cx: &App) -> threadbear_dock::DockDrop {
+        use crate::shell::{FILES, HIGHLIGHTS, MAIN, TASKS};
+        let layout = self.dock.read(cx).layout();
+        let main_id = layout.group_containing(MAIN).map(|g| g.id);
+        for candidate in [HIGHLIGHTS, FILES, TASKS] {
+            if let Some(group) = layout.group_containing(candidate) {
+                if Some(&group.id) != main_id.as_ref() {
+                    return threadbear_dock::DockDrop::tab(group.id);
+                }
+            }
         }
-        self.close_tasks(cx);
-        self.close_skills(cx);
-        self.close_settings(cx);
+        threadbear_dock::DockDrop::window(threadbear_dock::DockEdge::Right)
+    }
+
+    /// The page, made if there's none. Not focused here, as the dock's panel
+    /// makes one while it's drawn after a relaunch.
+    fn notes_page_or_new(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<NotesPage> {
+        if let Some(page) = &self.notes_page {
+            return page.clone();
+        }
         let home = threadbear_client::config::RunnerConfig::from_env().home;
         let list_hidden = self.settings.saved.notes_list_hidden == Some(true);
         let text_size = stepped_size(self.settings.saved.notes_text_size.unwrap_or(TEXT_SIZE), 0.);
         let mono = self.settings.saved.notes_font.as_deref() == Some("mono");
         let folder = self.settings.saved.notes_markdown_folder.clone();
+        let layout = self.dock.read(cx).layout();
+        let docked = if layout.contains(crate::shell::NOTES) {
+            !notes_in_main_group(layout)
+        } else {
+            self.notes_docked()
+        };
         let app = cx.entity().downgrade();
         let page = cx.new(|cx| {
             let mut page = NotesPage::new(app, &home, list_hidden, text_size, mono, window, cx);
+            page.docked = docked;
             // Copies brought up to date with anything changed while Notes
             // was shut (the Swift app, another launch).
             page.markdown_folder = folder.map(std::path::PathBuf::from);
             page.sync_markdown(None);
             page
         });
-        self.notes_page = Some(page);
+        self.notes_page = Some(page.clone());
+        page
+    }
+
+    fn focus_notes(
+        &mut self,
+        page: &Entity<NotesPage>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (has_note, focus, editor) = {
+            let p = page.read(cx);
+            (p.selection.is_some(), p.focus.clone(), p.editor.clone())
+        };
+        if has_note {
+            editor.update(cx, |e, cx| e.focus(window, cx));
+            crate::web_panels::keyboard_to_app(window);
+        } else {
+            window.focus(&focus, cx);
+            crate::web_panels::keyboard_to_app(window);
+        }
         self.sync_menus(cx);
         cx.notify();
     }
 
-    /// Notes put away, what's typed written first. False if it wasn't up.
+    /// ⌘6 and the bar's button: Notes up, or put away if it's showing.
+    pub(crate) fn toggle_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.notes_shown() {
+            return;
+        }
+        if self.notes_showing(cx) {
+            self.close_notes_user(cx);
+            return;
+        }
+        self.show_notes_panel(window, cx);
+    }
+
+    /// Notes brought up wherever it lives, never hidden. Nothing while Show
+    /// Notes is off, so a stale key can't bring it back.
+    pub(crate) fn open_notes(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.notes_shown() {
+            return;
+        }
+        self.show_notes_panel(window, cx);
+    }
+
+    /// Brings the Notes dock panel to the front: where it already is in the
+    /// layout, else in the side panel if remembered there, else as a draggable
+    /// tab in the main panel's group.
+    fn show_notes_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::shell::NOTES;
+        let in_layout = self.dock.read(cx).layout().contains(NOTES);
+        if !in_layout && !self.notes_docked() {
+            self.close_tasks(cx);
+            self.close_skills(cx);
+            self.close_settings(cx);
+        }
+        let page = self.notes_page_or_new(window, cx);
+        let fallback = if self.notes_docked() {
+            self.notes_side_drop(cx)
+        } else {
+            self.notes_main_drop(cx)
+        };
+        self.dock
+            .update(cx, |m, cx| m.show(NOTES, &[], fallback, cx));
+        let layout = self.dock.read(cx).layout();
+        let in_main = notes_in_main_group(layout);
+        self.notes_in_main_front = notes_showing_in_main(layout);
+        page.update(cx, |p, cx| {
+            if p.docked != !in_main {
+                p.docked = !in_main;
+                cx.notify();
+            }
+        });
+        self.focus_notes(&page, window, cx);
+    }
+
+    /// Closes the dock's Notes tab directly (used by automation to exercise the
+    /// dock tab's × path through `notes_layout_changed`).
+    pub(crate) fn close_notes_panel(&mut self, cx: &mut Context<Self>) {
+        self.dock
+            .update(cx, |m, cx| m.close(crate::shell::NOTES, cx));
+    }
+
+    /// Explicit user close (Close button, Esc, ⌘6, ⌘W, Back/swipe-back):
+    /// closes Notes, and when Notes was the active tab in the main panel,
+    /// returns straight to the thread view instead of a previous tab or
+    /// sidebar section.
+    pub(crate) fn close_notes_user(&mut self, cx: &mut Context<Self>) -> bool {
+        let layout = self.dock.read(cx).layout();
+        if !layout.contains(crate::shell::NOTES) {
+            self.notes_in_main_front = false;
+            return self.release_notes_page(cx);
+        }
+        let in_main_front = notes_showing_in_main(layout);
+        self.notes_in_main_front = false;
+        self.dock.update(cx, |m, cx| {
+            m.update_controller(cx, |c| {
+                c.close(crate::shell::NOTES);
+                if in_main_front && c.layout.contains(crate::shell::MAIN) {
+                    c.select(crate::shell::MAIN);
+                }
+            });
+        });
+        self.release_notes_page(cx);
+        if in_main_front {
+            self.return_main_to_thread_view(cx);
+        }
+        true
+    }
+
+    /// Open in Side Panel: moves the Notes dock tab out of the main panel into
+    /// a side panel beside Highlights (or a right-hand column).
+    pub(crate) fn move_notes_to_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_notes_docked(true);
+        self.notes_in_main_front = false;
+        let page = self.notes_page_or_new(window, cx);
+        let drop = self.notes_side_drop(cx);
+        self.dock
+            .update(cx, |m, cx| m.open(crate::shell::NOTES, drop, cx));
+        page.update(cx, |p, cx| {
+            p.flush(cx);
+            p.docked = true;
+            cx.notify();
+        });
+        self.focus_notes(&page, window, cx);
+    }
+
+    /// Move to Main Panel: moves the Notes dock tab into the main panel's tab
+    /// group so it stays draggable from its own Notes tab at any time.
+    pub(crate) fn move_notes_to_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_notes_docked(false);
+        self.close_tasks(cx);
+        self.close_skills(cx);
+        self.close_settings(cx);
+        let page = self.notes_page_or_new(window, cx);
+        let drop = self.notes_main_drop(cx);
+        self.dock
+            .update(cx, |m, cx| m.open(crate::shell::NOTES, drop, cx));
+        self.notes_in_main_front = notes_showing_in_main(self.dock.read(cx).layout());
+        page.update(cx, |p, cx| {
+            p.flush(cx);
+            p.docked = false;
+            cx.notify();
+        });
+        self.focus_notes(&page, window, cx);
+    }
+
+    fn set_notes_docked(&mut self, on: bool) {
+        if self.new_thread.prefs.notes_side_panel != on {
+            self.new_thread.prefs.notes_side_panel = on;
+            crate::prefs::save(&self.new_thread.prefs);
+        }
+    }
+
+    /// The dock changed: syncs Notes' wide/compact mode and remembered side
+    /// preference when dragged between the main panel and a side panel, and
+    /// handles closing Notes via its dock tab's × button.
+    pub(crate) fn notes_layout_changed(
+        &mut self,
+        layout: &threadbear_dock::DockLayout,
+        cx: &mut Context<Self>,
+    ) {
+        if layout.contains(crate::shell::NOTES) {
+            let in_main = notes_in_main_group(layout);
+            self.notes_in_main_front = notes_showing_in_main(layout);
+            self.set_notes_docked(!in_main);
+            if let Some(page) = &self.notes_page {
+                page.update(cx, |p, cx| {
+                    if p.docked != !in_main {
+                        p.flush(cx);
+                        p.docked = !in_main;
+                        cx.notify();
+                    }
+                });
+            }
+            return;
+        }
+        let was_in_main_front = std::mem::replace(&mut self.notes_in_main_front, false);
+        if self.notes_page.is_some() {
+            self.release_notes_page(cx);
+        }
+        // Closed via the dock tab's × while active in the main panel: go back
+        // to the thread view rather than a neighbouring tab or section.
+        if was_in_main_front {
+            if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN)
+                && self.dock.read(cx).layout().contains(crate::shell::MAIN)
+            {
+                self.dock
+                    .update(cx, |m, cx| m.select(crate::shell::MAIN, cx));
+            }
+            self.return_main_to_thread_view(cx);
+        }
+    }
+
+    /// What `draw` needs for the dock's Notes panel: the page, made on the
+    /// spot after a relaunch brings the tab back.
+    pub(crate) fn notes_panel_view(
+        &mut self,
+        ghost: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // One page drawn in one place: a drag's ghost is the empty panel.
+        if ghost || !self.notes_shown() {
+            return div().size_full().into_any_element();
+        }
+        let layout = self.dock.read(cx).layout();
+        let in_main = notes_in_main_group(layout);
+        self.notes_in_main_front = notes_showing_in_main(layout);
+        let page = self.notes_page_or_new(window, cx);
+        if page.read(cx).docked != !in_main {
+            page.update(cx, |p, _| p.docked = !in_main);
+        }
+        div().size_full().child(page).into_any_element()
+    }
+
+    /// Takes Notes out of the main panel when navigation moves on (opening a
+    /// thread, another sidebar section, Settings, Tasks or Skills). When Notes
+    /// lives in a side panel or window, it stays open beside whatever takes
+    /// the main panel next.
     pub(crate) fn close_notes(&mut self, cx: &mut Context<Self>) -> bool {
+        if !self.notes_in_main(cx) {
+            return false;
+        }
+        self.notes_in_main_front = false;
+        self.dock
+            .update(cx, |m, cx| m.close(crate::shell::NOTES, cx));
+        self.release_notes_page(cx);
+        true
+    }
+
+    /// Notes put away, what's typed written first. False if it wasn't up.
+    fn release_notes_page(&mut self, cx: &mut Context<Self>) -> bool {
         let Some(page) = self.notes_page.take() else {
             return false;
         };
@@ -158,29 +444,31 @@ impl Threadbear {
         true
     }
 
-    /// Settings > General's switch: off puts the page away and keeps the notes.
+    /// Settings > General's switch: off puts the page away (even if docked in
+    /// a side panel) and keeps the notes.
     pub(crate) fn set_notes_shown(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.saved.notes_shown = (!on).then_some(false);
         if !on {
-            self.close_notes(cx);
+            self.notes_in_main_front = false;
+            self.dock
+                .update(cx, |m, cx| m.close(crate::shell::NOTES, cx));
+            self.release_notes_page(cx);
         }
         self.save_settings_soon(cx);
         self.sync_menus(cx);
         cx.notify();
     }
 
-    pub(crate) fn render_notes_page(&self) -> AnyElement {
-        match &self.notes_page {
-            Some(page) => div().size_full().child(page.clone()).into_any_element(),
-            None => div().into_any_element(),
-        }
-    }
-
-    /// The dump's `notes`: whether it's up, the bar's button, and the page.
+    /// The dump's `notes`: whether it's up, where it lives in the dock, the
+    /// bar's button, and the page.
     pub(crate) fn notes_dump(&self, cx: &App) -> Value {
         let page = self.notes_page.as_ref().map(|p| p.read(cx));
         json!({
             "open": page.is_some(),
+            "docked": self.notes_docked(),
+            "inMain": self.notes_in_main(cx),
+            "showing": self.notes_showing(cx),
+            "inDock": self.dock.read(cx).layout().contains(crate::shell::NOTES),
             "button": self.notes_shown(),
             "listed": page.map_or(vec![], |p| p.store.sorted().iter().map(|n| n.title.clone()).collect::<Vec<_>>()),
             "title": page.and_then(|p| p.open_note()).map(|n| n.title.clone()),
@@ -221,6 +509,12 @@ pub(crate) struct NotesPage {
     markdown_folder: Option<std::path::PathBuf>,
     mirrored: std::collections::HashMap<String, String>,
     list_hidden: bool,
+    /// In a narrow side panel the notes list starts tucked away so the note
+    /// gets the full column width; clicking the fold button opens it above.
+    docked_list_open: bool,
+    /// Shown in a side panel or separate window rather than in the main
+    /// panel's group: tighter layout, and Esc leaves the panel open.
+    pub(crate) docked: bool,
     /// The text's size at 100%, and whether it's set in the code font.
     text_size: f32,
     mono: bool,
@@ -328,6 +622,8 @@ impl NotesPage {
             markdown_folder: None,
             mirrored: std::collections::HashMap::new(),
             list_hidden,
+            docked_list_open: false,
+            docked: false,
             text_size,
             mono,
             pending_link: None,
@@ -340,11 +636,7 @@ impl NotesPage {
             _subs: subs,
         };
         let first = page.store.sorted().first().map(|n| n.id.clone());
-        page.pick(first, window, cx);
-        if page.selection.is_none() {
-            window.focus(&page.focus, cx);
-        }
-        crate::web_panels::keyboard_to_app(window);
+        page.pick_inner(first, false, window, cx);
         page
     }
 
@@ -363,6 +655,16 @@ impl NotesPage {
 
     /// Another note in the editor, the last one's title and text written first.
     fn pick(&mut self, id: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_inner(id, true, window, cx);
+    }
+
+    fn pick_inner(
+        &mut self,
+        id: Option<String>,
+        focus_editor: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.flush(cx);
         self.pending_link = None;
         self.hovered_hand = false;
@@ -386,7 +688,10 @@ impl NotesPage {
             page.update(cx, |p, cx| p.refresh_spelling(false, false, cx))
                 .ok();
         });
-        if self.selection.is_some() {
+        if focus_editor && self.selection.is_some() {
+            if self.docked {
+                self.docked_list_open = false;
+            }
             self.editor.update(cx, |e, cx| e.focus(window, cx));
             crate::web_panels::keyboard_to_app(window);
         }
@@ -786,6 +1091,11 @@ impl NotesPage {
     }
 
     fn toggle_list(&mut self, cx: &mut Context<Self>) {
+        if self.docked {
+            self.docked_list_open = !self.docked_list_open;
+            cx.notify();
+            return;
+        }
         self.list_hidden = !self.list_hidden;
         let hidden = self.list_hidden;
         self.app
@@ -945,7 +1255,7 @@ impl NotesPage {
         // The app takes the page away, which updates this one: after this update.
         cx.defer(move |cx| {
             app.update(cx, |app, cx| {
-                app.close_notes(cx);
+                app.close_notes_user(cx);
             })
             .ok();
         });
@@ -1254,7 +1564,12 @@ impl NotesPage {
     fn header(&self, cx: &mut Context<Self>) -> AnyElement {
         let secondary = style::secondary_text(cx);
         let hover = style::primary_opacity(cx, 0.08);
-        let fold_tip = if self.list_hidden {
+        let list_hidden = if self.docked {
+            !self.docked_list_open
+        } else {
+            self.list_hidden
+        };
+        let fold_tip = if list_hidden {
             "Show the list of notes"
         } else {
             "Hide the list of notes"
@@ -1271,7 +1586,7 @@ impl NotesPage {
                 .hover(move |s| s.bg(hover)),
             fold_tip,
         )
-        .text_color(if self.list_hidden {
+        .text_color(if list_hidden {
             secondary
         } else {
             cx.theme().foreground
@@ -1291,6 +1606,38 @@ impl NotesPage {
             .render(cx, move |_, window, cx| {
                 me.update(cx, |this, cx| this.new_note(window, cx)).ok();
             });
+        // Where Notes lives: a draggable tab in the main panel (the default) or
+        // in the right side panel beside Highlights.
+        let app = self.app.clone();
+        let docked = self.docked;
+        let dock_btn = Button::new("notes-dock")
+            .icon(icons::symbol(if docked {
+                "arrow.up.left.and.arrow.down.right"
+            } else {
+                "sidebar.right"
+            }))
+            .accessibility_label(if docked {
+                "Move Notes to the main panel"
+            } else {
+                "Open Notes in the side panel"
+            })
+            .small()
+            .ghost()
+            .tooltip(if docked {
+                "Move to Main Panel"
+            } else {
+                "Open in Side Panel, beside the thread"
+            })
+            .on_click(move |_, window, cx| {
+                app.update(cx, |app, cx| {
+                    if docked {
+                        app.move_notes_to_main(window, cx);
+                    } else {
+                        app.move_notes_to_side(window, cx);
+                    }
+                })
+                .ok();
+            });
         let close_fill = style::primary_opacity(cx, 0.08);
         let close_hover = style::primary_opacity(cx, 0.14);
         let close = tipped(
@@ -1304,29 +1651,34 @@ impl NotesPage {
                 .items_center()
                 .justify_center()
                 .cursor_pointer(),
-            "Close Notes (Esc)",
+            if docked {
+                "Close Notes"
+            } else {
+                "Close Notes (Esc)"
+            },
         )
         .on_click(cx.listener(|this, _, _, cx| this.close(cx)))
         .child(icons::symbol("xmark").with_size(px(12.)));
         h_flex()
             .flex_none()
-            .gap(px(10.))
-            .pl(px(20.))
-            .pr(px(28.))
-            .py(px(10.))
+            .gap(px(if docked { 6. } else { 10. }))
+            .pl(px(if docked { 10. } else { 20. }))
+            .pr(px(if docked { 10. } else { 28. }))
+            .py(px(if docked { 8. } else { 10. }))
             .items_center()
             .border_b(gpui_kit::px(0.5))
             .border_color(style::hairline(cx))
             .child(fold)
             .child(
                 div()
-                    .text_size(px(17.))
+                    .text_size(px(if docked { 15. } else { 17. }))
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("Notes"),
             )
             .child(lock)
             .child(div().flex_1())
             .child(new)
+            .child(dock_btn)
             .child(close)
             .into_any_element()
     }
@@ -1413,9 +1765,12 @@ impl NotesPage {
         div()
             .id("notes-list")
             .flex_none()
-            .w(px(LIST_WIDTH))
-            .h_full()
-            .border_r(gpui_kit::px(0.5))
+            .when(!self.docked, |d| {
+                d.w(px(LIST_WIDTH)).h_full().border_r(gpui_kit::px(0.5))
+            })
+            .when(self.docked, |d| {
+                d.w_full().max_h(px(180.)).border_b(gpui_kit::px(0.5))
+            })
             .border_color(style::hairline(cx))
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
@@ -1480,7 +1835,7 @@ impl NotesPage {
         let header = v_flex()
             .flex_none()
             .gap(px(4.))
-            .px(px(16.))
+            .px(px(if self.docked { 10. } else { 16. }))
             .pt(px(10.))
             .pb(px(6.))
             .border_b(gpui_kit::px(0.5))
@@ -1488,12 +1843,13 @@ impl NotesPage {
             .child(h_flex().gap(px(8.)).items_center().child(title).child(more))
             .child(
                 h_flex()
+                    .when(self.docked, |d| d.flex_wrap().gap_y(px(4.)))
                     .gap(px(8.))
                     .items_center()
                     .child(
                         div()
                             .flex_1()
-                            .min_w_0()
+                            .min_w(px(if self.docked { 72. } else { 0. }))
                             .truncate()
                             .text_size(px(style::size::SMALL))
                             .text_color(style::tertiary_label(cx))
@@ -1606,6 +1962,13 @@ impl Render for NotesPage {
                 .text_color(style::secondary_text(cx))
                 .child(problem.clone())
                 .into_any_element(),
+            None if self.docked => v_flex()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .when(self.docked_list_open, |d| d.child(self.list(cx)))
+                .child(self.note(window, cx))
+                .into_any_element(),
             None => h_flex()
                 .flex_1()
                 .min_h_0()
@@ -1620,7 +1983,13 @@ impl Render for NotesPage {
             .track_focus(&self.focus)
             .size_full()
             .bg(cx.theme().background)
-            .on_action(cx.listener(|this, _: &CloseNotes, _, cx| this.close(cx)))
+            .on_action(cx.listener(|this, _: &CloseNotes, _, cx| {
+                // Docked in a side panel, Notes sits beside the thread rather
+                // than over it, so Esc leaves the panel where it is.
+                if !this.docked {
+                    this.close(cx);
+                }
+            }))
             .on_action(cx.listener(|this, _: &SaveNoteMarkdown, _, cx| this.save_markdown(cx)))
             .child(self.header(cx))
             .child(body)
@@ -1821,6 +2190,32 @@ fn tilde(path: &std::path::Path) -> String {
     }
 }
 
+/// `sidePanel`: Open in Side Panel (true) or Move to Main Panel (false);
+/// `closePanel`: the dock tab's ×. Some when the command is done.
+#[cfg(feature = "automation")]
+fn dock_automation(
+    app: &Entity<Threadbear>,
+    cmd: &Value,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<Value> {
+    if let Some(side) = cmd["sidePanel"].as_bool() {
+        app.update(cx, |app, cx| {
+            if side {
+                app.move_notes_to_side(window, cx);
+            } else {
+                app.move_notes_to_main(window, cx);
+            }
+        });
+        return Some(json!("ok"));
+    }
+    if cmd["closePanel"].as_bool() == Some(true) {
+        app.update(cx, |app, cx| app.close_notes_panel(cx));
+        return Some(json!("ok closed"));
+    }
+    None
+}
+
 /// The automation's `notes` command (features/notes.feature): Notes opened,
 /// or with `rename` the open note renamed through its title field, `pick` a
 /// note picked from the list, `tick` the box on that line clicked, `delete`
@@ -1834,11 +2229,14 @@ pub(crate) fn automation(
     cx: &mut App,
 ) -> Result<Value, String> {
     use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
+    if let Some(done) = dock_automation(app, cmd, window, cx) {
+        return Ok(done);
+    }
     if cmd["close"].as_bool() == Some(true) {
-        app.update(cx, |t, cx| t.close_notes(cx));
+        app.update(cx, |t, cx| t.close_notes_user(cx));
         return Ok(json!("ok closed"));
     }
-    if app.read(cx).notes_page.is_none() {
+    if app.read(cx).notes_page.is_none() || !app.read(cx).notes_showing(cx) {
         app.update(cx, |t, cx| t.open_notes(window, cx));
     }
     let Some(page) = app.read(cx).notes_page.clone() else {

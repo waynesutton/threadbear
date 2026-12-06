@@ -634,12 +634,8 @@ impl Threadbear {
         // Experiments > Show Notes is on. A page over the main panel, as
         // Settings is, so it doesn't slide the views' lit square.
         if self.notes_shown() {
-            let mut button = RailButton::new(
-                "rail-notes",
-                "note.text",
-                "Notes",
-                self.notes_page.is_some(),
-            );
+            let mut button =
+                RailButton::new("rail-notes", "note.text", "Notes", self.notes_showing(cx));
             button.tip = self.shortcut_tip("Notes", ShortcutCommand::ShowNotes);
             button.hint = self.shortcut_display(ShortcutCommand::ShowNotes);
             views.push(rail_button(

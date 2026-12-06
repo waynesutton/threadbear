@@ -29,6 +29,9 @@ pub struct Prefs {
     /// Tasks reopens in the right side panel instead of as a tab in the main
     /// panel's group (tasks_page.rs). Updated automatically when dragged.
     pub tasks_side_panel: bool,
+    /// Notes reopens in the right side panel instead of as a tab in the main
+    /// panel's group (notes_page.rs). Updated automatically when dragged.
+    pub notes_side_panel: bool,
     /// Failed CLI updates whose banner was dismissed, by `cli_failure_key`,
     /// so restarting the app doesn't bring the same banner back.
     pub dismissed_cli_failures: Vec<String>,

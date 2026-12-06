@@ -259,6 +259,9 @@ pub struct Threadbear {
     /// coming back lands there instead of on the default view.
     pub(crate) tasks_last: (Option<String>, Option<String>),
     pub(crate) notes_page: Option<Entity<crate::notes_page::NotesPage>>,
+    /// Notes is the active tab in the main panel's group (cached for `&self`
+    /// queries like `over_main_panel` and to detect tab `×` closes there).
+    pub(crate) notes_in_main_front: bool,
     /// Skills over the main panel while it's up (skills_page.rs), and what the runner said.
     pub(crate) skills_page: Option<Entity<crate::skills_page::SkillsPage>>,
     pub(crate) skills: crate::skills_page::SkillsState,
@@ -749,6 +752,7 @@ impl Threadbear {
             small_jobs: vec!["claude".into()],
             settings_window: None,
             notes_page: None,
+            notes_in_main_front: false,
             tasks_page: None,
             tasks_draft_page: None,
             tasks_in_main_front: false,

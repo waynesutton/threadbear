@@ -3622,7 +3622,19 @@ passwords: keep those in a password manager. To hide Notes, turn off Show Notes 
 Experiments in Settings (⌘,); the notes are kept.
 
 The GPUI desktop app has Notes too, in the bar under the Librarian (⌘6),
-with the same notes as the Swift app. Back and ⌘W leave it as Esc does.
+with the same notes as the Swift app. Notes opens as its own draggable Notes
+tab in the main panel by default. Grab the Notes title at the top and drag it
+anywhere at any time: next to Highlights, into its own right hand column,
+beside the thread, or out into a window of its own. You can click the side
+panel button in the Notes toolbar (Open in Side Panel) or right click the tab
+to jump straight to the right side panel. In a side panel, Notes stays open
+when you switch threads, and the app remembers whether you left it in the main
+panel or a side panel after a restart. Closing Notes from the main panel
+(Close, the tab's ×, Esc, Back, ⌘W or ⌘6) returns straight to the thread view
+rather than a previous tab or sidebar section; closing it in a side panel just
+closes that Notes panel. To move it back to the main panel, drag the Notes tab
+back, click the expand button in the toolbar, or right click the tab and choose
+Move to Main Panel.
 There a note reads like a doc rather than code: it's set in the app's own
 type on roomy lines, with the line numbers level with each line. Under the
 note's title, − and + make the text smaller or larger (12 to 22 points),

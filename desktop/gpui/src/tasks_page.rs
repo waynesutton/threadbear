@@ -355,12 +355,13 @@ impl Threadbear {
     }
     /// Switches the main panel back to the thread view (Inbox) rather than
     /// falling back to a previous sidebar section (Recipes, Scheduled, etc.).
-    fn return_main_to_thread_view(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn return_main_to_thread_view(&mut self, cx: &mut Context<Self>) {
         self.mode = crate::shell::SidebarMode::Inbox;
         self.shows_home = false;
         self.projects.open = None;
         self.archive.open = None;
         self.close_settings(cx);
+        self.close_tasks(cx);
         self.close_notes(cx);
         self.close_skills(cx);
         self.notify_threads_panel(cx);

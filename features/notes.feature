@@ -96,3 +96,61 @@ Feature: Notes
     Then "https://www.paneloui.com/components/dashboard-pages-13" was opened through the app
     When I click "[docs]" in the note
     Then "https://example.com/docs" was opened through the app
+
+  # Notes opens as its own draggable dock tab in the main panel by default.
+  # Moved or dragged into the side panel, it stays beside threads across
+  # switches and relaunches. Closing Notes from the main panel returns to the
+  # thread view rather than a previous section or tab.
+  @notes.side
+  Scenario: Notes opens as a draggable dock tab in the main panel and can move to the side panel
+    When I open Notes
+    Then Notes covers the main panel
+    When I start a new note
+    And I type "Remember to ship" in the note
+    And I move Notes to the side panel
+    Then Notes is a panel beside the thread
+    And the note says "Remember to ship"
+    When I open the thread "Make uploads resume after a crash"
+    Then Notes is a panel beside the thread
+    And the note says "Remember to ship"
+    When the app is quit and opened again
+    Then Notes is a panel beside the thread
+    And the note says "Remember to ship"
+    When I move Notes back to the main panel
+    Then Notes covers the main panel
+    And the note says "Remember to ship"
+
+  @notes.side
+  Scenario: Closing the Notes side panel keeps the thread and Highlights open
+    When I open the thread "Make uploads resume after a crash"
+    Then the pane shows Highlights
+    When I open Notes
+    And I move Notes to the side panel
+    Then Notes is a panel beside the thread
+    When I close the Notes dock panel
+    Then Notes is closed in the side panel
+    And the pane shows Highlights
+    And the main thread panel is showing
+    And thread "demo_upload_resume" is still selected under Notes
+    When I open Notes
+    Then Notes is a panel beside the thread
+
+  @notes.side
+  Scenario: Closing Notes in the main panel returns to the thread view, not a previous section or tab
+    When I open the thread "Make uploads resume after a crash"
+    And I click "Scheduled" in the activity bar
+    Then the sidebar shows the "scheduled" view
+    When I open Notes
+    Then Notes covers the main panel
+    When I close Notes with its X
+    Then Notes is closed in the main panel
+    And the sidebar shows the "inbox" view
+    And the main thread panel is showing
+    And thread "demo_upload_resume" is still selected under Notes
+    When I open a new tab in the main panel
+    And I open Notes
+    Then Notes covers the main panel
+    When I close the Notes dock panel
+    Then Notes is closed in the main panel
+    And the main thread panel is showing
+    And thread "demo_upload_resume" is still selected under Notes
