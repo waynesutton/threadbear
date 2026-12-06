@@ -574,7 +574,7 @@ const TRANSFER_GRAMMAR: Record<string, Grammar> = {
   },
   clone: {
     values: new Set(['-c', '--config', '-o', '--origin', '-b', '--branch', '--reference', '--reference-if-able', '--depth', '--template', '--separate-git-dir', '--filter', '-j', '--jobs', '--shallow-since', '--shallow-exclude', '--server-option', '--bundle-uri', '--revision']),
-    flags: new RegExp(`^(-[lsqvn]+|--(local|no-local|shared|no-hardlinks|quiet|verbose|progress|no-checkout|bare|mirror|sparse|single-branch|no-single-branch|no-tags|tags|recurse-submodules(=${INLINE})?|shallow-submodules|no-shallow-submodules|remote-submodules|no-remote-submodules|also-filter-submodules|reject-shallow|no-reject-shallow|dissociate|(depth|config|origin|branch|reference|reference-if-able|template|separate-git-dir|filter|jobs|shallow-since|shallow-exclude|server-option|bundle-uri|revision)=${INLINE}))$`),
+    flags: new RegExp(`^(-[lsqvn]+|--(local|no-local|shared|no-hardlinks|quiet|verbose|progress|no-checkout|bare|mirror|sparse|single-branch|no-single-branch|no-tags|tags|no-recurse-submodules|recurse-submodules(=${INLINE})?|shallow-submodules|no-shallow-submodules|remote-submodules|no-remote-submodules|also-filter-submodules|reject-shallow|no-reject-shallow|dissociate|(depth|config|origin|branch|reference|reference-if-able|template|separate-git-dir|filter|jobs|shallow-since|shallow-exclude|server-option|bundle-uri|revision)=${INLINE}))$`),
   },
 };
 

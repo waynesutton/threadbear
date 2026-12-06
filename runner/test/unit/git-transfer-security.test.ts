@@ -392,6 +392,10 @@ test("an ordinary clone's fetches and pushes go through in every form", { skip: 
     const r = await untrustedGit(dest, args, { network: 'remote', timeoutMs: 20_000 });
     assert.doesNotMatch(r.stderr, /Threadbear refused/, args.join(' '));
   }
+  // A network clone with --no-recurse-submodules (as cloneRepo runs inside a
+  // cloud box) is recognized as a network transfer, not mixed with its target path.
+  const cloned = await untrustedGit(root, ['clone', '--quiet', '--no-recurse-submodules', '--', 'https://example.invalid/owner/repo.git', path.join(root, 'net-clone')], { network: 'remote', timeoutMs: 20_000 });
+  assert.doesNotMatch(cloned.stderr, /Threadbear refused/, 'network clone with --no-recurse-submodules');
 });
 
 // The caller never picks the server program: every way to name one is
