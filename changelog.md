@@ -22,6 +22,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Added
 
+- On an options review board, ⌘+ and ⌘- zoom in and out round the middle of the window, and ⌘0 shows every option again. The hint under the board mentions the keys. GPUI app.
 - Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
 
 - Updates now lists Terminal tabs with a running foreground program under Running terminals (and in the right-click popover when an update is ready), with each row opening that terminal on click. Choosing Restart to Update asks first before stopping running terminal programs. GPUI app.
