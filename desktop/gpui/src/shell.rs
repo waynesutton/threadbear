@@ -1413,6 +1413,9 @@ impl Threadbear {
                 window.focus(target, cx);
                 crate::web_panels::keyboard_to_app(window);
             }
+            // ⌘, (or the gear) again while Settings is up puts it away the
+            // way Back does, so the same key goes in and out.
+            Command::Settings if self.settings_window.is_some() => self.go_back(window, cx),
             Command::Settings => self.open_settings(None, cx),
             // Up, or put away if it's up; nothing while Show Notes is off.
             Command::ShowSkills => self.toggle_skills(window, cx),

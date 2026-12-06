@@ -22,6 +22,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Added
 
+- Press ⌘, again (or click the gear again) while Settings is open to close it and go back to where you were, the same as Back. GPUI app.
 - On an options review board, ⌘+ and ⌘- zoom in and out round the middle of the window, and ⌘0 shows every option again. The hint under the board mentions the keys. GPUI app.
 - Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
 
