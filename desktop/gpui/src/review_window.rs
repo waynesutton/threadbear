@@ -1764,18 +1764,25 @@ impl Render for ReviewWindow {
             .on_action(cx.listener(|this, _: &Paste, window, cx| this.paste_in_reply(window, cx)))
             // On a shot, the View menu's zoom keys zoom the shot rather than
             // the app's text, as they do in Preview.
+            // On the board they zoom the board, and ⌘0 shows everything.
             .on_action(cx.listener(|this, _: &crate::shell::ZoomIn, _, cx| {
-                if this.session.mode == ReviewMode::Single {
+                if this.on_canvas() {
+                    this.canvas_zoom_step(true, cx);
+                } else if this.session.mode == ReviewMode::Single {
                     this.zoom(ZoomStep::Closer, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::shell::ZoomOut, _, cx| {
-                if this.session.mode == ReviewMode::Single {
+                if this.on_canvas() {
+                    this.canvas_zoom_step(false, cx);
+                } else if this.session.mode == ReviewMode::Single {
                     this.zoom(ZoomStep::Further, cx);
                 }
             }))
             .on_action(cx.listener(|this, _: &crate::shell::ActualSize, _, cx| {
-                if this.session.mode == ReviewMode::Single {
+                if this.on_canvas() {
+                    this.canvas_everything(cx);
+                } else if this.session.mode == ReviewMode::Single {
                     this.zoom(ZoomStep::Fit, cx);
                 }
             }))
