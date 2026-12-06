@@ -791,7 +791,7 @@ async function cloudCommand(client: RunnerClient, sub: string, f: Flags): Promis
   }
   if (sub === 'test') {
     const token = await readStdinToken(`Give the ${keyName} API key on stdin (echo "$${keyVar}" | tb cloud test --provider ${keyed}), never as an argument.`);
-    const res = await client.call<{ ok: boolean; last4: string; balanceUsd?: number; warnings: string[]; error?: string; workspace?: string; plan?: string; alwaysOn?: boolean; sizes?: { cpus: number; memoryMb: number; hourUsd: number }[] }>('cloud.testConnection', {
+    const res = await client.call<{ ok: boolean; last4: string; balanceUsd?: number; warnings: string[]; error?: string; images?: string[]; workspace?: string; plan?: string; alwaysOn?: boolean; sizes?: { cpus: number; memoryMb: number; hourUsd: number }[] }>('cloud.testConnection', {
       provider: keyed,
       token: token ?? '',
       ...(f['team-id'] ? { teamId: String(f['team-id']) } : {}),
@@ -799,6 +799,7 @@ async function cloudCommand(client: RunnerClient, sub: string, f: Flags): Promis
     if (f.json) console.log(JSON.stringify(res, null, 2));
     else if (res.ok) {
       console.log(`ok   ${keyName} key (...${res.last4})${res.workspace ? `, workspace ${res.workspace}` : ''}${res.plan ? `, ${res.plan} plan` : ''}${res.balanceUsd !== undefined ? `, ${keyed === 'instabox' ? 'credits left' : 'balance'} $${res.balanceUsd.toFixed(2)}` : ''}`);
+      if (res.images?.length) console.log(`     images: ${res.images.join(', ')}`);
       if (res.sizes?.length) console.log(`     sizes: ${res.sizes.map((x) => `${x.cpus} vCPU / ${x.memoryMb / 1024} GiB ($${x.hourUsd.toFixed(3)}/h)`).join(', ')}`);
       for (const w of res.warnings) console.log(`warn ${w}`);
     } else console.error(`FAIL ${res.error ?? 'Connection failed'}`);
@@ -827,7 +828,7 @@ async function cloudCommand(client: RunnerClient, sub: string, f: Flags): Promis
   if (sub === 'setup') {
     let token: string | undefined;
     if (provider === 'prime') {
-      token = await readStdinToken('Give the Prime API key on stdin (echo "$PRIME_API_KEY" | tb cloud setup --provider prime --image ...), never as an argument.');
+      token = process.stdin.isTTY ? undefined : await readStdinToken('Give the Prime API key on stdin (echo "$PRIME_API_KEY" | tb cloud setup --provider prime [--image ...]), never as an argument.');
     } else if (provider === 'instabox') {
       // Saved already (Edit, or a second run): no key on stdin is fine.
       token = process.stdin.isTTY ? undefined : await readStdinToken('');

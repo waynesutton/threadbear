@@ -1262,6 +1262,7 @@ without changing Fly's default behavior or schema requirements:
   explicit `start_command: { executable: '/usr/local/bin/threadbear-box', args: [] }`,
   `timeout_minutes: -1`, and no `idle_timeout_minutes` so outbound Convex
   WebSockets are not reaped for inactivity.
+- In Settings › Runners, choose Prime and press **Test connection**. An empty **Box image** field fills with the newest completed Threadbear image on the account. Click another discovered image to select it, or its copy button to copy the exact path. With no image selected, setup can build one.
 - **Image pinning and cloud builds**: Prime's Images API uses immutable
   `prime/<owner>/<image>:<tag>` (`displayRef`) paths rather than sha256
   manifest digests. `isPrimePinnedImage` rejects `:latest` and accepts only

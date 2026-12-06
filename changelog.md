@@ -2,6 +2,8 @@
 
 ## Fixed
 
+- Fill the Prime box image field from the account and let users copy the exact image path.
+
 - Refresh the sidebar when Archive finds a missing thread and prevent late remote updates from creating an Untitled row.
 
 ## Prints

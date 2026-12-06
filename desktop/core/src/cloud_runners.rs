@@ -45,8 +45,19 @@ pub const PRIME_GUIDE_STEPS: [&str; 6] = [
     "3. Open API Keys, click Create New Key, and name it Threadbear.",
     "4. Turn on Sandboxes: Read and Write. Leave all other permissions off (optional: Billing Read to show balance here).",
     "5. Click Create, copy the key once (it is only shown once), and paste it below.",
-    "6. Press Test connection first. Nothing is saved until the test passes.",
+    "6. Press Test connection. Leave Box image empty and Threadbear finds your threadbear-box image on Prime or builds one automatically.",
 ];
+/// Terminal commands under the Prime guide, each with a copy button.
+pub const PRIME_COMMANDS: [(&str, &str); 1] = [(
+    "prime images list",
+    "optional: prints exact Prime image paths if you built one yourself",
+)];
+pub const PRIME_IMAGE_PLACEHOLDER: &str = "Find or build my Threadbear image";
+pub const PRIME_IMAGE_TIP: &str = "Leave empty and Threadbear finds your newest threadbear-box image on Prime, or builds one automatically from this Mac. Or pick or paste a pinned prime/owner/image:tag path";
+pub const PRIME_IMAGE_HELPER: &str =
+    "Leave empty to find your existing threadbear-box image or build one automatically on Prime.";
+pub const PRIME_REBUILD_TIP: &str =
+    "Build a fresh Prime box image from this Mac's copy of Threadbear and move this runner to it";
 pub const PRIME_COST_CONFIRM: &str =
     "I understand setup starts one short test box on Prime (about $0.047/hr while running) and deletes it right after.";
 pub const PRIME_TEST: &str = "Test connection";
@@ -155,6 +166,42 @@ pub fn instabox_egress_param(choice: usize, extra_hosts: &str) -> Option<String>
     }
 }
 pub const INSTABOX_EGRESS_CHOICES: [&str; 3] = ["Leave as it is", "Allowlist", "Open"];
+
+/// Under Test connection, from `cloud.testConnection`'s answer for Prime.
+/// Returns the status line and any ready pinned Prime images discovered on the account.
+pub fn prime_test_line(v: &Value) -> (String, Vec<String>) {
+    let last4 = v["last4"].as_str().unwrap_or("????");
+    let mut msg = format!("Connected (key ending in ...{last4})");
+    if let Some(bal) = v["balanceUsd"].as_f64() {
+        msg.push_str(&format!(" · Balance ${bal:.2}"));
+    }
+    let mut images: Vec<String> = v["images"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()))
+        .map(str::to_owned)
+        .collect();
+    if images.is_empty() {
+        images.extend(
+            v["detectedImage"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned),
+        );
+    }
+    if let Some(first) = images.first() {
+        msg.push_str(&format!(" · Found image {first}"));
+    } else if v["images"].is_array() {
+        msg.push_str(" · Leave Box image empty for automatic setup");
+    }
+    for w in v["warnings"].as_array().into_iter().flatten() {
+        if let Some(s) = w.as_str() {
+            msg.push_str(&format!(" · {s}"));
+        }
+    }
+    (msg, images)
+}
 
 /// Under Test connection, from `cloud.testConnection`'s answer for InstaBox.
 pub fn instabox_test_line(v: &Value) -> String {
@@ -1148,7 +1195,43 @@ mod tests {
         for step in PRIME_GUIDE_STEPS {
             assert!(!step.contains('\u{2014}'));
         }
-        assert!(!REMOVE_PRIME_ABOUT.contains('\u{2014}'));
-        assert!(!PRIME_COST_CONFIRM.contains('\u{2014}'));
+        for words in [
+            REMOVE_PRIME_ABOUT,
+            PRIME_COST_CONFIRM,
+            PRIME_IMAGE_PLACEHOLDER,
+            PRIME_IMAGE_TIP,
+            PRIME_IMAGE_HELPER,
+            PRIME_REBUILD_TIP,
+        ] {
+            assert!(!words.contains('\u{2014}'));
+            assert!(!words.contains("<owner>"));
+        }
+        let (line_with_img, imgs) = prime_test_line(&json!({
+            "ok": true,
+            "last4": "06fc",
+            "balanceUsd": 49.97,
+            "images": ["prime/wayne/threadbear-box:v1", "prime/wayne/other:v2"],
+            "warnings": []
+        }));
+        assert_eq!(
+            line_with_img,
+            "Connected (key ending in ...06fc) · Balance $49.97 · Found image prime/wayne/threadbear-box:v1"
+        );
+        assert_eq!(
+            imgs,
+            vec!["prime/wayne/threadbear-box:v1", "prime/wayne/other:v2"]
+        );
+        let (line_empty, none) = prime_test_line(&json!({
+            "ok": true,
+            "last4": "06fc",
+            "balanceUsd": 49.97,
+            "images": [],
+            "warnings": []
+        }));
+        assert_eq!(
+            line_empty,
+            "Connected (key ending in ...06fc) · Balance $49.97 · Leave Box image empty for automatic setup"
+        );
+        assert!(none.is_empty());
     }
 }

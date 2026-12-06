@@ -346,6 +346,7 @@ test('whoami detects read-only sandbox keys, broad scopes without tokens:read, a
   });
   const ok = await broad.cloud.testConnection({ provider: 'prime', token: broad.prime.token });
   assert.equal(ok.ok, true);
+  assert.deepEqual(ok.images, ['prime/tb-owner/threadbear-box:good123']);
   assert.equal(ok.detectedImage, 'prime/tb-owner/threadbear-box:good123');
   assert.ok(ok.warnings.some((w) => w.includes('rft')));
   assert.ok(!ok.warnings.some((w) => w.includes('images')));
@@ -367,6 +368,7 @@ test('Prime setup never suggests another application image on the account', asyn
   }] });
   const result = await h.cloud.testConnection({ provider: 'prime', token: h.prime.token });
   assert.equal(result.ok, true);
+  assert.deepEqual(result.images, []);
   assert.equal(result.detectedImage, undefined);
 });
 

@@ -690,6 +690,16 @@ has to be on for it.
   (`fly apps destroy <app>`).
   From a thread's own key only `cloud.status` and `cloud.cost` are taken
   (rpc-gate.ts).
+  **Prime** (experiment `primeProvider`; docs/virtual-runners.md, "Prime
+  Sandboxes"). `provider: "prime"` on `cloud.setup`, `check`, `rebuild`,
+  `remove`, `cost`, `testConnection` and `rotateKey` manages a Prime Sandboxes
+  runner. `cloud.testConnection { provider: "prime", token, teamId? }` also
+  returns `images?: string[]` (completed pinned `threadbear-box` images, newest
+  first). When `image` is omitted on `cloud.setup`, setup checks
+  `PRIME_BOX_IMAGE`, then the newest ready `threadbear-box` image on Prime,
+  else builds and uploads `runner/box/Dockerfile` through Prime's Images Build
+  API; `cloud.rebuild { provider: "prime", serviceId? }` builds a fresh image
+  and moves the runner onto it.
   **InstaBox** (experiment `instaboxProvider`; docs/virtual-runners.md,
   "InstaBox"). `provider: "instabox"` on `cloud.setup`, `check`, `rebuild`,
   `remove`, `cost`, `testConnection` and `rotateKey` works on an InstaBox

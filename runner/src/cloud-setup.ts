@@ -155,6 +155,7 @@ export type TestConnectionResult = {
   expiresAt?: string | null;
   // Newest COMPLETED pinned threadbear-box image found on the Prime account, if any.
   detectedImage?: string;
+  images?: string[];
   warnings: string[];
   error?: string;
   // InstaBox: the key's workspace, its plan, whether the plan can turn idle
@@ -556,7 +557,8 @@ export class CloudSetup {
     }
 
     // Best-effort auto-detect of the newest COMPLETED pinned threadbear-box image on this account.
-    const detectedImage = await this.detectPrimeBoxImage(token);
+    const images = await this.listPrimeBoxImages(token);
+    const detectedImage = images[0];
 
     this.deps.log.info('cloud prime connection test ok', { last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), ...(detectedImage ? { detectedImage } : {}) });
     return {
@@ -565,6 +567,7 @@ export class CloudSetup {
       last4,
       ...(balanceUsd !== undefined ? { balanceUsd } : {}),
       ...(expiresAt !== undefined ? { expiresAt } : {}),
+      images,
       ...(detectedImage ? { detectedImage } : {}),
       warnings,
     };
@@ -1192,7 +1195,7 @@ export class CloudSetup {
     }
     const image = p.image?.trim();
     if (image && !isPrimeImagePinned(image)) {
-      throw bad('Prime image must use an immutable tag (prime/<owner>/<image>:<tag>, never :latest) or @sha256 digest.');
+      throw bad('Choose a tagged image from Test connection or leave Box image empty for automatic setup. Templates and :latest cannot be used.');
     }
     return {
       ...p,
@@ -1253,7 +1256,7 @@ export class CloudSetup {
     await this.doStep(steps, 'primeImage', async (s) => {
       if (!image) image = this.envGet('PRIME_BOX_IMAGE') ?? '';
       if (!image) {
-        const auto = await this.detectPrimeBoxImage(t);
+        const auto = (await this.listPrimeBoxImages(t))[0];
         if (auto) {
           image = auto;
           s.detail = `${image} (found on your Prime account)`;
@@ -1506,11 +1509,11 @@ export class CloudSetup {
   }
 
   // Returns the newest COMPLETED pinned threadbear-box image (`displayRef`) on this Prime account, if any.
-  private async detectPrimeBoxImage(token: string, tag?: string): Promise<string | undefined> {
+  private async listPrimeBoxImages(token: string): Promise<string[]> {
     const res = await this.prime<{
       data?: { imageName?: string; displayRef?: string; fullImagePath?: string; full_image_path?: string; status?: string; createdAt?: string }[];
     }>(token, 'GET', '/images').catch(() => undefined);
-    if (!res || res.status !== 200 || !Array.isArray(res.json?.data)) return undefined;
+    if (!res || res.status !== 200 || !Array.isArray(res.json?.data)) return [];
     const ready = res.json.data
       .filter((x) => x.status?.toUpperCase() === 'COMPLETED')
       .map((x) => ({
@@ -1519,7 +1522,7 @@ export class CloudSetup {
       }))
       .filter((x) => isPrimeImagePinned(x.ref))
       .sort((a, b) => b.at - a.at);
-    return ready.find((x) => x.ref.includes('/threadbear-box:') && (!tag || x.ref.endsWith(`:${tag}`)))?.ref;
+    return [...new Set(ready.map((x) => x.ref).filter((ref) => ref.includes('/threadbear-box:')))];
   }
 
   // Builds and publishes runner/box/Dockerfile directly on Prime's cloud builder (no prime CLI needed).
@@ -1612,7 +1615,7 @@ export class CloudSetup {
           const candidate = [cur.json?.displayRef, resolvedRef, cur.json?.fullImagePath, cur.json?.full_image_path].find((ref) => ref && isPrimeImagePinned(ref) && ref.endsWith(`/threadbear-box:${tag}`));
           resolvedRef = candidate ?? '';
           if (!isPrimeImagePinned(resolvedRef)) {
-            const detected = await this.detectPrimeBoxImage(token, tag);
+            const detected = (await this.listPrimeBoxImages(token)).find((ref) => ref.endsWith(`:${tag}`));
             if (detected) resolvedRef = detected;
           }
           if (!isPrimeImagePinned(resolvedRef)) {

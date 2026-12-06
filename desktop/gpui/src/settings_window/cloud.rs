@@ -627,22 +627,28 @@ impl SettingsWindow {
             );
             if prov != Provider::Instabox {
                 actions = actions.child(
-                    PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
-                        .disabled(busy)
-                        .render(cx, {
-                            let me = me.clone();
-                            move |_, _, cx| {
-                                let params = if svc_rebuild.provider == "prime" {
-                                    json!({ "provider": "prime", "serviceId": svc_rebuild.id })
-                                } else {
-                                    json!({})
-                                };
-                                me.update(cx, |this, cx| {
-                                    this.start_cloud("cloud.rebuild", params, cx)
-                                })
+                    PushButton::new(
+                        rebuild_id,
+                        rules::REBUILD,
+                        if prov == Provider::Prime {
+                            rules::PRIME_REBUILD_TIP
+                        } else {
+                            rules::REBUILD_TIP
+                        },
+                    )
+                    .disabled(busy)
+                    .render(cx, {
+                        let me = me.clone();
+                        move |_, _, cx| {
+                            let params = if svc_rebuild.provider == "prime" {
+                                json!({ "provider": "prime", "serviceId": svc_rebuild.id })
+                            } else {
+                                json!({})
+                            };
+                            me.update(cx, |this, cx| this.start_cloud("cloud.rebuild", params, cx))
                                 .ok();
-                            }
-                        }),
+                        }
+                    }),
                 );
             }
             if prov != Provider::Fly {
@@ -1225,14 +1231,15 @@ pub(crate) struct CloudSheet {
     prime_cost_confirmed: bool,
     testing: bool,
     test_message: Option<(bool, String)>,
-    pending_detected_image: Option<String>,
+    /// Ready pinned Prime images discovered during Test connection.
+    prime_images: Vec<String>,
     started: bool,
     sending: bool,
     status: Option<Status>,
     error: Option<String>,
     poll: Option<Task<()>>,
-    /// The terminal command just copied, shown with a checkmark for a moment.
-    copied: Option<&'static str>,
+    /// The terminal command or image path just copied, shown with a checkmark for a moment.
+    copied: Option<String>,
     copied_reset: Option<Task<()>>,
 }
 
@@ -1278,7 +1285,7 @@ impl CloudSheet {
             .filter(|s| s.provider == "prime")
             .map(|s| s.image.clone());
         let prime_image = cx.new(|cx| {
-            let i = InputState::new(window, cx).placeholder("prime/<owner>/threadbear-box:<tag>");
+            let i = InputState::new(window, cx).placeholder(rules::PRIME_IMAGE_PLACEHOLDER);
             match prime_img_default {
                 Some(img) => i.default_value(img),
                 None => i,
@@ -1365,7 +1372,7 @@ impl CloudSheet {
             prime_cost_confirmed,
             testing: false,
             test_message: None,
-            pending_detected_image: None,
+            prime_images: Vec::new(),
             started: false,
             sending: false,
             status: None,
@@ -1387,6 +1394,7 @@ impl CloudSheet {
         self.provider = next;
         self.error = None;
         self.test_message = None;
+        self.prime_images.clear();
         self.flyctl = false;
         self.size = match next {
             Provider::Fly => rules::DEFAULT_SIZE,
@@ -1407,7 +1415,7 @@ impl CloudSheet {
     }
 
     /// Test connection, for Prime or InstaBox: one read with the key, nothing saved.
-    fn test_connection(&mut self, cx: &mut Context<Self>) {
+    fn test_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let prov = self.provider;
         if self.testing || self.running() {
             return;
@@ -1423,16 +1431,17 @@ impl CloudSheet {
         }
         self.testing = true;
         self.test_message = None;
+        self.prime_images.clear();
         cx.notify();
         let client = self.client.clone();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let res = call(
                 client,
                 "cloud.testConnection",
                 json!({ "provider": prov.as_str(), "token": token }),
             )
             .await;
-            this.update(cx, |this, cx| {
+            this.update_in(cx, |this, window, cx| {
                 this.testing = false;
                 match res {
                     Ok(v) => {
@@ -1440,26 +1449,14 @@ impl CloudSheet {
                         if ok && prov == Provider::Instabox {
                             this.test_message = Some((true, rules::instabox_test_line(&v)));
                         } else if ok {
-                            let last4 = v["last4"].as_str().unwrap_or("????");
-                            let mut msg = format!("Connected (key ending in ...{last4})");
-                            if let Some(bal) = v["balanceUsd"].as_f64() {
-                                msg.push_str(&format!(" · Balance ${bal:.2}"));
-                            }
-                            if let Some(img) = v["detectedImage"].as_str() {
-                                if !img.is_empty()
-                                    && this.prime_image.read(cx).value().trim().is_empty()
-                                {
-                                    this.pending_detected_image = Some(img.to_owned());
-                                    msg.push_str(" · Box image detected");
+                            let (msg, images) = rules::prime_test_line(&v);
+                            if this.prime_image.read(cx).value().trim().is_empty() {
+                                if let Some(first) = images.first() {
+                                    this.prime_image
+                                        .update(cx, |i, cx| i.set_value(first.clone(), window, cx));
                                 }
                             }
-                            if let Some(warns) = v["warnings"].as_array() {
-                                for w in warns {
-                                    if let Some(s) = w.as_str() {
-                                        msg.push_str(&format!(" · {s}"));
-                                    }
-                                }
-                            }
+                            this.prime_images = images;
                             this.test_message = Some((true, msg));
                         } else {
                             let err = v["error"].as_str().map_or_else(
@@ -1870,8 +1867,9 @@ impl CloudSheet {
         .disabled(running)
         .render(cx, {
             let me = me.clone();
-            move |_, _, cx| {
-                me.update(cx, |this, cx| this.test_connection(cx)).ok();
+            move |_, window, cx| {
+                me.update(cx, |this, cx| this.test_connection(window, cx))
+                    .ok();
             }
         });
         let tipped_label = |id: &'static str, text: &'static str, tip: &'static str| {
@@ -2014,6 +2012,17 @@ impl CloudSheet {
     fn prime_fields(&self, mut body: Div, running: bool, cx: &mut Context<Self>) -> Div {
         let secondary = style::secondary_label(cx);
         let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);
+        let tipped_label = |id: &'static str, text: &'static str, tip: &'static str| {
+            crate::highlights::tipped_as(
+                div()
+                    .id(id)
+                    .text_size(px(12.))
+                    .text_color(secondary)
+                    .child(text),
+                tip,
+                gpui_kit::Role::GenericContainer,
+            )
+        };
         let me = cx.entity().downgrade();
         let sizes = self.size_chips(running, cx);
         let test_btn =
@@ -2022,12 +2031,92 @@ impl CloudSheet {
                 .busy(self.testing)
                 .disabled(running)
                 .render(cx, {
-                    move |_, _, cx| {
-                        me.update(cx, |this, cx| this.test_connection(cx)).ok();
+                    let me = me.clone();
+                    move |_, window, cx| {
+                        me.update(cx, |this, cx| this.test_connection(window, cx))
+                            .ok();
                     }
                 });
+        let current_img = self.prime_image.read(cx).value().trim().to_owned();
+        let mut img_picks = h_flex().gap(px(6.)).flex_wrap();
+        if !self.prime_images.is_empty() {
+            let mono = gpui_kit::component::ActiveTheme::theme(&**cx)
+                .mono_font_family
+                .clone();
+            let (hover, fg) = (
+                style::primary_opacity(cx, 0.08),
+                gpui_kit::component::ActiveTheme::theme(&**cx).foreground,
+            );
+            for (i, img) in self.prime_images.iter().take(4).enumerate() {
+                let picked = current_img == *img;
+                let fill_img = img.clone();
+                let copy_img = img.clone();
+                let copied = self.copied.as_deref() == Some(img.as_str());
+                let me_pick = me.clone();
+                let chip = h_flex()
+                    .gap(px(4.))
+                    .items_center()
+                    .px(px(7.))
+                    .py(px(3.))
+                    .rounded(px(6.))
+                    .border_1()
+                    .border_color(if picked {
+                        style::accent(cx)
+                    } else {
+                        style::hairline(cx)
+                    })
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("cloud-prime-img-pick-{i}")))
+                            .font_family(mono.clone())
+                            .text_size(px(11.))
+                            .when(!running, |d| {
+                                d.cursor_pointer().on_click(move |_, window, cx| {
+                                    let val = fill_img.clone();
+                                    me_pick
+                                        .update(cx, |this, cx| {
+                                            this.prime_image.update(cx, |inp, cx| {
+                                                inp.set_value(val, window, cx)
+                                            });
+                                            cx.notify();
+                                        })
+                                        .ok();
+                                })
+                            })
+                            .child(img.clone()),
+                    )
+                    .child(
+                        crate::highlights::tipped(
+                            div()
+                                .id(SharedString::from(format!("cloud-prime-img-copy-{i}")))
+                                .flex_none()
+                                .size(px(18.))
+                                .rounded(px(4.))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .text_color(secondary)
+                                .hover(move |s| s.bg(hover).text_color(fg)),
+                            if copied {
+                                rules::COPIED_COMMAND_TIP
+                            } else {
+                                "Copy image path"
+                            },
+                        )
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.copy_text(copy_img.clone(), cx);
+                        }))
+                        .child(
+                            icons::symbol(if copied { "checkmark" } else { "doc.on.doc" })
+                                .with_size(px(11.)),
+                        ),
+                    );
+                img_picks = img_picks.child(chip);
+            }
+        }
         body = body
-            .when(!self.started, |d| d.child(prime_guide(cx)))
+            .when(!self.started, |d| d.child(self.prime_guide(cx)))
             .child(label("Name"))
             .child(Input::new(&self.name).small().disabled(running))
             .child(
@@ -2051,8 +2140,24 @@ impl CloudSheet {
                         .child(msg),
                 )
             })
-            .child(label("Pinned Prime box image"))
+            .child(tipped_label(
+                "cloud-prime-image-label",
+                "Box image (optional)",
+                rules::PRIME_IMAGE_TIP,
+            ))
             .child(Input::new(&self.prime_image).small().disabled(running))
+            .when(!self.prime_images.is_empty(), |d| d.child(img_picks))
+            .when(
+                self.prime_images.is_empty() && current_img.is_empty(),
+                |d| {
+                    d.child(
+                        div()
+                            .text_size(px(11.))
+                            .text_color(secondary)
+                            .child(rules::PRIME_IMAGE_HELPER),
+                    )
+                },
+            )
             .child(label("Box size"))
             .child(sizes)
             .child(
@@ -2097,12 +2202,6 @@ impl CloudSheet {
 
 impl Render for CloudSheet {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(img) = self.pending_detected_image.take() {
-            if self.prime_image.read(cx).value().trim().is_empty() {
-                self.prime_image
-                    .update(cx, |input, cx| input.set_value(img, window, cx));
-            }
-        }
         let secondary = style::secondary_label(cx);
         let running = self.running();
         let me = cx.entity().downgrade();
@@ -2316,7 +2415,7 @@ impl CloudSheet {
             style::primary_opacity(cx, 0.08),
             gpui_kit::component::ActiveTheme::theme(&**cx).foreground,
         );
-        let copied = self.copied == Some(cmd);
+        let copied = self.copied.as_deref() == Some(cmd);
         let button = crate::highlights::tipped(
             div()
                 .id(SharedString::from(format!("cloud-copy-{cmd}")))
@@ -2335,7 +2434,9 @@ impl CloudSheet {
                 rules::COPY_COMMAND_TIP
             },
         )
-        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_command(cmd, cx)))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.copy_text(cmd.to_owned(), cx);
+        }))
         .child(icons::symbol(if copied { "checkmark" } else { "doc.on.doc" }).with_size(px(12.)));
         h_flex()
             .gap(px(6.))
@@ -2346,16 +2447,16 @@ impl CloudSheet {
             .child(div().text_color(secondary).child(what))
     }
 
-    fn copy_command(&mut self, cmd: &'static str, cx: &mut Context<Self>) {
-        cx.write_to_clipboard(ClipboardItem::new_string(cmd.to_owned()));
-        self.copied = Some(cmd);
+    fn copy_text(&mut self, text: String, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        self.copied = Some(text.clone());
         cx.notify();
         self.copied_reset = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(Duration::from_millis(1500))
                 .await;
             this.update(cx, |this, cx| {
-                if this.copied == Some(cmd) {
+                if this.copied.as_deref() == Some(text.as_str()) {
                     this.copied = None;
                     cx.notify();
                 }
@@ -2363,40 +2464,43 @@ impl CloudSheet {
             .ok();
         }));
     }
-}
 
-/// Plain-language Prime API key setup guide with direct dashboard links.
-fn prime_guide(cx: &App) -> impl IntoElement {
-    let secondary = style::secondary_label(cx);
-    let mut box_el = v_flex()
-        .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(8.))
-        .bg(style::primary_opacity(cx, 0.04))
-        .text_size(px(12.))
-        .child(div().font_semibold().child(rules::PRIME_GUIDE_TITLE));
-    for line in rules::PRIME_GUIDE_STEPS {
-        box_el = box_el.child(div().text_color(secondary).child(line));
+    /// Plain-language Prime API key setup guide with direct dashboard links and copyable commands.
+    fn prime_guide(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let secondary = style::secondary_label(cx);
+        let mut box_el = v_flex()
+            .gap(px(4.))
+            .p(px(8.))
+            .rounded(px(8.))
+            .bg(style::primary_opacity(cx, 0.04))
+            .text_size(px(12.))
+            .child(div().font_semibold().child(rules::PRIME_GUIDE_TITLE));
+        for line in rules::PRIME_GUIDE_STEPS {
+            box_el = box_el.child(div().text_color(secondary).child(line));
+        }
+        for (cmd, what) in rules::PRIME_COMMANDS {
+            box_el = box_el.child(self.command_row(cmd, what, cx));
+        }
+        let billing = PushButton::new(
+            "cloud-prime-open-billing",
+            "Open Prime Billing",
+            "Open app.primeintellect.ai/dashboard/billing in your browser",
+        )
+        .small()
+        .render(cx, |_, _, cx| {
+            crate::files::open_web(rules::PRIME_BILLING_URL, cx);
+        });
+        let tokens = PushButton::new(
+            "cloud-prime-open-tokens",
+            "Open Prime API Keys",
+            "Open app.primeintellect.ai/dashboard/tokens in your browser",
+        )
+        .small()
+        .render(cx, |_, _, cx| {
+            crate::files::open_web(rules::PRIME_TOKENS_URL, cx);
+        });
+        box_el.child(h_flex().mt(px(4.)).gap(px(8.)).child(billing).child(tokens))
     }
-    let billing = PushButton::new(
-        "cloud-prime-open-billing",
-        "Open Prime Billing",
-        "Open app.primeintellect.ai/dashboard/billing in your browser",
-    )
-    .small()
-    .render(cx, |_, _, cx| {
-        crate::files::open_web(rules::PRIME_BILLING_URL, cx);
-    });
-    let tokens = PushButton::new(
-        "cloud-prime-open-tokens",
-        "Open Prime API Keys",
-        "Open app.primeintellect.ai/dashboard/tokens in your browser",
-    )
-    .small()
-    .render(cx, |_, _, cx| {
-        crate::files::open_web(rules::PRIME_TOKENS_URL, cx);
-    });
-    box_el.child(h_flex().mt(px(4.)).gap(px(8.)).child(billing).child(tokens))
 }
 
 /// The automation's `{"cmd":"settings", "cloudSetup": {"token": "…", "app"?: "…", "provider"?: "instabox"}}`:
