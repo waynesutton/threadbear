@@ -14,14 +14,15 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 - **Reminders:** a task due at a time sends a Mac notification, and optionally an email or Slack message. Due tasks also show in Scheduled.
 - **Send to Thread:** starts a thread from the task's title and note in its project's folder, with a link back. Agents can read and change tasks with their task tools.
 - **Favorites:** Option-F, the star on a task's page or the ⋯ menu. A favorite shows at the top of the list and as the board's first column, and stays in its own column too.
-- **Keys:** on the list and board, C adds a task; S, P and Shift-D open the status, priority and due date pickers; Command-Shift-D removes the due date, Command-Delete deletes, Shift-R renames, Control-Shift-I edits the description. The app's own shortcuts always win.
-- **Linear (optional):** with Linear connected in Connectors, the Tasks toolbar has a Linear menu for both directions. Send to Linear makes an issue in the team and project you pick, Add from Linear brings issues in as tasks, and Link to Linear issue ties a task to an existing one. Synced tasks copy status, priority, due date, title and comments from Linear every 1, 6, 12 or 24 hours, with no tokens spent. Without Linear, none of it shows.
+- **Keys:** on the list and board, C adds a task; S, P and Shift-D open the status, priority and due date pickers; Command-Shift-D removes the due date, Command-Delete deletes, Shift-R renames, Control-Shift-I edits the description, Command-Z takes back the last change (moving a task to Done by any route, deleting, unlinking). The app's own shortcuts always win.
+- **Linear (optional):** with Linear connected in Connectors, the Tasks toolbar has a Linear menu for both directions, including a list of open tasks to send without opening them. Send to Linear makes an issue in the team and project you pick, Add from Linear brings issues in as tasks, and Link to Linear issue ties a task to an existing one. Synced tasks copy status, priority, due date, title and comments from Linear every 1, 6, 12 or 24 hours, with no tokens spent. Without Linear, none of it shows.
 - **Web:** your private `/tasks` page shows and edits the same tasks, with Linear chips and favorite stars.
 
 ## [Unreleased]
 
 ### Added
 
+- On an options review board, ⌘+ and ⌘- zoom in and out round the middle of the window, and ⌘0 shows every option again. The hint under the board mentions the keys. GPUI app.
 - Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
 
 - Updates now lists Terminal tabs with a running foreground program under Running terminals (and in the right-click popover when an update is ready), with each row opening that terminal on click. Choosing Restart to Update asks first before stopping running terminal programs. GPUI app.
