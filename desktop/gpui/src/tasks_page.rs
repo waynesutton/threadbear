@@ -3756,6 +3756,95 @@ impl TasksPage {
         }
         out.into_any_element()
     }
+    /// The toolbar's Linear menu: both directions in one control, so the
+    /// toolbar doesn't carry two Linear buttons all the time. The word sits
+    /// beside the mark because the mark alone isn't findable at a glance. "To" acts
+    /// on the selected task, the same one the row and detail menus send.
+    fn linear_menu(&self, cx: &mut Context<Self>) -> AnyElement {
+        let page = cx.entity().downgrade();
+        let selected = self
+            .selected_task
+            .as_ref()
+            .and_then(|id| self.rows.iter().find(|r| &r.id == id))
+            .cloned();
+        Button::new("tasks-linear")
+            .label("Linear")
+            .dropdown_caret(true)
+            .icon(crate::linear_send::linear_mark(
+                13.,
+                style::secondary_label(cx),
+            ))
+            .small()
+            .ghost()
+            .tooltip("Linear: add issues as tasks, or send a task")
+            .dropdown_menu(move |menu: PopupMenu, _, _| {
+                let p = page.clone();
+                let mut menu = menu.item(
+                    PopupMenuItem::new("Add from Linear…")
+                        .icon(icons::symbol("arrow.down.circle"))
+                        .on_click(move |_, window, cx| {
+                            p.update(cx, |p, cx| p.open_linear_import(window, cx)).ok();
+                        }),
+                );
+                let Some(t) = selected.clone() else {
+                    return menu.item(
+                        PopupMenuItem::new("Send to Linear: select a task first")
+                            .icon(icons::symbol("paperplane"))
+                            .disabled(true),
+                    );
+                };
+                let linear = t.linear.clone().unwrap_or_default();
+                let title = short_title(&t.title);
+                if linear.linked() {
+                    let url = linear.url.clone();
+                    let key = linear.identifier.unwrap_or_default();
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("Open {key} in Linear"))
+                            .icon(icons::symbol("arrow.up.forward.square"))
+                            .disabled(url.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let Some(url) = &url {
+                                    crate::open_gate::open_web(url, cx);
+                                }
+                            }),
+                    );
+                } else if linear.state == "creating" {
+                    menu = menu.item(
+                        PopupMenuItem::new("Sending to Linear…")
+                            .icon(icons::symbol("paperplane"))
+                            .disabled(true),
+                    );
+                } else if t.status == "done" {
+                    menu = menu.item(
+                        PopupMenuItem::new("Send to Linear: reopen the task first")
+                            .icon(icons::symbol("paperplane"))
+                            .disabled(true),
+                    );
+                } else {
+                    let (p, row) = (page.clone(), t.clone());
+                    menu = menu.item(
+                        PopupMenuItem::new(format!("Send \u{201c}{title}\u{201d} to Linear…"))
+                            .icon(icons::symbol("paperplane"))
+                            .on_click(move |_, window, cx| {
+                                p.update(cx, |p, cx| p.open_linear_send(&row, window, cx))
+                                    .ok();
+                            }),
+                    );
+                    let (p, row) = (page.clone(), t);
+                    menu = menu.item(
+                        PopupMenuItem::new("Link to Linear issue…")
+                            .icon(icons::symbol("link"))
+                            .on_click(move |_, window, cx| {
+                                p.update(cx, |p, cx| p.open_linear_link(&row, window, cx))
+                                    .ok();
+                            }),
+                    );
+                }
+                menu
+            })
+            .into_any_element()
+    }
+
     fn display_menu(&self, cx: &mut Context<Self>) -> AnyElement {
         let page = cx.entity().downgrade();
         let (prefs, filter, view, show_done, wrap, show_archived) = (
@@ -4437,6 +4526,16 @@ impl TasksPage {
     }
 }
 
+/// A task title short enough to sit inside a menu item.
+fn short_title(title: &str) -> String {
+    let title = title.trim();
+    if title.chars().count() <= 32 {
+        return title.to_string();
+    }
+    let cut: String = title.chars().take(31).collect();
+    format!("{}…", cut.trim_end())
+}
+
 /// The ⋯ menu's Linear items, only when Linear is ready (linear.status).
 fn linear_items(mut menu: PopupMenu, page: &WeakEntity<TasksPage>, t: &TaskRow) -> PopupMenu {
     let linear = t.linear.clone().unwrap_or_default();
@@ -5089,20 +5188,7 @@ impl Render for TasksPage {
         }
         let mut actions = h_flex().ml_auto().flex_wrap().justify_end().gap(px(6.));
         if self.linear_ready {
-            actions = actions.child(
-                Button::new("tasks-add-linear")
-                    .label("Add from Linear")
-                    .icon(crate::linear_send::linear_mark(
-                        13.,
-                        style::secondary_label(cx),
-                    ))
-                    .small()
-                    .ghost()
-                    .tooltip("Pick Linear issues to add as tasks")
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.open_linear_import(window, cx)),
-                    ),
-            );
+            actions = actions.child(self.linear_menu(cx));
         }
         actions = actions
             .child(segment.flex_none())

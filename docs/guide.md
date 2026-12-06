@@ -4830,8 +4830,13 @@ calls from your Mac, with no model involved, so they cost no tokens. Your Mac
 has to be awake: it catches up when it wakes. If the issue is deleted, the task
 says "Not found in Linear" and stops syncing.
 
-**Bring Linear issues in.** Add from Linear (in the Tasks toolbar, or "Start
-from your Linear issues" on an empty board) opens a search of your Linear
+**The Linear menu.** With Linear connected, the Tasks toolbar shows a Linear
+menu. Click it for both directions: Add from Linear, and Send to Linear for the
+task you have selected (or Link to Linear issue, or Open in Linear once it's
+linked). Select a task first by clicking its row.
+
+**Bring Linear issues in.** Add from Linear (in the toolbar's Linear menu, or
+"Start from your Linear issues" on an empty board) opens a search of your Linear
 issues: yours and open ones to start, by team or project if you like. Tick the
 ones you want, pick a Threadbear project, and Add. Each becomes a task linked to
 its issue, with its description copied once into the note, its comments in

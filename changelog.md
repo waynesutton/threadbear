@@ -15,7 +15,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 - **Send to Thread:** starts a thread from the task's title and note in its project's folder, with a link back. Agents can read and change tasks with their task tools.
 - **Favorites:** Option-F, the star on a task's page or the ⋯ menu. A favorite shows at the top of the list and as the board's first column, and stays in its own column too.
 - **Keys:** on the list and board, C adds a task; S, P and Shift-D open the status, priority and due date pickers; Command-Shift-D removes the due date, Command-Delete deletes, Shift-R renames, Control-Shift-I edits the description. The app's own shortcuts always win.
-- **Linear (optional):** with Linear connected in Connectors, Send to Linear makes an issue in the team and project you pick, Add from Linear brings issues in as tasks, and Link to Linear issue ties a task to an existing one. Synced tasks copy status, priority, due date, title and comments from Linear every 1, 6, 12 or 24 hours, with no tokens spent. Without Linear, none of it shows.
+- **Linear (optional):** with Linear connected in Connectors, the Tasks toolbar has a Linear menu for both directions. Send to Linear makes an issue in the team and project you pick, Add from Linear brings issues in as tasks, and Link to Linear issue ties a task to an existing one. Synced tasks copy status, priority, due date, title and comments from Linear every 1, 6, 12 or 24 hours, with no tokens spent. Without Linear, none of it shows.
 - **Web:** your private `/tasks` page shows and edits the same tasks, with Linear chips and favorite stars.
 
 ## [Unreleased]
