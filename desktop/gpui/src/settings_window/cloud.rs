@@ -536,39 +536,7 @@ impl SettingsWindow {
         for (idx, svc) in st.services.iter().enumerate() {
             let mut rows: Vec<AnyElement> = Vec::new();
             let prov = Provider::parse(&svc.provider);
-            let mut title = h_flex()
-                .min_w_0()
-                .flex_wrap()
-                .gap(px(8.))
-                .items_center()
-                .child(
-                    icons::symbol("cloud")
-                        .with_size(px(15.))
-                        .text_color(style::secondary_label(cx)),
-                )
-                .child(div().font_semibold().child(svc.name.clone()))
-                .child(
-                    div()
-                        .text_color(style::secondary_label(cx))
-                        .child(rules::service_line(svc)),
-                );
-            if prov.is_experimental() {
-                title = title.child(badge("Experimental", StepState::Warn, cx));
-            }
-            if svc.is_default {
-                title = title.child(badge("Default", StepState::Doing, cx));
-            }
-            if let Some(h) = st.health.get(&svc.id) {
-                let (word, state) = h.state.badge();
-                title = title.child(div().flex_1()).child(badge(word, state, cx));
-            } else if let Some((word, state)) = rules::badge_for(st, idx) {
-                title = title.child(div().flex_1()).child(badge(word, state, cx));
-            }
-            rows.push(super::row_with(
-                title.into_any_element(),
-                div().into_any_element(),
-                cx,
-            ));
+            rows.push(runner_title_row(st, idx, svc, cx));
 
             let mut thread_detail = rules::threads_line(svc);
             if let Some(budget) = svc.monthly_budget_usd {
@@ -1145,6 +1113,38 @@ fn state_mark(state: StepState, cx: &App) -> AnyElement {
         .with_size(px(14.))
         .text_color(colour)
         .into_any_element()
+}
+
+fn runner_title_row(st: &Status, idx: usize, svc: &rules::Service, cx: &App) -> AnyElement {
+    let mut title = h_flex()
+        .min_w_0()
+        .flex_wrap()
+        .gap(px(8.))
+        .items_center()
+        .child(
+            icons::symbol("cloud")
+                .with_size(px(15.))
+                .text_color(style::secondary_label(cx)),
+        )
+        .child(div().font_semibold().child(svc.name.clone()))
+        .child(
+            div()
+                .text_color(style::secondary_label(cx))
+                .child(rules::service_line(svc)),
+        );
+    if Provider::parse(&svc.provider).is_experimental() {
+        title = title.child(badge("Experimental", StepState::Warn, cx));
+    }
+    if svc.is_default {
+        title = title.child(badge("Default", StepState::Doing, cx));
+    }
+    if let Some(h) = st.health.get(&svc.id) {
+        let (word, state) = h.state.badge();
+        title = title.child(div().flex_1()).child(badge(word, state, cx));
+    } else if let Some((word, state)) = rules::badge_for(st, idx) {
+        title = title.child(div().flex_1()).child(badge(word, state, cx));
+    }
+    super::row_with(title.into_any_element(), div().into_any_element(), cx)
 }
 
 fn step_row(step: &Step, cx: &App) -> AnyElement {
