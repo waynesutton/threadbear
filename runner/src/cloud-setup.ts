@@ -719,7 +719,9 @@ export class CloudSetup {
       this.mustHaveInstabox();
       return this.start('rebuild', INSTABOX_REBUILD, (steps) => this.runInstaboxRebuild(p, steps), { provider: 'instabox', serviceId: p.serviceId });
     }
-    return this.start('rebuild', ['flyctl', 'token', 'image', 'service'], (steps) => this.runRebuild(steps));
+    if (p.serviceId !== undefined && typeof p.serviceId !== 'string') throw bad('serviceId must be a string.');
+    // Tagged with the runner Rebuild was pressed on, so only that Fly runner moves to the new image and shows the steps.
+    return this.start('rebuild', ['flyctl', 'token', 'image', 'service'], (steps) => this.runRebuild(p, steps), { provider: 'fly', serviceId: p.serviceId });
   }
 
   /**
@@ -1147,7 +1149,7 @@ export class CloudSetup {
     this.lastCost = undefined;
   }
 
-  private async runRebuild(steps: Step[]): Promise<void> {
+  private async runRebuild(p: RebuildParams, steps: Step[]): Promise<void> {
     await this.doStep(steps, 'flyctl', (s) => this.flyctl(s));
     const now = await this.saved();
     await this.doStep(steps, 'token', async (s) => {
@@ -1161,8 +1163,10 @@ export class CloudSetup {
     });
     // New boxes boot the new image: the cloud runner's row is pinned to it.
     await this.doStep(steps, 'service', async (s) => {
-      const existing = (await this.services()).find((x) => x.provider === 'fly');
+      const fly = (await this.services()).filter((x) => x.provider === 'fly');
+      const existing = p.serviceId ? fly.find((x) => x.serviceId === p.serviceId) : fly[0];
       if (!existing) {
+        if (p.serviceId) throw new Error('That Fly cloud runner is gone. Check again to refresh Settings.');
         s.detail = 'no cloud runner to move onto it yet; Save sets one up';
         return;
       }

@@ -377,11 +377,13 @@ test('cloud.rebuild({ provider: prime }) builds via Prime Images API without lea
   fs.mkdirSync(path.join(tmpCheckout, 'runner', 'box'), { recursive: true });
   fs.writeFileSync(path.join(tmpCheckout, 'runner', 'box', 'Dockerfile'), 'FROM node:24-trixie-slim\n');
   try {
+    const ran: string[] = [];
     const h = makeHarness(
       { balanceUsd: 25 },
       {
         checkout: tmpCheckout,
         exec: async (cmd, args) => {
+          ran.push(cmd);
           if (cmd === 'git' && args.includes('rev-parse')) return { ok: true, out: 'abcdef123456\n', err: '' };
           if (cmd === 'git' && args.includes('archive')) {
             const outIdx = args.indexOf('-o');
@@ -404,6 +406,7 @@ test('cloud.rebuild({ provider: prime }) builds via Prime Images API without lea
     await h.cloud.wait();
     const st = await h.cloud.status();
     assert.equal(st.job?.kind, 'rebuild');
+    assert.ok(!ran.some((c) => c === 'fly' || c === 'flyctl'), 'a Prime rebuild never runs flyctl');
     assert.equal(st.job?.provider, 'prime', "shows under the Prime runner, not Fly's");
     assert.equal(st.job?.serviceId, h.services[0]!.serviceId);
     assert.equal(st.job?.error, undefined);

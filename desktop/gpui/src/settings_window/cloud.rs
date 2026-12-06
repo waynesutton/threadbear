@@ -603,11 +603,8 @@ impl SettingsWindow {
                     .render(cx, {
                         let me = me.clone();
                         move |_, _, cx| {
-                            let params = if svc_rebuild.provider == "prime" {
-                                json!({ "provider": "prime", "serviceId": svc_rebuild.id })
-                            } else {
-                                json!({})
-                            };
+                            // Every provider passes the runner's id, so Rebuild moves only the one pressed.
+                            let params = json!({ "provider": svc_rebuild.provider, "serviceId": svc_rebuild.id });
                             me.update(cx, |this, cx| this.start_cloud("cloud.rebuild", params, cx))
                                 .ok();
                         }

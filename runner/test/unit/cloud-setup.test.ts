@@ -516,3 +516,20 @@ test('Rebuild pins the cloud runner to the new image, and setting up again keeps
   assert.equal(w.services[0]?.image, `registry.fly.io/tb-boxes-pin@sha256:${'1'.repeat(64)}`, 'the digest the build pushed');
   await noToken(w, setup);
 });
+
+test('Rebuild on one Fly runner moves only that runner to the new image', async () => {
+  const w = world({ imageThere: true });
+  const setup = new CloudSetup(w.deps);
+  setup.setup({ token: TOKEN, app: 'tb-boxes-two' });
+  await setup.wait();
+  const old = w.services[0]!.image;
+  w.services.push({ ...w.services[0]!, serviceId: 'second', name: 'Cloud (Fly 2)' });
+  setup.rebuild({ provider: 'fly', serviceId: 'second' });
+  await setup.wait();
+  const st = await setup.status();
+  assert.equal(st.job?.error, undefined, st.job?.error ?? '');
+  assert.equal(st.job?.provider, 'fly');
+  assert.equal(st.job?.serviceId, 'second', 'Settings draws the steps under the runner pressed');
+  assert.equal(w.services.find((s) => s.serviceId === 'second')?.image, `registry.fly.io/tb-boxes-two@sha256:${'1'.repeat(64)}`);
+  assert.equal(w.services.find((s) => s.serviceId !== 'second')?.image, old, 'the other Fly runner keeps its image');
+});
