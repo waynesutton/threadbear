@@ -23,6 +23,9 @@ use threadbear_core::cloud_runners::{self as rules, Provider, Status, Step, Step
 
 /// How often the status is asked again while a step is under way.
 const POLL: Duration = Duration::from_millis(1500);
+/// How often it's asked again after the runner refused: just after it starts or
+/// reconnects, it can't say yet whether the backend has cloud runners.
+const RETRY: Duration = Duration::from_secs(4);
 /// The providers whose month's cost has a row of its own, under Fly's.
 const EXTRA: [Provider; 2] = [Provider::Prime, Provider::Instabox];
 
@@ -65,7 +68,7 @@ impl SettingsWindow {
         let client = self.client.clone();
         self.cloud.poll = Some(cx.spawn(async move |this, cx| loop {
             let res = call(client.clone(), "cloud.status", json!({})).await;
-            let again = this
+            let next = this
                 .update(cx, |this, cx| {
                     let again = match res {
                         Ok(v) => {
@@ -102,26 +105,29 @@ impl SettingsWindow {
                                     this.load_extra_cost(prov, cx);
                                 }
                             }
-                            running
+                            running.then_some(POLL)
                         }
-                        // An old runner, or virtual runners off: no section.
+                        // An old runner: no section, and asking again won't help.
                         Err(e) if e.code == -32601 => {
                             this.cloud.unavailable = Some(rules::TOO_OLD.to_owned());
-                            false
+                            None
                         }
+                        // Not on yet, or the runner restarting: no section until it
+                        // answers, so keep asking while the tab shows rather than
+                        // leaving it missing until Settings is reopened.
                         Err(e) => {
                             this.cloud.unavailable = Some(e.message);
-                            false
+                            Some(RETRY)
                         }
                     };
                     cx.notify();
                     again
                 })
-                .unwrap_or(false);
-            if !again {
+                .unwrap_or(None);
+            let Some(wait) = next else {
                 break;
-            }
-            cx.background_executor().timer(POLL).await;
+            };
+            cx.background_executor().timer(wait).await;
         }));
     }
 
