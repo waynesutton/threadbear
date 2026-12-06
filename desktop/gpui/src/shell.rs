@@ -1196,10 +1196,12 @@ impl Threadbear {
         self.save_settings_soon(cx);
     }
 
-    /// Folds, section order and the Inbox's sort, saved as they change.
+    /// Folds, section order, pinned project sections and the Inbox's sort,
+    /// saved as they change.
     pub(crate) fn sidebar_settings_changed(&mut self, cx: &mut Context<Self>) {
-        self.settings.saved.collapsed_sections =
-            Some(self.folded.iter().map(|k| k.to_string()).collect());
+        self.settings.saved.collapsed_sections = Some(self.folded.iter().cloned().collect());
+        self.settings
+            .set_project_sections(&self.sidebar.project_sections);
         self.settings.set_section_order(&self.sidebar.section_order);
         self.settings.set_inbox_order(self.sidebar.order);
         self.save_settings_soon(cx);
@@ -1753,32 +1755,42 @@ impl Threadbear {
     }
 
     /// Next Inbox Thread (⌥⌘↓, `nextInboxThread`): the thread below the open
-    /// one in the Inbox, or the Inbox's first; past the last one, a note.
+    /// one in the Inbox (including Inbox threads shown inside pinned project
+    /// sections), or the first; past the last one, a note.
     pub(crate) fn next_inbox_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = crate::now_ms();
-        let inbox: Vec<String> = self
-            .shown_sections(cx, now)
-            .iter()
-            .find(|s| s.key == "inbox")
-            .map(|s| s.rows.iter().map(|t| t.id.clone()).collect())
-            .unwrap_or_default();
+        let wakes = threadbear_core::inbox::wakes(&self.scheduled.list);
+        let sections = self.shown_sections(cx, now);
+        let mut inbox: Vec<(String, String)> = Vec::new();
+        for s in sections.iter() {
+            let is_inbox = s.key == "inbox";
+            let is_project = threadbear_core::section_drag::is_project_section(&s.key);
+            if !is_inbox && !is_project {
+                continue;
+            }
+            for t in &s.rows {
+                if is_inbox || threadbear_core::inbox::section_of(t, now, &wakes) == "inbox" {
+                    inbox.push((s.key.clone(), t.id.clone()));
+                }
+            }
+        }
         let next = match self
             .selected
             .as_ref()
-            .and_then(|s| inbox.iter().position(|id| id == s))
+            .and_then(|s| inbox.iter().position(|(_, id)| id == s))
         {
             Some(i) => inbox.get(i + 1).cloned(),
             None => inbox.first().cloned(),
         };
-        let Some(next) = next else {
+        let Some((section_key, next)) = next else {
             self.archived_note = None;
             self.show_inbox_end(inbox.is_empty(), cx);
             return;
         };
         self.inbox_end_note = None;
         self.mode = SidebarMode::Inbox;
-        // A folded Inbox has no row to show it by.
-        if self.folded.remove("inbox") {
+        // A folded section has no row to show it by.
+        if self.folded.remove(section_key.as_str()) {
             self.sidebar_settings_changed(cx);
         }
         // Brought into view, as the arrow keys do (`revealSelectionRequests`).

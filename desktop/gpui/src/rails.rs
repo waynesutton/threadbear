@@ -489,11 +489,7 @@ impl Threadbear {
             return count;
         }
         let now = crate::now_ms();
-        let count = self
-            .shown_sections(cx, now)
-            .iter()
-            .find(|s| s.key == "inbox")
-            .map_or(0, |s| s.rows.len());
+        let count = self.shown_inbox_count(cx, now);
         self.inbox_count_cache.set(Some(count));
         count
     }

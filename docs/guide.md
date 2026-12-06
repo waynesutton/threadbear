@@ -88,6 +88,12 @@ You can drag any section heading up or down to rearrange the sidebar's
 sections; open sections fold while you drag and reopen in the new order when
 you drop, and Threadbear remembers your order.
 
+To group a project's active threads in a section of their own, choose Show
+section in Threads from the project's menu or page. It pulls only that
+project's Inbox and Running threads (never Hibernating or Archived, and Starred
+still wins), hides itself when the project has no active threads, and drags up
+or down like any other section heading.
+
 The search box at the top, beside the New thread button, looks through
 every thread, the put-away ones too. Type part of a title, or of a thread's
 last reply, and each section shows only the threads that match, with folded

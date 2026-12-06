@@ -23,24 +23,24 @@ use threadbear_core::section_drag::{SlotTracker, DRAG_THRESHOLD};
 
 /// A left mouse press on a sidebar heading before it crosses DRAG_THRESHOLD.
 struct PendingPress {
-    key: &'static str,
-    title: &'static str,
-    symbol: &'static str,
+    key: String,
+    title: String,
+    symbol: String,
     count: usize,
     start: Point<Pixels>,
 }
 
 /// An active drag of a sidebar section heading.
 struct ActiveDrag {
-    key: &'static str,
-    title: &'static str,
-    symbol: &'static str,
+    key: String,
+    title: String,
+    symbol: String,
     count: usize,
     tracker: SlotTracker,
     /// Full section order before pickup, restored if cancelled.
-    original_order: Vec<&'static str>,
+    original_order: Vec<String>,
     /// Visible sections that were open before pickup and temporarily folded.
-    temporarily_folded: Vec<&'static str>,
+    temporarily_folded: Vec<String>,
     /// Scroll offset before pickup, restored on cancel or no-op drop.
     saved_scroll_y: Pixels,
     start: Point<Pixels>,
@@ -66,7 +66,7 @@ pub(crate) struct SectionDragState {
     /// Measured height of a sidebar section heading in window points.
     heading_height: Rc<Cell<f32>>,
     /// Measured window bounds of each sidebar heading, by section key.
-    heading_bounds: Rc<RefCell<HashMap<&'static str, Bounds<Pixels>>>>,
+    heading_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
 }
 
 impl SectionDragState {
@@ -74,12 +74,12 @@ impl SectionDragState {
         self.active.is_some()
     }
 
-    pub(crate) fn dragged_key(&self) -> Option<&'static str> {
-        self.active.as_ref().map(|d| d.key)
+    pub(crate) fn dragged_key(&self) -> Option<&str> {
+        self.active.as_ref().map(|d| d.key.as_str())
     }
 
     /// Live preview order while dragging, or None when idle.
-    pub(crate) fn preview_order(&self) -> Option<Vec<&'static str>> {
+    pub(crate) fn preview_order(&self) -> Option<Vec<String>> {
         self.active
             .as_ref()
             .map(|d| d.tracker.preview_order(&d.original_order))
@@ -110,7 +110,7 @@ impl SectionDragState {
 
     /// Marker placed on each draggable section heading to record its bounds
     /// and zoomed height for pickup alignment and compact slot geometry.
-    pub(crate) fn heading_marker(&self, key: &'static str) -> impl IntoElement {
+    pub(crate) fn heading_marker(&self, key: String) -> impl IntoElement {
         let bounds_map = self.heading_bounds.clone();
         let height = self.heading_height.clone();
         canvas(
@@ -119,7 +119,7 @@ impl SectionDragState {
                 if h > 1. {
                     height.set(h);
                 }
-                bounds_map.borrow_mut().insert(key, bounds);
+                bounds_map.borrow_mut().insert(key.clone(), bounds);
             },
             |_, _, _, _| {},
         )
@@ -141,9 +141,9 @@ impl Threadbear {
     /// Notes a left mouse press on a draggable sidebar heading.
     pub(crate) fn section_heading_pressed(
         &mut self,
-        key: &'static str,
-        title: &'static str,
-        symbol: &'static str,
+        key: String,
+        title: String,
+        symbol: String,
         count: usize,
         at: Point<Pixels>,
         cx: &mut Context<Self>,
@@ -208,18 +208,18 @@ impl Threadbear {
         }
         let now = now_ms();
         let sections = self.shown_sections(cx, now);
-        let visible: Vec<&'static str> = sections
+        let visible: Vec<String> = sections
             .iter()
             .filter(|s| !s.rows.is_empty() || s.key == "inbox")
-            .map(|s| s.key)
+            .map(|s| s.key.clone())
             .collect();
-        if visible.len() <= 1 || !visible.contains(&press.key) {
+        if visible.len() <= 1 || !visible.iter().any(|k| k == &press.key) {
             return false;
         }
-        let temporarily_folded: Vec<&'static str> = visible
+        let temporarily_folded: Vec<String> = visible
             .iter()
-            .copied()
-            .filter(|k| !self.folded.contains(k))
+            .filter(|k| !self.folded.contains(k.as_str()))
+            .cloned()
             .collect();
         let saved_scroll_y = self.sidebar.scroll.offset().y;
         let scroll_offset = self.sidebar.scroll.offset();
@@ -235,7 +235,7 @@ impl Threadbear {
             .section_drag
             .heading_bounds
             .borrow()
-            .get(press.key)
+            .get(&press.key)
             .copied()
             .unwrap_or_else(|| {
                 let vp = self.sidebar.section_drag.list_viewport.get();
@@ -249,7 +249,13 @@ impl Threadbear {
         let grab_offset_y =
             (f32::from(press.start.y) - visual_top).clamp(pill_h * 0.2, pill_h * 0.8);
         let start_center_y = f32::from(press.start.y) - grab_offset_y + pill_h * 0.5;
-        let mut tracker = SlotTracker::new(press.key, visible, start_center_y, stack_top, slot_h);
+        let mut tracker = SlotTracker::new(
+            press.key.clone(),
+            visible,
+            start_center_y,
+            stack_top,
+            slot_h,
+        );
         let cur_center_y = f32::from(at.y) - grab_offset_y + pill_h * 0.5;
         tracker.move_to(cur_center_y, stack_top, slot_h);
         let pill_left = f32::from(bounds.origin.x) + f32::from(px(6.));
@@ -444,7 +450,7 @@ impl Threadbear {
             .border_color(border)
             .shadow_lg()
             .child(div().absolute().inset_0().rounded(px(7.)).bg(lift))
-            .child(icon(active.symbol, 11., p.accent).flex_none())
+            .child(icon(&active.symbol, 11., p.accent).flex_none())
             .child(
                 div()
                     .flex_1()
@@ -452,7 +458,7 @@ impl Threadbear {
                     .text_size(px(style::size::SIDEBAR_HEADING))
                     .font_semibold()
                     .text_color(p.fg)
-                    .child(active.title),
+                    .child(active.title.clone()),
             )
             .when_some(count_text, |s, count| {
                 s.child(
@@ -530,28 +536,48 @@ pub(crate) async fn section_drag_command(
     let from_raw = cmd["from"]
         .as_str()
         .ok_or("from must name a sidebar section")?;
-    let from_key = threadbear_core::section_drag::section_key_by_name(from_raw)
-        .ok_or_else(|| format!("unknown section {from_raw:?}"))?;
 
     cx.update_window(window, |_, window, cx| window.render_frame(cx))
         .map_err(|e| e.to_string())?;
 
-    let (mut from_bounds, visible) = app.read_with(cx, |t, cx| {
-        let bounds = t
-            .sidebar
-            .section_drag
-            .heading_bounds
-            .borrow()
-            .get(from_key)
-            .copied();
-        let visible: Vec<&'static str> = t
-            .shown_sections(cx, now_ms())
+    let resolve_key = |raw: &str,
+                       sections: &[threadbear_core::inbox::Section<
+        std::sync::Arc<threadbear_core::inbox::ThreadSummary>,
+    >]|
+     -> Option<String> {
+        if let Some(key) = threadbear_core::section_drag::section_key_by_name(raw) {
+            return Some(key.to_owned());
+        }
+        let trimmed = raw.trim();
+        let lower = trimmed.to_lowercase();
+        sections
+            .iter()
+            .find(|s| s.key == trimmed || s.title.to_lowercase() == lower)
+            .map(|s| s.key.clone())
+    };
+
+    let (from_key, mut from_bounds, visible, resolved_to) = app.read_with(cx, |t, cx| {
+        let sections = t.shown_sections(cx, now_ms());
+        let from_key = resolve_key(from_raw, &sections);
+        let to_key = cmd["to"]
+            .as_str()
+            .map(|to_raw| resolve_key(to_raw, &sections));
+        let bounds = from_key.as_deref().and_then(|k| {
+            t.sidebar
+                .section_drag
+                .heading_bounds
+                .borrow()
+                .get(k)
+                .copied()
+        });
+        let visible: Vec<String> = sections
             .iter()
             .filter(|s| !s.rows.is_empty() || s.key == "inbox")
-            .map(|s| s.key)
+            .map(|s| s.key.clone())
             .collect();
-        (bounds, visible)
+        (from_key, bounds, visible, to_key)
     });
+    let from_key = from_key.ok_or_else(|| format!("unknown section {from_raw:?}"))?;
     if let Some(bounds) = from_bounds {
         let (scroll, viewport) = app.read_with(cx, |t, _| {
             (
@@ -572,7 +598,7 @@ pub(crate) async fn section_drag_command(
                     .section_drag
                     .heading_bounds
                     .borrow()
-                    .get(from_key)
+                    .get(&from_key)
                     .copied()
             });
         }
@@ -582,11 +608,12 @@ pub(crate) async fn section_drag_command(
         .ok_or_else(|| format!("heading {from_key:?} isn't on screen"))?;
 
     let target_idx = if let Some(to_raw) = cmd["to"].as_str() {
-        let to_key = threadbear_core::section_drag::section_key_by_name(to_raw)
+        let to_key = resolved_to
+            .flatten()
             .ok_or_else(|| format!("unknown target section {to_raw:?}"))?;
         visible
             .iter()
-            .position(|k| *k == to_key)
+            .position(|k| k == &to_key)
             .ok_or_else(|| format!("target section {to_key:?} isn't visible"))?
     } else if let Some(idx) = cmd["index"].as_u64() {
         (idx as usize).min(visible.len().saturating_sub(1))
@@ -596,7 +623,7 @@ pub(crate) async fn section_drag_command(
 
     let from_idx = visible
         .iter()
-        .position(|k| *k == from_key)
+        .position(|k| k == &from_key)
         .ok_or_else(|| format!("heading {from_key:?} isn't visible"))?;
 
     // Press and cross the drag threshold in the direction of the target.

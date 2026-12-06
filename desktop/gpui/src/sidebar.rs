@@ -135,7 +135,7 @@ impl Threadbear {
         let searching = !self.search.read(cx).value().trim().is_empty();
         let mut out = Vec::new();
         for section in self.shown_sections(cx, now).iter() {
-            if !searching && self.folded.contains(section.key) {
+            if !searching && self.folded.contains(&section.key) {
                 continue;
             }
             let total = section.rows.len();
@@ -506,7 +506,10 @@ pub(crate) enum MenuAction {
 pub(crate) struct SidebarState {
     pub(crate) order: InboxOrder,
     /// Section headings' order in the Threads sidebar, persisted in settings.
-    pub(crate) section_order: Vec<&'static str>,
+    pub(crate) section_order: Vec<String>,
+    /// Project IDs whose active (`Inbox` and `Running`) threads show as their
+    /// own section in the Threads sidebar, persisted in settings.
+    pub(crate) project_sections: Vec<String>,
     /// The row under the pointer.
     pub(crate) hovered: Option<String>,
     /// As `hover` in the Swift app's automation: a row shown as if the
@@ -529,14 +532,14 @@ pub(crate) struct SidebarState {
     /// Headings folding or unfolding, by key (Swift's
     /// `withAnimation(.snappy(duration: 0.2))`): the rows ease shut or open
     /// while what's below slides with them.
-    pub(crate) folding: HashMap<&'static str, Fold>,
+    pub(crate) folding: HashMap<String, Fold>,
     /// Each section's rows' height when last drawn, for a fold to run to or from.
-    heights: HashMap<&'static str, std::rc::Rc<std::cell::Cell<f32>>>,
+    heights: HashMap<String, std::rc::Rc<std::cell::Cell<f32>>>,
     fold_serial: u64,
     /// A fold was under way when the list was last drawn, and the sections
     /// folded then (row_motion.rs).
     was_folding: bool,
-    was_folded: HashSet<&'static str>,
+    was_folded: HashSet<String>,
     /// The selection's highlight is sliding to the open row this frame, so
     /// the row leaves its own off (row_motion.rs `selection`).
     selection_sliding: bool,
@@ -655,7 +658,11 @@ impl SidebarState {
         });
         SidebarState {
             order: InboxOrder::default(),
-            section_order: threadbear_core::section_drag::DEFAULT_SECTION_ORDER.to_vec(),
+            section_order: threadbear_core::section_drag::DEFAULT_SECTION_ORDER
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect(),
+            project_sections: Vec::new(),
             hovered: None,
             hover_override: None,
             archive_limit: rows::ARCHIVE_FIRST,
@@ -991,16 +998,15 @@ impl Threadbear {
         cx.notify();
     }
 
-    /// The Starred, Inbox and Running rows in order (`sections.all`), for
-    /// picking what to open when the open thread goes away.
+    /// The Starred, Inbox, Running and pinned project rows in order
+    /// (`sections.all`), for picking what to open when the open thread goes away.
     fn live_row_ids(&self, cx: &App, now: i64) -> Vec<String> {
         let nesting = self.shown_nesting(cx, now);
         let mut out = Vec::new();
-        for section in self
-            .shown_sections(cx, now)
-            .iter()
-            .filter(|s| matches!(s.key, "starred" | "inbox" | "running"))
-        {
+        for section in self.shown_sections(cx, now).iter().filter(|s| {
+            matches!(s.key.as_str(), "starred" | "inbox" | "running")
+                || threadbear_core::section_drag::is_project_section(&s.key)
+        }) {
             for t in &section.rows {
                 self.with_group(&t.id, nesting.as_deref(), &mut out);
             }
@@ -2341,7 +2347,7 @@ impl Threadbear {
         let searching = !query.is_empty();
         let mut sections = self.shown_sections(cx, now);
         let drag_active = self.sidebar.section_drag.is_active();
-        let dragged_key = self.sidebar.section_drag.dragged_key();
+        let dragged_key = self.sidebar.section_drag.dragged_key().map(str::to_owned);
         if let Some(preview) = self.sidebar.section_drag.preview_order() {
             let ordered = threadbear_core::section_drag::reorder_sections(
                 std::mem::take(Rc::make_mut(&mut sections)),
@@ -2357,7 +2363,7 @@ impl Threadbear {
             for section in Rc::make_mut(&mut sections) {
                 section
                     .rows
-                    .retain(|t| !self.flight.holds(section.key, &t.id));
+                    .retain(|t| !self.flight.holds(&section.key, &t.id));
             }
         }
         // Where flights can aim, noted afresh as the list draws.
@@ -2409,7 +2415,7 @@ impl Threadbear {
                 if section.rows.is_empty() && (section.key != "inbox" || searching) {
                     continue;
                 }
-                let folded = !searching && (self.folded.contains(section.key) || drag_active);
+                let folded = !searching && (self.folded.contains(&section.key) || drag_active);
                 let total = section.rows.len();
                 // The Archived section shows the most recent few (`ArchiveRows`).
                 let shown = if section.key == "archived" {
@@ -2421,12 +2427,12 @@ impl Threadbear {
                     (total, 0)
                 };
                 let heading_key = format!("heading:{}", section.key);
-                let heading = if dragged_key == Some(section.key) {
+                let heading = if dragged_key.as_deref() == Some(section.key.as_str()) {
                     self.render_section_drag_slot(&p)
                 } else {
                     self.render_heading(
-                        section.key,
-                        section.title,
+                        &section.key,
+                        &section.title,
                         total,
                         folded,
                         searching,
@@ -2442,7 +2448,7 @@ impl Threadbear {
                 // A fold under way draws the rows while they ease shut, and
                 // from the moment they start to open.
                 let fold = (!searching)
-                    .then(|| self.sidebar.folding.get(section.key).copied())
+                    .then(|| self.sidebar.folding.get(&section.key).copied())
                     .flatten();
                 if folded && fold.is_none() {
                     continue;
@@ -2487,7 +2493,7 @@ impl Threadbear {
                             None => Nest::None,
                         };
                         let row =
-                            self.render_row_with(t, section.key, wake, now, &clock, &p, nest, cx);
+                            self.render_row_with(t, &section.key, wake, now, &clock, &p, nest, cx);
                         // The open row closes up as its page flies, lifting the
                         // heading below it, which the flight allows for.
                         if selected {
@@ -2504,9 +2510,9 @@ impl Threadbear {
                     });
                     body = place(t.id.clone(), far.row(&t.id, row, gap.unwrap_or(0.)), body);
                     // Its sub-agents' rows (a few, and rare) are always built.
-                    if !matches!(section.key, "hibernating" | "archived") {
+                    if !matches!(section.key.as_str(), "hibernating" | "archived") {
                         for (i, sub) in self
-                            .render_subagents(t, section.key, now, &p, cx)
+                            .render_subagents(t, &section.key, now, &p, cx)
                             .into_iter()
                             .enumerate()
                         {
@@ -2542,7 +2548,12 @@ impl Threadbear {
                     body = place("note:inbox-empty".into(), empty, body);
                 }
                 // Its height as drawn, for a fold to run to or from.
-                let height = self.sidebar.heights.entry(section.key).or_default().clone();
+                let height = self
+                    .sidebar
+                    .heights
+                    .entry(section.key.clone())
+                    .or_default()
+                    .clone();
                 let measured = height.clone();
                 body = body.child(
                     canvas(
@@ -2862,8 +2873,8 @@ impl Threadbear {
     )]
     fn render_heading(
         &mut self,
-        key: &'static str,
-        title: &'static str,
+        key: &str,
+        title: &str,
         count: usize,
         folded: bool,
         searching: bool,
@@ -2872,20 +2883,32 @@ impl Threadbear {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let symbol = match key {
-            "starred" => "star",
-            "inbox" => "tray",
-            "running" => "bolt",
-            "hibernating" => "moon.zzz",
-            _ => "archivebox",
+        let project_id = threadbear_core::section_drag::project_section_id(key).map(str::to_owned);
+        let symbol = if let Some(pid) = project_id.as_deref() {
+            self.project(pid)
+                .and_then(|proj| proj.icon.as_ref())
+                .and_then(|ic| ic.symbol.as_deref())
+                .filter(|s| icons::try_symbol(s).is_some())
+                .unwrap_or("folder")
+                .to_owned()
+        } else {
+            match key {
+                "starred" => "star",
+                "inbox" => "tray",
+                "running" => "bolt",
+                "hibernating" => "moon.zzz",
+                _ => "archivebox",
+            }
+            .to_owned()
         };
         let trailing = (key == "inbox" && !drag_active)
             .then(|| self.render_sort_button(p, cx).into_any_element());
-        let drag = draggable.then_some((key, title, symbol, count));
-        self.section_heading_inner(
+        let drag = draggable.then(|| (key.to_owned(), title.to_owned(), symbol.clone(), count));
+        let toggle_key = key.to_owned();
+        let heading = self.section_heading_inner(
             key,
             title,
-            symbol,
+            &symbol,
             count,
             folded,
             !searching,
@@ -2893,23 +2916,38 @@ impl Threadbear {
             drag,
             p,
             move |this, cx| {
-                let opening = this.folded.remove(key);
+                let opening = this.folded.remove(toggle_key.as_str());
                 if !opening {
-                    this.folded.insert(key);
+                    this.folded.insert(toggle_key.clone());
                 }
-                this.start_fold(key, opening, cx);
+                this.start_fold(toggle_key.clone(), opening, cx);
                 this.sidebar_settings_changed(cx);
             },
             cx,
-        )
+        );
+        if let Some(pid) = project_id {
+            div()
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                        this.open_project_menu(&pid, ev.position, window, cx);
+                    }),
+                )
+                .child(heading)
+                .into_any_element()
+        } else {
+            heading
+        }
     }
 
     /// Starts a heading's fold, and ends it once it's run, so a closed
     /// section stops drawing its rows (a click mid-fold starts another).
-    pub(crate) fn start_fold(&mut self, key: &'static str, opening: bool, cx: &mut Context<Self>) {
+    pub(crate) fn start_fold(&mut self, key: String, opening: bool, cx: &mut Context<Self>) {
         self.sidebar.fold_serial += 1;
         let serial = self.sidebar.fold_serial;
-        self.sidebar.folding.insert(key, Fold { opening, serial });
+        self.sidebar
+            .folding
+            .insert(key.clone(), Fold { opening, serial });
         cx.spawn(async move |this, cx| {
             cx.background_executor()
                 .timer(FOLD_TIME + std::time::Duration::from_millis(30))
@@ -2918,10 +2956,10 @@ impl Threadbear {
                 if this
                     .sidebar
                     .folding
-                    .get(key)
+                    .get(&key)
                     .is_some_and(|f| f.serial == serial)
                 {
-                    this.sidebar.folding.remove(key);
+                    this.sidebar.folding.remove(&key);
                     cx.notify();
                 }
             })
@@ -2964,12 +3002,12 @@ impl Threadbear {
         &mut self,
         key: &str,
         title: &str,
-        symbol: &'static str,
+        symbol: &str,
         count: usize,
         folded: bool,
         foldable: bool,
         trailing: Option<AnyElement>,
-        drag: Option<(&'static str, &'static str, &'static str, usize)>,
+        drag: Option<(String, String, String, usize)>,
         p: &Palette,
         on_toggle: impl Fn(&mut Threadbear, &mut Context<Threadbear>) + 'static,
         cx: &mut Context<Self>,
@@ -3066,10 +3104,10 @@ impl Threadbear {
                         )),
                 )
             });
-        let drag_marker = drag.map(|(drag_key, _, _, _)| {
+        let drag_marker = drag.as_ref().map(|(drag_key, _, _, _)| {
             self.sidebar
                 .section_drag
-                .heading_marker(drag_key)
+                .heading_marker(drag_key.clone())
                 .into_any_element()
         });
         h_flex()
@@ -3099,9 +3137,9 @@ impl Threadbear {
                             MouseButton::Left,
                             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                                 this.section_heading_pressed(
-                                    drag_key,
-                                    drag_title,
-                                    drag_symbol,
+                                    drag_key.clone(),
+                                    drag_title.clone(),
+                                    drag_symbol.clone(),
                                     drag_count,
                                     e.position,
                                     cx,
@@ -3222,7 +3260,7 @@ impl Threadbear {
     pub(crate) fn render_row_with(
         &mut self,
         t: &ThreadSummary,
-        section: &'static str,
+        section: &str,
         wake: Option<&threadbear_core::inbox::Wake>,
         now: i64,
         clock: &Clock,
@@ -3924,7 +3962,7 @@ impl Threadbear {
     fn render_subagents(
         &mut self,
         t: &ThreadSummary,
-        section: &'static str,
+        section: &str,
         now: i64,
         p: &Palette,
         cx: &mut Context<Self>,
@@ -3940,8 +3978,10 @@ impl Threadbear {
             return vec![];
         }
         let selected = self.active_main_thread_id(cx).as_deref() == Some(t.id.as_str());
-        // Under Inbox and Starred only a running one shows.
-        let finished_shown = section != "inbox" && section != "starred";
+        // Under Inbox, Starred and project sections only a running one shows.
+        let finished_shown = section != "inbox"
+            && section != "starred"
+            && !threadbear_core::section_drag::is_project_section(section);
         let shown =
             rows::subagent_rows(&all, selected, selected_sub.as_deref(), now, finished_shown);
         let last = shown.len().saturating_sub(1);
@@ -4110,7 +4150,7 @@ impl Threadbear {
         let sections: Vec<Value> = shown
             .iter()
             .map(|s| {
-                let folded = self.folded.contains(s.key) || (!searching && drag_active);
+                let folded = self.folded.contains(&s.key) || (!searching && drag_active);
                 let count = (!searching && folded && !s.rows.is_empty()).then_some(s.rows.len());
                 let drawn = (s.key == "archived").then(|| {
                     let selected = self.selected.as_ref().and_then(|id| s.rows.iter().position(|t| &t.id == id));
@@ -4120,7 +4160,7 @@ impl Threadbear {
                     .rows
                     .iter()
                     .map(|t| {
-                        let mut v = row(t, Some(s.key));
+                        let mut v = row(t, Some(&s.key));
                         let g = group(t);
                         if !g.is_null() {
                             if g["dot"] == json!(true) {
@@ -4985,13 +5025,21 @@ pub(crate) fn automation(
             Ok(json!("ok"))
         }
         "expand" | "collapse" => {
-            // An inbox heading, as clicking it does. The Rust app's section keys
-            // are the Swift enum's raw values.
+            // An inbox heading, as clicking it does. Accepts built-in keys or
+            // an enabled project section key (`project:<id>`).
             let section = cmd["section"].as_str().unwrap_or("");
-            let key: &'static str = ["starred", "inbox", "running", "hibernating", "archived"].into_iter().find(|k| *k == section).ok_or_else(|| format!("section must be one of starred, inbox, running, hibernating, archived, not {section:?}"))?;
+            let key = if let Some(builtin) = threadbear_core::section_drag::section_key(section) {
+                builtin.to_owned()
+            } else if threadbear_core::section_drag::is_project_section(section) {
+                section.to_owned()
+            } else {
+                return Err(format!(
+                    "section must be one of starred, inbox, running, hibernating, archived, or project:<id>, not {section:?}"
+                ));
+            };
             app.update(cx, |t, cx| {
                 if name == "expand" {
-                    t.folded.remove(key);
+                    t.folded.remove(&key);
                 } else {
                     t.folded.insert(key);
                 }

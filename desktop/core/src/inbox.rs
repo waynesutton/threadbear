@@ -751,8 +751,8 @@ impl InboxOrder {
 #[derive(Clone)]
 pub struct Section<T = ThreadSummary> {
     #[allow(dead_code, reason = "the tests find sections by it")]
-    pub key: &'static str,
-    pub title: &'static str,
+    pub key: String,
+    pub title: String,
     pub rows: Vec<T>,
 }
 
@@ -1143,8 +1143,93 @@ fn sort_sections<T: Borrow<ThreadSummary>>(
     ]
     .into_iter()
     .filter(|(key, _, rows)| !rows.is_empty() || *key == "inbox")
-    .map(|(key, title, rows)| Section { key, title, rows })
+    .map(|(key, title, rows)| Section {
+        key: key.to_owned(),
+        title: title.to_owned(),
+        rows,
+    })
     .collect()
+}
+
+/// Splits active threads (`Inbox` and `Running`) belonging to toggled-on
+/// projects into their own Threads sidebar sections, one per project.
+///
+/// - `Starred`, `Hibernating` and `Archived` stay untouched.
+/// - `pinned_projects` is `(project_id, project_title)` in priority order
+///   (higher in `section_order` wins when a thread is in two pinned projects,
+///   so every thread appears once).
+/// - Inside a project section, threads needing the user come first, then
+///   running threads, then other inbox threads.
+/// - Projects with zero active threads emit no section.
+pub fn apply_project_sections<T: Borrow<ThreadSummary>>(
+    mut sections: Vec<Section<T>>,
+    pinned_projects: &[(String, String)],
+) -> Vec<Section<T>> {
+    if pinned_projects.is_empty() {
+        return sections;
+    }
+    let count = pinned_projects.len();
+    let mut needs_you: Vec<Vec<T>> = (0..count).map(|_| Vec::new()).collect();
+    let mut running: Vec<Vec<T>> = (0..count).map(|_| Vec::new()).collect();
+    let mut other_inbox: Vec<Vec<T>> = (0..count).map(|_| Vec::new()).collect();
+
+    let match_project = |t: &ThreadSummary| -> Option<usize> {
+        let memberships = t.projects.as_deref()?;
+        pinned_projects
+            .iter()
+            .position(|(pid, _)| memberships.iter().any(|m| m.id == *pid))
+    };
+
+    for section in &mut sections {
+        match section.key.as_str() {
+            "inbox" => {
+                let mut kept = Vec::with_capacity(section.rows.len());
+                for row in section.rows.drain(..) {
+                    let t = summary(&row);
+                    if let Some(idx) = match_project(t) {
+                        if t.wants_you() {
+                            needs_you[idx].push(row);
+                        } else {
+                            other_inbox[idx].push(row);
+                        }
+                    } else {
+                        kept.push(row);
+                    }
+                }
+                section.rows = kept;
+            }
+            "running" => {
+                let mut kept = Vec::with_capacity(section.rows.len());
+                for row in section.rows.drain(..) {
+                    if let Some(idx) = match_project(summary(&row)) {
+                        running[idx].push(row);
+                    } else {
+                        kept.push(row);
+                    }
+                }
+                section.rows = kept;
+            }
+            _ => {}
+        }
+    }
+    // Drop Running if every running thread moved into a project section; Inbox stays.
+    sections.retain(|s| !s.rows.is_empty() || s.key == "inbox");
+
+    for (idx, (project_id, title)) in pinned_projects.iter().enumerate() {
+        let mut rows =
+            Vec::with_capacity(needs_you[idx].len() + running[idx].len() + other_inbox[idx].len());
+        rows.append(&mut needs_you[idx]);
+        rows.append(&mut running[idx]);
+        rows.append(&mut other_inbox[idx]);
+        if !rows.is_empty() {
+            sections.push(Section {
+                key: crate::section_drag::project_section_key(project_id),
+                title: title.clone(),
+                rows,
+            });
+        }
+    }
+    sections
 }
 
 /// Whether a sidebar search finds this thread: its title or its last reply,
@@ -1451,7 +1536,7 @@ mod tests {
         let rows = [sleeping, gone, asking, starred_coord];
         let sections = sections(rows.iter(), now());
         assert_eq!(
-            sections.iter().map(|s| s.key).collect::<Vec<_>>(),
+            sections.iter().map(|s| s.key.as_str()).collect::<Vec<_>>(),
             ["starred", "inbox", "hibernating", "archived"]
         );
         assert_eq!(ids(&sections, "starred"), ["t4"]);
@@ -1828,7 +1913,7 @@ mod tests {
         assert_eq!(
             sections(&none, now())
                 .iter()
-                .map(|s| s.key)
+                .map(|s| s.key.as_str())
                 .collect::<Vec<_>>(),
             ["inbox"]
         );
@@ -1957,5 +2042,68 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    #[test]
+    fn project_sections_pull_only_inbox_and_running_threads() {
+        let tb = json!([{ "id": "p_tb", "title": "Threadbear" }]);
+        let both = json!([
+            { "id": "p_tb", "title": "Threadbear" },
+            { "id": "p_bot", "title": "openbot" }
+        ]);
+        let t_starred = thread(
+            1,
+            json!({ "starredAt": "2026-11-06T09:00:00Z", "projects": tb }),
+        );
+        let t_needs = thread(2, json!({ "needsYou": true, "projects": tb }));
+        let t_running = thread(3, json!({ "status": "running", "projects": tb }));
+        let t_done = thread(4, json!({ "needs": "nothing", "projects": tb }));
+        let t_hibernating = thread(
+            5,
+            json!({ "snoozedUntil": "9999-12-31T00:00:00Z", "projects": tb }),
+        );
+        let t_archived = thread(
+            6,
+            json!({ "archivedAt": "2026-11-06T09:30:00Z", "projects": tb }),
+        );
+        let t_both = thread(7, json!({ "needsYou": true, "projects": both }));
+        let t_other = thread(8, json!({}));
+
+        let all = [
+            t_starred,
+            t_needs,
+            t_running,
+            t_done,
+            t_hibernating,
+            t_archived,
+            t_both,
+            t_other,
+        ];
+        let base = sections(&all, now());
+        // openbot sits higher than Threadbear; empty project p_empty has no active threads.
+        let pinned = vec![
+            ("p_bot".into(), "openbot".into()),
+            ("p_tb".into(), "Threadbear".into()),
+            ("p_empty".into(), "Empty".into()),
+        ];
+        let out = apply_project_sections(base, &pinned);
+
+        // Starred, Hibernating and Archived stay untouched.
+        assert_eq!(ids(&out, "starred"), vec!["t1"]);
+        assert_eq!(ids(&out, "hibernating"), vec!["t5"]);
+        assert_eq!(ids(&out, "archived"), vec!["t6"]);
+
+        // Thread in both pinned projects goes once to the higher one (openbot).
+        assert_eq!(ids(&out, "project:p_bot"), vec!["t7"]);
+
+        // Inside Threadbear: needs-you first, running second, idle/done inbox third.
+        assert_eq!(ids(&out, "project:p_tb"), vec!["t2", "t3", "t4"]);
+
+        // Empty pinned project emits no section.
+        assert!(out.iter().all(|s| s.key != "project:p_empty"));
+
+        // Running disappears once empty; Inbox keeps only unmatched threads.
+        assert!(out.iter().all(|s| s.key != "running"));
+        assert_eq!(ids(&out, "inbox"), vec!["t8"]);
     }
 }
