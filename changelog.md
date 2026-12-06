@@ -1,5 +1,9 @@
 # Changelog
 
+## Fixed
+
+- Refresh the sidebar when Archive finds a missing thread and prevent late remote updates from creating an Untitled row.
+
 ## Prints
 
 How Prints work today, what's missing and what's next: [Prints status](https://github.com/waynesutton/threadbear/blob/main/prds/prints-status.md).

@@ -2025,6 +2025,17 @@ test('forget while readPictures or untilPicture is in flight does not repopulate
   assert.equal(pictureCalls(h2).length, callsBefore, 'does not make a fallback read after forget');
 });
 
+test('an archive finishing after its remote row disappears cannot publish an untitled thread', async () => {
+  const h = harness();
+  const archive = h.relay.call(T, 'threads.update', { threadId: T, archived: true });
+  await settle();
+  h.remote.threads.length = 0;
+  const before = h.published.length;
+  h.subs.get('relay:commandState')![0]!.onUpdate({ state: 'done' });
+  await assert.rejects(archive, (e: unknown) => e instanceof RpcError && e.code === ErrorCode.threadNotFound);
+  assert.equal(h.published.length, before);
+});
+
 test('late remote mutation completions after forget or local adoption do not recreate overrides or publish stale summaries', async () => {
   // Settings mutation: accountId change returns server-picked model via rememberConfirmed().
   const h = harness({ apiVersion: 112 });

@@ -313,3 +313,13 @@ When('the runner says where it would go', async function (this: ThreadbearWorld)
 When("I pick {string} from the box's machine menu", async function (this: ThreadbearWorld, title: string) {
   await this.app.do({ cmd: 'composer-menu', menu: 'machine', click: title });
 });
+
+When('the runner drops its thread without notifying the sidebar', async function (this: ThreadbearWorld) {
+  const d = await this.app.dump();
+  assert.ok(d.selection?.id);
+  await this.app.do({ cmd: 'mock', method: 'dropWithoutNotice', params: { threadId: d.selection.id } });
+});
+
+Then('{string} disappears from all sidebar sections', async function (this: ThreadbearWorld, title: string) {
+  await this.until('the missing thread leaves the sidebar', (d) => !this.thread(d, title));
+});

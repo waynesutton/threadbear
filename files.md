@@ -1,5 +1,10 @@
 # Files
 
+## Sidebar reconciliation
+
+- `runner/src/relay.ts` checks whether a remote thread still exists before publishing its summary.
+- `desktop/gpui/src/sidebar.rs` refreshes both thread lists after an update reports a missing thread.
+
 ## Notes dock panel
 
 - `desktop/gpui/src/notes_page.rs` manages the editor and its dock location.

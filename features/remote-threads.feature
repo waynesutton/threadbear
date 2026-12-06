@@ -323,3 +323,10 @@ Feature: Other runners' threads
     And the composer is on the runner "mac-mini"
     When I make "This Mac" the default runner
     Then the "runner" menu has a row "[x] This Mac *"
+
+  @sidebar.row.remote @remote-threads
+  Scenario: Archive reconciles a stale row after its runner loses the thread
+    When I open the thread "Tidy the media drive"
+    And the runner drops its thread without notifying the sidebar
+    And I archive the open thread
+    Then "Tidy the media drive" disappears from all sidebar sections
