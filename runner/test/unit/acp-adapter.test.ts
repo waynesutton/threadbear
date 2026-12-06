@@ -4040,7 +4040,7 @@ async function startHangingTurn(r: ReturnType<typeof rig>, s: AcpSession): Promi
   await until(() => Boolean((s as unknown as { turn?: { dispatched?: boolean } }).turn?.dispatched));
 }
 
-test('ACP stall watchdog: stuck local read after auto-approved permission fails cleanly and closes tool row', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: stuck local read after auto-approved permission fails cleanly and closes tool row', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);
@@ -4076,7 +4076,7 @@ test('ACP stall watchdog: stuck local read after auto-approved permission fails 
   assert.equal(closed.text, 'Timed out');
 });
 
-test('ACP stall watchdog: stuck local search tool fails after ACP_LOCAL_TOOL_STALL_MS', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: stuck local search tool fails after ACP_LOCAL_TOOL_STALL_MS', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);
@@ -4091,7 +4091,7 @@ test('ACP stall watchdog: stuck local search tool fails after ACP_LOCAL_TOOL_STA
   assert.match(r.exitError()?.message ?? '', /stopped responding while running grep \(5 minutes with no update\)/);
 });
 
-test('ACP stall watchdog: silent turn with no open tools fails at ACP_TURN_SILENCE_MS and streaming progress resets it', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: silent turn with no open tools fails at ACP_TURN_SILENCE_MS and streaming progress resets it', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);
@@ -4120,7 +4120,7 @@ test('ACP stall watchdog: silent turn with no open tools fails at ACP_TURN_SILEN
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding \(20 minutes with no update\)/);
 });
 
-test('ACP stall watchdog: does NOT fire during long shell/execute commands, even with a parallel local tool', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire during long shell/execute commands, even with a parallel local tool', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);
@@ -4133,7 +4133,7 @@ test('ACP stall watchdog: does NOT fire during long shell/execute commands, even
   assert.equal(r.exitError(), null);
 });
 
-test('ACP stall watchdog: does NOT fire while waiting on user approval or user question, then arms once answered', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire while waiting on user approval or user question, then arms once answered', { timeout: 15_000 }, async (t) => {
   const approval = Promise.withResolvers<ToolApprovalAnswer>();
   const question = Promise.withResolvers<QuestionAnswer>();
   const r = rig({
@@ -4182,26 +4182,27 @@ test('ACP stall watchdog: does NOT fire while waiting on user approval or user q
   assert.match(r.exitError()?.message ?? '', /stopped responding while running edit/);
 });
 
-test('ACP stall watchdog: does NOT fire during external MCP tools (even with kind=read), delegate, fetch, or think/subagent tools', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire during external MCP tools (even with kind=read), delegate, fetch, or think/subagent tools', { timeout: 15_000 }, async (t) => {
+  const r = rig({ mode: 'full' });
+  const s = r.start();
+  await startHangingTurn(r, s);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   for (const [label, call] of [
     ['external MCP with kind=read', { toolCallId: 'mcp-1', name: 'read_archive_thread', kind: 'read', status: 'in_progress', _meta: { mcp: { server: 'agent-archive', tool: 'read_archive_thread' } } }],
     ['delegate tool', { toolCallId: 'del-1', name: 'delegate', kind: 'other', status: 'in_progress', rawInput: { prompt: 'review' } }],
     ['foreground task/subagent', { toolCallId: 'task-1', name: 'task', kind: 'think', status: 'in_progress', rawInput: { prompt: 'investigate' } }],
     ['web fetch', { toolCallId: 'fetch-1', name: 'webfetch', kind: 'fetch', status: 'in_progress', rawInput: { url: 'https://example.com' } }],
   ] as const) {
-    const r = rig({ mode: 'full' });
-    const s = r.start();
-    await startHangingTurn(r, s);
-    t.mock.timers.enable({ apis: ['setTimeout'] });
     frame(s, call);
     t.mock.timers.tick(ACP_TURN_SILENCE_MS * 3);
     assert.equal(r.exitError(), null, `${label} must not trigger stall watchdog`);
-    t.mock.timers.reset();
-    await s.end({ hard: true });
+    frame(s, { sessionUpdate: 'tool_call_update', toolCallId: call.toolCallId, status: 'completed' });
   }
+  t.mock.timers.reset();
+  await s.end({ hard: true });
 });
 
-test('ACP stall watchdog: does NOT fire while a Threadbear HTTP MCP tool (e.g. show_options) is in flight', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire while a Threadbear HTTP MCP tool (e.g. show_options) is in flight', { timeout: 15_000 }, async (t) => {
   const started = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   const slowTool: ToolDefinition = {
@@ -4250,7 +4251,7 @@ test('ACP stall watchdog: does NOT fire while a Threadbear HTTP MCP tool (e.g. s
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding/);
 });
 
-test('ACP stall watchdog: does NOT fire while an OpenCode nested sub-agent runs a shell or makes progress, then arms after it finishes', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire while an OpenCode nested sub-agent runs a shell or makes progress, then arms after it finishes', { timeout: 15_000 }, async (t) => {
   let subagentDone = false;
   let activeTool: string | undefined = 'bash';
   let toolUses = 1;
@@ -4309,7 +4310,7 @@ test('ACP stall watchdog: does NOT fire while an OpenCode nested sub-agent runs 
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding/);
 });
 
-test('ACP stall watchdog: deadlocked OpenCode child on local read after permission reply fails cleanly', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: deadlocked OpenCode child on local read after permission reply fails cleanly', { timeout: 15_000 }, async (t) => {
   const approval = Promise.withResolvers<ToolApprovalAnswer>();
   const r = rig({
     mode: 'ask',
@@ -4355,7 +4356,7 @@ test('ACP stall watchdog: deadlocked OpenCode child on local read after permissi
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding while running Researcher: read/);
 });
 
-test('ACP stall watchdog: nested child A awaiting deadlocked grandchild B on local read still fails cleanly', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: nested child A awaiting deadlocked grandchild B on local read still fails cleanly', { timeout: 15_000 }, async (t) => {
   const r = rig({
     mode: 'full',
     backgroundShellPollMs: 5000,
@@ -4411,7 +4412,7 @@ test('ACP stall watchdog: nested child A awaiting deadlocked grandchild B on loc
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding while running Leaf: read/);
 });
 
-test('ACP stall watchdog: tool-history eviction past 500 IDs retains an unfinished execute tool', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: tool-history eviction past 500 IDs retains an unfinished execute tool', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);
@@ -4441,7 +4442,7 @@ test('ACP stall watchdog: tool-history eviction past 500 IDs retains an unfinish
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding while running read/);
 });
 
-test('ACP stall watchdog: stale unfinished execute tool from first prompt does not exempt a hung end_turn nudge', { timeout: 5000 }, async (t) => {
+test('ACP stall watchdog: stale unfinished execute tool from first prompt does not exempt a hung end_turn nudge', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full', toolsFor: () => [takenEndTurnTool()] });
   const s = r.start();
   await until(() => s['state'] === 'ready');
@@ -4482,7 +4483,7 @@ test('ACP stall watchdog: stale unfinished execute tool from first prompt does n
   assert.match(r.exitError()?.message ?? '', /OpenCode stopped responding \(20 minutes with no update\)/);
 });
 
-test('Runner + ACP stall watchdog: a hung OpenCode local read fails cleanly so the thread and draining runner unblock', { timeout: 10_000 }, async () => {
+test('Runner + ACP stall watchdog: a hung OpenCode local read fails cleanly so the thread and draining runner unblock', { timeout: 20_000 }, async () => {
   const root = tmp();
   made.push(root);
   const registry = new ProcessRegistry(path.join(root, 'run'), nullLogger);

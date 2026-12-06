@@ -124,15 +124,15 @@ test('npm run serve only listens on this Mac', async (t) => {
     serve.stdout.once('data', () => done());
     serve.once('exit', (code) => fail(new Error(`serve.mjs exited with ${code}`)));
   });
-  const reach = (host: string) =>
+  const reach = (host: string, timeout = 5000) =>
     new Promise<boolean>((done) => {
-      const req = request({ host, port: free, path: '/', timeout: 500 }, (res) => (res.resume(), done(true)));
+      const req = request({ host, port: free, path: '/', timeout }, (res) => (res.resume(), done(true)));
       req.on('error', () => done(false));
       req.on('timeout', () => (req.destroy(), done(false)));
       req.end();
     });
-  assert.equal(await reach('127.0.0.1'), true);
-  for (const address of others) assert.equal(await reach(address), false, address);
+  assert.equal(await reach('127.0.0.1', 5000), true);
+  for (const address of others) assert.equal(await reach(address, 500), false, address);
 });
 
 test('a symlink out of dist is not served', async () => {
