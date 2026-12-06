@@ -397,8 +397,9 @@ const mcp = httpAction(async (ctx, request) => {
     { method: request.method, header: (n) => headers.get(n), body },
     {
       begin: (tool) => ctx.runMutation(internal.mcp.begin, { hash, tool, ip, now }),
-      listThreads: (agent, view) => ctx.runQuery(internal.mcp.listThreads, { agent: agent as never, view }),
+      listThreads: (agent, view, projectId) => ctx.runQuery(internal.mcp.listThreads, { agent: agent as never, view, ...(projectId === undefined ? {} : { projectId }) }),
       readThread: (agent, threadId, limit) => ctx.runQuery(internal.mcp.readThread, { agent: agent as never, threadId, ...(limit === undefined ? {} : { limit }) }),
+      listProjects: (agent) => ctx.runQuery(internal.mcp.listProjects, { agent: agent as never }),
       listPrints: (agent, limit, cursor) => ctx.runQuery(internal.mcp.listPrints, { agent: agent as never, ...(limit === undefined ? {} : { limit }), ...(cursor === undefined ? {} : { cursor }) }),
       readPrint: (agent, slug, offset, limit) => ctx.runQuery(internal.mcp.readPrint, { agent: agent as never, slug, ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }) }),
       startThread: (agent, text) => ctx.runMutation(internal.mcp.startThread, { agent: agent as never, text }),

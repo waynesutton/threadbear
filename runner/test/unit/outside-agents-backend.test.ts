@@ -28,8 +28,9 @@ async function setup() {
       { method: opts.method ?? 'POST', header: (n: string) => (n === 'origin' ? (opts.origin ?? null) : null), body: typeof body === 'string' ? body : JSON.stringify(body) },
       {
         begin: (tool: string) => call(b.ctx, mcp.begin, { hash, tool, ip: opts.ip ?? '203.0.113.7', now: opts.now ?? NOW }),
-        listThreads: (agent: unknown, view: string) => call(b.ctx, mcp.listThreads, { agent, view }),
+        listThreads: (agent: unknown, view: string, projectId?: string) => call(b.ctx, mcp.listThreads, { agent, view, ...(projectId === undefined ? {} : { projectId }) }),
         readThread: (agent: unknown, threadId: string, limit?: number) => call(b.ctx, mcp.readThread, { agent, threadId, limit }),
+        listProjects: (agent: unknown) => call(b.ctx, mcp.listProjects, { agent }),
         listPrints: (agent: unknown, limit?: number, cursor?: string) => call(b.ctx, mcp.listPrints, { agent, limit, cursor }),
         readPrint: (agent: unknown, slug: string, offset?: number, limit?: number) => call(b.ctx, mcp.readPrint, { agent, slug, offset, limit }),
         startThread: (agent: unknown, text: string) => call(b.ctx, mcp.startThread, { agent, text }),
@@ -40,6 +41,20 @@ async function setup() {
   };
   const tool = (secret: string | undefined, name: string, args: Record<string, unknown> = {}, opts = {}) => post(secret, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, opts);
   const thread = (threadId: string, extra: Record<string, unknown> = {}) => b.ctx.db.insert('threads', { threadId, runnerId: 'm5', title: `T ${threadId}`, status: 'idle', needsYou: false, view: 'inbox', lastActivityAt: 'now', lastActivityMs: 1, cwd: '/Users/secret/folder', accountId: 'claude-main', ...extra });
+  const projectHead = (id: string, extra: Record<string, unknown> = {}) =>
+    b.ctx.db.insert('projectHeads', {
+      runnerId: 'm5',
+      id,
+      title: `Project ${id}`,
+      createdBy: 'you',
+      archived: false,
+      createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-10T00:00:00Z',
+      threadCount: 1,
+      lastActivityAt: '2026-11-10T00:00:00Z',
+      icon: { symbol: 'folder', picture: 'icon.png', by: 'you' },
+      ...extra,
+    });
   const publish = (id: string, extra: Record<string, unknown> = {}) =>
     call(b.ctx, sync.publishPrint, { key: OWNER, runnerId: 'm5', print: { id: `pg_${id}`, slug: `published_link_${id}`, title: `Print ${id}`, kind: 'diagram', version: 1, summary: 'Public diagram', html: '<svg>diagram</svg>', updatedAt: '2026-11-11T01:00:00Z', ...extra } });
   // What the runner does once it has made the thread an agent asked for.
@@ -49,7 +64,7 @@ async function setup() {
     await call(b.ctx, sync.takeCommand, { key: OWNER, commandId });
     await call(b.ctx, sync.finishCommand, { key: OWNER, commandId, ok: true, resultThreadId: threadId });
   };
-  return { ...b, issue, post, tool, thread, land, publish };
+  return { ...b, issue, post, tool, thread, projectHead, land, publish };
 }
 
 const result = (r: { json: any }) => r.json.result;
@@ -168,8 +183,8 @@ test('initialize, ping and tools/list answer as MCP says; a read key sees only t
   assert.equal((await s.post(read, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   assert.deepEqual(result(await s.post(read, { jsonrpc: '2.0', id: 2, method: 'ping' })), {});
   const names = (r: any) => result(r).tools.map((t: any) => t.name);
-  assert.deepEqual(names(await s.post(read, { jsonrpc: '2.0', id: 3, method: 'tools/list' })), ['list_threads', 'read_thread', 'list_prints', 'read_print']);
-  assert.deepEqual(names(await s.post(write, { jsonrpc: '2.0', id: 3, method: 'tools/list' })), ['list_threads', 'read_thread', 'list_prints', 'read_print', 'start_thread', 'send_message']);
+  assert.deepEqual(names(await s.post(read, { jsonrpc: '2.0', id: 3, method: 'tools/list' })), ['list_threads', 'read_thread', 'list_projects', 'list_prints', 'read_print']);
+  assert.deepEqual(names(await s.post(write, { jsonrpc: '2.0', id: 3, method: 'tools/list' })), ['list_threads', 'read_thread', 'list_projects', 'list_prints', 'read_print', 'start_thread', 'send_message']);
   assert.equal((await s.post(read, { jsonrpc: '2.0', id: 4, method: 'resources/list' })).json.error.code, -32601);
 });
 
@@ -292,7 +307,8 @@ test('without readAll a key lists and reads only threads it started, and never f
   await s.land(started.startId, 'grok1');
   const rows = toolOut(await s.tool(secret, 'list_threads')).threads;
   assert.deepEqual(rows.map((r: any) => r.threadId), ['grok1']);
-  assert.deepEqual(Object.keys(rows[0]).sort(), ['lastActivityAt', 'needsYou', 'startedByYou', 'status', 'threadId', 'title']);
+  assert.deepEqual(Object.keys(rows[0]).sort(), ['lastActivityAt', 'needsYou', 'projects', 'startedByYou', 'status', 'threadId', 'title']);
+  assert.deepEqual(rows[0].projects, []);
   assert.equal(rows[0].startedByYou, true);
 });
 
@@ -403,6 +419,7 @@ test('an error a tool hits says only what it may: never an internal message', as
         throw new Error('database password is hunter2');
       },
       readThread: async () => null,
+      listProjects: async () => null,
       listPrints: async () => null,
       readPrint: async () => null,
       startThread: async () => null,
@@ -411,4 +428,170 @@ test('an error a tool hits says only what it may: never an internal message', as
   );
   assert.ok(!out.body.includes('hunter2'));
   assert.equal(JSON.parse(out.body).error.code, -32603);
+});
+
+test('list_threads and read_thread include projects without folders or cwd, defaulting to []', async () => {
+  const s = await setup();
+  const { secret } = await s.issue({ readAll: true });
+  await s.ctx.db.insert('runners', { runnerId: 'm5', name: 'Main', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 2, byOwner: true });
+  await s.ctx.db.insert('runners', { runnerId: 'other', name: 'Other', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 1, byOwner: false });
+  await s.projectHead('p_launch', { title: 'Launch', runnerId: 'm5' });
+  await s.projectHead('p_arch', { title: 'Archived', runnerId: 'm5', archived: true });
+  await s.thread('with_proj', {
+    lastActivityMs: 30,
+    projects: [
+      { id: 'p_launch', title: 'Launch' },
+      { id: 'p_arch', title: 'Archived' },
+    ],
+  });
+  await s.thread('no_proj', { lastActivityMs: 20 });
+  // Another runner claiming the main Mac's project id cannot dress its thread under it.
+  await s.thread('spoofed', { runnerId: 'other', lastActivityMs: 10, projects: [{ id: 'p_launch', title: 'Launch' }] });
+
+  const listed = toolOut(await s.tool(secret, 'list_threads')).threads as Record<string, unknown>[];
+  assert.deepEqual(
+    listed.map((r) => ({ id: r.threadId, projects: r.projects })),
+    [
+      { id: 'with_proj', projects: [{ id: 'p_launch', title: 'Launch' }] },
+      { id: 'no_proj', projects: [] },
+      { id: 'spoofed', projects: [] },
+    ],
+  );
+  for (const row of listed) {
+    assert.equal(row.cwd, undefined);
+    assert.equal(row.folder, undefined);
+    assert.equal(row.folders, undefined);
+    assert.equal(row.accountId, undefined);
+    assert.equal(row.runnerId, undefined);
+  }
+  assert.ok(!JSON.stringify(listed).includes('/Users/secret/folder'));
+
+  const readWith = toolOut(await s.tool(secret, 'read_thread', { threadId: 'with_proj' }));
+  assert.deepEqual(readWith.projects, [{ id: 'p_launch', title: 'Launch' }]);
+  assert.equal(readWith.cwd, undefined);
+  assert.equal(readWith.folders, undefined);
+
+  const readNone = toolOut(await s.tool(secret, 'read_thread', { threadId: 'no_proj' }));
+  assert.deepEqual(readNone.projects, []);
+});
+
+test('list_projects reads projectHeads only, requires readAll, hides archived projects, and never returns notes, folders or goals', async () => {
+  const s = await setup();
+  const allowed = (await s.issue({ readAll: true })).secret;
+  const restricted = (await s.issue()).secret;
+  await s.ctx.db.insert('runners', { runnerId: 'm5', name: 'Main', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 2, byOwner: true });
+  await s.ctx.db.insert('runners', { runnerId: 'other', name: 'Other', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 1, byOwner: false });
+
+  await s.projectHead('p_old', { title: 'Old Active', threadCount: 3, lastActivityAt: '2026-11-05T00:00:00Z' });
+  await s.projectHead('p_new', { title: 'New Active', threadCount: 7, lastActivityAt: '2026-11-12T00:00:00Z' });
+  await s.projectHead('p_no_act', { title: 'Quiet', threadCount: 0, lastActivityAt: undefined, updatedAt: '2026-11-01T00:00:00Z' });
+  await s.projectHead('p_arch', { title: 'Archived Main', threadCount: 5, archived: true });
+  // Secondary runner trying to reuse main Mac's archived project id must stay hidden.
+  await s.projectHead('p_arch', { runnerId: 'other', title: 'Spoofed Active', threadCount: 1, archived: false });
+
+  // Sensitive data in projects and projectNotes, plus a project missing from projectHeads.
+  await s.ctx.db.insert('projects', {
+    runnerId: 'm5',
+    id: 'p_new',
+    title: 'New Active',
+    folders: ['/Users/secret/repo'],
+    goals: 'Secret goals',
+    state: 'Secret state',
+    notes: 'Secret inline notes',
+    createdBy: 'you',
+    archived: false,
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-12T00:00:00Z',
+    threadCount: 7,
+    lastActivityAt: '2026-11-12T00:00:00Z',
+  });
+  await s.ctx.db.insert('projectNotes', { runnerId: 'm5', id: 'p_new', notes: 'Secret table notes' });
+  await s.ctx.db.insert('projects', {
+    runnerId: 'm5',
+    id: 'p_only_projects',
+    title: 'Should Never Show',
+    folders: ['/Users/secret/only'],
+    goals: 'Hidden',
+    state: 'Hidden',
+    notes: 'Hidden',
+    createdBy: 'you',
+    archived: false,
+    createdAt: '2026-11-01T00:00:00Z',
+    updatedAt: '2026-11-12T00:00:00Z',
+    threadCount: 1,
+  });
+
+  // Restricted key gets an empty list (matching list_prints).
+  assert.deepEqual(toolOut(await s.tool(restricted, 'list_projects')), { projects: [] });
+
+  const out = toolOut(await s.tool(allowed, 'list_projects'));
+  assert.deepEqual(
+    out.projects.map((p: { id: string }) => p.id),
+    ['p_new', 'p_old', 'p_no_act'],
+  );
+  assert.deepEqual(Object.keys(out.projects[0]).sort(), ['id', 'lastActivityAt', 'threadCount', 'title']);
+  assert.deepEqual(Object.keys(out.projects[2]).sort(), ['id', 'threadCount', 'title']);
+  const serialized = JSON.stringify(out);
+  for (const forbidden of ['Secret goals', 'Secret state', 'Secret inline notes', 'Secret table notes', '/Users/secret', 'Archived Main', 'Spoofed Active', 'Should Never Show', 'runnerId', 'folders', 'goals', 'notes', 'icon']) {
+    assert.ok(!serialized.includes(forbidden), `unexpected leak: ${forbidden}`);
+  }
+  assert.deepEqual(
+    s.rows('agentCalls').map((row) => row.tool),
+    ['list_projects', 'list_projects'],
+  );
+});
+
+test('list_threads projectId filter scopes results, enforces readAll, and hides archived projects and threads', async () => {
+  const s = await setup();
+  const allowed = (await s.issue({ readAll: true })).secret;
+  const restricted = (await s.issue({ scope: 'write', readAll: false })).secret;
+  await s.ctx.db.insert('runners', { runnerId: 'm5', name: 'Main', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 4, byOwner: true });
+  await s.ctx.db.insert('runners', { runnerId: 'other', name: 'Other', version: '1', lastSeenAt: NOW, startedAt: 'now', draining: false, threadCount: 1, byOwner: false });
+
+  await s.projectHead('p1', { title: 'Alpha' });
+  await s.projectHead('p2', { title: 'Beta' });
+  await s.projectHead('p_arch', { title: 'Archived', archived: true });
+
+  await s.thread('t1', { lastActivityMs: 100, projects: [{ id: 'p1', title: 'Alpha' }] });
+  await s.thread('t2', { lastActivityMs: 200, projects: [{ id: 'p1', title: 'Alpha' }] });
+  await s.thread('t_arch', { lastActivityMs: 300, view: 'den', archivedAt: 'now', projects: [{ id: 'p1', title: 'Alpha' }] });
+  await s.thread('t_other', { lastActivityMs: 250, projects: [{ id: 'p2', title: 'Beta' }] });
+  await s.thread('t_spoof', { runnerId: 'other', lastActivityMs: 400, projects: [{ id: 'p1', title: 'Alpha' }] });
+  await s.thread('t_in_arch', { lastActivityMs: 150, projects: [{ id: 'p_arch', title: 'Archived' }] });
+
+  for (const [runnerId, projectId, threadId] of [
+    ['m5', 'p1', 't1'],
+    ['m5', 'p1', 't2'],
+    ['m5', 'p1', 't_arch'],
+    ['m5', 'p2', 't_other'],
+    ['m5', 'p1', 't_spoof'],
+    ['m5', 'p_arch', 't_in_arch'],
+  ] as const) {
+    await s.ctx.db.insert('projectThreads', { runnerId, projectId, threadId });
+  }
+
+  const p1Rows = toolOut(await s.tool(allowed, 'list_threads', { projectId: 'p1' })).threads as { threadId: string }[];
+  assert.deepEqual(
+    p1Rows.map((r) => r.threadId),
+    ['t2', 't1'],
+  );
+  assert.deepEqual(toolOut(await s.tool(allowed, 'list_threads', { projectId: 'p_arch' })).threads, []);
+  assert.deepEqual(toolOut(await s.tool(allowed, 'list_threads', { projectId: 'missing' })).threads, []);
+
+  // Restricted key sees none of the owner's p1 threads, only one it started in p1.
+  assert.deepEqual(toolOut(await s.tool(restricted, 'list_threads', { projectId: 'p1' })).threads, []);
+  const started = toolOut(await s.tool(restricted, 'start_thread', { text: 'work on alpha' }));
+  await s.land(started.startId, 'own_p1');
+  const ownRow = s.rows('threads').find((t) => t.threadId === 'own_p1')!;
+  await s.ctx.db.patch(ownRow._id, { projects: [{ id: 'p1', title: 'Alpha' }] });
+  const restrictedRows = toolOut(await s.tool(restricted, 'list_threads', { projectId: 'p1' })).threads as { threadId: string }[];
+  assert.deepEqual(
+    restrictedRows.map((r) => r.threadId),
+    ['own_p1'],
+  );
+
+  // Invalid projectId arguments return tool errors.
+  for (const projectId of ['', 42, 'x'.repeat(101)]) {
+    assert.equal(result(await s.tool(allowed, 'list_threads', { projectId })).isError, true);
+  }
 });
