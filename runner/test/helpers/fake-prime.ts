@@ -46,8 +46,9 @@ export function fakePrime(
     walletForbidden?: boolean;
     tokensForbidden?: boolean;
     tokenScopes?: Record<string, { read: boolean; write: boolean } | null>;
+    whoamiScopes?: Record<string, { read: boolean; write: boolean } | null>;
     tokenExpiresAt?: string | null;
-    images?: { imageName: string; imageTag: string; fullImagePath: string }[];
+    images?: { imageName: string; imageTag: string; displayRef?: string; fullImagePath: string; status?: string; createdAt?: string }[];
   } = {},
 ) {
   const token = opts.token ?? 'pit_test_prime_key_1234567890';
@@ -67,14 +68,20 @@ export function fakePrime(
     walletForbidden: opts.walletForbidden ?? false,
     tokensForbidden: opts.tokensForbidden ?? false,
     tokenScopes: opts.tokenScopes ?? { sandbox: { read: true, write: true } },
+    whoamiScopes: opts.whoamiScopes,
     tokenExpiresAt: opts.tokenExpiresAt ?? null,
     images: opts.images ?? [
       {
         imageName: 'threadbear-box',
         imageTag: 'v1',
-        fullImagePath: 'prime/acme/threadbear-box:v1',
+        displayRef: 'prime/acme/threadbear-box:v1',
+        fullImagePath: 'usr_1/bld_v1/linux-amd64/rootfs-cas',
+        status: 'COMPLETED',
+        createdAt: '2026-12-05T10:00:00Z',
       },
     ],
+    builds: new Map<string, { id: string; imageName: string; imageTag: string; displayRef: string; status: string; uploaded: boolean }>(),
+    uploadHeaders: [] as Record<string, string>[],
     failNext(method: string, ends: string, status: number, times = 1, body?: unknown) {
       for (let i = 0; i < times; i++) failures.push({ method, ends, status, body });
     },
@@ -130,6 +137,17 @@ export function fakePrime(
   }
 
   async function handle(r: PrimeSeen): Promise<Response> {
+    // Presigned build-context upload target (must NOT carry Prime Bearer token)
+    if (r.method === 'PUT' && r.path.startsWith('/upload/')) {
+      const buildId = r.path.slice('/upload/'.length);
+      state.uploadHeaders.push(r.headers);
+      const b = state.builds.get(buildId);
+      if (!b) return reply(404, { detail: 'unknown build upload' });
+      if (r.headers.authorization) return reply(403, { detail: 'presigned upload must not include Authorization header' });
+      if (r.headers['content-type'] !== 'application/octet-stream') return reply(403, { detail: 'SignatureDoesNotMatch: expected application/octet-stream' });
+      b.uploaded = true;
+      return reply(200, '');
+    }
     if (r.headers.authorization !== `Bearer ${state.token}`) {
       return reply(401, { detail: 'Invalid API key' });
     }
@@ -139,6 +157,18 @@ export function fakePrime(
     if (fi >= 0) {
       const f = failures.splice(fi, 1)[0]!;
       return reply(f.status, f.body ?? { detail: 'injected failure' });
+    }
+
+    // User whoami endpoint (exposes token scopes even without tokens:read)
+    if (r.method === 'GET' && r.path === '/api/v1/user/whoami') {
+      if (!state.whoamiScopes) return reply(404, { detail: 'not configured in mock' });
+      return reply(200, {
+        data: {
+          id: 'usr_1',
+          slug: 'tb-owner',
+          scope: state.whoamiScopes,
+        },
+      });
     }
 
     // Tokens endpoint
@@ -169,9 +199,44 @@ export function fakePrime(
       });
     }
 
-    // Images list
+    // Images list and cloud build lifecycle
     if (r.method === 'GET' && r.path === '/api/v1/images') {
       return reply(200, { data: state.images });
+    }
+    if (r.method === 'POST' && r.path === '/api/v1/images/build') {
+      const id = `bld_${++n}`;
+      const imageName = String(r.json?.image_name ?? 'threadbear-box');
+      const imageTag = String(r.json?.image_tag ?? 'dev');
+      const displayRef = `prime/tb-owner/${imageName}:${imageTag}`;
+      state.builds.set(id, { id, imageName, imageTag, displayRef, status: 'PENDING', uploaded: false });
+      return reply(201, {
+        build_id: id,
+        upload_url: `https://fake-prime.test/upload/${id}`,
+        fullImagePath: displayRef,
+        visibility: 'PRIVATE',
+      });
+    }
+    const buildStartMatch = r.path.match(/^\/api\/v1\/images\/build\/([^/]+)\/start$/);
+    if (r.method === 'POST' && buildStartMatch) {
+      const b = state.builds.get(decodeURIComponent(buildStartMatch[1]!));
+      if (!b) return reply(404, { detail: 'Build not found' });
+      if (!b.uploaded) return reply(400, { detail: 'Context not uploaded' });
+      b.status = 'COMPLETED';
+      state.images.unshift({
+        imageName: b.imageName,
+        imageTag: b.imageTag,
+        displayRef: b.displayRef,
+        fullImagePath: `usr_1/${b.id}/linux-amd64/rootfs-cas`,
+        status: 'COMPLETED',
+        createdAt: new Date().toISOString(),
+      });
+      return reply(200, { id: b.id, imageName: b.imageName, imageTag: b.imageTag, status: 'BUILDING' });
+    }
+    const buildGetMatch = r.path.match(/^\/api\/v1\/images\/build\/([^/]+)$/);
+    if (r.method === 'GET' && buildGetMatch) {
+      const b = state.builds.get(decodeURIComponent(buildGetMatch[1]!));
+      if (!b) return reply(404, { detail: 'Build not found' });
+      return reply(200, { id: b.id, imageName: b.imageName, imageTag: b.imageTag, displayRef: b.displayRef, status: b.status });
     }
 
     // Batch status (matches live Prime API array response shape)

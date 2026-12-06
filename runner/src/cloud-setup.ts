@@ -113,6 +113,8 @@ export type TestConnectionResult = {
   last4: string;
   balanceUsd?: number;
   expiresAt?: string | null;
+  // Newest COMPLETED pinned threadbear-box image found on the Prime account, if any.
+  detectedImage?: string;
   warnings: string[];
   error?: string;
 };
@@ -199,12 +201,14 @@ const TITLES: Record<StepId, string> = {
 
 export type RemoveParams = { serviceId?: string; deleteApp?: boolean; provider?: CloudProvider };
 export type CheckParams = { provider?: CloudProvider; serviceId?: string };
+export type RebuildParams = { provider?: CloudProvider; serviceId?: string };
 export type CostParams = { provider?: CloudProvider; serviceId?: string; accountKey?: string };
 
 const SETUP: StepId[] = ['flyctl', 'token', 'app', 'backend', 'image', 'updates', 'service', 'test'];
 const CHECK: StepId[] = ['flyctl', 'token', 'app', 'backend', 'service'];
 const PRIME_SETUP: StepId[] = ['primeKey', 'primeScopes', 'primeBalance', 'primeImage', 'backend', 'service', 'test'];
 const PRIME_CHECK: StepId[] = ['primeKey', 'primeBalance', 'backend', 'service'];
+const PRIME_REBUILD: StepId[] = ['primeKey', 'primeImage', 'backend', 'service'];
 const PRIME_REMOVE: StepId[] = ['archived', 'unlist', 'primeCleanup', 'unset'];
 
 // Fly's names: lower case letters, digits and dashes.
@@ -400,18 +404,44 @@ export class CloudSetup {
       return { ok: false, provider: 'prime', last4, warnings, error: `Prime answered ${ping.status}: ${ping.text}` };
     }
 
-    // Best-effort token scope + expiry check (dashboard keys may not include `tokens` permission -> skip cleanly on 401/403).
+    // Best-effort scope check via /user/whoami (works without tokens:read scope).
+    let scopeChecked = false;
+    const whoRes = await this.prime<{ data?: { scope?: Record<string, { read?: boolean; write?: boolean } | null> } }>(token, 'GET', '/user/whoami').catch(() => undefined);
+    const whoScope = whoRes?.status === 200 ? whoRes.json?.data?.scope : undefined;
+    if (whoScope && typeof whoScope === 'object') {
+      scopeChecked = true;
+      if (whoScope.sandbox && whoScope.sandbox.write === false) {
+        this.deps.log.warn('cloud prime key missing sandbox write scope', { last4 });
+        return {
+          ok: false,
+          provider: 'prime',
+          last4,
+          warnings,
+          error: 'This Prime key only has Sandboxes Read permission. Enable Sandboxes Read and Write at app.primeintellect.ai/dashboard/tokens.',
+        };
+      }
+      const broad = Object.entries(whoScope)
+        .filter(([k, v]) => k !== 'sandbox' && k !== 'billing' && k !== 'images' && v && (v.read || v.write))
+        .map(([k]) => k);
+      if (broad.length) {
+        warnings.push(`This key also has permissions beyond Sandboxes (${broad.join(', ')}). A Sandboxes-only key is safer.`);
+      }
+    }
+
+    // Best-effort token expiry + fallback scope check (dashboard keys may not include `tokens` permission -> skip cleanly on 401/403).
     let expiresAt: string | null | undefined;
     const tokRes = await this.prime<{ data?: { tokenPrefix?: string; scope?: Record<string, { read?: boolean; write?: boolean } | null>; expiresAt?: string | null }[] }>(token, 'GET', '/tokens/').catch(() => undefined);
     if (tokRes && tokRes.status === 200 && Array.isArray(tokRes.json?.data)) {
       const match = tokRes.json.data.find((t) => t.tokenPrefix && token.startsWith(t.tokenPrefix)) ?? tokRes.json.data[0];
       if (match) {
         expiresAt = match.expiresAt ?? null;
-        const broad = Object.entries(match.scope ?? {})
-          .filter(([k, v]) => k !== 'sandbox' && k !== 'billing' && v && (v.read || v.write))
-          .map(([k]) => k);
-        if (broad.length) {
-          warnings.push(`This key also has permissions beyond Sandboxes (${broad.join(', ')}). A Sandboxes-only key is safer.`);
+        if (!scopeChecked) {
+          const broad = Object.entries(match.scope ?? {})
+            .filter(([k, v]) => k !== 'sandbox' && k !== 'billing' && k !== 'images' && v && (v.read || v.write))
+            .map(([k]) => k);
+          if (broad.length) {
+            warnings.push(`This key also has permissions beyond Sandboxes (${broad.join(', ')}). A Sandboxes-only key is safer.`);
+          }
         }
         if (expiresAt) {
           const leftDays = Math.floor((Date.parse(expiresAt) - this.deps.now()) / 86_400_000);
@@ -437,8 +467,19 @@ export class CloudSetup {
       }
     }
 
-    this.deps.log.info('cloud prime connection test ok', { last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}) });
-    return { ok: true, provider: 'prime', last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}), warnings };
+    // Best-effort auto-detect of the newest COMPLETED pinned threadbear-box image on this account.
+    const detectedImage = await this.detectPrimeBoxImage(token);
+
+    this.deps.log.info('cloud prime connection test ok', { last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), ...(detectedImage ? { detectedImage } : {}) });
+    return {
+      ok: true,
+      provider: 'prime',
+      last4,
+      ...(balanceUsd !== undefined ? { balanceUsd } : {}),
+      ...(expiresAt !== undefined ? { expiresAt } : {}),
+      ...(detectedImage ? { detectedImage } : {}),
+      warnings,
+    };
   }
 
   /**
@@ -556,8 +597,12 @@ export class CloudSetup {
   }
 
   /** cloud.rebuild: the box image again, from this Mac's checkout. */
-  rebuild(): { started: true } {
+  rebuild(p: RebuildParams = {}): { started: true } {
     this.mustBeOn();
+    if (p.provider === 'prime') {
+      this.mustHavePrime();
+      return this.start('rebuild', PRIME_REBUILD, (steps) => this.runPrimeRebuild(p, steps));
+    }
     return this.start('rebuild', ['flyctl', 'token', 'image', 'service'], (steps) => this.runRebuild(steps));
   }
 
@@ -1090,13 +1135,31 @@ export class CloudSetup {
     let image = p.image ?? '';
     await this.doStep(steps, 'primeImage', async (s) => {
       if (!image) image = this.envGet('PRIME_BOX_IMAGE') ?? '';
+      if (!image) {
+        const auto = await this.detectPrimeBoxImage(t);
+        if (auto) {
+          image = auto;
+          s.detail = `${image} (found on your Prime account)`;
+          return;
+        }
+      }
       if (!image || !isPrimeImagePinned(image)) {
+        const runnerDir = path.join(this.deps.checkout(), 'runner');
+        if (!image && fs.existsSync(path.join(runnerDir, 'box', 'Dockerfile'))) {
+          image = await this.buildPrimeImage(t, p.teamId, s);
+          return;
+        }
         throw new Error('Provide a pinned Prime image (prime/<owner>/<image>:<tag>, never :latest) or set PRIME_BOX_IMAGE.');
       }
-      const listRes = await this.prime<{ data?: { fullImagePath?: string; full_image_path?: string }[] }>(t, 'GET', '/images').catch(() => undefined);
+      const listRes = await this.prime<{ data?: { displayRef?: string; fullImagePath?: string; full_image_path?: string; status?: string }[] }>(t, 'GET', '/images').catch(() => undefined);
       if (listRes && listRes.status === 200 && Array.isArray(listRes.json?.data)) {
-        const found = listRes.json.data.some((x) => x.fullImagePath === image || x.full_image_path === image);
-        s.detail = found ? `${image} (verified)` : `${image} (not in private list; assuming public or team image)`;
+        const matched = listRes.json.data.find((x) => x.displayRef === image || x.fullImagePath === image || x.full_image_path === image);
+        if (matched && matched.status && matched.status.toUpperCase() !== 'COMPLETED') {
+          s.state = 'warn';
+          s.detail = `${image} (status: ${matched.status})`;
+        } else {
+          s.detail = matched ? `${image} (verified)` : `${image} (not in private list; assuming public or team image)`;
+        }
       } else {
         s.detail = image;
       }
@@ -1323,6 +1386,181 @@ export class CloudSetup {
 
     this.lastPrimeCost = undefined;
     this.deps.log.info('cloud prime runner removed', { serviceId: svc?.serviceId, keyEnv });
+  }
+
+  // Returns the newest COMPLETED pinned threadbear-box image (`displayRef`) on this Prime account, if any.
+  private async detectPrimeBoxImage(token: string): Promise<string | undefined> {
+    const res = await this.prime<{
+      data?: { imageName?: string; displayRef?: string; fullImagePath?: string; full_image_path?: string; status?: string; createdAt?: string }[];
+    }>(token, 'GET', '/images').catch(() => undefined);
+    if (!res || res.status !== 200 || !Array.isArray(res.json?.data)) return undefined;
+    const ready = res.json.data
+      .filter((x) => !x.status || x.status.toUpperCase() === 'COMPLETED')
+      .map((x) => ({
+        ref: x.displayRef ?? x.fullImagePath ?? x.full_image_path ?? '',
+        name: x.imageName ?? '',
+        at: Date.parse(x.createdAt ?? '') || 0,
+      }))
+      .filter((x) => isPrimeImagePinned(x.ref))
+      .sort((a, b) => b.at - a.at);
+    const tb = ready.find((x) => x.name === 'threadbear-box' || x.ref.includes('/threadbear-box:'));
+    return (tb ?? ready[0])?.ref;
+  }
+
+  // Builds and publishes runner/box/Dockerfile directly on Prime's cloud builder (no prime CLI needed).
+  private async buildPrimeImage(token: string, teamId: string | undefined, s: Step): Promise<string> {
+    const runnerDir = path.join(this.deps.checkout(), 'runner');
+    if (!fs.existsSync(path.join(runnerDir, 'box', 'Dockerfile'))) {
+      throw new Error(`There's no runner/box/Dockerfile in ${this.deps.checkout()}, so the Prime box image can't be built here.`);
+    }
+    const shaOut = await this.deps.exec('git', ['-C', runnerDir, 'rev-parse', '--short=12', 'HEAD'], { timeoutMs: 10_000 });
+    const shortSha = /^[0-9a-f]{7,12}$/i.test(shaOut.out.trim()) ? shaOut.out.trim().toLowerCase() : `dev-${crypto.randomBytes(3).toString('hex')}`;
+    const tag = `${shortSha}-${crypto.randomBytes(2).toString('hex')}`;
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-prime-build-'));
+    const ctxPath = path.join(dir, 'context.tar.gz');
+    try {
+      s.detail = `packaging build context (${tag})`;
+      const packed = await this.deps.exec('tar', ['--exclude=node_modules', '--exclude=.git', '--exclude=test', '-czf', ctxPath, '-C', runnerDir, '.'], {
+        timeoutMs: 60_000,
+      });
+      if (!packed.ok || !fs.existsSync(ctxPath)) {
+        throw new Error(`Packaging the Prime build context failed: ${scrub(lastLine(packed.err) || 'tar failed', token)}`);
+      }
+      const initRes = await this.prime<{ build_id?: string; id?: string; upload_url?: string; fullImagePath?: string; full_image_path?: string }>(
+        token,
+        'POST',
+        '/images/build',
+        {
+          image_name: 'threadbear-box',
+          image_tag: tag,
+          dockerfile_path: 'box/Dockerfile',
+          platform: 'linux/amd64',
+          ...(teamId ? { teamId } : {}),
+        },
+      );
+      if (initRes.status >= 300 || !initRes.json) {
+        throw new Error(`Prime couldn't start the image build (${initRes.status}): ${initRes.text}`);
+      }
+      const buildId = initRes.json.build_id ?? initRes.json.id;
+      const uploadUrl = initRes.json.upload_url;
+      const fullPath = initRes.json.fullImagePath ?? initRes.json.full_image_path ?? '';
+      if (!buildId || !uploadUrl) throw new Error('Prime image build initiate returned no build_id or upload_url.');
+
+      // Never send Prime's Bearer token to the presigned storage URL; require HTTPS outside local tests.
+      let parsedUpload: URL;
+      try {
+        parsedUpload = new URL(uploadUrl);
+      } catch {
+        throw new Error('Prime returned an invalid upload URL for the image build context.');
+      }
+      const localTest = this.primeApiRoot().startsWith('http://127.0.0.1') || this.primeApiRoot().startsWith('http://localhost');
+      if (parsedUpload.protocol !== 'https:' && !localTest) {
+        throw new Error('Refusing non-HTTPS image upload URL from Prime.');
+      }
+
+      s.detail = `uploading context to Prime (${tag})`;
+      const bytes = fs.readFileSync(ctxPath);
+      const upAbort = new AbortController();
+      const upTimer = setTimeout(() => upAbort.abort(), 120_000);
+      try {
+        const up = await this.deps.fetch(uploadUrl, {
+          method: 'PUT',
+          redirect: 'error',
+          signal: upAbort.signal,
+          headers: { 'content-type': 'application/octet-stream' },
+          body: bytes,
+        });
+        if (!up.ok) {
+          const errText = scrub((await up.text()).slice(0, 200), token);
+          throw new Error(`Uploading Prime build context failed (${up.status}): ${errText}`);
+        }
+      } finally {
+        clearTimeout(upTimer);
+      }
+
+      const started = await this.prime(token, 'POST', `/images/build/${encodeURIComponent(buildId)}/start`, { context_uploaded: true });
+      if (started.status >= 300) {
+        throw new Error(`Prime refused to start image build ${buildId} (${started.status}): ${started.text}`);
+      }
+
+      const sleep = this.deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      let resolvedRef = fullPath;
+      for (let i = 0; i < 90; i++) {
+        const cur = await this.prime<{ status?: string; errorMessage?: string | null; fullImagePath?: string; full_image_path?: string; displayRef?: string }>(
+          token,
+          'GET',
+          `/images/build/${encodeURIComponent(buildId)}`,
+        );
+        const st = (cur.json?.status ?? '').toUpperCase();
+        s.detail = `building threadbear-box:${tag} on Prime (${st || 'WAITING'})`;
+        if (st === 'COMPLETED' || st === 'SUCCEEDED' || st === 'READY') {
+          const candidate = cur.json?.displayRef ?? resolvedRef ?? cur.json?.fullImagePath ?? cur.json?.full_image_path ?? '';
+          resolvedRef = isPrimeImagePinned(candidate) ? candidate : resolvedRef;
+          if (!isPrimeImagePinned(resolvedRef)) {
+            const detected = await this.detectPrimeBoxImage(token);
+            if (detected) resolvedRef = detected;
+          }
+          if (!isPrimeImagePinned(resolvedRef)) {
+            throw new Error(`Prime finished build ${buildId}, but did not return a pinned image reference.`);
+          }
+          s.detail = `${resolvedRef} (built)`;
+          return resolvedRef;
+        }
+        if (st === 'FAILED' || st === 'ERROR' || st === 'CANCELLED') {
+          throw new Error(`Prime image build ${buildId} ${st.toLowerCase()}: ${scrub(cur.json?.errorMessage ?? cur.text, token)}`);
+        }
+        await sleep(10_000);
+      }
+      throw new Error(`Prime image build ${buildId} did not finish in 15 minutes.`);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  }
+
+  private async runPrimeRebuild(p: RebuildParams, steps: Step[]): Promise<void> {
+    const allPrime = (await this.services()).filter((x) => x.provider === 'prime');
+    const target = p.serviceId ? allPrime.find((x) => x.serviceId === p.serviceId) : allPrime[0];
+    const suffix = primeAccountSuffix(target?.accountKey);
+    const keyEnv = `PRIME_API_KEY${suffix}`;
+    const teamEnv = `PRIME_TEAM_ID${suffix}`;
+    const token = this.envGet(keyEnv);
+    const teamId = this.envGet(teamEnv);
+
+    await this.doStep(steps, 'primeKey', async (s) => {
+      if (!token) throw new Error(`Set up a Prime cloud runner first: ${keyEnv} isn't set.`);
+      rememberToken(token);
+      const tested = await this.testPrimeKey(token, teamId);
+      if (!tested.ok) throw new Error(tested.error ?? 'Prime rejected the API key.');
+      s.detail = `key ending in ...${tested.last4}`;
+    });
+
+    let image = '';
+    await this.doStep(steps, 'primeImage', async (s) => {
+      image = await this.buildPrimeImage(token as string, teamId, s);
+    });
+
+    await this.doStep(steps, 'backend', async (s) => {
+      if (this.envGet('PRIME_BOX_IMAGE') !== image) this.envSet('PRIME_BOX_IMAGE', image);
+      s.detail = `PRIME_BOX_IMAGE=${image}`;
+    });
+
+    await this.doStep(steps, 'service', async (s) => {
+      if (!target) {
+        s.detail = 'no Prime cloud runner to move onto it yet; Save sets one up';
+        return;
+      }
+      await this.deps.call('mutation', 'boxes:setRunnerService', {
+        serviceId: target.serviceId,
+        name: target.name,
+        provider: 'prime',
+        image,
+        box: { cpus: target.box.cpus, memoryMb: target.box.memoryMb, ...(target.box.diskGb !== undefined ? { diskGb: target.box.diskGb } : {}) },
+        ...(target.accountKey ? { accountKey: target.accountKey } : {}),
+        ...(target.isDefault !== undefined ? { isDefault: target.isDefault } : {}),
+        ...(target.monthlyBudgetUsd !== undefined ? { monthlyBudgetUsd: target.monthlyBudgetUsd } : {}),
+      });
+      s.detail = `${target.name}, now on ${image}`;
+    });
   }
 }
 

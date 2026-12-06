@@ -527,6 +527,7 @@ impl SettingsWindow {
             let remove_id = SharedString::from(format!("settings-cloud-remove{suffix}"));
 
             let svc_check = svc.clone();
+            let svc_rebuild = svc.clone();
             let svc_edit = svc.clone();
             let svc_remove = svc.clone();
             let svc_rotate = svc.clone();
@@ -547,21 +548,25 @@ impl SettingsWindow {
                         }
                     }),
             );
-            if prov == Provider::Fly {
-                actions = actions.child(
-                    PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
-                        .disabled(busy)
-                        .render(cx, {
-                            let me = me.clone();
-                            move |_, _, cx| {
-                                me.update(cx, |this, cx| {
-                                    this.start_cloud("cloud.rebuild", json!({}), cx)
-                                })
-                                .ok();
-                            }
-                        }),
-                );
-            } else {
+            actions = actions.child(
+                PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
+                    .disabled(busy)
+                    .render(cx, {
+                        let me = me.clone();
+                        move |_, _, cx| {
+                            let params = if svc_rebuild.provider == "prime" {
+                                json!({ "provider": "prime", "serviceId": svc_rebuild.id })
+                            } else {
+                                json!({})
+                            };
+                            me.update(cx, |this, cx| {
+                                this.start_cloud("cloud.rebuild", params, cx)
+                            })
+                            .ok();
+                        }
+                    }),
+            );
+            if prov == Provider::Prime {
                 actions = actions.child(
                     PushButton::new(rotate_id, rules::ROTATE_KEY, rules::ROTATE_KEY_TIP)
                         .disabled(busy)
@@ -960,6 +965,7 @@ pub(crate) struct CloudSheet {
     prime_cost_confirmed: bool,
     testing: bool,
     test_message: Option<(bool, String)>,
+    pending_detected_image: Option<String>,
     started: bool,
     sending: bool,
     status: Option<Status>,
@@ -1085,6 +1091,7 @@ impl CloudSheet {
             prime_cost_confirmed,
             testing: false,
             test_message: None,
+            pending_detected_image: None,
             started: false,
             sending: false,
             status: None,
@@ -1152,6 +1159,12 @@ impl CloudSheet {
                             let mut msg = format!("Connected (key ending in ...{last4})");
                             if let Some(bal) = v["balanceUsd"].as_f64() {
                                 msg.push_str(&format!(" · Balance ${bal:.2}"));
+                            }
+                            if let Some(img) = v["detectedImage"].as_str() {
+                                if !img.is_empty() && this.prime_image.read(cx).value().trim().is_empty() {
+                                    this.pending_detected_image = Some(img.to_owned());
+                                    msg.push_str(" · Box image detected");
+                                }
                             }
                             if let Some(warns) = v["warnings"].as_array() {
                                 for w in warns {
@@ -1311,7 +1324,13 @@ impl CloudSheet {
 }
 
 impl Render for CloudSheet {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(img) = self.pending_detected_image.take() {
+            if self.prime_image.read(cx).value().trim().is_empty() {
+                self.prime_image
+                    .update(cx, |input, cx| input.set_value(img, window, cx));
+            }
+        }
         let secondary = style::secondary_label(cx);
         let running = self.running();
         let label = |text: &'static str| div().text_size(px(12.)).text_color(secondary).child(text);

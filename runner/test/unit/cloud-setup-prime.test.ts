@@ -3,6 +3,9 @@
 // keeping BOX_SEAL_KEY), multi-account keys, and strict key scrubbing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { CloudSetup, type Service } from '../../src/cloud-setup.ts';
 import { CallerGate } from '../../src/rpc-gate.ts';
 import { estimatePrimeCost, estimatePrimeMonthlyUsd, primeHourlyRate } from '../../src/prime-cost.ts';
@@ -10,7 +13,7 @@ import { fakePrime } from '../helpers/fake-prime.ts';
 
 function makeHarness(
   primeOpts: Parameters<typeof fakePrime>[0] = {},
-  extra: { primeEnabled?: () => boolean } = {},
+  extra: { primeEnabled?: () => boolean; checkout?: string; exec?: (cmd: string, args: string[]) => Promise<{ ok: boolean; out: string; err: string }> } = {},
 ) {
   const prime = fakePrime(primeOpts);
   const env = new Map<string, string>();
@@ -65,9 +68,9 @@ function makeHarness(
       }
       return { ok: false, out: '', err: `unknown convex args: ${args.join(' ')}` };
     },
-    exec: async () => ({ ok: true, out: '', err: '' }),
+    exec: extra.exec ?? (async () => ({ ok: true, out: '', err: '' })),
     fetch: prime.fetch,
-    checkout: () => '/tmp',
+    checkout: () => extra.checkout ?? '/tmp',
     log: {
       info: (msg: string, meta?: unknown) => logs.push({ level: 'info', msg, meta }),
       warn: (msg: string, meta?: unknown) => logs.push({ level: 'warn', msg, meta }),
@@ -300,10 +303,98 @@ test('CallerGate blocks agents (even Full access) from calling Prime setup, test
     schedules: {} as any,
   });
 
-  for (const method of ['cloud.testConnection', 'cloud.rotateKey', 'cloud.setup', 'cloud.check', 'cloud.remove']) {
+  for (const method of ['cloud.testConnection', 'cloud.rotateKey', 'cloud.setup', 'cloud.check', 'cloud.rebuild', 'cloud.remove']) {
     assert.throws(() => gate.check('t1', method, { provider: 'prime' }), /user's to do/);
   }
   // Read-only status and cost remain allowed.
   assert.deepEqual(gate.check('t1', 'cloud.status', {}), {});
   assert.deepEqual(gate.check('t1', 'cloud.cost', { provider: 'prime' }), { provider: 'prime' });
+});
+
+test('whoami detects read-only sandbox keys, broad scopes without tokens:read, and testConnection auto-detects COMPLETED displayRef', async () => {
+  const ro = makeHarness({
+    tokensForbidden: true,
+    whoamiScopes: { sandbox: { read: true, write: false } },
+  });
+  const bad = await ro.cloud.testConnection({ provider: 'prime', token: ro.prime.token });
+  assert.equal(bad.ok, false);
+  assert.match(bad.error ?? '', /Sandboxes Read and Write/);
+
+  const broad = makeHarness({
+    tokensForbidden: true,
+    whoamiScopes: { sandbox: { read: true, write: true }, rft: { read: true, write: true }, images: { read: true, write: true } },
+    images: [
+      {
+        imageName: 'threadbear-box',
+        imageTag: 'pending1',
+        displayRef: 'prime/tb-owner/threadbear-box:pending1',
+        fullImagePath: 'usr_1/p1/rootfs',
+        status: 'PENDING',
+        createdAt: '2026-12-06T09:00:00Z',
+      },
+      {
+        imageName: 'threadbear-box',
+        imageTag: 'good123',
+        displayRef: 'prime/tb-owner/threadbear-box:good123',
+        fullImagePath: 'usr_1/g1/rootfs',
+        status: 'COMPLETED',
+        createdAt: '2026-12-06T08:00:00Z',
+      },
+    ],
+  });
+  const ok = await broad.cloud.testConnection({ provider: 'prime', token: broad.prime.token });
+  assert.equal(ok.ok, true);
+  assert.equal(ok.detectedImage, 'prime/tb-owner/threadbear-box:good123');
+  assert.ok(ok.warnings.some((w) => w.includes('rft')));
+  assert.ok(!ok.warnings.some((w) => w.includes('images')));
+
+  // Setup without an explicit image auto-picks the COMPLETED displayRef from GET /images.
+  broad.cloud.setup({ provider: 'prime', token: broad.prime.token });
+  await broad.cloud.wait();
+  assert.equal((await broad.cloud.status()).job?.error, undefined);
+  assert.equal(broad.services[0]?.image, 'prime/tb-owner/threadbear-box:good123');
+});
+
+test('cloud.rebuild({ provider: prime }) builds via Prime Images API without leaking Bearer token to presigned upload', async () => {
+  const tmpCheckout = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-prime-checkout-'));
+  fs.mkdirSync(path.join(tmpCheckout, 'runner', 'box'), { recursive: true });
+  fs.writeFileSync(path.join(tmpCheckout, 'runner', 'box', 'Dockerfile'), 'FROM node:24-trixie-slim\n');
+  try {
+    const h = makeHarness(
+      { balanceUsd: 25 },
+      {
+        checkout: tmpCheckout,
+        exec: async (cmd, args) => {
+          if (cmd === 'git') return { ok: true, out: 'abcdef123456\n', err: '' };
+          if (cmd === 'tar') {
+            const outIdx = args.indexOf('-czf');
+            if (outIdx >= 0 && args[outIdx + 1]) fs.writeFileSync(args[outIdx + 1]!, 'fake-tar-gz-bytes');
+            return { ok: true, out: '', err: '' };
+          }
+          return { ok: true, out: '', err: '' };
+        },
+      },
+    );
+    h.cloud.setup({
+      provider: 'prime',
+      token: h.prime.token,
+      image: 'prime/acme/threadbear-box:v1',
+    });
+    await h.cloud.wait();
+    assert.equal(h.services[0]?.image, 'prime/acme/threadbear-box:v1');
+
+    h.cloud.rebuild({ provider: 'prime', serviceId: h.services[0]!.serviceId });
+    await h.cloud.wait();
+    const st = await h.cloud.status();
+    assert.equal(st.job?.kind, 'rebuild');
+    assert.equal(st.job?.error, undefined);
+    assert.match(h.services[0]!.image, /^prime\/tb-owner\/threadbear-box:abcdef123456-[0-9a-f]{4}$/);
+    assert.equal(h.env.get('PRIME_BOX_IMAGE'), h.services[0]!.image);
+    // Security invariant: presigned PUT never carried Prime's Authorization header.
+    assert.equal(h.prime.uploadHeaders.length, 1);
+    assert.equal(h.prime.uploadHeaders[0]?.authorization, undefined);
+    assert.equal(h.prime.uploadHeaders[0]?.['content-type'], 'application/octet-stream');
+  } finally {
+    fs.rmSync(tmpCheckout, { recursive: true, force: true });
+  }
 });

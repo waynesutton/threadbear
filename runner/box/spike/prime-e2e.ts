@@ -161,6 +161,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const provider = primeProvider({
     token,
     ...(process.env.PRIME_TEAM_ID?.trim() ? { teamId: process.env.PRIME_TEAM_ID.trim() } : {}),
+    ...(process.env.PRIME_E2E_START_COMMAND?.trim() ? { startCommand: process.env.PRIME_E2E_START_COMMAND.trim() } : {}),
   });
   runPrimeE2E({
     provider,

@@ -2482,7 +2482,11 @@ async function main(): Promise<void> {
       ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
     });
-  methods['cloud.rebuild'] = () => cloudSetup.rebuild();
+  methods['cloud.rebuild'] = (p) =>
+    cloudSetup.rebuild({
+      ...(p?.provider === 'fly' || p?.provider === 'prime' ? { provider: p.provider } : {}),
+      ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
+    });
   methods['cloud.remove'] = (p) =>
     cloudSetup.remove({
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),

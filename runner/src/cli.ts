@@ -843,7 +843,7 @@ async function cloudCommand(client: RunnerClient, sub: string, f: Flags): Promis
   } else if (sub === 'check') {
     await client.call('cloud.check', { ...(provider ? { provider } : {}) });
   } else if (sub === 'rebuild') {
-    await client.call('cloud.rebuild', {});
+    await client.call('cloud.rebuild', { ...(provider ? { provider } : {}) });
   } else if (sub === 'remove') {
     await client.call('cloud.remove', { ...(provider ? { provider } : {}), deleteApp: Boolean(f['delete-app']) });
   } else {

@@ -1222,12 +1222,21 @@ without changing Fly's default behavior or schema requirements:
   explicit `start_command: { executable: '/usr/local/bin/threadbear-box', args: [] }`,
   `timeout_minutes: -1`, and no `idle_timeout_minutes` so outbound Convex
   WebSockets are not reaped for inactivity.
-- **Image pinning**: Prime's Images API uses immutable `prime/<owner>/<image>:<tag>`
-  paths rather than sha256 manifest digests. `isPrimePinnedImage` rejects
-  `:latest` and accepts only immutable Prime tags or `@sha256:` digests; Fly
-  remains strictly `@sha256:` only.
+- **Image pinning and cloud builds**: Prime's Images API uses immutable
+  `prime/<owner>/<image>:<tag>` (`displayRef`) paths rather than sha256
+  manifest digests. `isPrimePinnedImage` rejects `:latest` and accepts only
+  immutable Prime tags or `@sha256:` digests; Fly remains strictly `@sha256:`
+  only. Setup auto-detects the newest `COMPLETED` `threadbear-box` image from
+  `GET /api/v1/images`, or builds `runner/box/Dockerfile` on Prime's cloud
+  builder via `/api/v1/images/build` (the same path `cloud.rebuild` uses,
+  uploading the context tarball to the presigned GCS URL with
+  `Content-Type: application/octet-stream` and no `Authorization` header).
+- **Diagnostics**: `batchStatus` reads Prime's `statuses` array from
+  `POST /api/v1/sandbox/status:batchGet`; `logs` returns an empty string on
+  HTTP 404 because Prime Firecracker VM sandboxes do not expose container logs.
 - **Security**: Bearer-authenticated calls enforce `redirect: 'error'` and
   bounded timeouts, scrub tokens and `pit_` prefixes from all logs and errors,
-  and all mutating `cloud.*` RPCs (`setup`, `testConnection`, `rotateKey`,
-  `check`, `remove`) remain blocked for agent threads in `rpc-gate.ts`.
+  verify `sandbox.write` via `/api/v1/user/whoami` before saving keys, and keep
+  all mutating `cloud.*` RPCs (`setup`, `testConnection`, `rotateKey`,
+  `check`, `rebuild`, `remove`) blocked for agent threads in `rpc-gate.ts`.
 
