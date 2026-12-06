@@ -69,6 +69,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Fixed
 
+- The Cloud runners section in Settings > Runners no longer goes missing when you open it just after the runner starts or reconnects. It now keeps checking every few seconds while the tab is open, instead of staying hidden until you reopen Settings. GPUI app.
 - Reopen Terminal with Command-J after hiding it, keeping the same shell running.
 
 - Fill desktop backgrounds to the page edges at any app zoom.
