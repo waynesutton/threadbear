@@ -27,6 +27,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 ### Added
 
 - Press ⌘, again (or click the gear again) while Settings is open to close it and go back to where you were, the same as Back. GPUI app.
+- InstaBox (instabox.sh) is a third cloud runner provider beside Fly and Prime, as an experiment that is off by default (`instaboxProvider` in Settings > General > Experiments, with `virtualRunners`). Settings > Runners > Add a cloud runner has an InstaBox card with a six-step guide, links to its API keys and plans pages, Test connection, snapshot, machine size and outbound network, and a copy button on the one terminal command. The runner's row adds Update image, Rotate key and this month's cost. `tb cloud setup|test|check|rebuild|cost|rotate|remove --provider instabox` does the same from a terminal. It needs an InstaBox workspace on Pro or higher, because the free plan pauses an idle machine after 30 minutes. Tested against a fake InstaBox API only so far, not a real account. Setup steps are in docs/virtual-runners.md.
 - On an options review board, ⌘+ and ⌘- zoom in and out round the middle of the window, and ⌘0 shows every option again. The hint under the board mentions the keys. GPUI app.
 - Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
 
