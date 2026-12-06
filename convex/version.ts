@@ -646,4 +646,10 @@
 //    asleep or failed archives it there, without waking it. A lost box's
 //    taken commands go back to pending once (commands.requeuedAt). A runner
 //    sends noteCloudRepos only from 141.
-export const API_VERSION = 141;
+// 142: (this copy's) short print links. A published print can take an
+//    optional `name` (3 to 40 lowercase letters, digits and dashes), set
+//    and cleared only when its user asks, by sync:namePrint. prints:view
+//    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
+//    Republishing keeps the name, unpublishing drops it. A runner names a
+//    print only from 142.
+export const API_VERSION = 142;

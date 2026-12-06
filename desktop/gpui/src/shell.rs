@@ -32,9 +32,10 @@ pub(crate) const PATCHES: &str = "threadbear.patches";
 pub(crate) const BROWSER: &str = crate::agent_browser::BROWSER;
 pub(crate) const USAGE: &str = "threadbear.usage";
 pub(crate) const TERMINAL: &str = "threadbear.terminal";
-/// Tasks as a dock panel, when it's been moved beside the thread
-/// (tasks_page.rs). By default Tasks takes the main panel's place instead.
+/// Tasks as a dock panel, with its own draggable tab (tasks_page.rs).
 pub(crate) const TASKS: &str = "threadbear.tasks";
+/// Notes as a dock panel, with its own draggable tab (notes_page.rs).
+pub(crate) const NOTES: &str = "threadbear.notes";
 /// The activity bar's other panels (activity_panels.rs), open until Mike
 /// closes them.
 pub(crate) const UPDATES: &str = "threadbear.updates";
@@ -133,6 +134,9 @@ pub(crate) fn make_layout(saved: Option<&Value>) -> DockLayout {
     if !layout.contains(MAIN) {
         layout.add(MAIN, DockDrop::window(DockEdge::Right));
     }
+    // Per-thread Terminal visibility is managed by `terminal_open_scopes`
+    // rather than persisted globally in `dock_layout`.
+    layout.close(TERMINAL);
     layout
 }
 
@@ -345,15 +349,59 @@ impl DockContent for Panels {
         let Some(app) = self.app.upgrade() else {
             return vec![];
         };
-        // Back to the default: Tasks over the main panel (tasks_page.rs).
+        // Move Tasks between the main panel's tab group and the right side panel.
         if panel == TASKS {
+            let in_main = app.read(cx).tasks_in_main(cx);
             let weak = self.app.clone();
             return vec![threadbear_dock::DockMenuItem {
-                label: "Move to Main Panel".into(),
-                icon: Some(gpui_kit::assets::IconName::Maximize2),
+                label: if in_main {
+                    "Open in Side Panel"
+                } else {
+                    "Move to Main Panel"
+                }
+                .into(),
+                icon: Some(if in_main {
+                    gpui_kit::assets::IconName::PanelRight
+                } else {
+                    gpui_kit::assets::IconName::Maximize2
+                }),
                 on_click: std::rc::Rc::new(move |window, cx| {
-                    weak.update(cx, |t, cx| t.move_tasks_to_main(window, cx))
-                        .ok();
+                    weak.update(cx, |t, cx| {
+                        if in_main {
+                            t.move_tasks_to_side(window, cx);
+                        } else {
+                            t.move_tasks_to_main(window, cx);
+                        }
+                    })
+                    .ok();
+                }),
+            }];
+        }
+        // Move Notes between the main panel's tab group and the right side panel.
+        if panel == NOTES {
+            let in_main = app.read(cx).notes_in_main(cx);
+            let weak = self.app.clone();
+            return vec![threadbear_dock::DockMenuItem {
+                label: if in_main {
+                    "Open in Side Panel"
+                } else {
+                    "Move to Main Panel"
+                }
+                .into(),
+                icon: Some(if in_main {
+                    gpui_kit::assets::IconName::PanelRight
+                } else {
+                    gpui_kit::assets::IconName::Maximize2
+                }),
+                on_click: std::rc::Rc::new(move |window, cx| {
+                    weak.update(cx, |t, cx| {
+                        if in_main {
+                            t.move_notes_to_side(window, cx);
+                        } else {
+                            t.move_notes_to_main(window, cx);
+                        }
+                    })
+                    .ok();
                 }),
             }];
         }
@@ -422,6 +470,7 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         SETUP => "checklist",
         TERMINAL => "terminal",
         TASKS => "checklist",
+        NOTES => "note.text",
         HIGHLIGHTS => "pin",
         FILES => "folder",
         PRINTS => "doc.richtext",
@@ -762,6 +811,7 @@ impl Threadbear {
             SETUP => "Finish setting up".into(),
             TERMINAL => "Terminal".into(),
             TASKS => "Tasks".into(),
+            NOTES => "Notes".into(),
             HIGHLIGHTS => "Highlights".into(),
             FILES => "Files".into(),
             PRINTS => "Prints".into(),
@@ -786,12 +836,6 @@ impl Threadbear {
     pub(crate) fn main_panel_title(&self) -> String {
         if self.settings_window.is_some() {
             return "Settings".into();
-        }
-        if self.tasks_over_main() {
-            return "Tasks".into();
-        }
-        if self.notes_page.is_some() {
-            return "Notes".into();
         }
         if self.skills_page.is_some() {
             return "Skills".into();
@@ -825,7 +869,16 @@ impl Threadbear {
     pub(crate) fn is_pane_section(panel: &str) -> bool {
         !matches!(
             panel,
-            THREADS | MAIN | USAGE | UPDATES | CONNECTORS | RUNNERS | SETUP | TERMINAL | TASKS
+            THREADS
+                | MAIN
+                | USAGE
+                | UPDATES
+                | CONNECTORS
+                | RUNNERS
+                | SETUP
+                | TERMINAL
+                | TASKS
+                | NOTES
         ) && crate::thread_panels::pinned_thread(panel).is_none()
             && crate::thread_panels::draft_tab(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
@@ -848,6 +901,10 @@ impl Threadbear {
         // Tasks beside the thread while the experiment's on (tasks_page.rs).
         if panel == TASKS {
             return self.experiment_on("tasks");
+        }
+        // Notes beside the thread while Show Notes is on (notes_page.rs).
+        if panel == NOTES {
+            return self.notes_shown();
         }
         // A thread's own panel while there's such a thread: one deleted on
         // another machine leaves it nothing to show.
@@ -1100,16 +1157,15 @@ impl Threadbear {
     }
 
     /// The layout as persisted to disk: transient per-thread panels (PRs,
-    /// files, folders) are omitted so they don't pile up across launches,
+    /// files, folders) and the per-thread Terminal panel are omitted so they
+    /// don't pile up or flash on threads that didn't open them across launches,
     /// while panels Mike dragged out stay saved where he put them.
     pub(crate) fn layout_for_save(&self, layout: &DockLayout) -> DockLayout {
-        if self.thread_panels.thread_tabs.is_empty() {
-            return layout.clone();
-        }
         let mut saved = layout.clone();
         for panel in self.thread_panels.thread_tabs.keys() {
             saved.close(panel);
         }
+        saved.close(TERMINAL);
         saved
     }
 
@@ -1122,12 +1178,14 @@ impl Threadbear {
         self.thread_panels_layout_changed(&layout, cx);
         self.thread_tabs_layout_changed(&layout, cx);
         self.review_panels_layout_changed(&layout, cx);
+        crate::terminal::dock_layout_changed(self, cx);
         self.settings.saved.dock_layout = serde_json::to_value(self.layout_for_save(&layout)).ok();
         self.save_settings_soon(cx);
         // A patch panel come into sight goes in ⌘K's Recent.
         self.note_panels_shown(&layout, cx);
         self.pinned_panels_layout_changed(&layout);
         self.tasks_layout_changed(&layout, cx);
+        self.notes_layout_changed(&layout, cx);
         cx.notify();
     }
 
@@ -1180,10 +1238,12 @@ impl Threadbear {
         self.save_settings_soon(cx);
     }
 
-    /// Folds, section order and the Inbox's sort, saved as they change.
+    /// Folds, section order, pinned project sections and the Inbox's sort,
+    /// saved as they change.
     pub(crate) fn sidebar_settings_changed(&mut self, cx: &mut Context<Self>) {
-        self.settings.saved.collapsed_sections =
-            Some(self.folded.iter().map(|k| k.to_string()).collect());
+        self.settings.saved.collapsed_sections = Some(self.folded.iter().cloned().collect());
+        self.settings
+            .set_project_sections(&self.sidebar.project_sections);
         self.settings.set_section_order(&self.sidebar.section_order);
         self.settings.set_inbox_order(self.sidebar.order);
         self.save_settings_soon(cx);
@@ -1424,11 +1484,11 @@ impl Threadbear {
             Command::Zoom => window.zoom_window(),
             Command::BringAllToFront => crate::window_menu::bring_all_to_front(cx),
             Command::Close => {
-                if !self.close_tasks(cx)
-                    && !self.close_settings(cx)
-                    && !self.close_notes(cx)
-                    && !self.close_skills(cx)
-                {
+                if self.tasks_in_main_front {
+                    self.close_tasks_user(cx);
+                } else if self.notes_in_main_front {
+                    self.close_notes_user(cx);
+                } else if !self.close_settings(cx) && !self.close_skills(cx) {
                     crate::window_menu::close_window(window, cx);
                 }
             }
@@ -1609,12 +1669,12 @@ impl Threadbear {
                 .is_none_or(|id| self.threads.contains_key(id))
     }
 
-    /// Settings or Notes over the main panel: Back puts it away, and
+    /// Settings, Notes or Tasks in the main panel: Back puts it away, and
     /// there's no Forward until it's gone.
     fn over_main_panel(&self) -> bool {
-        self.tasks_over_main()
+        self.tasks_in_main_front
+            || self.notes_in_main_front
             || self.settings_window.is_some()
-            || self.notes_page.is_some()
             || self.skills_page.is_some()
     }
 
@@ -1627,11 +1687,15 @@ impl Threadbear {
     }
 
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_tasks(cx)
-            || self.close_settings(cx)
-            || self.close_notes(cx)
-            || self.close_skills(cx)
-        {
+        if self.tasks_in_main_front {
+            self.close_tasks_user(cx);
+            return;
+        }
+        if self.notes_in_main_front {
+            self.close_notes_user(cx);
+            return;
+        }
+        if self.close_settings(cx) || self.close_skills(cx) {
             return;
         }
         let threads = self
@@ -1736,32 +1800,42 @@ impl Threadbear {
     }
 
     /// Next Inbox Thread (⌥⌘↓, `nextInboxThread`): the thread below the open
-    /// one in the Inbox, or the Inbox's first; past the last one, a note.
+    /// one in the Inbox (including Inbox threads shown inside pinned project
+    /// sections), or the first; past the last one, a note.
     pub(crate) fn next_inbox_thread(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = crate::now_ms();
-        let inbox: Vec<String> = self
-            .shown_sections(cx, now)
-            .iter()
-            .find(|s| s.key == "inbox")
-            .map(|s| s.rows.iter().map(|t| t.id.clone()).collect())
-            .unwrap_or_default();
+        let wakes = threadbear_core::inbox::wakes(&self.scheduled.list);
+        let sections = self.shown_sections(cx, now);
+        let mut inbox: Vec<(String, String)> = Vec::new();
+        for s in sections.iter() {
+            let is_inbox = s.key == "inbox";
+            let is_project = threadbear_core::section_drag::is_project_section(&s.key);
+            if !is_inbox && !is_project {
+                continue;
+            }
+            for t in &s.rows {
+                if is_inbox || threadbear_core::inbox::section_of(t, now, &wakes) == "inbox" {
+                    inbox.push((s.key.clone(), t.id.clone()));
+                }
+            }
+        }
         let next = match self
             .selected
             .as_ref()
-            .and_then(|s| inbox.iter().position(|id| id == s))
+            .and_then(|s| inbox.iter().position(|(_, id)| id == s))
         {
             Some(i) => inbox.get(i + 1).cloned(),
             None => inbox.first().cloned(),
         };
-        let Some(next) = next else {
+        let Some((section_key, next)) = next else {
             self.archived_note = None;
             self.show_inbox_end(inbox.is_empty(), cx);
             return;
         };
         self.inbox_end_note = None;
         self.mode = SidebarMode::Inbox;
-        // A folded Inbox has no row to show it by.
-        if self.folded.remove("inbox") {
+        // A folded section has no row to show it by.
+        if self.folded.remove(section_key.as_str()) {
             self.sidebar_settings_changed(cx);
         }
         // Brought into view, as the arrow keys do (`revealSelectionRequests`).
@@ -2686,8 +2760,10 @@ impl Threadbear {
             // ghost is the empty panel: the shell's view is drawn in one place.
             TERMINAL if ghost => div().size_full().into_any_element(),
             TERMINAL => crate::terminal::panel_view(cx),
-            // Tasks moved beside the thread (tasks_page.rs).
+            // Tasks as a draggable dock panel (tasks_page.rs).
             TASKS => self.tasks_panel_view(ghost, window, cx),
+            // Notes as a draggable dock panel (notes_page.rs).
+            NOTES => self.notes_panel_view(ghost, window, cx),
             // A thread in a panel of its own (thread_panels.rs).
             _ if crate::thread_panels::pinned_thread(panel).is_some() => {
                 self.thread_panel_view(panel, ghost, window, cx)
@@ -2786,10 +2862,7 @@ impl Threadbear {
         // The main window's background picture (Settings > General > Look):
         // behind a new thread, or behind every thread with "Show behind open
         // threads too", faded more there as there's more text to read.
-        let over = self.tasks_over_main()
-            || self.settings_window.is_some()
-            || self.notes_page.is_some()
-            || self.skills_page.is_some();
+        let over = self.settings_window.is_some() || self.skills_page.is_some();
         let is_new = !over
             && self.pane.is_none()
             && page.is_none()
@@ -2819,8 +2892,6 @@ impl Threadbear {
         };
         let main: AnyElement = match (&self.pane, page) {
             _ if self.settings_window.is_some() => self.render_settings_page(cx),
-            _ if self.tasks_over_main() => self.render_tasks_page(),
-            _ if self.notes_page.is_some() => self.render_notes_page(),
             _ if self.skills_page.is_some() => self.render_skills_page(),
             // A project's page takes the thread's place until a thread is
             // picked again (project_page.rs).

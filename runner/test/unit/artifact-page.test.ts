@@ -296,6 +296,22 @@ test('outside links still reach the Open link bar under the about:srcdoc base', 
   }
 });
 
+test('the link card names the host the viewer parsed, with the page\'s label beside it', async () => {
+  const at = await artifactInBrowser(`https://threadbear.example/a/${slug}`);
+  const open = (url: string, label: unknown) => {
+    at.viewer.dispatch('message', { source: at.contentWindow, data: { type: 'threadbear.artifact.open', url, label } });
+    const shown = { label: at.element('label').textContent, host: at.element('host').textContent, url: at.element('destination').textContent };
+    at.element('link').hidden = true;
+    return shown;
+  };
+  assert.deepEqual(open('https://www.google.com/maps/search/?q=Cafe', 'Cafe Reveille on Google Maps'), { label: 'Cafe Reveille on Google Maps', host: 'google.com', url: 'https://www.google.com/maps/search/?q=Cafe' });
+  // A page can call its link anything; the host still comes from the URL.
+  assert.equal(open('https://evil.example/', 'google.com').host, 'evil.example');
+  assert.deepEqual(open('https://example.com/', 'example.com'), { label: '', host: 'example.com', url: 'https://example.com/' });
+  assert.equal(open('https://example.com/', 7).label, '');
+  assert.equal(open('https://example.com/', 'x'.repeat(500)).label.length, 140);
+});
+
 test('artifactPage never forwards #code= or #token= fragments into the untrusted iframe', async () => {
   for (const frag of [
     '#code=tbp_0123456789abcdef',

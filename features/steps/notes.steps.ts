@@ -139,3 +139,47 @@ When('I set the note in {string}', async function (this: ThreadbearWorld, face: 
 Then('the note\'s text is {int} points in {string}', async function (this: ThreadbearWorld, size: number, face: string) {
   await this.until(`the note in ${face} at ${size}`, (d) => noteType(d)?.textSize === size && noteType(d)?.font === face.toLowerCase());
 });
+
+// Notes in the dock (threadbear.notes): in MAIN's tab group or beside the thread.
+type NotesPlacement = NotesInfo & { docked?: boolean; inMain?: boolean; showing?: boolean; inDock?: boolean };
+const placedNotes = (d: unknown) => notes(d) as NotesPlacement | undefined;
+
+When('I move Notes to the side panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'notes', sidePanel: true });
+});
+
+When('I move Notes back to the main panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'notes', sidePanel: false });
+});
+
+When('I close the Notes dock panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'notes', closePanel: true });
+});
+
+Then('Notes is a panel beside the thread', async function (this: ThreadbearWorld) {
+  await this.until('Notes in the side panel', (d) => {
+    const n = placedNotes(d);
+    return !!n?.open && !!n.docked && !n.inMain && !!n.showing && !!n.inDock;
+  });
+});
+
+Then('Notes covers the main panel', async function (this: ThreadbearWorld) {
+  await this.until('Notes as a dock tab in the main panel', (d) => {
+    const n = placedNotes(d);
+    return !!n?.open && !n.docked && !!n.inMain && !!n.showing && !!n.inDock;
+  });
+});
+
+Then('Notes is closed in the side panel', async function (this: ThreadbearWorld) {
+  await this.until('Notes closed, still docked', (d) => {
+    const n = placedNotes(d);
+    return !n?.open && !!n?.docked && !n.inDock;
+  });
+});
+
+Then('Notes is closed in the main panel', async function (this: ThreadbearWorld) {
+  await this.until('Notes closed in main', (d) => {
+    const n = placedNotes(d);
+    return !n?.open && !n?.docked && !n?.inDock;
+  });
+});

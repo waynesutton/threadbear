@@ -695,6 +695,7 @@ impl Threadbear {
                 .update(cx, |t, cx| {
                     t.read_build_phase(phase, cx);
                     t.place_waiting_fixes(cx);
+                    t.refresh_running_terminals(cx);
                     t.consider_auto_restart(windows, cx)
                 })
                 .is_err()
@@ -1289,14 +1290,113 @@ impl Threadbear {
         }
     }
 
+    /// Active terminal tabs currently running a foreground program, labelled
+    /// with their thread or project title and sorted deterministically.
+    pub(crate) fn running_terminals(
+        &self,
+        cx: &App,
+    ) -> Vec<(
+        crate::terminal::ActiveShell,
+        threadbear_core::terminal::RunningTerminal,
+    )> {
+        use threadbear_core::terminal::{RunningTerminal, TerminalKey};
+        let mut out: Vec<_> = crate::terminal::active_shells(cx)
+            .into_iter()
+            .map(|shell| {
+                let location = match &shell.key {
+                    TerminalKey::Thread(id) => self.thread_title(id),
+                    TerminalKey::Project { id, folder } => {
+                        let folder_name = std::path::Path::new(folder)
+                            .file_name()
+                            .and_then(|n| n.to_str())
+                            .filter(|n| !n.is_empty())
+                            .unwrap_or(folder.as_str());
+                        match self.projects.list.iter().find(|p| p.id == *id) {
+                            Some(project) if project.folders.len() > 1 => {
+                                format!("{} ({folder_name})", project.title)
+                            }
+                            Some(project) => project.title.clone(),
+                            None => folder_name.to_owned(),
+                        }
+                    }
+                    TerminalKey::Home => "Home".to_owned(),
+                };
+                let info = RunningTerminal {
+                    location,
+                    tab: shell.tab_title.clone(),
+                    program: shell.program.clone(),
+                };
+                (shell, info)
+            })
+            .collect();
+        out.sort_by(|a, b| {
+            a.1.location
+                .cmp(&b.1.location)
+                .then_with(|| a.1.tab.cmp(&b.1.tab))
+                .then_with(|| a.1.program.cmp(&b.1.program))
+        });
+        out
+    }
+
+    /// Keeps the Updates panel and popover in sync when a foreground terminal
+    /// command starts or finishes, without waking an idle app when neither is
+    /// visible.
+    fn refresh_running_terminals(&mut self, cx: &mut Context<Self>) {
+        if !self.activity_panel_showing(crate::shell::UPDATES, cx) && !self.updates_panel.popover {
+            return;
+        }
+        let now: Vec<_> = self
+            .running_terminals(cx)
+            .into_iter()
+            .map(|(_, info)| info)
+            .collect();
+        if now != self.updates_panel.running_terminals {
+            self.updates_panel.running_terminals = now;
+            cx.notify();
+        }
+    }
+
     /// Restart to Update: quit (which swaps the staged bundle in) and open the
     /// app again. Only the installed app: a scripted one showing a made-up
-    /// update would otherwise quit and open Mike's.
+    /// update would otherwise quit and open Mike's. When a terminal tab has a
+    /// foreground program running, asks first so dev servers aren't stopped by
+    /// surprise.
     pub(crate) fn restart_to_update(&mut self, cx: &mut Context<Self>) {
-        if self.updater.staged.is_some() && self.updater.running.is_some() && !self.updater.preview
+        if self.updater.restarting
+            || self.updater.staged.is_none()
+            || self.updater.running.is_none()
+            || self.updater.preview
         {
-            self.restart_for_update(false, cx);
+            return;
         }
+        let running: Vec<_> = self
+            .running_terminals(cx)
+            .into_iter()
+            .map(|(_, info)| info)
+            .collect();
+        if let Some((title, detail)) = threadbear_core::terminal::restart_warning_text(&running) {
+            if cfg!(target_os = "macos") && !cfg!(feature = "automation") {
+                // From a task: NSAlert runs its own modal loop, which can't
+                // run inside an app update.
+                cx.spawn(async move |this, cx| {
+                    cx.update(|cx| cx.activate(true));
+                    if crate::alert::confirm(&title, &detail, "Restart to Update", "Cancel") {
+                        let _ = this.update(cx, |t, cx| {
+                            if !t.updater.restarting
+                                && t.updater.staged.is_some()
+                                && t.updater.running.is_some()
+                                && !t.updater.preview
+                            {
+                                t.restart_for_update(false, cx);
+                            }
+                        });
+                    }
+                })
+                .detach();
+                return;
+            }
+        }
+        self.restart_for_update(false, cx);
     }
 
     /// Restart the app as it is, onto the staged build if there is one: a

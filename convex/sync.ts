@@ -11,6 +11,7 @@ import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { messageButton, projectTask, resetHint, runnerDefaults, threadFields, updateFailedValidator, usagePool, usageResets, userPrefsPatch, userPrefsSnapshot, views } from './schema';
 import { API_VERSION } from './version';
+import { PRINT_NAME } from '../runner/src/print-name';
 import { badProjectTask, MAX_TASKS_PER_CALL, MAX_TASKS_PER_RUNNER } from '../runner/src/project-task-limits';
 import { endpointProblem } from './webPushEndpoint';
 import { clear, command, machines } from './machines';
@@ -2569,12 +2570,38 @@ export const publishPrint = mutation({
     if (sameSlug.some((r) => r.runnerId !== runnerId || r.id !== print.id)) throw bad('that link is taken');
     const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', print.id)).unique();
     if (row) {
-      await ctx.db.replace("prints", row._id, doc);
+      // A new version keeps the short link its user gave it.
+      await ctx.db.replace("prints", row._id, row.name ? { ...doc, name: row.name } : doc);
       return null;
     }
     const have = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId)).take(PRINTS_PER_RUNNER + 1);
     if (have.length >= PRINTS_PER_RUNNER) throw bad(`at most ${PRINTS_PER_RUNNER} prints can be published; unpublish one first`);
     await ctx.db.insert('prints', doc);
+    return null;
+  },
+});
+
+// A short link for a published print (/p/<name>, API 142), only when its
+// user asks: a name is easy to guess, where the slug is not. null clears it.
+export const namePrint = mutation({
+  args: { key: v.string(), runnerId: v.string(), id: v.string(), name: v.union(v.string(), v.null()) },
+  returns: v.null(),
+  handler: async (ctx, { key, runnerId, id, name }) => {
+    const caller = await runnerAuth(ctx, key, 'namePrint');
+    await actAs(ctx, caller, runnerId);
+    const bad = (message: string) => new ConvexError({ kind: 'badPrint', message });
+    const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique();
+    if (!row) throw bad('publish the print first');
+    if (name === null) {
+      if (row.name !== undefined) await ctx.db.patch('prints', row._id, { name: undefined });
+      return null;
+    }
+    if (!PRINT_NAME.test(name)) throw bad('a short link is 3 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit');
+    // One print per name, and never another print's random link.
+    const sameName = await ctx.db.query('prints').withIndex('by_name', (q) => q.eq('name', name)).take(2);
+    const sameSlug = await ctx.db.query('prints').withIndex('by_slug', (q) => q.eq('slug', name)).take(2);
+    if ([...sameName, ...sameSlug].some((r) => r._id !== row._id)) throw bad('that short link is taken');
+    await ctx.db.patch('prints', row._id, { name });
     return null;
   },
 });

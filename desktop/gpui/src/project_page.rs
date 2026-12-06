@@ -44,38 +44,91 @@ impl Threadbear {
                 .collect();
         let header = self.render_page_header(&project, threads.len(), window, cx);
         let mut column = v_flex().w_full().gap(px(30.)).child(header);
-        // The tasks experiment: a button to the project's synced tasks, with
-        // how many there are (Wayne's). It sat in the Decisions tab bar until
-        // Mike took that out (24 Nov 2026).
+        // The tasks experiment and the local Threads sidebar section toggle.
+        let mut quick_actions = h_flex().w_full().gap(px(16.)).items_center();
+        let mut has_quick_actions = false;
         if self.experiment_on("tasks") {
+            has_quick_actions = true;
             let id = project.id.clone();
             let count = self.task_counts.get(&id).copied().flatten();
-            column = column.child(
-                h_flex().w_full().child(
-                    crate::highlights::tipped(
-                        div().id("project-native-tasks"),
-                        "Open this project’s synced tasks",
-                    )
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .text_size(px(style::size::LABEL))
-                    .line_height(px(16.))
-                    .text_color(style::secondary_text(cx))
-                    .hover(|s| s.bg(style::sidebar_hover(cx)))
-                    .child(match count {
-                        Some(0) => "Add task".into(),
-                        Some(n) => format!("Tasks {n}"),
-                        None => "Tasks".into(),
-                    })
-                    .on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| {
-                            this.open_project_tasks(id.clone(), window, cx)
-                        },
-                    )),
-                ),
+            quick_actions = quick_actions.child(
+                crate::highlights::tipped(
+                    div().id("project-native-tasks"),
+                    "Open this project’s synced tasks",
+                )
+                .px(px(10.))
+                .py(px(5.))
+                .rounded(px(6.))
+                .cursor_pointer()
+                .text_size(px(style::size::LABEL))
+                .line_height(px(16.))
+                .text_color(style::secondary_text(cx))
+                .hover(|s| s.bg(style::sidebar_hover(cx)))
+                .child(match count {
+                    Some(0) => "Add task".into(),
+                    Some(n) => format!("Tasks {n}"),
+                    None => "Tasks".into(),
+                })
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.open_project_tasks(id.clone(), window, cx)
+                })),
             );
+        }
+        if !project.archived {
+            has_quick_actions = true;
+            let id = project.id.clone();
+            let switch_id = id.clone();
+            let pinned = self.project_has_sidebar_section(&id);
+            let label_color = if pinned {
+                cx.theme().foreground
+            } else {
+                style::secondary_text(cx)
+            };
+            let tip = if pinned {
+                "Hide this project’s active threads section in the Threads sidebar"
+            } else {
+                "Show this project’s Inbox and Running threads as a section in the Threads sidebar"
+            };
+            let switch = crate::looks::switch(
+                format!("project-sidebar-section-{}", project.id),
+                pinned,
+                tip,
+                false,
+                cx,
+                move |this, on, cx| this.set_project_sidebar_section(&switch_id, on, cx),
+            );
+            quick_actions = quick_actions.child(
+                h_flex()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        crate::highlights::tipped(div().id("project-sidebar-section-toggle"), tip)
+                            .px(px(6.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(style::size::LABEL))
+                            .line_height(px(16.))
+                            .text_color(label_color)
+                            .hover(|s| s.bg(style::sidebar_hover(cx)))
+                            .child(
+                                icons::symbol("sidebar.left")
+                                    .with_size(px(12.))
+                                    .text_color(label_color),
+                            )
+                            .child("Show section in Threads")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_project_sidebar_section(&id, cx)
+                            })),
+                    )
+                    .child(switch),
+            );
+        }
+        if has_quick_actions {
+            column = column.child(quick_actions);
         }
         if let Some(add) = self.render_add_coordinator(&project, window, cx) {
             column = column.child(add);

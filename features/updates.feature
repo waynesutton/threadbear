@@ -241,6 +241,24 @@ Feature: The Updates panel
     When I type "sleep 30" and press Return in the Terminal
     Then a restart onto it waits for the Terminal
 
+  @system.selfupdate @windows-pending
+  Scenario: Updates lists running terminals and Restart to Update warns before stopping them
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    When the app's next version, def5678, is ready
+    And I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    Then Restart to Update has no running terminal warning
+    When I type "sleep 30" and press Return in the Terminal
+    And I open the Updates panel
+    Then the Updates panel lists "## Running terminals"
+    And the Updates panel lists "  Restarting the app stops these."
+    And the Updates panel lists a running terminal for "Rename the Settings tabs" running "sleep"
+    And Restart to Update warns about "Rename the Settings tabs" running "sleep"
+    When I press ⌘J
+    And I open the thread "Morning brief"
+    And I press "Open this running terminal" in the Updates panel
+    Then the Terminal is showing a shell in the thread's folder
+
   @system.selfupdate
   Scenario: Back from restarting onto the next version, the list and the thread are as they were
     When the app comes back from restarting onto its next version on the Scheduled list with "Morning brief" open

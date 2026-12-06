@@ -180,11 +180,11 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 141 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
-// 141 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 142 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
+// 142 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
-// runners from the phone; convex/version.ts).
-export const BACKEND_API_VERSION = 141;
+// runners from the phone, short print links; convex/version.ts).
+export const BACKEND_API_VERSION = 142;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
 export const CLOUD_REPOS_API_VERSION = 141;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
@@ -248,6 +248,9 @@ export const WEBHOOKS_API_VERSION = 129;
 // when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec),
 // then 128 when his took 127 (5 Dec).
 export const PRINTS_API_VERSION = 128;
+// sync:namePrint gives a published print a short link (this copy's: 140,
+// then 142 when the cloud runner work took 140 and 141).
+export const PRINT_NAMES_API_VERSION = 142;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -2802,6 +2805,14 @@ export class ConvexSync {
     const problem = this.printsProblem();
     if (problem) throw new Error(problem);
     await this.backend('mutation', 'sync:publishPrint', { key: this.deps.key, runnerId: this.runnerId, print });
+  }
+
+  /** pages.name: a short /p/<name> link for a published print, or null to clear it (sync:namePrint). */
+  async namePrint(id: string, name: string | null): Promise<void> {
+    const problem = this.printsProblem();
+    if (problem) throw new Error(problem);
+    if ((this.backendApiVersion ?? 0) < PRINT_NAMES_API_VERSION) throw new Error('The backend is too old for short print links: it deploys with the runner\'s next update, so try again in a few minutes.');
+    await this.backend('mutation', 'sync:namePrint', { key: this.deps.key, runnerId: this.runnerId, id, name });
   }
 
   async unpublishPrint(id: string): Promise<void> {

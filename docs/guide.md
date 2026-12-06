@@ -88,6 +88,12 @@ You can drag any section heading up or down to rearrange the sidebar's
 sections; open sections fold while you drag and reopen in the new order when
 you drop, and Threadbear remembers your order.
 
+To group a project's active threads in a section of their own, choose Show
+section in Threads from the project's menu or page. It pulls only that
+project's Inbox and Running threads (never Hibernating or Archived, and Starred
+still wins), hides itself when the project has no active threads, and drags up
+or down like any other section heading.
+
 The search box at the top, beside the New thread button, looks through
 every thread, the put-away ones too. Type part of a title, or of a thread's
 last reply, and each section shows only the threads that match, with folded
@@ -1349,25 +1355,34 @@ started. Threadbear remembers your layout between launches.
 <!-- slug: terminal -->
 
 ⌘J (or ⌘`) opens a terminal under the thread, and the same key again hides it.
-Press it again to return to the same running shell. It's a real
-one, with your login shell, its colours and full-screen programs like vim
-or htop, and it takes the keyboard as it opens. Each thread has a shell
+Press it again to return to the same running shell. Each thread (and each project)
+remembers whether its Terminal is open or closed: switching to a thread where you
+did not open the Terminal hides the panel automatically, and switching back to a
+thread where it was open brings it back with its running tabs and split panes
+intact. It's a real one, with your login shell, its colours and full-screen programs
+like vim or htop, and it takes the keyboard as it opens. Each thread has a shell
 of its own, started in the thread's folder (its worktree, when it has
 one), and it keeps running while you look at other threads, so going back
 finds it as you left it. A thread on another Mac or the cloud gets a shell
 on this Mac in your home folder, with a line saying so, and so do an
 archived thread (its worktree may be another thread's by now) and the
 new-thread page. Click + above it for another shell in the same folder,
-so a dev server can keep running in one while you work in the next; each
-shows as a tab, and its ✕ closes it and ends its shell. `exit` closes
-that tab, and in the last one New Shell starts another. Double-click a
-tab, or right-click it and choose Rename…, to give it a name of your own
-(like Dev server); an empty name goes back to the shell's own. A shell
-only starts when you ask for one, with ⌘J, a click on the empty panel or
-a command's play icon (below), so looking through threads with it open starts nothing. A thread's shell
-stops when the thread is archived or deleted, and they all stop when you
-quit Threadbear. The Terminal is a panel like the others: drag it
-beside the thread, into a tab, or out into a window of its own.
+so a dev server can keep running in one while you work in the next; click the
+split icon beside + (or press ⌘\ or ⌘D) to split the active terminal side by
+side. When a thread has more than one terminal, a compact rail on the right
+groups split panes with tree connectors and lists standalone terminals below.
+Drag the divider between split panes to resize them (double-click to equalize),
+or drag tabs and rail items to join splits, swap pane order, reorder groups, or
+unsplit a pane into its own tab. Each tab shows an ✕ to close it and end its
+shell, and the trash icon beside split deletes the active terminal (hiding the
+panel when it's the last one). `exit` closes that tab or split pane, and in the last one New Shell starts
+another. Double-click a tab or rail item, or right-click it and choose Rename…,
+to give it a name of your own (like Dev server); an empty name goes back to the
+shell's own. A shell only starts when you ask for one, with ⌘J, a click on the
+empty panel or a command's play icon (below), so looking through threads starts
+nothing. A thread's shell stops when the thread is archived or deleted, and they
+all stop when you quit Threadbear. The Terminal is a panel like the others: drag
+it beside the thread, into a tab, or out into a window of its own.
 
 It has Terminal.app's keys, except where Threadbear already uses one:
 
@@ -1384,6 +1399,8 @@ It has Terminal.app's keys, except where Threadbear already uses one:
 | ⌘↑ / ⌘↓ | Jumps to the command before or after, each line you pressed Return on |
 | ⌘Home / ⌘End | Top or bottom of the scrollback |
 | ⌘T | Another shell in a new tab |
+| ⌘\ / ⌘D | Split the current terminal side by side |
+| ⌥⌘← / ⌥⌘→ | Focus the previous or next split pane |
 | ⌃Tab / ⌃⇧Tab | The next or previous tab |
 | ⌃⌘V | Pastes the clipboard escaped for the shell, as one word |
 
@@ -3638,7 +3655,19 @@ passwords: keep those in a password manager. To hide Notes, turn off Show Notes 
 Experiments in Settings (⌘,); the notes are kept.
 
 The GPUI desktop app has Notes too, in the bar under the Librarian (⌘6),
-with the same notes as the Swift app. Back and ⌘W leave it as Esc does.
+with the same notes as the Swift app. Notes opens as its own draggable Notes
+tab in the main panel by default. Grab the Notes title at the top and drag it
+anywhere at any time: next to Highlights, into its own right hand column,
+beside the thread, or out into a window of its own. You can click the side
+panel button in the Notes toolbar (Open in Side Panel) or right click the tab
+to jump straight to the right side panel. In a side panel, Notes stays open
+when you switch threads, and the app remembers whether you left it in the main
+panel or a side panel after a restart. Closing Notes from the main panel
+(Close, the tab's ×, Esc, Back, ⌘W or ⌘6) returns straight to the thread view
+rather than a previous tab or sidebar section; closing it in a side panel just
+closes that Notes panel. To move it back to the main panel, drag the Notes tab
+back, click the expand button in the toolbar, or right click the tab and choose
+Move to Main Panel.
 There a note reads like a doc rather than code: it's set in the app's own
 type on roomy lines, with the line numbers level with each line. Under the
 note's title, − and + make the text smaller or larger (12 to 22 points),
@@ -4078,7 +4107,11 @@ out, and a coloured dot means it needs you. Right-click it for a quick
 Restart to Update. Threads waiting for the app to restart onto what they
 landed are listed in the panel's App section, each saying whether its fix
 is in the version that's building, in the one that's ready, or still to
-come in the next build; click one to open it.
+come in the next build; click one to open it. Terminal tabs with a program
+still running are listed under Running terminals in the same section (and
+in the right-click popover when an update is ready), and clicking one
+opens that terminal; choosing Restart to Update asks first before stopping
+them.
 
 If the app's build of a new version fails, it isn't tried again by itself
 until another change to the desktop app lands on `main`, so the icon gets the coloured dot and
@@ -4609,16 +4642,20 @@ show when your Threadbear has a Convex deployment for them to use.
 Tasks keeps a simple shared list for your account. Turn on Tasks in Settings >
 Experiments, then use Tasks below Notes or Command-7.
 
-Tasks opens over the main panel. On the Mac you can keep it beside your threads
-instead: click the side panel button in the Tasks toolbar (Open in Side Panel)
-and Tasks becomes a tab next to Highlights, with the list, board and task pages
-all working there. Drag its tab like any other panel: into another group,
-beside the thread, or out into a window of its own. It stays open while you
-open threads, and opening a task's thread puts that thread in the main panel
-next to it. Command-7 and the Tasks button show or hide the tab, closing the
-tab keeps Tasks in the side panel for next time, and the app remembers where
-you put it after a restart. To go back to the default, click the expand button
-in the Tasks toolbar or right-click the tab and choose Move to Main Panel.
+Tasks opens as its own Tasks tab in the main panel by default. Grab the Tasks
+title at the top and drag it anywhere at any time: next to Highlights, into its
+own right-hand column, beside the thread, or out into a window of its own. You
+can also click the side panel button in the Tasks toolbar (Open in Side Panel)
+or right-click the tab to jump straight to the right side panel. In a side
+panel, Tasks stays open while you switch threads, and opening a task's thread
+puts that thread in the main panel next to it. Command-7 and the Tasks button
+show or hide Tasks, and the app remembers whether you left it in the main panel
+or a side panel after a restart. Closing Tasks from the main panel (Close, the
+tab's ×, Escape or Command-7) returns straight to the thread view rather than a
+previous tab or sidebar section; closing it in a side panel just closes that
+Tasks panel. To move it back to the main panel, drag the Tasks tab back, click
+the expand button in the toolbar, or right-click the tab and choose Move to
+Main Panel.
 
 It opens on the list. Type a task in the box at the top and press Return; Shift-Return
 starts a new line, and anything after the first line becomes the task's note.
@@ -4839,8 +4876,13 @@ calls from your Mac, with no model involved, so they cost no tokens. Your Mac
 has to be awake: it catches up when it wakes. If the issue is deleted, the task
 says "Not found in Linear" and stops syncing.
 
-**Bring Linear issues in.** Add from Linear (in the Tasks toolbar, or "Start
-from your Linear issues" on an empty board) opens a search of your Linear
+**The Linear menu.** With Linear connected, the Tasks toolbar shows a Linear
+menu. Click it for both directions: Add from Linear, and Send to Linear for the
+task you have selected (or Link to Linear issue, or Open in Linear once it's
+linked). Select a task first by clicking its row.
+
+**Bring Linear issues in.** Add from Linear (in the toolbar's Linear menu, or
+"Start from your Linear issues" on an empty board) opens a search of your Linear
 issues: yours and open ones to start, by team or project if you like. Tick the
 ones you want, pick a Threadbear project, and Add. Each becomes a task linked to
 its issue, with its description copied once into the note, its comments in

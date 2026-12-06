@@ -303,8 +303,8 @@ Then('Tasks hides {string}', async function (this: ThreadbearWorld, title: strin
   await this.until(`Tasks hides ${title}`, (d) => !drawn(d).includes(title));
 });
 
-// Tasks in the dock (threadbear.tasks) or over the main panel (tasks_page.rs).
-type Placement = { open?: boolean; docked?: boolean; showing?: boolean; inDock?: boolean };
+// Tasks in the dock (threadbear.tasks): in MAIN's tab group or beside the thread.
+type Placement = { open?: boolean; docked?: boolean; inMain?: boolean; showing?: boolean; inDock?: boolean };
 const placed = (d: unknown) => tasks(d) as (Tasks & Placement) | undefined;
 When('I move Tasks to the side panel', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'tasks', sidePanel: true });
@@ -315,21 +315,39 @@ When('I move Tasks back to the main panel', async function (this: ThreadbearWorl
 When('I close the Tasks side panel', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'tasks', closePanel: true });
 });
+When('I close Tasks with its Close button', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'click', title: 'Close' });
+});
+When('I open a new tab in the main panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'menu-key', modifiers: ['cmd'], key: 't' });
+});
 Then('Tasks is a panel beside the thread', async function (this: ThreadbearWorld) {
   await this.until('Tasks in the dock', (d) => {
     const t = placed(d);
-    return !!t?.open && !!t.docked && !!t.showing && !!t.inDock && !!t.loaded && drawn(d).includes('Tasks');
+    return !!t?.open && !!t.docked && !t.inMain && !!t.showing && !!t.inDock && !!t.loaded && drawn(d).includes('Tasks');
   });
 });
 Then('Tasks covers the main panel', async function (this: ThreadbearWorld) {
-  await this.until('Tasks over the main panel', (d) => {
+  await this.until('Tasks as a dock tab in the main panel', (d) => {
     const t = placed(d);
-    return !!t?.open && !t.docked && !t.inDock && drawn(d).includes('Tasks');
+    return !!t?.open && !t.docked && !!t.inMain && !!t.showing && !!t.inDock && drawn(d).includes('Tasks');
   });
 });
 Then('Tasks is closed', async function (this: ThreadbearWorld) {
   await this.until('Tasks closed, still docked', (d) => {
     const t = placed(d);
     return !t?.open && !!t?.docked && !t.inDock;
+  });
+});
+Then('Tasks is closed in the main panel', async function (this: ThreadbearWorld) {
+  await this.until('Tasks closed in main', (d) => {
+    const t = placed(d);
+    return !t?.open && !t?.docked && !t?.inDock;
+  });
+});
+Then('the main thread panel is showing', async function (this: ThreadbearWorld) {
+  await this.until('main thread panel active', (d) => {
+    const dump = d as { homePage?: unknown; newThread?: unknown; transcript?: { rows?: unknown[] } };
+    return dump.homePage == null && dump.newThread == null && (dump.transcript?.rows?.length ?? 0) > 0;
   });
 });

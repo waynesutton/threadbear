@@ -57,6 +57,7 @@ import { SECRET_TIMEOUT_DEFAULT_MIN, SECRET_TIMEOUT_MAX_MIN } from './secrets.ts
 import { cutSafely, firstLineSafely } from './safe-cut.ts';
 import { pickRunner } from './moves.ts';
 import { MAX_RECIPE, MAX_SUMMARY, MAX_TITLE, PAGE_KINDS, printLink, publishPage, unpublishPage, type PagePublisher, type PageRecord, type Pages } from './pages.ts';
+import { PRINT_NAME } from './print-name.ts';
 import { above, ceilingMode, higherMode, LEAST, LOWERED_SINCE, raises, type Authority } from './access.ts';
 import { TASK_STATES, TASK_TITLE_MAX, TASK_TYPES, type ProjectTask, type TaskControl, type TaskOwner } from './project-tasks-store.ts';
 export { above, LEAST, raises, type Authority };
@@ -1362,6 +1363,29 @@ export function buildThreadbearTools(
             const pub = opts.printPublisher?.();
             if (!pub) throw new Error("This runner can't publish.");
             return `Not published any more: ${(await unpublishPage(pageStore, pub, id)).id}.`;
+          }),
+        ),
+        tool(
+          'name_print_link',
+          "Gives a published Print a short link, /p/<name>, beside its random one, which keeps working. Only when the user asks for one, by the name they want: a short name is easy to guess. Asks the user first. A name is 3 to 40 lowercase letters, digits and dashes, and one print's at a time. name null takes the short link off. Unpublishing drops it.",
+          {
+            id: z.string().min(1),
+            name: z.string().regex(PRINT_NAME, 'a short link is 3 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit').nullable(),
+          },
+          handle(async ({ id, name }, extra) => {
+            const pub = opts.printPublisher?.();
+            if (!pub?.name) throw new Error("This runner can't name a print's link.");
+            const p = pageStore.find(id);
+            if (!p.published) throw new Error(`${p.id} isn't published: publish_print first.`);
+            const site = pub.site();
+            if (name === null) {
+              await pub.name(p.id, null);
+              return `Took the short link off ${p.id}. Its random link still works${printLink(site, p.published.slug) ? `: ${printLink(site, p.published.slug)}` : ''}.`;
+            }
+            await confirm('name_print_link', [`Give "${p.title}" the short link /p/${name}, which anyone could guess`], { id: p.id, title: p.title, name }, extra?.signal);
+            await pub.name(p.id, name);
+            const url = printLink(site, name);
+            return `${p.id} now opens at ${url ?? `/p/${name}`} as well as its random link.`;
           }),
         ),
         tool(

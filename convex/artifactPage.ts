@@ -178,7 +178,7 @@ function buildIframeBridge(dataConfig?: ArtifactDataConfig): string {
     "addEventListener('hashchange',report);}",
   ].join('');
   // Other links resolve against the viewer's URL, as they would without the base.
-  const linkBridge = fragmentBridge + "addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const raw=(a.getAttribute('href')??'').trim();if(raw.startsWith('#'))return;let u;try{u=new URL(raw," + VIEWER_URL + ")}catch{return}if(!['http:','https:'].includes(u.protocol))return;e.preventDefault();parent.postMessage({type:'threadbear.artifact.open',url:u.href},'*')},true);{const ga=Element.prototype.getAttribute;const last=e=>{if(!(e.target instanceof HTMLFormElement))return;const m=((e.submitter?ga.call(e.submitter,'formmethod'):null)??ga.call(e.target,'method')??'').toLowerCase();if(m!=='dialog')e.preventDefault()};addEventListener('submit',()=>{removeEventListener('submit',last);addEventListener('submit',last)},true);}";
+  const linkBridge = fragmentBridge + "addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(!a)return;const raw=(a.getAttribute('href')??'').trim();if(raw.startsWith('#'))return;let u;try{u=new URL(raw," + VIEWER_URL + ")}catch{return}if(!['http:','https:'].includes(u.protocol))return;e.preventDefault();const label=String(a.getAttribute('aria-label')||a.getAttribute('title')||a.textContent||'').replace(/\\s+/g,' ').trim().slice(0,140);parent.postMessage({type:'threadbear.artifact.open',url:u.href,label},'*')},true);{const ga=Element.prototype.getAttribute;const last=e=>{if(!(e.target instanceof HTMLFormElement))return;const m=((e.submitter?ga.call(e.submitter,'formmethod'):null)??ga.call(e.target,'method')??'').toLowerCase();if(m!=='dialog')e.preventDefault()};addEventListener('submit',()=>{removeEventListener('submit',last);addEventListener('submit',last)},true);}";
   if (!dataConfig) {
     return `<base href="about:srcdoc"><script>${linkBridge}</script>`;
   }
@@ -219,8 +219,16 @@ export function artifactPage(
   const header = activeData ? `<header><span>${safeTitle}</span>${headerRight}</header>` : '';
 
   const head = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safeTitle}</title><style>
-  :root {color-scheme:light dark;font:14px system-ui} body{margin:0;display:flex;flex-direction:column;height:100dvh} header{padding:8px 12px;border-bottom:1px solid #8885;display:flex;gap:12px;align-items:center;justify-content:space-between} .badge{font-size:12px;opacity:.75;padding:2px 8px;border:1px solid #8885;border-radius:999px} .owner-link{font-size:12px;color:inherit;opacity:.75;text-decoration:none;padding:2px 8px;border:1px solid #8885;border-radius:999px} .owner-link:hover{opacity:1} #link[hidden]{display:none} #destination{overflow-wrap:anywhere} iframe{border:0;flex:1;width:100%;min-height:0} button,a{font:inherit} #link{padding:10px;background:Canvas;border-bottom:1px solid #8885}
-  </style></head><body>${header}<div id="link" hidden><span id="destination"></span> <a id="open" target="_blank" rel="noopener noreferrer">Open link</a> <button id="dismiss">Dismiss</button></div><iframe title="Page content" sandbox="allow-scripts allow-forms allow-downloads"></iframe><script>const parts=[];</script>`;
+  :root {color-scheme:light dark;font:14px system-ui} body{margin:0;display:flex;flex-direction:column;height:100dvh} header{padding:8px 12px;border-bottom:1px solid #8885;display:flex;gap:12px;align-items:center;justify-content:space-between} .badge{font-size:12px;opacity:.75;padding:2px 8px;border:1px solid #8885;border-radius:999px} .owner-link{font-size:12px;color:inherit;opacity:.75;text-decoration:none;padding:2px 8px;border:1px solid #8885;border-radius:999px} .owner-link:hover{opacity:1} iframe{border:0;flex:1;width:100%;min-height:0} button,a{font:inherit}
+  #link{position:fixed;inset:0;z-index:10;display:grid;place-items:end center;padding:16px;background:#0007;animation:tb-fade .14s ease-out} #link[hidden]{display:none}
+  .sheet{box-sizing:border-box;width:min(440px,100%);padding:18px;border-radius:16px;background:Canvas;color:CanvasText;border:1px solid #8884;box-shadow:0 24px 64px #0006;line-height:1.45;animation:tb-rise .18s ease-out}
+  .eyebrow{font-size:12px;opacity:.6} #label{margin:6px 0 0;font-size:16px;font-weight:600;overflow-wrap:anywhere} #label:empty{display:none}
+  #host{margin:2px 0 0;font-size:14px;font-weight:600;opacity:.85} #label:empty+#host{font-size:18px;opacity:1}
+  .url{margin-top:10px;padding:8px 10px;border-radius:8px;background:#8882;font:12px/1.45 ui-monospace,SFMono-Regular,Menlo,monospace} #destination{display:block;max-height:2.9em;overflow:hidden;overflow-wrap:anywhere;opacity:.75}
+  .actions{display:flex;gap:8px;margin-top:14px} .actions a,.actions button{padding:9px 14px;border-radius:10px;border:1px solid #8886;background:none;color:inherit;text-decoration:none;cursor:pointer;font-weight:500;white-space:nowrap}
+  .actions #open{flex:1;text-align:center;background:CanvasText;color:Canvas;border-color:CanvasText;font-weight:600} .actions a:focus-visible,.actions button:focus-visible{outline:2px solid Highlight;outline-offset:2px}
+  @media (min-width:640px){#link{place-items:center}} @keyframes tb-fade{from{opacity:0}} @keyframes tb-rise{from{transform:translateY(8px);opacity:0}} @media (prefers-reduced-motion:reduce){#link,.sheet{animation:none}}
+  </style></head><body>${header}<div id="link" hidden><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="host"><div class="eyebrow">This link opens in a new tab</div><p id="label"></p><p id="host"></p><div class="url"><span id="destination"></span></div><div class="actions"><a id="open" target="_blank" rel="noopener noreferrer">Open link</a><button id="copy" type="button">Copy</button><button id="dismiss" type="button">Cancel</button></div></div></div><iframe title="Page content" sandbox="allow-scripts allow-forms allow-downloads"></iframe><script>const parts=[];</script>`;
 
   const bridgeLit = JSON.stringify(buildIframeBridge(activeData)).replace(/</g, '\\u003c');
   const dataHandler = activeData
@@ -246,13 +254,24 @@ export function artifactPage(
     const frame=document.querySelector('iframe');
     const box=document.getElementById('link');
     const link=document.getElementById('open');
-    document.getElementById('dismiss').onclick=()=>{box.hidden=true;link.removeAttribute('href')};
+    const copy=document.getElementById('copy');
+    // The host is what the viewer parsed; the label is the page's own words, so it never stands in for the host.
+    const close=()=>{box.hidden=true;link.removeAttribute('href');copy.textContent='Copy'};
+    document.getElementById('dismiss').onclick=close;
+    link.onclick=()=>setTimeout(close);
+    box.onclick=e=>{if(e.target===box)close()};
+    copy.onclick=()=>{const done=()=>{copy.textContent='Copied'};navigator.clipboard?.writeText(link.href).then(done,()=>{copy.textContent='Copy failed'})};
+    addEventListener('keydown',e=>{if(e.key==='Escape'&&!box.hidden)close()});
     addEventListener('message',e=>{
       if(e.source!==frame.contentWindow||!box.hidden||e.data?.type!=='threadbear.artifact.open'||typeof e.data.url!=='string'||e.data.url.length>4096)return;
       let url;try{url=new URL(e.data.url)}catch{return}
       if(!['https:','http:'].includes(url.protocol)||url.username||url.password)return;
+      const host=url.hostname.replace(/^www\\./,'');
+      const label=typeof e.data.label==='string'?e.data.label.slice(0,140):'';
+      document.getElementById('label').textContent=label&&label.toLowerCase()!==host&&label!==url.href?label:'';
+      document.getElementById('host').textContent=host;
       document.getElementById('destination').textContent=url.href;
-      link.href=url.href;box.hidden=false;
+      link.href=url.href;box.hidden=false;link.focus?.();
     });
     const hasSecret=h=>{try{const p=new URLSearchParams(h.replace(/^#/,''));for(const k of p.keys()){const l=k.toLowerCase();if(l==='code'||l==='token')return true;}}catch{}return /(?:^|[#&])(?:code|token)=/i.test(h)};
     const fragment=()=>{const at=location.href.indexOf('#');if(at===-1)return '';const h=location.href.slice(at);return hasSecret(h)?'':h};

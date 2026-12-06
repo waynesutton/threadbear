@@ -58,6 +58,9 @@ pub(crate) struct UpdatesPanelState {
     /// The From Mike cards' pictures, by address, fetched from the site
     /// the first time a card needs one and kept while the app runs.
     pictures: HashMap<String, Picture>,
+    /// Last seen running terminals while the Updates panel or popover is open,
+    /// so starting or ending a terminal server redraws only on change.
+    pub(crate) running_terminals: Vec<threadbear_core::terminal::RunningTerminal>,
 }
 
 enum Picture {
@@ -644,20 +647,81 @@ impl Threadbear {
                     .text_color(style::label_text(cx))
                     .child(rules::popover_line(&side)),
             );
+        let running = self.running_terminals(cx);
+        let popover_warning = if staged.is_some() && !running.is_empty() {
+            const MAX_POPOVER_ROWS: usize = 4;
+            let lead =
+                threadbear_core::terminal::restart_stops_line(running.len()).unwrap_or_default();
+            let mut rows = v_flex()
+                .gap(px(4.))
+                .child(text_line(lead, 11., system_orange(cx)));
+            for (ix, (shell, info)) in running.iter().take(MAX_POPOVER_ROWS).enumerate() {
+                let detail =
+                    threadbear_core::terminal::running_terminal_detail(&info.tab, &info.program);
+                let label: AnyElement =
+                    if matches!(shell.key, threadbear_core::terminal::TerminalKey::Home) {
+                        text_line(info.location.clone(), 11., style::label_text(cx))
+                            .into_any_element()
+                    } else {
+                        let key = shell.key.clone();
+                        let session_id = shell.session_id;
+                        text_button(
+                            SharedString::from(format!("updates-popover-terminal-{ix}")),
+                            info.location.clone(),
+                            "Open this running terminal",
+                            11.,
+                            true,
+                            false,
+                            cx,
+                            move |t, window, cx| {
+                                t.updates_panel.popover = false;
+                                crate::terminal::open_shell(t, &key, session_id, window, cx);
+                            },
+                        )
+                    };
+                rows = rows.child(
+                    h_flex()
+                        .w_full()
+                        .gap(px(8.))
+                        .justify_between()
+                        .child(label)
+                        .child(text_line(detail, 11., secondary)),
+                );
+            }
+            if running.len() > MAX_POPOVER_ROWS {
+                rows = rows.child(text_line(
+                    format!("and {} more", running.len() - MAX_POPOVER_ROWS),
+                    11.,
+                    secondary,
+                ));
+            }
+            Some(rows.into_any_element())
+        } else {
+            None
+        };
         let button = match &staged {
             // Return takes it, as the popover is there for this.
-            Some(short) => Some(push_button(
-                "updates-popover-restart",
-                "Restart to Update",
-                format!("Quit and reopen on {short}. Running threads carry on in the runner."),
-                false,
-                false,
-                cx,
-                |t, _, cx| {
-                    t.updates_panel.popover = false;
-                    t.restart_to_update(cx);
-                },
-            )),
+            Some(short) => {
+                let tip = if running.is_empty() {
+                    format!("Quit and reopen on {short}. Running threads carry on in the runner.")
+                } else {
+                    format!(
+                        "Quit and reopen on {short}. Running threads carry on, but running terminals will stop."
+                    )
+                };
+                Some(push_button(
+                    "updates-popover-restart",
+                    "Restart to Update",
+                    tip,
+                    false,
+                    false,
+                    cx,
+                    |t, _, cx| {
+                        t.updates_panel.popover = false;
+                        t.restart_to_update(cx);
+                    },
+                ))
+            }
             // A failed build isn't tried again until main moves, so the
             // quick way is building it again; the panel says why and has
             // the log. Not while a newer main builds: the line is about that.
@@ -707,6 +771,7 @@ impl Threadbear {
                 cx.notify();
             }))
             .child(line)
+            .children(popover_warning)
             .children(button.map(|b| h_flex().child(b)));
         // Beside the icon, its foot level with the icon's, kept in the window.
         div()
@@ -748,8 +813,26 @@ impl Threadbear {
                 move |t, window, cx| t.open(open.clone(), window, cx),
             ));
         }
+        let running = self.running_terminals(cx);
         if side.staged.is_some() {
-            out.push(h_flex().child(push_button("updates-restart", "Restart to Update", "Quit and reopen on the new version. Running threads carry on in the runner.", false, false, cx, |t, _, cx| t.restart_to_update(cx))).into_any_element());
+            let tip = if running.is_empty() {
+                "Quit and reopen on the new version. Running threads carry on in the runner."
+            } else {
+                "Quit and reopen on the new version. Running threads carry on, but running terminals will stop."
+            };
+            out.push(
+                h_flex()
+                    .child(push_button(
+                        "updates-restart",
+                        "Restart to Update",
+                        tip,
+                        false,
+                        false,
+                        cx,
+                        |t, _, cx| t.restart_to_update(cx),
+                    ))
+                    .into_any_element(),
+            );
         } else if side.failed {
             // Try Again turns as it's pressed and until that build ends (or
             // a newer main's, which the line is then about).
@@ -778,6 +861,66 @@ impl Threadbear {
             );
         }
         out.extend(self.render_waiting_fixes(&side, cx));
+        out.extend(self.render_running_terminals(&side, &running, cx));
+        out
+    }
+
+    /// Active terminal tabs currently running a foreground program across
+    /// threads and projects, each opening its terminal on a click.
+    fn render_running_terminals(
+        &mut self,
+        side: &AppSide,
+        running: &[(
+            crate::terminal::ActiveShell,
+            threadbear_core::terminal::RunningTerminal,
+        )],
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        if running.is_empty() {
+            return Vec::new();
+        }
+        let secondary = style::secondary_text(cx);
+        let mut out = vec![small_heading("Running terminals", cx)
+            .pt(px(4.))
+            .into_any_element()];
+        if side.staged.is_some() {
+            out.push(
+                text_line("Restarting the app stops these.", 11., system_orange(cx))
+                    .into_any_element(),
+            );
+        }
+        for (ix, (shell, info)) in running.iter().enumerate() {
+            let detail =
+                threadbear_core::terminal::running_terminal_detail(&info.tab, &info.program);
+            let label: AnyElement =
+                if matches!(shell.key, threadbear_core::terminal::TerminalKey::Home) {
+                    text_line(info.location.clone(), 12., style::label_text(cx)).into_any_element()
+                } else {
+                    let key = shell.key.clone();
+                    let session_id = shell.session_id;
+                    text_button(
+                        SharedString::from(format!("updates-terminal-{ix}")),
+                        info.location.clone(),
+                        "Open this running terminal",
+                        12.,
+                        true,
+                        false,
+                        cx,
+                        move |t, window, cx| {
+                            crate::terminal::open_shell(t, &key, session_id, window, cx)
+                        },
+                    )
+                };
+            out.push(
+                h_flex()
+                    .w_full()
+                    .gap(px(8.))
+                    .justify_between()
+                    .child(label)
+                    .child(text_line(detail, 11., secondary))
+                    .into_any_element(),
+            );
+        }
         out
     }
 
@@ -1428,6 +1571,20 @@ impl Threadbear {
                 lines.push(format!("  {title}: {}", rules::fix_label(place, &side)));
             }
         }
+        let running = self.running_terminals(cx);
+        if !running.is_empty() {
+            lines.push("## Running terminals".to_owned());
+            if side.staged.is_some() {
+                lines.push("  Restarting the app stops these.".to_owned());
+            }
+            for (_, info) in &running {
+                lines.push(format!(
+                    "  {}: {}",
+                    info.location,
+                    threadbear_core::terminal::running_terminal_detail(&info.tab, &info.program)
+                ));
+            }
+        }
         lines.push("# Runner".to_owned());
         match &self.updates_panel.runner {
             Some(runner) => {
@@ -1593,6 +1750,31 @@ pub(crate) fn automation(
     // What a restart onto an update leaves for the next launch, put back as
     // that launch does (app_update.rs, `restore_after_update`): a scripted
     // app never restarts itself.
+    // {"restartWarning": true}: the confirmation text Restart to Update would
+    // show for any running terminal programs, as a scripted app never opens a
+    // modal alert.
+    if cmd["restartWarning"].as_bool() == Some(true) {
+        let t = app.read(cx);
+        let running: Vec<_> = t
+            .running_terminals(cx)
+            .into_iter()
+            .map(|(_, info)| info)
+            .collect();
+        let warning = threadbear_core::terminal::restart_warning_text(&running);
+        let payload = json!({
+            "title": warning.as_ref().map(|(title, _)| title),
+            "detail": warning.as_ref().map(|(_, detail)| detail),
+            "terminals": running.iter().map(|r| json!({
+                "location": r.location,
+                "tab": r.tab,
+                "program": r.program,
+            })).collect::<Vec<_>>(),
+        });
+        return Ok(json!(format!(
+            "ok {}",
+            serde_json::to_string(&payload).unwrap_or_default()
+        )));
+    }
     // {"restartState": true}: what a restart onto an update would leave
     // for the next launch now (app_update.rs, `restore_state`).
     if cmd["restartState"].as_bool() == Some(true) {
