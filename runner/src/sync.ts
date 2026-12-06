@@ -183,7 +183,7 @@ export type SyncConfig = {
 // 139 in this copy's backend: Mike's 81 to 126, then this copy's own 127 to
 // 139 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving; convex/version.ts).
-export const BACKEND_API_VERSION = 139;
+export const BACKEND_API_VERSION = 140;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, then 131 when his took 124 to 126).
 export const COMPLETION_API_VERSION = 131;
@@ -240,6 +240,8 @@ export const WEBHOOKS_API_VERSION = 128;
 // to 105 (27 Nov), then 114 when his took 106 to 113 (28 Nov), then 124
 // when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec).
 export const PRINTS_API_VERSION = 127;
+// sync:namePrint gives a published print a short link (this copy's).
+export const PRINT_NAMES_API_VERSION = 140;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -2794,6 +2796,14 @@ export class ConvexSync {
     const problem = this.printsProblem();
     if (problem) throw new Error(problem);
     await this.backend('mutation', 'sync:publishPrint', { key: this.deps.key, runnerId: this.runnerId, print });
+  }
+
+  /** pages.name: a short /p/<name> link for a published print, or null to clear it (sync:namePrint). */
+  async namePrint(id: string, name: string | null): Promise<void> {
+    const problem = this.printsProblem();
+    if (problem) throw new Error(problem);
+    if ((this.backendApiVersion ?? 0) < PRINT_NAMES_API_VERSION) throw new Error('The backend is too old for short print links: it deploys with the runner\'s next update, so try again in a few minutes.');
+    await this.backend('mutation', 'sync:namePrint', { key: this.deps.key, runnerId: this.runnerId, id, name });
   }
 
   async unpublishPrint(id: string): Promise<void> {

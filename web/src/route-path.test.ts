@@ -9,6 +9,11 @@ test('each page from its address', () => {
   assert.deepEqual(parsePath('/new'), { page: 'new' });
   assert.deepEqual(parsePath('/t/th%201'), { page: 'thread', threadId: 'th 1' });
   assert.deepEqual(parsePath('/s/my-slug/'), { page: 'share', slug: 'my-slug' });
+  // A print by its random link, or a short name its user gave it.
+  assert.deepEqual(parsePath('/p/kXUE3VuRaSMLUX_Kq7KQWg'), { page: 'print', slug: 'kXUE3VuRaSMLUX_Kq7KQWg' });
+  assert.deepEqual(parsePath('/p/cafebyaura'), { page: 'print', slug: 'cafebyaura' });
+  assert.deepEqual(parsePath('/p/best-cafes-sf/'), { page: 'print', slug: 'best-cafes-sf' });
+  for (const bad of ['/p/ab', '/p/Cafe', '/p/-cafe', '/p/cafe_x']) assert.equal(parsePath(bad).page, 'list', bad);
   // A project's page names its runner (Daybreak 141); the id alone, from before, has none.
   assert.deepEqual(parsePath('/projects/laptop000001/p_1'), { page: 'projects', runnerId: 'laptop000001', id: 'p_1' });
   assert.deepEqual(parsePath('/projects/p_1'), { page: 'projects', id: 'p_1' });

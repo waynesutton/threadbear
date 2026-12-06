@@ -1236,9 +1236,12 @@ export const appSchema = defineSchema({
     summary: v.string(),
     html: v.string(),
     updatedAt: v.string(),
+    // A short link its user asked for (/p/<name>, API 140), beside the slug.
+    name: v.optional(v.string()),
   })
     .index('by_runner_id', ['runnerId', 'id'])
-    .index('by_slug', ['slug']),
+    .index('by_slug', ['slug'])
+    .index('by_name', ['name']),
 
   // One-use pairing codes (API 80, tokens.ts): what the Mac's QR code
   // carries in place of a token. Only the code's SHA-256; the phone trades

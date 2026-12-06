@@ -4,10 +4,11 @@
 import { v } from 'convex/values';
 import { query } from './_generated/server';
 import { checkPhoneToken } from './lib';
+import { PRINT_NAME } from '../runner/src/print-name';
 
 // The print behind a link, for the website's /p/<slug>. The only thing
 // here with no sign-in: the slug is the secret, 16 random bytes its runner
-// made. Two rows with one slug show neither.
+// made, unless its user gave the print a short name to share. Two rows with one slug show neither.
 export const view = query({
   args: { slug: v.string() },
   returns: v.union(
@@ -16,10 +17,17 @@ export const view = query({
   ),
   handler: async (ctx, { slug }) => {
     if (!slug || slug.length > 64) return { state: 'gone' as const };
-    const rows = await ctx.db
+    let rows = await ctx.db
       .query('prints')
       .withIndex('by_slug', (q) => q.eq('slug', slug))
       .take(2);
+    // Then a short link its user asked for (sync.ts namePrint).
+    if (rows.length === 0 && PRINT_NAME.test(slug)) {
+      rows = await ctx.db
+        .query('prints')
+        .withIndex('by_name', (q) => q.eq('name', slug))
+        .take(2);
+    }
     if (rows.length !== 1) return { state: 'gone' as const };
     const { title, kind, version, summary, html, updatedAt } = rows[0]!;
     return { state: 'ok' as const, title, kind, version, summary, html, updatedAt };

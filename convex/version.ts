@@ -633,4 +633,10 @@
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
 //    columns only from 139.
-export const API_VERSION = 139;
+// 140: (this copy's) short print links. A published print can take an
+//    optional `name` (3 to 40 lowercase letters, digits and dashes), set
+//    and cleared only when its user asks, by sync:namePrint. prints:view
+//    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
+//    Republishing keeps the name, unpublishing drops it. A runner names a
+//    print only from 140.
+export const API_VERSION = 140;

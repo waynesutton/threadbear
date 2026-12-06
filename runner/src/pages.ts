@@ -512,6 +512,8 @@ export type PagePublisher = {
   site(): string | undefined;
   publish(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }): Promise<void>;
   unpublish(id: string): Promise<void>;
+  /** A short link for a published print, or null to clear it (sync:namePrint, API 140). */
+  name?(id: string, name: string | null): Promise<void>;
 };
 
 export function printLink(site: string | undefined, slug: string): string | undefined {

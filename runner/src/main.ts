@@ -505,6 +505,7 @@ async function main(): Promise<void> {
     site: () => sync.site(),
     publish: (print) => sync.publishPrint(print),
     unpublish: (id) => sync.unpublishPrint(id),
+    name: (id, name) => sync.namePrint(id, name),
   };
   const publishedKnown = new Map<string, string>();
   // What was published when the runner started, so one deleted later still comes down.
