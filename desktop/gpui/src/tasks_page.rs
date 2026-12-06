@@ -739,6 +739,8 @@ pub(crate) struct TasksPage {
     collapsed: HashSet<String>,
     // What the last row change was, and the call that puts it back.
     toast: Option<(String, &'static str, Value)>,
+    /// The last change Cmd-Z takes back; kept after the toast fades.
+    last_undo: Option<(&'static str, Value)>,
     toast_timer: Option<Task<()>>,
     scroll: ScrollHandle,
     scrolls: RefCell<HashMap<String, ScrollHandle>>,
@@ -1071,6 +1073,7 @@ impl TasksPage {
             show_done: false,
             collapsed: HashSet::new(),
             toast: None,
+            last_undo: None,
             toast_timer: None,
             scroll: ScrollHandle::new(),
             scrolls: RefCell::new(HashMap::new()),
@@ -1544,6 +1547,17 @@ impl TasksPage {
         cx: &mut Context<Self>,
     ) {
         let before = self.rows.clone();
+        // Moving a task into Done by drag or picker had no way back; every
+        // move into Done now leaves an undo, as the checkbox's always did.
+        let undo = undo.or_else(|| {
+            let row = self.rows.iter().find(|r| r.id == id)?;
+            (patch["status"].as_str() == Some("done") && row.status != "done").then(|| {
+                (
+                    format!("Done: {}", row.title),
+                    json!({"id": row.id, "status": row.status, "columnId": column_id(row), "position": row.position}),
+                )
+            })
+        });
         if let Some(row) = self.rows.iter_mut().find(|r| r.id == id) {
             if let Some(s) = patch["status"].as_str() {
                 row.status = s.into();
@@ -1632,6 +1646,9 @@ impl TasksPage {
         args: Value,
         cx: &mut Context<Self>,
     ) {
+        if !method.is_empty() {
+            self.last_undo = Some((method, args.clone()));
+        }
         self.toast = Some((text, method, args));
         self.toast_timer = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -1644,13 +1661,14 @@ impl TasksPage {
             .ok();
         }));
     }
-    fn undo(&mut self, cx: &mut Context<Self>) {
-        let Some((_, method, args)) = self.toast.take() else {
-            return;
+    /// Takes back the last change, from the toast's Undo or Cmd-Z.
+    /// False when there's nothing to take back.
+    fn undo(&mut self, cx: &mut Context<Self>) -> bool {
+        self.toast = None;
+        let Some((method, args)) = self.last_undo.take() else {
+            cx.notify();
+            return false;
         };
-        if method.is_empty() {
-            return;
-        }
         if method == "tasks.update" {
             let id = args["id"].as_str().unwrap_or("").to_string();
             let mut patch = args;
@@ -1661,6 +1679,7 @@ impl TasksPage {
         } else {
             self.change(method, args, cx);
         }
+        true
     }
     fn complete(&mut self, task: &TaskRow, cx: &mut Context<Self>) {
         let next = if task.status == "done" {
@@ -3768,6 +3787,19 @@ impl TasksPage {
             .as_ref()
             .and_then(|id| self.rows.iter().find(|r| &r.id == id))
             .cloned();
+        // Open tasks with no Linear issue yet, in the order the page shows
+        // them, so any task can go without opening or selecting it first.
+        let sendable: Vec<TaskRow> = self
+            .visible()
+            .into_iter()
+            .filter(|t| {
+                t.status != "done"
+                    && t.linear
+                        .as_ref()
+                        .is_none_or(|l| !l.linked() && l.state != "creating")
+            })
+            .take(20)
+            .collect();
         Button::new("tasks-linear")
             .label("Linear")
             .dropdown_caret(true)
@@ -3778,7 +3810,7 @@ impl TasksPage {
             .small()
             .ghost()
             .tooltip("Linear: add issues as tasks, or send a task")
-            .dropdown_menu(move |menu: PopupMenu, _, _| {
+            .dropdown_menu(move |menu: PopupMenu, window, cx| {
                 let p = page.clone();
                 let mut menu = menu.item(
                     PopupMenuItem::new("Add from Linear…")
@@ -3787,13 +3819,39 @@ impl TasksPage {
                             p.update(cx, |p, cx| p.open_linear_import(window, cx)).ok();
                         }),
                 );
-                let Some(t) = selected.clone() else {
-                    return menu.item(
-                        PopupMenuItem::new("Send to Linear: select a task first")
+                let (p, list) = (page.clone(), sendable.clone());
+                menu = if list.is_empty() {
+                    menu.item(
+                        PopupMenuItem::new("Send a task to Linear: none left to send")
                             .icon(icons::symbol("paperplane"))
                             .disabled(true),
-                    );
+                    )
+                } else {
+                    menu.submenu_with_icon(
+                        Some(icons::symbol("paperplane")),
+                        "Send a task to Linear",
+                        window,
+                        cx,
+                        move |sub, _, _| {
+                            let mut sub = sub;
+                            for t in &list {
+                                let (p, row) = (p.clone(), t.clone());
+                                sub = sub.item(PopupMenuItem::new(short_title(&t.title)).on_click(
+                                    move |_, window, cx| {
+                                        p.update(cx, |p, cx| p.open_linear_send(&row, window, cx))
+                                            .ok();
+                                    },
+                                ));
+                            }
+                            sub
+                        },
+                    )
                 };
+                // The selected task's own actions, when one is selected.
+                let Some(t) = selected.clone() else {
+                    return menu;
+                };
+                menu = menu.separator();
                 let linear = t.linear.clone().unwrap_or_default();
                 let title = short_title(&t.title);
                 if linear.linked() {
@@ -3816,11 +3874,7 @@ impl TasksPage {
                             .disabled(true),
                     );
                 } else if t.status == "done" {
-                    menu = menu.item(
-                        PopupMenuItem::new("Send to Linear: reopen the task first")
-                            .icon(icons::symbol("paperplane"))
-                            .disabled(true),
-                    );
+                    return menu;
                 } else {
                     let (p, row) = (page.clone(), t.clone());
                     menu = menu.item(
@@ -5455,6 +5509,14 @@ impl Render for TasksPage {
                     this.focus_search(window, cx);
                 }
             }))
+            // Cmd-Z outside a text box takes back the last task change.
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Undo, _, cx| {
+                    if !this.undo(cx) {
+                        cx.propagate();
+                    }
+                }),
+            )
             .on_action(cx.listener(|this, _: &CloseTasks, window, cx| {
                 if this.quick_pick.is_some() {
                     this.close_quick_pick(window, cx);
@@ -5593,7 +5655,9 @@ impl Render for TasksPage {
                                         .small()
                                         .outline()
                                         .tooltip("Undo the last change")
-                                        .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.undo(cx);
+                                        })),
                                 )
                             }),
                     ),

@@ -4844,9 +4844,11 @@ has to be awake: it catches up when it wakes. If the issue is deleted, the task
 says "Not found in Linear" and stops syncing.
 
 **The Linear menu.** With Linear connected, the Tasks toolbar shows a Linear
-menu. Click it for both directions: Add from Linear, and Send to Linear for the
-task you have selected (or Link to Linear issue, or Open in Linear once it's
-linked). Select a task first by clicking its row.
+menu. Add from Linear brings issues in. Send a task to Linear lists your open
+tasks that aren't in Linear yet: pick one and the send sheet opens, no need to
+open the task. Below those, the task you last clicked has its own items: Send
+or Link while it isn't in Linear, Open in Linear once it is. Right-click any
+task row for the same Send and Link.
 
 **Bring Linear issues in.** Add from Linear (in the toolbar's Linear menu, or
 "Start from your Linear issues" on an empty board) opens a search of your Linear

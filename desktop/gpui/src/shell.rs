@@ -1987,6 +1987,10 @@ impl Threadbear {
         {
             return false;
         }
+        // Tasks keeps its own undo (tasks_page.rs `undo`).
+        if stack.iter().any(|c| c.contains("TasksPage")) {
+            return false;
+        }
         let in_text = stack.iter().any(|c| c.contains("Input"));
         if !in_text {
             return true;
