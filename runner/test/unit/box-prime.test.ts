@@ -222,6 +222,10 @@ test('state mapping, batchStatus, bulkDeleteByLabels, logs, and errorContext wor
   assert.ok(logs.includes('[redacted]'));
   assert.ok(!logs.includes(prime.token));
 
+  // VM sandboxes on Prime return 404 on /logs; adapter returns empty string cleanly.
+  prime.failNext('GET', `/${a.providerBoxId}/logs`, 404, 1, { detail: 'Logs are not available for VM sandboxes' });
+  assert.equal(await p.logs(a.providerBoxId), '');
+
   const ec = await p.errorContext(b.providerBoxId);
   assert.equal(ec.errorType, 'OOM');
   assert.ok(!ec.errorMessage!.includes(prime.token));

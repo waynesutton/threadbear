@@ -174,18 +174,24 @@ export function fakePrime(
       return reply(200, { data: state.images });
     }
 
-    // Batch status
+    // Batch status (matches live Prime API array response shape)
     if (r.method === 'POST' && r.path === '/api/v1/sandbox/status:batchGet') {
       const ids: string[] = r.json?.sandbox_ids ?? [];
-      const statuses: Record<string, { status: string; errorType: string | null; errorMessage: string | null }> = {};
+      const statuses: { sandbox_id: string; status: string; error_type: string | null; error_message: string | null; pending_image_build_id: null }[] = [];
       for (const id of ids) {
         const sb = sandboxes.find((x) => x.id === id);
         if (sb) {
           advancePending(sb);
-          statuses[id] = { status: sb.status, errorType: sb.errorType, errorMessage: sb.errorMessage };
+          statuses.push({
+            sandbox_id: id,
+            status: sb.status,
+            error_type: sb.errorType,
+            error_message: sb.errorMessage,
+            pending_image_build_id: null,
+          });
         }
       }
-      return reply(200, { statuses });
+      return reply(200, { statuses, errors: [] });
     }
 
     // Sandbox collection: GET list, POST create, DELETE bulk

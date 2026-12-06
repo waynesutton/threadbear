@@ -104,8 +104,20 @@ type PrimeListResponse = {
   next_cursor?: string | null;
 };
 
+type PrimeBatchStatusEntry = {
+  sandbox_id?: string;
+  sandboxId?: string;
+  status: string;
+  error_type?: string | null;
+  errorType?: string | null;
+  error_message?: string | null;
+  errorMessage?: string | null;
+};
+
 type PrimeBatchStatusResponse = {
-  statuses: Record<string, { status: string; errorType?: string | null; errorMessage?: string | null }>;
+  // Live Prime API returns an array of `{ sandbox_id, status, error_type, error_message }`.
+  // Support a record map too for older mocks/shapes.
+  statuses: PrimeBatchStatusEntry[] | Record<string, PrimeBatchStatusEntry>;
 };
 
 export interface PrimeBoxProvider extends BoxProvider {
@@ -447,12 +459,19 @@ export function primeProvider(opts: PrimeOptions): PrimeBoxProvider {
         const chunk = ids.slice(i, i + 100);
         if (!chunk.length) continue;
         const res = await api<PrimeBatchStatusResponse>('POST', '/status:batchGet', { sandbox_ids: chunk });
-        for (const [id, info] of Object.entries(res.statuses ?? {})) {
+        const entries: [string, PrimeBatchStatusEntry][] = Array.isArray(res.statuses)
+          ? res.statuses
+              .map((info) => [info.sandbox_id ?? info.sandboxId ?? '', info] as [string, PrimeBatchStatusEntry])
+              .filter(([id]) => Boolean(id))
+          : Object.entries(res.statuses ?? {});
+        for (const [id, info] of entries) {
+          const errorType = info.error_type ?? info.errorType ?? null;
+          const errorMessage = info.error_message ?? info.errorMessage ?? null;
           out[id] = {
             state: primeState(info.status),
             rawStatus: info.status,
-            errorType: info.errorType ?? null,
-            errorMessage: info.errorMessage ? scrubSecret(info.errorMessage, opts.token) : null,
+            errorType,
+            errorMessage: errorMessage ? scrubSecret(errorMessage, opts.token) : null,
           };
         }
       }
@@ -470,8 +489,14 @@ export function primeProvider(opts: PrimeOptions): PrimeBoxProvider {
     },
 
     async logs(id: string): Promise<string> {
-      const res = await api<{ logs?: string }>('GET', `/${enc(id)}/logs`);
-      return scrubSecret(res?.logs ?? '', opts.token);
+      try {
+        const res = await api<{ logs?: string }>('GET', `/${enc(id)}/logs`);
+        return scrubSecret(res?.logs ?? '', opts.token);
+      } catch (e) {
+        // Prime VM sandboxes return 404 ("Logs are not available for VM sandboxes").
+        if (notFound(e)) return '';
+        throw e;
+      }
     },
 
     async errorContext(id: string) {

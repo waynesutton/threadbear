@@ -338,15 +338,13 @@ jobs:
             refs/tags/release/*) TAG="release-${REF#refs/tags/release/}" ;;
             *) TAG="${SHA:0:12}" ;;
           esac
-          tar -czf "$RUNNER_TEMP/context.tar.gz" -C runner .
-          FILE_SIZE=$(wc -c < "$RUNNER_TEMP/context.tar.gz" | tr -d ' ')
+          tar --exclude=node_modules --exclude=.git -czf "$RUNNER_TEMP/context.tar.gz" -C runner .
           INIT_BODY=$(jq -cn \
             --arg name "$IMAGE_NAME" \
             --arg tag "$TAG" \
             --arg df "box/Dockerfile" \
             --arg team "$PRIME_TEAM_ID" \
-            --argjson size "$FILE_SIZE" \
-            '{image_name: $name, image_tag: $tag, dockerfile_path: $df, context_size_bytes: $size} + (if $team != "" then {team_id: $team} else {} end)')
+            '{image_name: $name, image_tag: $tag, dockerfile_path: $df, platform: "linux/amd64"} + (if $team != "" then {teamId: $team} else {} end)')
           INIT=$(curl -sSf -X POST \
             -H "Authorization: Bearer $PRIME_TOKEN" \
             -H "Content-Type: application/json" \
@@ -354,18 +352,23 @@ jobs:
             "https://api.primeintellect.ai/api/v1/images/build")
           BUILD_ID=$(jq -r '.build_id // .id' <<<"$INIT")
           UPLOAD_URL=$(jq -r '.upload_url' <<<"$INIT")
+          INIT_FULL_PATH=$(jq -r '.fullImagePath // .full_image_path // empty' <<<"$INIT")
           [ -n "$BUILD_ID" ] && [ "$BUILD_ID" != "null" ] || { echo "::error::Prime build initiate returned no build_id"; exit 1; }
           [ -n "$UPLOAD_URL" ] && [ "$UPLOAD_URL" != "null" ] || { echo "::error::Prime build initiate returned no upload_url"; exit 1; }
-          curl -sSf -X PUT -H "Content-Type: application/gzip" --data-binary "@$RUNNER_TEMP/context.tar.gz" "$UPLOAD_URL" >/dev/null
-          curl -sSf -X POST -H "Authorization: Bearer $PRIME_TOKEN" "https://api.primeintellect.ai/api/v1/images/build/$BUILD_ID/start" >/dev/null
+          curl -sSf -X PUT -H "Content-Type: application/octet-stream" --data-binary "@$RUNNER_TEMP/context.tar.gz" "$UPLOAD_URL" >/dev/null
+          curl -sSf -X POST \
+            -H "Authorization: Bearer $PRIME_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data '{"context_uploaded":true}' \
+            "https://api.primeintellect.ai/api/v1/images/build/$BUILD_ID/start" >/dev/null
           for i in $(seq 1 90); do
             STATUS_JSON=$(curl -sSf -H "Authorization: Bearer $PRIME_TOKEN" "https://api.primeintellect.ai/api/v1/images/build/$BUILD_ID")
             STATUS=$(jq -r '.status' <<<"$STATUS_JSON")
             echo "Prime build $BUILD_ID ($IMAGE_NAME:$TAG): $STATUS"
             case "$STATUS" in
               COMPLETED|SUCCEEDED|READY)
-                FULL_PATH=$(jq -r '.full_image_path // .fullImagePath // empty' <<<"$STATUS_JSON")
-                echo "Prime box image ready: ${FULL_PATH:-$IMAGE_NAME:$TAG}"
+                FULL_PATH=$(jq -r '.fullImagePath // .full_image_path // empty' <<<"$STATUS_JSON")
+                echo "Prime box image ready: ${FULL_PATH:-${INIT_FULL_PATH:-$IMAGE_NAME:$TAG}}"
                 exit 0 ;;
               FAILED|ERROR|CANCELLED)
                 echo "::error::Prime image build failed: $STATUS_JSON"
