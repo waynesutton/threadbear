@@ -1,6 +1,7 @@
 // The InstaBox adapter for virtual runners (convex/boxProviders/instabox.ts)
 // against a fake InstaBox HTTP API shaped as its OpenAPI document: never the
 // real API, and no account or key.
+import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { load } from '../helpers/convex-memory.ts';
@@ -338,12 +339,12 @@ test('the live test script: create, env file look, 31 quiet minutes, suspend, re
     syncUrl: 'https://bold-bear-123.convex.cloud',
     holdMs: 31 * 60_000,
     pollIntervalMs: 10 * 60_000,
-    exec: async (_id: string, cmd: string) => (cmds.push(cmd), 'THREADBEAR_SYNC_URL=h...'),
+    exec: async (_id: string, cmd: string) => (cmds.push(cmd), 'THREADBEAR_SYNC_URL=...'),
     sleep: async () => {},
     log: () => {},
   });
   assert.equal(res.pollsWhileAlive, 4);
-  assert.equal(res.envFile, 'THREADBEAR_SYNC_URL=h...');
+  assert.equal(res.envFile, 'THREADBEAR_SYNC_URL=...');
   assert.deepEqual(cmds, [ENV_FILE_LOOK]);
   assert.equal(res.pausedAndResumed, true);
   assert.equal(res.deletedAndAbsent, true);
@@ -352,4 +353,11 @@ test('the live test script: create, env file look, 31 quiet minutes, suspend, re
   const post = ib.seen.find((r) => r.method === 'POST' && r.path === '/v1/machines')!;
   assert.equal(post.json.autoSuspendAfterSeconds, 0);
   assert.equal('networkPolicy' in post.json, false);
+});
+
+test('env inspection reports assignment syntax without logging any value or continuation', async () => {
+  const { ENV_FILE_LOOK } = await import('../../box/spike/instabox-e2e.ts');
+  const cmd = ENV_FILE_LOOK.replace(' /run/instabox/env/env', '');
+  const input = ['THREADBEAR_SYNC_URL=private', 'export THREADBEAR_BOX_BOOT="private', 'continuation"', 'OTHER=private'].join('\n');
+  assert.equal(execFileSync('sh', ['-c', cmd], { input, encoding: 'utf8' }), 'THREADBEAR_SYNC_URL=...\nexport THREADBEAR_BOX_BOOT="...\n');
 });
