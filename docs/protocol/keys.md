@@ -646,10 +646,14 @@ has to be on for it.
   background; `cloud.check {}` reads it all back without changing
   anything, and `cloud.rebuild {}` builds the box image again. One job at
   a time: another while one runs is `-32000`. `cloud.status {}` answers
-  `{ job?: { kind: "setup" | "check" | "rebuild", running, steps: { id,
-  title, state, detail? }[], startedAt, endedAt?, error? }, services:
+  `{ job?: { kind: "setup" | "check" | "rebuild", provider, serviceId?,
+  running, steps: { id, title, state, detail? }[], startedAt, endedAt?,
+  error? }, services:
   { serviceId, name, provider, image, box, running, asleep }[] }`, never a
-  token; a step's `state` is `todo`, `doing`, `ok`, `warn`, `fail` or
+  token; the job's `provider` (`fly`, `prime` or `instabox`) and
+  `serviceId`, where the request named one, say whose job it is, so
+  Settings draws its steps under that runner and an add that didn't finish
+  under a heading of its own; a step's `state` is `todo`, `doing`, `ok`, `warn`, `fail` or
   `skipped`, and its `id` one of `flyctl`, `token`, `app`, `backend`,
   `image`, `updates`, `service`, `test`. Setup checks each step and does
   only what's missing: flyctl installed; the token (a paste wins, else

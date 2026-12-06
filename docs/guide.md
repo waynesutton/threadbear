@@ -2255,6 +2255,17 @@ token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
 `tb cloud setup` in a terminal does the same.
 
+You can have more than one cloud runner, on the same provider or different
+ones: Add another cloud runner… is at the bottom of the section. Each runner
+is a block of its own with its threads, this month's cost, its last check and
+its buttons, and each shows by name in the composer's Runs on menu. If adding
+one stops part way, its steps show under a heading of their own, such as
+"Prime setup didn't finish", with Try again… and Dismiss; the runners you
+already have are untouched. Under them, Logins and models says how a cloud
+thread gets its login: it uses a Claude login you already have, asks once per
+login for a cloud token in a card in the thread, and takes the model you pick
+in the composer. Cloud runners run Claude Code only.
+
 With the `instaboxProvider` experiment on, the same window offers InstaBox
 beside Fly. It needs an InstaBox workspace on Pro or higher and one API key.
 The window lists the steps and has buttons to InstaBox's API keys and plans

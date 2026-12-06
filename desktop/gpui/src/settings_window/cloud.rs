@@ -48,6 +48,9 @@ pub(crate) struct CloudDraft {
     extra_cost_error: Vec<(Provider, String)>,
     /// The sheet while it's open, for the automation's `cloudSetup`.
     sheet: Option<WeakEntity<CloudSheet>>,
+    /// The start time of an add that didn't finish and was dismissed: its
+    /// steps stay hidden until another job runs.
+    dismissed_job: Option<i64>,
 }
 
 impl SettingsWindow {
@@ -524,10 +527,14 @@ impl SettingsWindow {
     fn cloud_runners_body(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
         let busy = self.cloud.starting || st.running();
-        let mut rows: Vec<AnyElement> = Vec::new();
-        let has_fly = st.services.iter().any(|s| s.provider == "fly");
+        // A block per runner: its name, threads, month's cost, the last job
+        // that was its own, then its buttons. Another runner's job, or an add
+        // that didn't finish, never shows under this one.
+        let mut blocks: Vec<AnyElement> = Vec::new();
+        let owner = rules::job_owner(st);
 
         for (idx, svc) in st.services.iter().enumerate() {
+            let mut rows: Vec<AnyElement> = Vec::new();
             let prov = Provider::parse(&svc.provider);
             let mut title = h_flex()
                 .min_w_0()
@@ -554,10 +561,8 @@ impl SettingsWindow {
             if let Some(h) = st.health.get(&svc.id) {
                 let (word, state) = h.state.badge();
                 title = title.child(div().flex_1()).child(badge(word, state, cx));
-            } else if idx == 0 {
-                if let Some((word, state)) = rules::badge(st) {
-                    title = title.child(div().flex_1()).child(badge(word, state, cx));
-                }
+            } else if let Some((word, state)) = rules::badge_for(st, idx) {
+                title = title.child(div().flex_1()).child(badge(word, state, cx));
             }
             rows.push(super::row_with(
                 title.into_any_element(),
@@ -694,6 +699,135 @@ impl SettingsWindow {
                         }),
                 );
 
+            // The month's cost is per provider account: under its first runner.
+            let first_of_provider =
+                st.services.iter().position(|s| s.provider == svc.provider) == Some(idx);
+            if first_of_provider {
+                rows.push(match prov {
+                    Provider::Fly => self.cost_row(st, cx),
+                    other => self.extra_cost_row(other, st, cx),
+                });
+            }
+            if owner == Some(rules::JobOwner::Service(idx)) {
+                if let Some(job) = &st.job {
+                    rows.extend(
+                        job.steps
+                            .iter()
+                            .filter(|s| s.state != StepState::Skipped)
+                            .map(|s| step_row(s, cx)),
+                    );
+                }
+            }
+            rows.push(
+                div()
+                    .px(px(10.))
+                    .py(px(8.))
+                    .child(actions)
+                    .into_any_element(),
+            );
+            blocks.push(super::rows_with_dividers(rows, cx));
+        }
+
+        if let Some(block) = self.unlisted_job_block(st, owner, busy, cx) {
+            blocks.push(block);
+        }
+        blocks.push(logins_block(cx));
+        if st.prime_enabled || st.instabox_enabled || st.services.len() > 1 {
+            blocks.push(self.add_another_row(busy, cx));
+        }
+        join_blocks(blocks, cx)
+    }
+
+    /// An add that stopped before it made a runner (or a removal that took
+    /// one away): its steps under its own heading, with Try again… and
+    /// Dismiss, rather than under a runner that had nothing to do with it.
+    fn unlisted_job_block(
+        &self,
+        st: &Status,
+        owner: Option<rules::JobOwner>,
+        busy: bool,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let Some(rules::JobOwner::Unlisted(prov)) = owner else {
+            return None;
+        };
+        let job = st.job.as_ref()?;
+        if !job.running && self.cloud.dismissed_job == Some(job.started_at) {
+            return None;
+        }
+        let me = cx.entity().downgrade();
+        let mut title = h_flex()
+            .min_w_0()
+            .flex_wrap()
+            .gap(px(8.))
+            .items_center()
+            .child(
+                icons::symbol("cloud")
+                    .with_size(px(15.))
+                    .text_color(style::secondary_label(cx)),
+            )
+            .child(div().font_semibold().child(rules::unlisted_title(job)))
+            .child(
+                div()
+                    .text_color(style::secondary_label(cx))
+                    .child("Not a runner yet"),
+            );
+        if let Some((word, state)) = rules::badge(st) {
+            title = title.child(div().flex_1()).child(badge(word, state, cx));
+        }
+        let mut rows = vec![super::row_with(
+            title.into_any_element(),
+            div().into_any_element(),
+            cx,
+        )];
+        rows.extend(
+            job.steps
+                .iter()
+                .filter(|s| s.state != StepState::Skipped)
+                .map(|s| step_row(s, cx)),
+        );
+        if !job.running {
+            let started_at = job.started_at;
+            let mut actions = h_flex().flex_wrap().gap(px(8.)).justify_end().w_full();
+            if job.kind == "setup" && job.error.is_some() {
+                actions = actions.child(
+                    PushButton::new(
+                        "settings-cloud-job-retry",
+                        rules::TRY_AGAIN,
+                        rules::TRY_AGAIN_TIP,
+                    )
+                    .disabled(busy)
+                    .render(cx, {
+                        let me = me.clone();
+                        move |_, window, cx| {
+                            me.update(cx, |this, cx| {
+                                this.open_cloud_sheet(None, window, cx);
+                                // Straight to the provider that didn't finish.
+                                if let Some(sheet) =
+                                    this.cloud.sheet.as_ref().and_then(WeakEntity::upgrade)
+                                {
+                                    sheet.update(cx, |s, cx| s.switch_provider(prov, window, cx));
+                                }
+                            })
+                            .ok();
+                        }
+                    }),
+                );
+            }
+            actions = actions.child(
+                PushButton::new(
+                    "settings-cloud-job-dismiss",
+                    rules::DISMISS,
+                    rules::DISMISS_TIP,
+                )
+                .render(cx, move |_, _, cx| {
+                    me.update(cx, |this, cx| {
+                        this.cloud.dismissed_job = Some(started_at);
+                        cx.notify();
+                    })
+                    .ok();
+                }),
+            );
             rows.push(
                 div()
                     .px(px(10.))
@@ -702,28 +836,7 @@ impl SettingsWindow {
                     .into_any_element(),
             );
         }
-
-        if has_fly {
-            rows.push(self.cost_row(st, cx));
-        }
-        for prov in EXTRA {
-            if st.services.iter().any(|s| s.provider == prov.as_str()) {
-                rows.push(self.extra_cost_row(prov, st, cx));
-            }
-        }
-        if let Some(job) = &st.job {
-            rows.extend(
-                job.steps
-                    .iter()
-                    .filter(|s| s.state != StepState::Skipped)
-                    .map(|s| step_row(s, cx)),
-            );
-        }
-
-        if st.prime_enabled || st.instabox_enabled || st.services.len() > 1 {
-            rows.push(self.add_another_row(busy, cx));
-        }
-        super::rows_with_dividers(rows, cx)
+        Some(super::rows_with_dividers(rows, cx))
     }
 
     #[cfg(feature = "automation")]
@@ -938,6 +1051,57 @@ impl Render for RotateKey {
                 .child(go),
         )
     }
+}
+
+/// The section's blocks, with a heavier line between them than between a
+/// block's rows, so two runners read as two things.
+fn join_blocks(blocks: Vec<AnyElement>, cx: &App) -> AnyElement {
+    let line = style::primary_opacity(cx, 0.12);
+    let count = blocks.len();
+    let mut body = v_flex();
+    for (i, block) in blocks.into_iter().enumerate() {
+        body = body.child(block);
+        if i + 1 < count {
+            body = body.child(div().h(px(1.)).my(px(4.)).bg(line));
+        }
+    }
+    body.into_any_element()
+}
+
+/// Logins and models: how a cloud thread gets its login and model, which
+/// nothing on a runner's own rows says.
+fn logins_block(cx: &App) -> AnyElement {
+    let secondary = style::secondary_label(cx);
+    let mut block = v_flex()
+        .px(px(10.))
+        .py(px(8.))
+        .gap(px(6.))
+        .text_size(px(13.))
+        .line_height(px(17.))
+        .child(div().font_semibold().child(rules::LOGINS_TITLE));
+    for (label, text) in rules::LOGINS_LINES {
+        block = block.child(
+            h_flex()
+                .items_start()
+                .gap(px(10.))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(92.))
+                        .text_color(secondary)
+                        .child(label),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(12.))
+                        .text_color(secondary)
+                        .child(text),
+                ),
+        );
+    }
+    block.into_any_element()
 }
 
 fn state_colour(state: StepState, cx: &App) -> Hsla {

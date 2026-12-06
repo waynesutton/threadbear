@@ -69,6 +69,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Fixed
 
+- Settings > Runners > Cloud runners now shows each cloud runner as its own block, with its threads, this month's cost, its last check and its buttons. A setup that didn't finish for another provider (for example adding Prime without an image) shows under its own heading with Try again… and Dismiss, instead of putting red steps and "Needs a look" on a Fly runner that was fine. A new Logins and models block explains how a cloud thread gets its Claude login, cloud token and model. GPUI app.
 - The Cloud runners section in Settings > Runners no longer goes missing when you open it just after the runner starts or reconnects. It now keeps checking every few seconds while the tab is open, instead of staying hidden until you reopen Settings. GPUI app.
 - Reopen Terminal with Command-J after hiding it, keeping the same shell running.
 
