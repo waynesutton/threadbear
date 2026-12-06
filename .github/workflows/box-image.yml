@@ -317,7 +317,7 @@ jobs:
   # Uses Prime's Images API directly with immutable commit/release tags.
   prime-image:
     needs: [image]
-    if: secrets.PRIME_BOX_IMAGE_TOKEN != '' && vars.PRIME_BOX_IMAGE_NAME != ''
+    if: vars.PRIME_BOX_IMAGE_NAME != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -334,6 +334,7 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
+          if [[ -z "$PRIME_TOKEN" ]]; then exit 0; fi
           case "$REF" in
             refs/tags/release/*) TAG="release-${REF#refs/tags/release/}" ;;
             *) TAG="${SHA:0:12}" ;;

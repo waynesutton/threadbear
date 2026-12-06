@@ -1504,22 +1504,20 @@ export class CloudSetup {
   }
 
   // Returns the newest COMPLETED pinned threadbear-box image (`displayRef`) on this Prime account, if any.
-  private async detectPrimeBoxImage(token: string): Promise<string | undefined> {
+  private async detectPrimeBoxImage(token: string, tag?: string): Promise<string | undefined> {
     const res = await this.prime<{
       data?: { imageName?: string; displayRef?: string; fullImagePath?: string; full_image_path?: string; status?: string; createdAt?: string }[];
     }>(token, 'GET', '/images').catch(() => undefined);
     if (!res || res.status !== 200 || !Array.isArray(res.json?.data)) return undefined;
     const ready = res.json.data
-      .filter((x) => !x.status || x.status.toUpperCase() === 'COMPLETED')
+      .filter((x) => x.status?.toUpperCase() === 'COMPLETED')
       .map((x) => ({
         ref: x.displayRef ?? x.fullImagePath ?? x.full_image_path ?? '',
-        name: x.imageName ?? '',
         at: Date.parse(x.createdAt ?? '') || 0,
       }))
       .filter((x) => isPrimeImagePinned(x.ref))
       .sort((a, b) => b.at - a.at);
-    const tb = ready.find((x) => x.name === 'threadbear-box' || x.ref.includes('/threadbear-box:'));
-    return (tb ?? ready[0])?.ref;
+    return ready.find((x) => x.ref.includes('/threadbear-box:') && (!tag || x.ref.endsWith(`:${tag}`)))?.ref;
   }
 
   // Builds and publishes runner/box/Dockerfile directly on Prime's cloud builder (no prime CLI needed).
@@ -1535,7 +1533,7 @@ export class CloudSetup {
     const ctxPath = path.join(dir, 'context.tar.gz');
     try {
       s.detail = `packaging build context (${tag})`;
-      const packed = await this.deps.exec('tar', ['--exclude=node_modules', '--exclude=.git', '--exclude=test', '-czf', ctxPath, '-C', runnerDir, '.'], {
+      const packed = await this.deps.exec('git', ['-C', this.deps.checkout(), 'archive', '--format=tar.gz', '-o', ctxPath, 'HEAD:runner', 'box/Dockerfile', 'box/debs.lock', 'box/debs.ts', 'box/entrypoint.sh', 'package.json', 'package-lock.json', '.npmrc', 'bin', 'src'], {
         timeoutMs: 60_000,
       });
       if (!packed.ok || !fs.existsSync(ctxPath)) {
@@ -1609,10 +1607,10 @@ export class CloudSetup {
         const st = (cur.json?.status ?? '').toUpperCase();
         s.detail = `building threadbear-box:${tag} on Prime (${st || 'WAITING'})`;
         if (st === 'COMPLETED' || st === 'SUCCEEDED' || st === 'READY') {
-          const candidate = cur.json?.displayRef ?? resolvedRef ?? cur.json?.fullImagePath ?? cur.json?.full_image_path ?? '';
-          resolvedRef = isPrimeImagePinned(candidate) ? candidate : resolvedRef;
+          const candidate = [cur.json?.displayRef, resolvedRef, cur.json?.fullImagePath, cur.json?.full_image_path].find((ref) => ref && isPrimeImagePinned(ref) && ref.endsWith(`/threadbear-box:${tag}`));
+          resolvedRef = candidate ?? '';
           if (!isPrimeImagePinned(resolvedRef)) {
-            const detected = await this.detectPrimeBoxImage(token);
+            const detected = await this.detectPrimeBoxImage(token, tag);
             if (detected) resolvedRef = detected;
           }
           if (!isPrimeImagePinned(resolvedRef)) {

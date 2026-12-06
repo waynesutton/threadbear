@@ -355,6 +355,19 @@ test('whoami detects read-only sandbox keys, broad scopes without tokens:read, a
   assert.equal(broad.services[0]?.image, 'prime/tb-owner/threadbear-box:good123');
 });
 
+test('Prime setup never suggests another application image on the account', async () => {
+  const h = makeHarness({ images: [{
+    imageName: 'other-runner',
+    imageTag: 'v1',
+    displayRef: 'prime/acme/other-runner:v1',
+    fullImagePath: 'usr_1/bld_v1/linux-amd64/rootfs-cas',
+    status: 'COMPLETED',
+  }] });
+  const result = await h.cloud.testConnection({ provider: 'prime', token: h.prime.token });
+  assert.equal(result.ok, true);
+  assert.equal(result.detectedImage, undefined);
+});
+
 test('cloud.rebuild({ provider: prime }) builds via Prime Images API without leaking Bearer token to presigned upload', async () => {
   const tmpCheckout = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-prime-checkout-'));
   fs.mkdirSync(path.join(tmpCheckout, 'runner', 'box'), { recursive: true });
@@ -365,9 +378,9 @@ test('cloud.rebuild({ provider: prime }) builds via Prime Images API without lea
       {
         checkout: tmpCheckout,
         exec: async (cmd, args) => {
-          if (cmd === 'git') return { ok: true, out: 'abcdef123456\n', err: '' };
-          if (cmd === 'tar') {
-            const outIdx = args.indexOf('-czf');
+          if (cmd === 'git' && args.includes('rev-parse')) return { ok: true, out: 'abcdef123456\n', err: '' };
+          if (cmd === 'git' && args.includes('archive')) {
+            const outIdx = args.indexOf('-o');
             if (outIdx >= 0 && args[outIdx + 1]) fs.writeFileSync(args[outIdx + 1]!, 'fake-tar-gz-bytes');
             return { ok: true, out: '', err: '' };
           }
