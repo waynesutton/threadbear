@@ -58,7 +58,7 @@ import { cutSafely, firstLineSafely } from './safe-cut.ts';
 import { pickRunner } from './moves.ts';
 import { MAX_RECIPE, MAX_SUMMARY, MAX_TITLE, PAGE_KINDS, printLink, publishPage, unpublishPage, type PagePublisher, type PageRecord, type Pages } from './pages.ts';
 import { PRINT_NAME } from './print-name.ts';
-import { above, ceilingMode, higherMode, LEAST, LOWERED_SINCE, raises, type Authority } from './access.ts';
+import { above, ceilingMode, higherMode, LEAST, leavesPlan, LOWERED_SINCE, PLAN_EXIT_REFUSED, raises, type Authority } from './access.ts';
 import { TASK_STATES, TASK_TITLE_MAX, TASK_TYPES, type ProjectTask, type TaskControl, type TaskOwner } from './project-tasks-store.ts';
 export { above, LEAST, raises, type Authority };
 import { FINDINGS_REFUSALS, FINDINGS_REFUSED, MAX_FINDINGS, findingsProblem, refusalsThisTurn } from './runner/lab-review.ts';
@@ -3340,6 +3340,10 @@ export function buildThreadbearTools(
         }
         if (archived !== undefined) upd.archived = archived;
         if (archived === true) upd.archivedBy = 'agent';
+        // Plan first ranks with Ask, but only Mike takes a thread out of it,
+        // by approving the plan: not a card here, nor an Always allow saved
+        // before (Daybreak 232). The runner checks again as it changes it.
+        if (permissionMode !== undefined && leavesPlan(permissionMode, (await modeOf(id)).mode)) throw new Error(PLAN_EXIT_REFUSED);
         // Raising access (above): a mode above the thread's own asks, from a
         // thread not in full mode; lowering doesn't.
         const by = await restricted();
