@@ -1368,7 +1368,8 @@ groups split panes with tree connectors and lists standalone terminals below.
 Drag the divider between split panes to resize them (double-click to equalize),
 or drag tabs and rail items to join splits, swap pane order, reorder groups, or
 unsplit a pane into its own tab. Each tab shows an ✕ to close it and end its
-shell. `exit` closes that tab or split pane, and in the last one New Shell starts
+shell, and the trash icon beside split deletes the active terminal (hiding the
+panel when it's the last one). `exit` closes that tab or split pane, and in the last one New Shell starts
 another. Double-click a tab or rail item, or right-click it and choose Rename…,
 to give it a name of your own (like Dev server); an empty name goes back to the
 shell's own. A shell only starts when you ask for one, with ⌘J, a click on the

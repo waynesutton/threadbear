@@ -1603,6 +1603,31 @@ impl Terminals {
         }
         if let Some(session) = self.current(key).cloned() {
             self.focus(&session, window, cx);
+            return;
+        }
+        // Deleting the last terminal of the showing thread/project closes the
+        // Terminal panel for that scope too, rather than leaving an empty box.
+        if self.target.key == *key {
+            let app = self.app.upgrade();
+            let terminals = cx.entity().downgrade();
+            let key = key.clone();
+            cx.defer(move |cx| {
+                let (Some(app), Some(terminals)) = (app, terminals.upgrade()) else {
+                    return;
+                };
+                if terminals.read(cx).sessions.contains_key(&key) {
+                    return;
+                }
+                app.update(cx, |a, cx| {
+                    let scope = scope_of(a, cx);
+                    set_scope_open(a, scope, false, cx);
+                    capture_terminal_fraction(a, cx);
+                    set_expected_dock_terminal(false, cx);
+                    a.dock.update(cx, |d, cx| {
+                        d.close(crate::shell::TERMINAL, cx);
+                    });
+                });
+            });
         }
     }
 
@@ -2032,9 +2057,6 @@ impl Terminals {
         let group_ix = tabs.current.min(tabs.groups.len() - 1);
         let group = &tabs.groups[group_ix];
         let fractions = group.normalized_fractions();
-        let active_ix = group.active.min(group.panes.len() - 1);
-        let is_split = group.panes.len() > 1;
-        let accent = style::control_accent(cx);
         let dragging = self.dragging_terminal && cx.has_active_drag();
         let width_cell = self.split_width.clone();
         let measure = canvas(
@@ -2056,7 +2078,6 @@ impl Terminals {
             }
             let frac = fractions.get(pane_ix).copied().unwrap_or(1.0);
             let session_id = tab.session.entity_id();
-            let focused_pane = is_split && pane_ix == active_ix;
             let focus_key = key.clone();
             let mut pane = div()
                 .id(("terminal-split-pane", session_id))
@@ -2066,13 +2087,6 @@ impl Terminals {
                 .flex_shrink(1.)
                 .min_w_0()
                 .h_full()
-                .when(is_split, |d| {
-                    d.border_l_2().border_color(if focused_pane {
-                        accent
-                    } else {
-                        gpui_kit::transparent_black()
-                    })
-                })
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, _: &MouseDownEvent, _, cx| {
@@ -2159,7 +2173,8 @@ impl Terminals {
             .into_any_element()
     }
 
-    /// Draggable vertical divider between two adjacent split panes.
+    /// Draggable vertical divider between two adjacent split panes using the
+    /// default neutral hairline across all themes.
     fn render_split_divider(
         &self,
         key: &TerminalKey,
@@ -2167,19 +2182,11 @@ impl Terminals {
         divider_ix: usize,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let dragging_this = self
-            .split_resize
-            .as_ref()
-            .is_some_and(|d| d.key == *key && d.group_ix == group_ix && d.divider_ix == divider_ix);
-        let accent = style::control_accent(cx);
         let hairline = style::hairline(cx);
         let drag_key = key.clone();
-        let line_color = if dragging_this { accent } else { hairline };
-        let group_name: SharedString = format!("terminal-split-div-{group_ix}-{divider_ix}").into();
         let handle = crate::highlights::tipped_as(
             div()
                 .id(("terminal-split-divider", group_ix * 32 + divider_ix))
-                .group(group_name.clone())
                 .flex_none()
                 .w(px(5.))
                 .h_full()
@@ -2204,13 +2211,7 @@ impl Terminals {
                         }
                     }),
                 )
-                .child(
-                    div()
-                        .w(px(if dragging_this { 2. } else { 1. }))
-                        .h_full()
-                        .bg(line_color)
-                        .group_hover(group_name, move |s| s.w(px(2.)).bg(accent)),
-                ),
+                .child(div().w(px(1.)).h_full().bg(hairline)),
             "Drag to resize split terminals. Double-click to equalize",
             gpui_kit::Role::Splitter,
         );
@@ -2765,71 +2766,7 @@ impl Terminals {
             })
             .collect();
         let project_context = self.render_project_context(target, folder, cx);
-        let split_target = target.clone();
-        let add_target = target.clone();
-        let can_split_current = tabs.current_group().panes.len() < rules::MAX_SPLIT_PANES;
-        let hover = style::hover_fill(cx);
-        let split_shortcut = if cfg!(target_os = "macos") {
-            "⌘\\"
-        } else {
-            "Ctrl+\\"
-        };
-        let split_tip = if can_split_current {
-            format!("Split terminal side by side ({split_shortcut})")
-        } else {
-            "Maximum split terminals reached in this group".to_owned()
-        };
-        let split_btn = crate::highlights::tipped(
-            div()
-                .id("terminal-split-tab")
-                .flex_none()
-                .size(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .when(can_split_current, |d| {
-                    d.cursor_pointer().hover(move |s| s.bg(hover))
-                })
-                .when(!can_split_current, |d| d.opacity(0.4)),
-            split_tip,
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            if this.target.key != split_target.key {
-                return;
-            }
-            let _ = this.split_current(&split_target, window, cx);
-        }))
-        .child(
-            crate::icons::symbol("rectangle.split.2x1")
-                .with_size(px(13.))
-                .text_color(style::secondary_text(cx)),
-        );
-        let add = crate::highlights::tipped(
-            div()
-                .id("terminal-add-tab")
-                .flex_none()
-                .size(px(22.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(5.))
-                .cursor_pointer()
-                .hover(move |s| s.bg(hover)),
-            format!("Open another terminal in {folder}"),
-        )
-        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-            if this.target.key != add_target.key {
-                return;
-            }
-            let session = this.add(&add_target, cx);
-            this.focus(&session, window, cx);
-        }))
-        .child(
-            crate::icons::symbol("plus")
-                .with_size(px(12.))
-                .text_color(style::secondary_text(cx)),
-        );
+        let actions = self.render_tab_actions(target, folder, tabs, cx);
         // Empty space at the end of the tab strip accepts a dropped pane to
         // unsplit it into its own standalone tab.
         let unsplit_key = target.key.clone();
@@ -2879,11 +2816,117 @@ impl Terminals {
                             .child(trailing_drop),
                     )
                     .children(project_context)
-                    .child(split_btn)
-                    .child(add),
+                    .children(actions),
             )
             .child(div().h(px(1.)).w_full().bg(style::hairline(cx)))
             .into_any_element()
+    }
+
+    /// The right-hand buttons in the terminal tab strip: split, trash, and `+`.
+    fn render_tab_actions(
+        &self,
+        target: &Target,
+        folder: &str,
+        tabs: &Tabs,
+        cx: &mut Context<Self>,
+    ) -> [AnyElement; 3] {
+        let split_target = target.clone();
+        let add_target = target.clone();
+        let can_split_current = tabs.current_group().panes.len() < rules::MAX_SPLIT_PANES;
+        let hover = style::hover_fill(cx);
+        let split_shortcut = if cfg!(target_os = "macos") {
+            "⌘\\"
+        } else {
+            "Ctrl+\\"
+        };
+        let split_tip = if can_split_current {
+            format!("Split terminal side by side ({split_shortcut})")
+        } else {
+            "Maximum split terminals reached in this group".to_owned()
+        };
+        let split_btn = crate::highlights::tipped(
+            div()
+                .id("terminal-split-tab")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .when(can_split_current, |d| {
+                    d.cursor_pointer().hover(move |s| s.bg(hover))
+                })
+                .when(!can_split_current, |d| d.opacity(0.4)),
+            split_tip,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.target.key != split_target.key {
+                return;
+            }
+            let _ = this.split_current(&split_target, window, cx);
+        }))
+        .child(
+            crate::icons::symbol("rectangle.split.2x1")
+                .with_size(px(13.))
+                .text_color(style::secondary_text(cx)),
+        )
+        .into_any_element();
+        let active_session = tabs.current();
+        let active_id = active_session.entity_id();
+        let active_title = active_session.read(cx).tab_title();
+        let delete_key = target.key.clone();
+        let trash_btn = crate::highlights::tipped(
+            div()
+                .id("terminal-delete-tab")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover)),
+            format!("Delete terminal ({active_title})"),
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.target.key != delete_key {
+                return;
+            }
+            this.close(&delete_key, active_id, window, cx);
+        }))
+        .child(
+            crate::icons::symbol("trash")
+                .with_size(px(13.))
+                .text_color(style::secondary_text(cx)),
+        )
+        .into_any_element();
+        let add = crate::highlights::tipped(
+            div()
+                .id("terminal-add-tab")
+                .flex_none()
+                .size(px(22.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(move |s| s.bg(hover)),
+            format!("Open another terminal in {folder}"),
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+            if this.target.key != add_target.key {
+                return;
+            }
+            let session = this.add(&add_target, cx);
+            this.focus(&session, window, cx);
+        }))
+        .child(
+            crate::icons::symbol("plus")
+                .with_size(px(12.))
+                .text_color(style::secondary_text(cx)),
+        )
+        .into_any_element();
+        [split_btn, trash_btn, add]
     }
 
     /// One tab (`TerminalTabButton`): click shows it, double-click or its

@@ -541,3 +541,19 @@ Feature: The Terminal
     When I drag the Terminal pane "Terminal 2" out into its own group after group 0
     Then the Terminal has 2 groups
     And the current Terminal split has 1 pane
+
+  @terminal.panel @windows-pending
+  Scenario: The trash icon deletes the active terminal and closes the panel on the last one
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    And I split the Terminal
+    Then the current Terminal split has 2 panes
+    And the Terminal tab "Terminal 2" is selected
+    When I click the Terminal trash button
+    Then the current Terminal split has 1 pane
+    And the Terminal tab "Terminal 1" is selected
+    And 1 shell is running
+    When I click the Terminal trash button
+    Then the Terminal is put away
+    And no shell is running

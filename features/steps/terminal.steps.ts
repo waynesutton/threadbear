@@ -462,6 +462,10 @@ When('I split the Terminal', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'click', tipPrefix: 'Split terminal side by side' });
 });
 
+When('I click the Terminal trash button', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'click', tipPrefix: 'Delete terminal' });
+});
+
 When('I focus the previous split pane', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'terminal', focusSplit: 'prev' });
 });
