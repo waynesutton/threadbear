@@ -404,6 +404,8 @@ test('cloud.rebuild({ provider: prime }) builds via Prime Images API without lea
     await h.cloud.wait();
     const st = await h.cloud.status();
     assert.equal(st.job?.kind, 'rebuild');
+    assert.equal(st.job?.provider, 'prime', "shows under the Prime runner, not Fly's");
+    assert.equal(st.job?.serviceId, h.services[0]!.serviceId);
     assert.equal(st.job?.error, undefined);
     assert.match(h.services[0]!.image, /^prime\/tb-owner\/threadbear-box:abcdef123456-[0-9a-f]{4}$/);
     assert.equal(h.env.get('PRIME_BOX_IMAGE'), h.services[0]!.image);

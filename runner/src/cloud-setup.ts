@@ -713,7 +713,7 @@ export class CloudSetup {
     this.mustBeOn();
     if (p.provider === 'prime') {
       this.mustHavePrime();
-      return this.start('rebuild', PRIME_REBUILD, (steps) => this.runPrimeRebuild(p, steps));
+      return this.start('rebuild', PRIME_REBUILD, (steps) => this.runPrimeRebuild(p, steps), { provider: 'prime', serviceId: p.serviceId });
     }
     if (p.provider === 'instabox') {
       this.mustHaveInstabox();

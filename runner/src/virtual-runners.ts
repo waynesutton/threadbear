@@ -109,6 +109,19 @@ export function repoLabel(repo: Pick<Repo, 'origin' | 'subfolder'>): string {
   return repo.subfolder ? `${name}/${repo.subfolder}` : name;
 }
 
+/**
+ * The model a box's Claude Code gets, or undefined for the login's default.
+ * The new-thread picker can still hold another provider's model (a pool's
+ * Cursor login was picked last, `claude-opus-5-5[context=300k,...]`), and
+ * Claude Code on the box refuses it, failing the first turn.
+ */
+export function claudeModelOrDefault(account: Pick<Account, 'models'>, model: unknown): string | undefined {
+  if (typeof model !== 'string' || !model) return undefined;
+  if (account.models?.length) return account.models.some((m) => m.id === model || m.model === model) ? model : undefined;
+  // No model list learned yet: drop only shapes Claude Code never takes (Cursor's [options], OpenCode's provider/model).
+  return /[[\]/]/.test(model) ? undefined : model;
+}
+
 // How many project folders go to the phone's list (boxes.ts CLOUD_REPOS_MAX is 30).
 export const LISTED_REPOS_MAX = 20;
 
@@ -186,7 +199,9 @@ export class VirtualRunners {
     const threadId = crypto.randomUUID();
     const mode = remoteCreateMode(p.permissionMode);
     const args: Record<string, unknown> = { serviceId, threadId, repo, login, text, cwd, accountId: account.id, ...mode };
-    for (const k of ['model', 'effort'] as const) if (typeof p[k] === 'string' && p[k]) args[k] = p[k];
+    const model = claudeModelOrDefault(account, p.model);
+    if (model) args.model = model;
+    if (typeof p.effort === 'string' && p.effort) args.effort = p.effort;
     let res: { runnerId: string };
     try {
       res = (await this.deps.call('action', 'boxes:startThread', args)) as { runnerId: string };
@@ -206,7 +221,7 @@ export class VirtualRunners {
         cwd,
         accountId: account.id,
         provider: 'claude',
-        ...(typeof p.model === 'string' && p.model ? { model: p.model } : {}),
+        ...(model ? { model } : {}),
         status: 'starting',
         needsYou: false,
         createdAt: now,

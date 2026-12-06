@@ -13,7 +13,7 @@ import path from 'node:path';
 import type { Account } from '../../src/protocol.ts';
 import type { Logger } from '../../src/log.ts';
 import { TOKEN_FILE, onYearToken } from '../../src/year-token.ts';
-import { boxOrigin, repoLabel, repoOf, runTokenHelper, VirtualRunners, type VirtualRunnerDeps } from '../../src/virtual-runners.ts';
+import { boxOrigin, claudeModelOrDefault, repoLabel, repoOf, runTokenHelper, VirtualRunners, type VirtualRunnerDeps } from '../../src/virtual-runners.ts';
 
 const TOKEN = `sk-ant-oat01-${'Ab1_-'.repeat(19)}xyz`;
 
@@ -117,6 +117,21 @@ test("a folder that isn't a repo, or has no origin, is refused saying why", asyn
   const dir = tmp('tb-vr-noorigin-');
   execFileSync('git', ['init', '-q', dir]);
   await assert.rejects(repoOf(dir), /has no origin/);
+});
+
+test("another provider's model left in the picker goes as the login's default, so the first turn doesn't fail", async () => {
+  const { dir } = repo();
+  sh(dir, 'remote', 'set-url', 'origin', 'https://github.com/mikecann/threadbear.git');
+  const { v, calls } = harness();
+  const res = await v.start({ serviceId: 'runnerServices:1', cwd: dir, accountId: 'claude-2', text: 'Hi', model: 'claude-opus-5-5[context=300k,effort=medium,fast=false]' });
+  assert.equal(calls[0]!.args.model, undefined);
+  assert.equal(res.thread.model, undefined);
+  assert.equal(claudeModelOrDefault({}, 'google/gemini-4-neon'), undefined);
+  assert.equal(claudeModelOrDefault({}, 'haiku'), 'haiku');
+  const known = { models: [{ id: 'haiku', model: 'claude-haiku-4-5', title: 'Haiku' }] };
+  assert.equal(claudeModelOrDefault(known, 'haiku'), 'haiku');
+  assert.equal(claudeModelOrDefault(known, 'claude-haiku-4-5'), 'claude-haiku-4-5');
+  assert.equal(claudeModelOrDefault(known, 'gpt-6-astra'), undefined);
 });
 
 test('starting a thread: boxes:startThread with the repo, the login by email and the first message; listed at once as starting', async () => {
