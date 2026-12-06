@@ -5,7 +5,7 @@
 // shows them, asking `cloud.status` again while one is under way, so
 // `tb cloud` and the app always agree. The words are
 // threadbear_core::cloud_runners.
-use super::{plain_note, section_with_body, SettingsWindow};
+use super::{plain_note, SettingsWindow};
 use crate::push_button::PushButton;
 use crate::{call, icons, style};
 use gpui_kit::component::checkbox::Checkbox;
@@ -481,18 +481,12 @@ impl SettingsWindow {
                             .map(|s| step_row(s, cx)),
                     );
                 }
-                super::rows_with_dividers(rows, cx)
+                vec![super::rows_with_dividers(rows, cx)]
             }
             (Some(st), _) => self.cloud_runners_body(st, cx),
         };
-        let mut section = section_with_body(
-            "settings-cloud",
-            "Cloud runners",
-            rules::ABOUT,
-            rules::ASK,
-            body,
-            cx,
-        );
+        let mut section =
+            super::section_with_cards("settings-cloud", "Cloud runners", rules::ABOUT, body, cx);
         if let Some(why) = &self.cloud.unavailable {
             section = v_flex()
                 .gap(px(6.))
@@ -524,7 +518,8 @@ impl SettingsWindow {
             .into_any_element()
     }
 
-    fn cloud_runners_body(&self, st: &Status, cx: &mut Context<Self>) -> AnyElement {
+    /// One card per runner, then Logins and models, then Add another.
+    fn cloud_runners_body(&self, st: &Status, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let me = cx.entity().downgrade();
         let busy = self.cloud.starting || st.running();
         // A block per runner: its name, threads, month's cost, the last job
@@ -716,7 +711,7 @@ impl SettingsWindow {
         if st.prime_enabled || st.instabox_enabled || st.services.len() > 1 {
             blocks.push(self.add_another_row(busy, cx));
         }
-        join_blocks(blocks, cx)
+        blocks
     }
 
     /// An add that stopped before it made a runner (or a removal that took
@@ -1032,21 +1027,6 @@ impl Render for RotateKey {
                 .child(go),
         )
     }
-}
-
-/// The section's blocks, with a heavier line between them than between a
-/// block's rows, so two runners read as two things.
-fn join_blocks(blocks: Vec<AnyElement>, cx: &App) -> AnyElement {
-    let line = style::primary_opacity(cx, 0.12);
-    let count = blocks.len();
-    let mut body = v_flex();
-    for (i, block) in blocks.into_iter().enumerate() {
-        body = body.child(block);
-        if i + 1 < count {
-            body = body.child(div().h(px(1.)).my(px(4.)).bg(line));
-        }
-    }
-    body.into_any_element()
 }
 
 /// Logins and models: how a cloud thread gets its login and model, which

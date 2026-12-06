@@ -3141,6 +3141,31 @@ fn section_with_body(
     section_with_body_in(id, title, about, ask, None, body, cx)
 }
 
+/// A section whose body is several groups, each its own card with a gap
+/// between, for things that must read as separate (one cloud runner each).
+fn section_with_cards(
+    id: &'static str,
+    title: &str,
+    about: &str,
+    cards: Vec<AnyElement>,
+    cx: &App,
+) -> AnyElement {
+    let mut body = v_flex().gap(px(12.));
+    for card in cards {
+        body = body.child(group_card(card, cx));
+    }
+    section_frame(id, title, about, None, body.into_any_element(), cx)
+}
+
+/// The fill a grouped Form's group has: no edge, corners of 12.
+fn group_card(body: AnyElement, cx: &App) -> AnyElement {
+    div()
+        .rounded(px(12.))
+        .bg(style::primary_opacity(cx, 0.03))
+        .child(body)
+        .into_any_element()
+}
+
 fn section_with_body_in(
     id: &'static str,
     title: &str,
@@ -3148,6 +3173,17 @@ fn section_with_body_in(
     _ask: &str,
     crumb: Option<SearchCrumb>,
     body: AnyElement,
+    cx: &App,
+) -> AnyElement {
+    section_frame(id, title, about, crumb, group_card(body, cx), cx)
+}
+
+fn section_frame(
+    id: &'static str,
+    title: &str,
+    about: &str,
+    crumb: Option<SearchCrumb>,
+    content: AnyElement,
     cx: &App,
 ) -> AnyElement {
     // As a grouped Form draws a section on macOS 27, measured from the Swift
@@ -3248,12 +3284,7 @@ fn section_with_body_in(
                 .child(div().flex_1())
                 .child(thread_button(id, title, cx)),
         )
-        .child(
-            div()
-                .rounded(px(12.))
-                .bg(style::primary_opacity(cx, 0.03))
-                .child(body),
-        )
+        .child(content)
         .into_any_element()
 }
 
