@@ -485,7 +485,7 @@ impl Threadbear {
         let side = cx.new(|cx| SidePane::new(weak_app, side_client, window, cx));
         crate::viewer::viewer_handle_global(side.downgrade(), cx);
         crate::open_gate::install(cx.entity().downgrade(), cx);
-        crate::terminal::install(&cx.entity(), cx);
+        crate::terminal::install(&cx.entity(), &settings.saved, cx);
         // A key with ⌘ held puts the keys shown beside the buttons away.
         crate::key_hints::install(cx.entity().downgrade(), cx);
         // Esc lets picked Prints go (print_select.rs).

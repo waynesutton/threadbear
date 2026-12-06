@@ -197,6 +197,13 @@ pub struct Saved {
     /// `looks_once`): once, apart from the rest, which had already come
     /// across on most Macs before this app had looks.
     pub swift_look_import: Option<String>,
+    /// Threads/projects/home scopes that currently have the Terminal panel
+    /// open, so switching threads hides Terminal where it wasn't opened and
+    /// restores it when returning to threads where it was.
+    pub terminal_open_scopes: Option<Vec<String>>,
+    /// Remembered height share of the Terminal dock panel when reopened under
+    /// the main panel (0.15..=0.75, default 0.32).
+    pub terminal_height_fraction: Option<f64>,
     /// Fields this build doesn't know (a newer build's), kept as they are,
     /// so going back a version and forward again loses nothing.
     #[serde(flatten)]

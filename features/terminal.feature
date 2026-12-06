@@ -197,10 +197,27 @@ Feature: The Terminal
     When I open the thread "Rename the Settings tabs"
     And I press ⌘J
     And I open the thread "Tidy the imports in the uploader"
-    Then the Terminal offers to start a shell
+    Then the Terminal is put away
     When I open the thread "Rename the Settings tabs"
     Then the Terminal is showing a shell in the thread's folder
     And 1 shell is running
+
+  @terminal.lifecycle
+  Scenario: Each thread remembers whether its Terminal is open or closed
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    And the thread "Tidy the imports in the uploader" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    Then the Terminal is showing a shell in the thread's folder
+    When I open the thread "Tidy the imports in the uploader"
+    Then the Terminal is put away
+    When I press ⌘J
+    Then the Terminal is showing a shell in the thread's folder
+    When I press ⌘J
+    Then the Terminal is put away
+    When I open the thread "Rename the Settings tabs"
+    Then the Terminal is showing a shell in the thread's folder
+    And 2 shells are running
 
   @terminal.lifecycle
   Scenario: Archiving a thread stops its shell
@@ -481,3 +498,46 @@ Feature: The Terminal
     When I switch the Terminal to folder 2 of the project "Threadbear"
     And I start a shell from the empty Terminal
     Then the Terminal is showing a shell in folder 2 of the project "Threadbear"
+
+  @terminal.panel @windows-pending
+  Scenario: Splitting a terminal shows panes side by side and remembers them per thread
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    And the thread "Tidy the imports in the uploader" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    And I type "echo left-pane" and press Return in the Terminal
+    Then the Terminal shows the line "left-pane"
+    When I split the Terminal
+    Then the current Terminal split has 2 panes
+    And the Terminal tab "Terminal 2" is selected
+    When I type "echo right-pane" and press Return in the Terminal
+    Then the Terminal shows the line "right-pane"
+    When I focus the previous split pane
+    Then the Terminal tab "Terminal 1" is selected
+    And the Terminal shows the line "left-pane"
+    When I resize the Terminal split divider 0 by 0.15
+    Then the first split pane is wider than half
+    When I equalize the Terminal split
+    Then the current Terminal split has equal widths
+    When I open the thread "Tidy the imports in the uploader"
+    Then the Terminal is put away
+    When I open the thread "Rename the Settings tabs"
+    Then the Terminal is showing a shell in the thread's folder
+    And the current Terminal split has 2 panes
+    And 2 shells are running
+
+  @terminal.panel @windows-pending
+  Scenario: Dragging terminals joins splits, swaps panes and unsplits them
+    Given the thread "Rename the Settings tabs" works in a folder of its own
+    When I open the thread "Rename the Settings tabs"
+    And I press ⌘J
+    And I add a Terminal tab
+    Then the Terminal has 2 groups
+    When I drag the Terminal pane "Terminal 2" into a split after "Terminal 1"
+    Then the Terminal has 1 group
+    And the current Terminal split has panes "Terminal 1, Terminal 2"
+    When I drag the Terminal pane "Terminal 2" into a split before "Terminal 1"
+    Then the current Terminal split has panes "Terminal 2, Terminal 1"
+    When I drag the Terminal pane "Terminal 2" out into its own group after group 0
+    Then the Terminal has 2 groups
+    And the current Terminal split has 1 pane

@@ -457,3 +457,70 @@ Then('the Terminal shows the project {string} and folder {int}', async function 
   const expected = `proj=${title} folder=${folder}`;
   await untilScreen(this, `"${expected}"`, (lines) => lines.join('').includes(expected));
 });
+
+When('I split the Terminal', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'click', tipPrefix: 'Split terminal side by side' });
+});
+
+When('I focus the previous split pane', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'terminal', focusSplit: 'prev' });
+});
+
+When('I focus the next split pane', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'terminal', focusSplit: 'next' });
+});
+
+When('I resize the Terminal split divider {int} by {float}', async function (this: ThreadbearWorld, divider: number, delta: number) {
+  await this.app.do({ cmd: 'terminal', resizeSplit: { divider, delta } });
+});
+
+When('I equalize the Terminal split', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'terminal', equalizeSplit: true });
+});
+
+When('I drag the Terminal pane {string} into a split after {string}', async function (this: ThreadbearWorld, from: string, into: string) {
+  await this.app.do({ cmd: 'terminal', dragPane: { from, into, before: false } });
+});
+
+When('I drag the Terminal pane {string} into a split before {string}', async function (this: ThreadbearWorld, from: string, into: string) {
+  await this.app.do({ cmd: 'terminal', dragPane: { from, into, before: true } });
+});
+
+When('I drag the Terminal pane {string} out into its own group after group {int}', async function (this: ThreadbearWorld, from: string, afterGroup: number) {
+  await this.app.do({ cmd: 'terminal', dragPane: { from, afterGroup } });
+});
+
+Then('the Terminal has {int} group(s)', async function (this: ThreadbearWorld, count: number) {
+  await this.until(`${count} terminal groups`, (d) => d.terminal?.groups?.length === count);
+});
+
+Then('the current Terminal split has {int} pane(s)', async function (this: ThreadbearWorld, count: number) {
+  await this.until(`current split with ${count} panes`, (d) => {
+    const current = d.terminal?.groups?.find((g) => g.current);
+    return current?.panes.length === count;
+  });
+});
+
+Then('the current Terminal split has panes {string}', async function (this: ThreadbearWorld, list: string) {
+  const expected = list.split(',').map((s) => s.trim());
+  await this.until(`current split panes [${expected.join(', ')}]`, (d) => {
+    const current = d.terminal?.groups?.find((g) => g.current);
+    return current != null && JSON.stringify(current.panes) === JSON.stringify(expected);
+  });
+});
+
+Then('the first split pane is wider than half', async function (this: ThreadbearWorld) {
+  await this.until('first split pane wider than 0.5', (d) => {
+    const current = d.terminal?.groups?.find((g) => g.current);
+    return (current?.fractions[0] ?? 0) > 0.58;
+  });
+});
+
+Then('the current Terminal split has equal widths', async function (this: ThreadbearWorld) {
+  await this.until('equal split pane widths', (d) => {
+    const current = d.terminal?.groups?.find((g) => g.current);
+    if (!current || current.fractions.length < 2) return false;
+    const expected = 1 / current.fractions.length;
+    return current.fractions.every((f) => Math.abs(f - expected) < 0.02);
+  });
+});

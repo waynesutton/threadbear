@@ -1489,11 +1489,26 @@ pub const SAVED_LINES: usize = 1000;
 /// A thread's shells as they were when Threadbear quit: each tab's name and
 /// its last lines of text. Read back when the thread's terminal next opens,
 /// then removed, so text is never brought back twice or kept for long.
+/// `groups` holds split groups when present; older files without `groups`
+/// fall back to `tabs` (one tab per group).
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SavedTabs {
+    #[serde(default)]
     pub tabs: Vec<SavedTab>,
     #[serde(default)]
     pub current: usize,
+    #[serde(default)]
+    pub groups: Vec<SavedGroup>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct SavedGroup {
+    #[serde(default)]
+    pub panes: Vec<SavedTab>,
+    #[serde(default)]
+    pub active: usize,
+    #[serde(default)]
+    pub fractions: Vec<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -1502,6 +1517,338 @@ pub struct SavedTab {
     pub name: Option<String>,
     #[serde(default)]
     pub text: String,
+}
+
+impl SavedTabs {
+    /// Returns saved groups, falling back to flat `tabs` (one pane per group)
+    /// for files written before split terminals existed.
+    pub fn into_groups(self) -> (Vec<SavedGroup>, usize) {
+        if !self.groups.is_empty() {
+            let current = self.current.min(self.groups.len().saturating_sub(1));
+            return (self.groups, current);
+        }
+        let groups: Vec<SavedGroup> = self
+            .tabs
+            .into_iter()
+            .map(|tab| SavedGroup {
+                panes: vec![tab],
+                active: 0,
+                fractions: vec![1.0],
+            })
+            .collect();
+        let current = self.current.min(groups.len().saturating_sub(1));
+        (groups, current)
+    }
+}
+
+// ---------------------------------------------------------------- per-thread visibility & splits
+
+/// Which main view owns an open Terminal panel. Distinct from `TerminalKey`:
+/// a remote or missing-folder thread still has its own `Thread(id)` open state
+/// so opening its terminal never opens it on other remote threads or New Thread,
+/// while a multi-folder project shares `Project(id)` across its folders so
+/// switching folders inside the Terminal keeps it open.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TerminalScope {
+    Thread(String),
+    Project(String),
+    Home,
+}
+
+impl TerminalScope {
+    pub fn to_storage_key(&self) -> String {
+        match self {
+            Self::Thread(id) => format!("thread:{id}"),
+            Self::Project(id) => format!("project:{id}"),
+            Self::Home => "home".to_owned(),
+        }
+    }
+
+    pub fn from_storage_key(raw: &str) -> Option<Self> {
+        if raw == "home" {
+            return Some(Self::Home);
+        }
+        if let Some(id) = raw.strip_prefix("thread:").filter(|s| !s.is_empty()) {
+            return Some(Self::Thread(id.to_owned()));
+        }
+        if let Some(id) = raw.strip_prefix("project:").filter(|s| !s.is_empty()) {
+            return Some(Self::Project(id.to_owned()));
+        }
+        None
+    }
+}
+
+/// Maximum scopes persisted in settings so old IDs never grow without bound.
+pub const MAX_SAVED_OPEN_SCOPES: usize = 200;
+
+/// Default height share of the Terminal dock panel under the main panel.
+pub const DEFAULT_TERMINAL_HEIGHT_FRACTION: f64 = 0.32;
+
+/// Keeps a remembered Terminal dock height share within usable bounds.
+pub fn clamp_terminal_fraction(fraction: f64) -> f64 {
+    if !fraction.is_finite() {
+        return DEFAULT_TERMINAL_HEIGHT_FRACTION;
+    }
+    fraction.clamp(0.15, 0.75)
+}
+
+/// Drops persisted scopes belonging to archived or deleted threads/projects.
+pub fn prune_open_scopes(
+    scopes: &mut HashSet<TerminalScope>,
+    live_threads: Option<&HashSet<&str>>,
+    live_projects: Option<&HashSet<&str>>,
+) -> bool {
+    let before = scopes.len();
+    scopes.retain(|scope| match scope {
+        TerminalScope::Thread(id) => live_threads.is_none_or(|live| live.contains(id.as_str())),
+        TerminalScope::Project(id) => live_projects.is_none_or(|live| live.contains(id.as_str())),
+        TerminalScope::Home => true,
+    });
+    scopes.len() != before
+}
+
+/// Most panes allowed side by side in a single split group.
+pub const MAX_SPLIT_PANES: usize = 6;
+
+/// Smallest width share a split pane can be dragged down to.
+pub const MIN_SPLIT_FRACTION: f64 = 0.12;
+
+/// Equal width shares for `count` split panes summing to 1.0.
+pub fn equal_fractions(count: usize) -> Vec<f64> {
+    if count == 0 {
+        return Vec::new();
+    }
+    vec![1.0 / count as f64; count]
+}
+
+/// Normalizes a group's split fractions so there are `count` positive finite
+/// shares summing to 1.0, each at least `min_for(count)`.
+pub fn normalize_fractions(fractions: &[f64], count: usize) -> Vec<f64> {
+    if count == 0 {
+        return Vec::new();
+    }
+    if count == 1 {
+        return vec![1.0];
+    }
+    if fractions.len() != count || fractions.iter().any(|f| !f.is_finite() || *f <= 0.0) {
+        return equal_fractions(count);
+    }
+    let min_share = MIN_SPLIT_FRACTION.min(1.0 / count as f64);
+    let sum: f64 = fractions.iter().sum();
+    if sum <= 0.0 || !sum.is_finite() {
+        return equal_fractions(count);
+    }
+    let mut out: Vec<f64> = fractions.iter().map(|f| (f / sum).max(min_share)).collect();
+    let adjusted: f64 = out.iter().sum();
+    for f in &mut out {
+        *f /= adjusted;
+    }
+    out
+}
+
+/// Computes width shares when splitting pane `at` inside a group. If the
+/// current panes are still roughly equal, equalizes all panes; if the user
+/// already dragged dividers to custom widths, halves pane `at`'s share.
+pub fn fractions_after_split(fractions: &[f64], at: usize) -> Vec<f64> {
+    let n = fractions.len();
+    if n == 0 {
+        return vec![1.0];
+    }
+    let norm = normalize_fractions(fractions, n);
+    let even = 1.0 / n as f64;
+    if norm.iter().all(|f| (f - even).abs() < 0.02) {
+        return equal_fractions(n + 1);
+    }
+    let at = at.min(n - 1);
+    let mut next = norm;
+    let half = next[at] * 0.5;
+    next[at] = half;
+    next.insert(at + 1, half);
+    normalize_fractions(&next, n + 1)
+}
+
+/// Computes width shares after removing pane `removed` from a split group.
+pub fn fractions_after_remove(fractions: &[f64], removed: usize) -> Vec<f64> {
+    if fractions.len() <= 1 {
+        return Vec::new();
+    }
+    let mut next = normalize_fractions(fractions, fractions.len());
+    if removed < next.len() {
+        next.remove(removed);
+    }
+    normalize_fractions(&next, next.len())
+}
+
+/// Adjusts the divider between `divider` and `divider + 1` by `delta_fraction`
+/// (positive moves right), clamping both neighbours to `min_fraction`.
+pub fn resize_split(
+    fractions: &[f64],
+    divider: usize,
+    delta_fraction: f64,
+    min_fraction: f64,
+) -> Vec<f64> {
+    let count = fractions.len();
+    let mut out = normalize_fractions(fractions, count);
+    if count < 2 || divider + 1 >= count || !delta_fraction.is_finite() {
+        return out;
+    }
+    let pair = out[divider] + out[divider + 1];
+    let min = min_fraction.clamp(0.05, pair * 0.5);
+    let left = (out[divider] + delta_fraction).clamp(min, pair - min);
+    out[divider] = left;
+    out[divider + 1] = pair - left;
+    out
+}
+
+/// Pure representation of one terminal group (1 standalone pane or 2+ splits)
+/// used for drag-and-drop transitions.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SplitGroupState<T> {
+    pub panes: Vec<T>,
+    pub active: usize,
+    pub fractions: Vec<f64>,
+}
+
+impl<T> SplitGroupState<T> {
+    pub fn single(pane: T) -> Self {
+        Self {
+            panes: vec![pane],
+            active: 0,
+            fractions: vec![1.0],
+        }
+    }
+}
+
+/// Where a dragged terminal pane was dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SplitDropTarget {
+    /// Make the dragged pane its own standalone group before `group`.
+    BeforeGroup(usize),
+    /// Make the dragged pane its own standalone group after `group`.
+    AfterGroup(usize),
+    /// Join or reorder the dragged pane into `group` at pane index `at`.
+    IntoGroup { group: usize, at: usize },
+}
+
+/// Moves `dragged` to `target`, updating groups, active pane indices,
+/// fractions, and `current` group. Returns `true` when the layout changed.
+pub fn move_split_pane<T: PartialEq>(
+    groups: &mut Vec<SplitGroupState<T>>,
+    current: &mut usize,
+    dragged: &T,
+    target: SplitDropTarget,
+) -> bool {
+    let Some((src_g, src_p)) = groups
+        .iter()
+        .enumerate()
+        .find_map(|(gi, g)| g.panes.iter().position(|p| p == dragged).map(|pi| (gi, pi)))
+    else {
+        return false;
+    };
+
+    match target {
+        SplitDropTarget::IntoGroup { group: dst_g, at } => {
+            if dst_g >= groups.len() {
+                return false;
+            }
+            if src_g == dst_g {
+                let len = groups[src_g].panes.len();
+                let target_ix = at.min(len);
+                let final_ix = if target_ix > src_p {
+                    target_ix - 1
+                } else {
+                    target_ix
+                };
+                if final_ix == src_p || final_ix >= len {
+                    return false;
+                }
+                let pane = groups[src_g].panes.remove(src_p);
+                let frac = groups[src_g]
+                    .fractions
+                    .get(src_p)
+                    .copied()
+                    .unwrap_or(1.0 / len as f64);
+                if src_p < groups[src_g].fractions.len() {
+                    groups[src_g].fractions.remove(src_p);
+                }
+                groups[src_g].panes.insert(final_ix, pane);
+                let frac_ix = final_ix.min(groups[src_g].fractions.len());
+                groups[src_g].fractions.insert(frac_ix, frac);
+                groups[src_g].fractions =
+                    normalize_fractions(&groups[src_g].fractions, groups[src_g].panes.len());
+                groups[src_g].active = final_ix;
+                *current = src_g;
+                return true;
+            }
+            if groups[dst_g].panes.len() >= MAX_SPLIT_PANES {
+                return false;
+            }
+            let pane = groups[src_g].panes.remove(src_p);
+            let src_empty = groups[src_g].panes.is_empty();
+            if src_empty {
+                groups.remove(src_g);
+            } else {
+                groups[src_g].fractions = fractions_after_remove(&groups[src_g].fractions, src_p);
+                if groups[src_g].active > src_p {
+                    groups[src_g].active -= 1;
+                }
+                groups[src_g].active = groups[src_g]
+                    .active
+                    .min(groups[src_g].panes.len().saturating_sub(1));
+            }
+            let adj_dst = if src_empty && src_g < dst_g {
+                dst_g - 1
+            } else {
+                dst_g
+            };
+            let insert_at = at.min(groups[adj_dst].panes.len());
+            let split_from = insert_at.saturating_sub(1);
+            groups[adj_dst].fractions =
+                fractions_after_split(&groups[adj_dst].fractions, split_from);
+            groups[adj_dst].panes.insert(insert_at, pane);
+            groups[adj_dst].active = insert_at;
+            *current = adj_dst;
+            true
+        }
+        SplitDropTarget::BeforeGroup(_) | SplitDropTarget::AfterGroup(_) => {
+            if groups.is_empty() {
+                return false;
+            }
+            let desired_slot = match target {
+                SplitDropTarget::BeforeGroup(g) => g.min(groups.len()),
+                SplitDropTarget::AfterGroup(g) => (g + 1).min(groups.len()),
+                SplitDropTarget::IntoGroup { .. } => unreachable!(),
+            };
+            // Dropping a standalone group right before or after itself is a no-op.
+            if groups[src_g].panes.len() == 1
+                && (desired_slot == src_g || desired_slot == src_g + 1)
+            {
+                return false;
+            }
+            let pane = groups[src_g].panes.remove(src_p);
+            let src_empty = groups[src_g].panes.is_empty();
+            if src_empty {
+                groups.remove(src_g);
+            } else {
+                groups[src_g].fractions = fractions_after_remove(&groups[src_g].fractions, src_p);
+                if groups[src_g].active > src_p {
+                    groups[src_g].active -= 1;
+                }
+                groups[src_g].active = groups[src_g]
+                    .active
+                    .min(groups[src_g].panes.len().saturating_sub(1));
+            }
+            let insert_g = if src_empty && src_g < desired_slot {
+                desired_slot - 1
+            } else {
+                desired_slot
+            }
+            .min(groups.len());
+            groups.insert(insert_g, SplitGroupState::single(pane));
+            *current = insert_g;
+            true
+        }
+    }
 }
 
 /// Stable 64-bit FNV-1a hash for turning a project folder path into a safe,
@@ -2918,5 +3265,196 @@ mod tests {
         assert!(detail.contains("Thread 6 (Terminal 6: vite)"));
         assert!(!detail.contains("Thread 7"));
         assert!(detail.ends_with("and 2 more"));
+    }
+
+    #[test]
+    fn terminal_scope_roundtrips_and_prunes_dead_entries() {
+        let cases = [
+            (TerminalScope::Thread("t_1".into()), "thread:t_1"),
+            (TerminalScope::Project("p_2".into()), "project:p_2"),
+            (TerminalScope::Home, "home"),
+        ];
+        for (scope, key) in cases {
+            assert_eq!(scope.to_storage_key(), key);
+            assert_eq!(TerminalScope::from_storage_key(key), Some(scope));
+        }
+        assert_eq!(TerminalScope::from_storage_key("thread:"), None);
+        assert_eq!(TerminalScope::from_storage_key("project:"), None);
+        assert_eq!(TerminalScope::from_storage_key("unknown"), None);
+
+        let mut open = HashSet::from([
+            TerminalScope::Thread("live_t".into()),
+            TerminalScope::Thread("gone_t".into()),
+            TerminalScope::Project("live_p".into()),
+            TerminalScope::Project("gone_p".into()),
+            TerminalScope::Home,
+        ]);
+        let live_t = HashSet::from(["live_t"]);
+        let live_p = HashSet::from(["live_p"]);
+        assert!(prune_open_scopes(&mut open, Some(&live_t), Some(&live_p)));
+        assert_eq!(
+            open,
+            HashSet::from([
+                TerminalScope::Thread("live_t".into()),
+                TerminalScope::Project("live_p".into()),
+                TerminalScope::Home,
+            ])
+        );
+        assert!(!prune_open_scopes(&mut open, Some(&live_t), Some(&live_p)));
+        assert_eq!(
+            clamp_terminal_fraction(f64::NAN),
+            DEFAULT_TERMINAL_HEIGHT_FRACTION
+        );
+        assert_eq!(clamp_terminal_fraction(0.02), 0.15);
+        assert_eq!(clamp_terminal_fraction(0.95), 0.75);
+        assert_eq!(clamp_terminal_fraction(0.42), 0.42);
+    }
+
+    #[test]
+    fn split_fractions_split_resize_and_remove_cleanly() {
+        let f = fractions_after_split(&[1.0], 0);
+        assert_eq!(f.len(), 2);
+        assert!((f[0] - 0.5).abs() < 1e-6);
+        assert!((f[1] - 0.5).abs() < 1e-6);
+
+        // Splitting an even pair equalizes to thirds.
+        let f3 = fractions_after_split(&f, 1);
+        assert_eq!(f3.len(), 3);
+        for share in &f3 {
+            assert!((*share - 1.0 / 3.0).abs() < 1e-6);
+        }
+
+        // Dragging a divider shifts width between neighbors and clamps at min_fraction.
+        let resized = resize_split(&[0.5, 0.5], 0, 0.2, MIN_SPLIT_FRACTION);
+        assert!((resized[0] - 0.7).abs() < 1e-6);
+        assert!((resized[1] - 0.3).abs() < 1e-6);
+
+        let clamped = resize_split(&[0.5, 0.5], 0, 0.9, MIN_SPLIT_FRACTION);
+        assert!((clamped[0] - (1.0 - MIN_SPLIT_FRACTION)).abs() < 1e-6);
+        assert!((clamped[1] - MIN_SPLIT_FRACTION).abs() < 1e-6);
+
+        // Splitting a custom-sized pane halves that pane's share.
+        let custom_split = fractions_after_split(&[0.7, 0.3], 0);
+        assert_eq!(custom_split.len(), 3);
+        assert!((custom_split[0] - 0.35).abs() < 1e-6);
+        assert!((custom_split[1] - 0.35).abs() < 1e-6);
+        assert!((custom_split[2] - 0.30).abs() < 1e-6);
+
+        // Removing a pane restores sum to 1.0.
+        let after_rm = fractions_after_remove(&custom_split, 1);
+        assert_eq!(after_rm.len(), 2);
+        assert!((after_rm.iter().sum::<f64>() - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn drag_and_drop_joins_unsplits_swaps_and_reorders_split_panes() {
+        let mut groups = vec![
+            SplitGroupState::single(1),
+            SplitGroupState::single(2),
+            SplitGroupState::single(3),
+        ];
+        let mut current = 0;
+
+        // Drag standalone 2 onto standalone 1 -> split group [1, 2], standalone [3].
+        assert!(move_split_pane(
+            &mut groups,
+            &mut current,
+            &2,
+            SplitDropTarget::IntoGroup { group: 0, at: 1 }
+        ));
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].panes, vec![1, 2]);
+        assert_eq!(groups[0].active, 1);
+        assert_eq!(current, 0);
+        assert_eq!(groups[1].panes, vec![3]);
+
+        // Drag pane 2 to index 0 inside its own split group -> swaps to [2, 1].
+        assert!(move_split_pane(
+            &mut groups,
+            &mut current,
+            &2,
+            SplitDropTarget::IntoGroup { group: 0, at: 0 }
+        ));
+        assert_eq!(groups[0].panes, vec![2, 1]);
+        assert_eq!(groups[0].active, 0);
+
+        // Drag pane 1 out after group 1 -> unsplits into standalone [2], [3], [1].
+        assert!(move_split_pane(
+            &mut groups,
+            &mut current,
+            &1,
+            SplitDropTarget::AfterGroup(1)
+        ));
+        assert_eq!(groups.len(), 3);
+        assert_eq!(groups[0].panes, vec![2]);
+        assert_eq!(groups[1].panes, vec![3]);
+        assert_eq!(groups[2].panes, vec![1]);
+        assert_eq!(current, 2);
+
+        // Reorder standalone group [1] before group 0 -> [1], [2], [3].
+        assert!(move_split_pane(
+            &mut groups,
+            &mut current,
+            &1,
+            SplitDropTarget::BeforeGroup(0)
+        ));
+        assert_eq!(groups[0].panes, vec![1]);
+        assert_eq!(groups[1].panes, vec![2]);
+        assert_eq!(groups[2].panes, vec![3]);
+        assert_eq!(current, 0);
+
+        // Dropping standalone [1] right before or after itself is a no-op.
+        assert!(!move_split_pane(
+            &mut groups,
+            &mut current,
+            &1,
+            SplitDropTarget::BeforeGroup(0)
+        ));
+        assert!(!move_split_pane(
+            &mut groups,
+            &mut current,
+            &1,
+            SplitDropTarget::AfterGroup(0)
+        ));
+    }
+
+    #[test]
+    fn saved_tabs_restores_legacy_flat_tabs_and_new_split_groups() {
+        let legacy: SavedTabs = serde_json::from_str(
+            r#"{"tabs":[{"name":"Dev","text":"hello"},{"text":"world"}],"current":1}"#,
+        )
+        .unwrap();
+        let (groups, current) = legacy.into_groups();
+        assert_eq!(current, 1);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].panes[0].name.as_deref(), Some("Dev"));
+        assert_eq!(groups[1].panes[0].text, "world");
+
+        let split = SavedTabs {
+            tabs: Vec::new(),
+            current: 0,
+            groups: vec![SavedGroup {
+                panes: vec![
+                    SavedTab {
+                        name: Some("Left".into()),
+                        text: "a".into(),
+                    },
+                    SavedTab {
+                        name: Some("Right".into()),
+                        text: "b".into(),
+                    },
+                ],
+                active: 1,
+                fractions: vec![0.6, 0.4],
+            }],
+        };
+        let roundtrip: SavedTabs =
+            serde_json::from_str(&serde_json::to_string(&split).unwrap()).unwrap();
+        let (groups, current) = roundtrip.into_groups();
+        assert_eq!(current, 0);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].panes.len(), 2);
+        assert_eq!(groups[0].active, 1);
+        assert_eq!(groups[0].fractions, vec![0.6, 0.4]);
     }
 }

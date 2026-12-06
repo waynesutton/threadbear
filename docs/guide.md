@@ -1343,25 +1343,33 @@ started. Threadbear remembers your layout between launches.
 <!-- slug: terminal -->
 
 ⌘J (or ⌘`) opens a terminal under the thread, and the same key again hides it.
-Press it again to return to the same running shell. It's a real
-one, with your login shell, its colours and full-screen programs like vim
-or htop, and it takes the keyboard as it opens. Each thread has a shell
+Press it again to return to the same running shell. Each thread (and each project)
+remembers whether its Terminal is open or closed: switching to a thread where you
+did not open the Terminal hides the panel automatically, and switching back to a
+thread where it was open brings it back with its running tabs and split panes
+intact. It's a real one, with your login shell, its colours and full-screen programs
+like vim or htop, and it takes the keyboard as it opens. Each thread has a shell
 of its own, started in the thread's folder (its worktree, when it has
 one), and it keeps running while you look at other threads, so going back
 finds it as you left it. A thread on another Mac or the cloud gets a shell
 on this Mac in your home folder, with a line saying so, and so do an
 archived thread (its worktree may be another thread's by now) and the
 new-thread page. Click + above it for another shell in the same folder,
-so a dev server can keep running in one while you work in the next; each
-shows as a tab, and its ✕ closes it and ends its shell. `exit` closes
-that tab, and in the last one New Shell starts another. Double-click a
-tab, or right-click it and choose Rename…, to give it a name of your own
-(like Dev server); an empty name goes back to the shell's own. A shell
-only starts when you ask for one, with ⌘J, a click on the empty panel or
-a command's play icon (below), so looking through threads with it open starts nothing. A thread's shell
-stops when the thread is archived or deleted, and they all stop when you
-quit Threadbear. The Terminal is a panel like the others: drag it
-beside the thread, into a tab, or out into a window of its own.
+so a dev server can keep running in one while you work in the next; click the
+split icon beside + (or press ⌘\ or ⌘D) to split the active terminal side by
+side. When a thread has more than one terminal, a compact rail on the right
+groups split panes with tree connectors and lists standalone terminals below.
+Drag the divider between split panes to resize them (double-click to equalize),
+or drag tabs and rail items to join splits, swap pane order, reorder groups, or
+unsplit a pane into its own tab. Each tab shows an ✕ to close it and end its
+shell. `exit` closes that tab or split pane, and in the last one New Shell starts
+another. Double-click a tab or rail item, or right-click it and choose Rename…,
+to give it a name of your own (like Dev server); an empty name goes back to the
+shell's own. A shell only starts when you ask for one, with ⌘J, a click on the
+empty panel or a command's play icon (below), so looking through threads starts
+nothing. A thread's shell stops when the thread is archived or deleted, and they
+all stop when you quit Threadbear. The Terminal is a panel like the others: drag
+it beside the thread, into a tab, or out into a window of its own.
 
 It has Terminal.app's keys, except where Threadbear already uses one:
 
@@ -1378,6 +1386,8 @@ It has Terminal.app's keys, except where Threadbear already uses one:
 | ⌘↑ / ⌘↓ | Jumps to the command before or after, each line you pressed Return on |
 | ⌘Home / ⌘End | Top or bottom of the scrollback |
 | ⌘T | Another shell in a new tab |
+| ⌘\ / ⌘D | Split the current terminal side by side |
+| ⌥⌘← / ⌥⌘→ | Focus the previous or next split pane |
 | ⌃Tab / ⌃⇧Tab | The next or previous tab |
 | ⌃⌘V | Pastes the clipboard escaped for the shell, as one word |
 

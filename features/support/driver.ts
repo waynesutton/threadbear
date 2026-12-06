@@ -197,6 +197,8 @@ export type Dump = {
     lines?: string[] | null;
     shells: string[];
     tabs?: { title: string; current: boolean }[];
+    groups?: { panes: string[]; active: number; fractions: number[]; current: boolean }[];
+    openScopes?: string[];
     renaming?: string | null;
     hoveredLink?: string | null;
     find?: { text: string; count: string } | null;

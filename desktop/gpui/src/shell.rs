@@ -133,6 +133,9 @@ pub(crate) fn make_layout(saved: Option<&Value>) -> DockLayout {
     if !layout.contains(MAIN) {
         layout.add(MAIN, DockDrop::window(DockEdge::Right));
     }
+    // Per-thread Terminal visibility is managed by `terminal_open_scopes`
+    // rather than persisted globally in `dock_layout`.
+    layout.close(TERMINAL);
     layout
 }
 
@@ -1113,16 +1116,15 @@ impl Threadbear {
     }
 
     /// The layout as persisted to disk: transient per-thread panels (PRs,
-    /// files, folders) are omitted so they don't pile up across launches,
+    /// files, folders) and the per-thread Terminal panel are omitted so they
+    /// don't pile up or flash on threads that didn't open them across launches,
     /// while panels Mike dragged out stay saved where he put them.
     pub(crate) fn layout_for_save(&self, layout: &DockLayout) -> DockLayout {
-        if self.thread_panels.thread_tabs.is_empty() {
-            return layout.clone();
-        }
         let mut saved = layout.clone();
         for panel in self.thread_panels.thread_tabs.keys() {
             saved.close(panel);
         }
+        saved.close(TERMINAL);
         saved
     }
 
@@ -1135,6 +1137,7 @@ impl Threadbear {
         self.thread_panels_layout_changed(&layout, cx);
         self.thread_tabs_layout_changed(&layout, cx);
         self.review_panels_layout_changed(&layout, cx);
+        crate::terminal::dock_layout_changed(self, cx);
         self.settings.saved.dock_layout = serde_json::to_value(self.layout_for_save(&layout)).ok();
         self.save_settings_soon(cx);
         // A patch panel come into sight goes in ⌘K's Recent.

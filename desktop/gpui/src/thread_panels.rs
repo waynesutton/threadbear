@@ -1044,6 +1044,7 @@ impl Threadbear {
     pub(crate) fn main_context_maybe_changed(&mut self, cx: &mut Context<Self>) {
         let now = self.current_main_context(cx);
         let before = self.thread_panels.context.replace(now.clone());
+        crate::terminal::sync_context_visibility(self, cx);
         let Some(prev) = before else {
             if self.pane_thread(cx).is_some() {
                 self.restore_pane_store_panels(cx);
