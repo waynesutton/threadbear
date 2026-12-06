@@ -1036,6 +1036,17 @@ impl Threadbear {
         self.sidebar.project_sections.iter().any(|p| p == id)
     }
 
+    pub(crate) fn set_project_sidebar_section(
+        &mut self,
+        id: &str,
+        on: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.project_has_sidebar_section(id) != on {
+            self.toggle_project_sidebar_section(id, cx);
+        }
+    }
+
     /// Turns a project's own section in the Threads sidebar on or off, stored
     /// locally in `desktop-settings.json` beside `sectionOrder`.
     pub(crate) fn toggle_project_sidebar_section(&mut self, id: &str, cx: &mut Context<Self>) {

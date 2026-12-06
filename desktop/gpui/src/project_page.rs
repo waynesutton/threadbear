@@ -45,7 +45,7 @@ impl Threadbear {
         let header = self.render_page_header(&project, threads.len(), window, cx);
         let mut column = v_flex().w_full().gap(px(30.)).child(header);
         // The tasks experiment and the local Threads sidebar section toggle.
-        let mut quick_actions = h_flex().w_full().gap(px(8.)).items_center();
+        let mut quick_actions = h_flex().w_full().gap(px(16.)).items_center();
         let mut has_quick_actions = false;
         if self.experiment_on("tasks") {
             has_quick_actions = true;
@@ -77,10 +77,10 @@ impl Threadbear {
         if !project.archived {
             has_quick_actions = true;
             let id = project.id.clone();
+            let switch_id = id.clone();
             let pinned = self.project_has_sidebar_section(&id);
-            let accent = cx.theme().accent;
-            let text_color = if pinned {
-                accent
+            let label_color = if pinned {
+                cx.theme().foreground
             } else {
                 style::secondary_text(cx)
             };
@@ -89,33 +89,42 @@ impl Threadbear {
             } else {
                 "Show this project’s Inbox and Running threads as a section in the Threads sidebar"
             };
+            let switch = crate::looks::switch(
+                format!("project-sidebar-section-{}", project.id),
+                pinned,
+                tip,
+                false,
+                cx,
+                move |this, on, cx| this.set_project_sidebar_section(&switch_id, on, cx),
+            );
             quick_actions = quick_actions.child(
-                crate::highlights::tipped(div().id("project-sidebar-section-toggle"), tip)
-                    .px(px(10.))
-                    .py(px(5.))
-                    .rounded(px(6.))
-                    .cursor_pointer()
-                    .flex()
+                h_flex()
                     .items_center()
-                    .gap(px(6.))
-                    .text_size(px(style::size::LABEL))
-                    .line_height(px(16.))
-                    .text_color(text_color)
-                    .when(pinned, |d| d.bg(accent.opacity(0.12)))
-                    .hover(|s| s.bg(style::sidebar_hover(cx)))
+                    .gap(px(8.))
                     .child(
-                        icons::symbol("sidebar.left")
-                            .with_size(px(12.))
-                            .text_color(text_color),
+                        crate::highlights::tipped(div().id("project-sidebar-section-toggle"), tip)
+                            .px(px(6.))
+                            .py(px(5.))
+                            .rounded(px(6.))
+                            .cursor_pointer()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .text_size(px(style::size::LABEL))
+                            .line_height(px(16.))
+                            .text_color(label_color)
+                            .hover(|s| s.bg(style::sidebar_hover(cx)))
+                            .child(
+                                icons::symbol("sidebar.left")
+                                    .with_size(px(12.))
+                                    .text_color(label_color),
+                            )
+                            .child("Show section in Threads")
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.toggle_project_sidebar_section(&id, cx)
+                            })),
                     )
-                    .child(if pinned {
-                        "In Threads sidebar"
-                    } else {
-                        "Show section in Threads"
-                    })
-                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                        this.toggle_project_sidebar_section(&id, cx)
-                    })),
+                    .child(switch),
             );
         }
         if has_quick_actions {
