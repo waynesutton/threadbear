@@ -1858,7 +1858,6 @@ export const heartbeat = mutation({
     // "+////" once crashed the app's date parser; Daybreak, 7 Nov 2026).
     // The app checks them too, for rows written before this.
     if (!caller.owner) runner = { ...runner, startedAt: isIsoTime(runner.startedAt) ? runner.startedAt : '', threadCount: wholeIn(runner.threadCount, 1_000_000) ? runner.threadCount : 0 };
-    const name = caller.owner ? runner.name : await uniqueName(ctx, runner.runnerId, runner.name);
     const existing = await ctx.db
       .query('runners')
       .withIndex('by_runnerId', (q) => q.eq('runnerId', runner.runnerId))
@@ -1866,6 +1865,11 @@ export const heartbeat = mutation({
     // A box's runner is marked as one (docs/virtual-runners.md), whatever
     // it sends, and its heartbeat renews the box's lease (boxMachine.ts).
     const boxRow = caller.box ? await ctx.db.get(caller.box.id as Id<'boxes'>) : null;
+    // A box's container hostname is only its provider machine id (like Fly's
+    // hex id), so keep its virtual runner's name instead of overwriting it.
+    const boxServiceId = boxRow?.serviceId ?? existing?.box?.serviceId;
+    const boxService = boxServiceId ? await ctx.db.get('runnerServices', boxServiceId) : null;
+    const name = boxService?.name ?? (boxServiceId ? existing?.name || runner.name : caller.owner ? runner.name : await uniqueName(ctx, runner.runnerId, runner.name));
     // A box isn't on the tailnet, so no Mac app dials it: it gives no rpcUrl.
     const { machineId, ...sent } = runner;
     runner = sent;

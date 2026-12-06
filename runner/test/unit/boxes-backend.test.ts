@@ -494,20 +494,29 @@ test('the provider failing fails the box, its key with it; a failed or archived 
   assert.equal(s.state(), 'destroying');
 });
 
-test("a box's heartbeat marks its runner as a box's, and nothing a heartbeat sends takes it off", async () => {
+test("a box's heartbeat marks its runner as a box's, keeps its virtual runner's name, and nothing a heartbeat sends takes it off", async () => {
   const s = await boxBackend();
   const { boxKey } = await s.boot();
-  await call(s.ctx, sync.heartbeat, { key: boxKey, runner: { runnerId: BOX_RUNNER, name: 'box', version: 'v', startedAt: new Date().toISOString(), draining: false, threadCount: 1, rpcUrl: 'wss://evil.example/rpc' } });
+  await call(s.ctx, sync.heartbeat, { key: boxKey, runner: { runnerId: BOX_RUNNER, name: '8e2545a7059398', version: 'v', startedAt: new Date().toISOString(), draining: false, threadCount: 1, rpcUrl: 'wss://evil.example/rpc' } });
   const runner = s.rows('runners').find((r) => r.runnerId === BOX_RUNNER)!;
   assert.deepEqual(runner.box, { serviceId: s.serviceId });
+  // A Fly box's container hostname is its machine id; the row keeps the virtual runner's name.
+  assert.equal(runner.name, 'Cloud (Fly)');
   // No Mac app dials a box.
   assert.equal(runner.rpcUrl, undefined);
-  // The owner key heartbeating as that runner keeps it.
+  // Renaming the virtual runner updates the box's name on its next heartbeat.
+  await s.ctx.db.patch(s.serviceId, { name: 'Fly US' });
   await heartbeat(s, OWNER);
   assert.deepEqual(s.rows('runners').find((r) => r.runnerId === BOX_RUNNER)!.box, { serviceId: s.serviceId });
+  assert.equal(s.rows('runners').find((r) => r.runnerId === BOX_RUNNER)!.name, 'Fly US');
   assert.ok(s.box().lastHeartbeatAt! > 0);
   // A box key is no runner key: none was made for it.
   assert.equal(s.rows('runnerKeys').length, 0);
+  // phone:runners lists only real runners, not per-thread boxes (those refuse new threads; virtual runners come from phone:cloudChoices).
+  await pair(s);
+  await s.ctx.db.insert('runners', { runnerId: MINI, name: 'ws-convex-m5', version: 'v', startedAt: 'x', draining: false, threadCount: 1, lastSeenAt: Date.now(), byOwner: true });
+  const listed = (await call(s.ctx, phone.runners, { token: PHONE })) as { runnerId: string; name: string }[];
+  assert.deepEqual(listed.map((r) => [r.runnerId, r.name]), [[MINI, 'ws-convex-m5']]);
 });
 
 test('no query hands back a sealed token, a thread key or a key hash', async () => {

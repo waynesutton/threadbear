@@ -255,10 +255,15 @@ export const setUserPrefs = mutation({
 // Every runner, in Mike's order: the ones he's placed as he placed them, then
 // the rest with the main Mac first (isMain) and the others as they first
 // heartbeated. Never by anything a runner says of itself, like its thread
-// count, so a runner key can't push itself up the list.
+// count, so a runner key can't push itself up the list. Per-thread virtual
+// runner boxes (runners.box) are left out: they refuse new threads
+// (knownRunner), and virtual runners appear under phone:cloudChoices instead.
 async function orderedRunners(ctx: QueryCtx): Promise<Doc<'runners'>[]> {
   const all: Doc<'runners'>[] = [];
-  for await (const r of ctx.db.query('runners')) all.push(r);
+  for await (const r of ctx.db.query('runners')) {
+    if (r.box) continue;
+    all.push(r);
+  }
   const saved = await readRunnerOrder(ctx);
   const main = await mainOwnerRunner(ctx, all, false);
   const rank = (r: Doc<'runners'>) => {
