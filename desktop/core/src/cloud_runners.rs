@@ -16,6 +16,18 @@ pub const SHEET_ABOUT: &str =
 pub const PRIME_SHEET_ABOUT: &str =
     "Connect your Prime Intellect account with one Sandboxes API key. Fly stays your default unless you change it.";
 pub const EMPTY: &str = "No cloud runner yet";
+/// Under the runners: how a cloud thread gets a login and a model.
+pub const LOGINS_TITLE: &str = "Logins and models";
+pub const LOGINS_LINES: [(&str, &str); 4] = [
+    ("Runs on", "Start a thread and pick a cloud runner in the composer's Runs on menu. Every runner here is listed there by name."),
+    ("Logins", "A cloud thread uses a Claude login you already have in Threadbear. Pick it in the composer as usual. The first time a login runs in the cloud, the thread shows a card to make a cloud token: Make one, Paste a token, or Use this Mac's token. That's once per login, for every cloud runner."),
+    ("Models", "Pick the model in the composer, the same as on this Mac. It can be any model that Claude login offers."),
+    ("Other agents", "Cloud runners run Claude Code only. Codex and other agents stay on your Macs."),
+];
+pub const TRY_AGAIN: &str = "Try again…";
+pub const TRY_AGAIN_TIP: &str = "Open Add a cloud runner again";
+pub const DISMISS: &str = "Dismiss";
+pub const DISMISS_TIP: &str = "Hide these steps. Nothing is removed";
 pub const ADD: &str = "Add a cloud runner…";
 pub const ADD_ANOTHER: &str = "Add another cloud runner…";
 pub const ADD_TIP: &str = "Set up a cloud runner on Fly, Prime Sandboxes or InstaBox";
@@ -292,6 +304,12 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub kind: String,
+    /// Whose job it is: the runner says, or (an older runner) its step ids do.
+    pub provider: Provider,
+    /// The runner it was for, where the runner said.
+    pub service_id: Option<String>,
+    /// When it started, so a failed add can be dismissed until the next one.
+    pub started_at: i64,
     pub running: bool,
     pub steps: Vec<Step>,
     pub error: Option<String>,
@@ -430,10 +448,8 @@ fn n(v: &Value, k: &str) -> u32 {
 impl Status {
     /// `cloud.status`'s answer. Unknown fields are skipped; a step with no id, dropped.
     pub fn decode(v: &Value) -> Self {
-        let job = v.get("job").filter(|j| j.is_object()).map(|j| Job {
-            kind: s(j, "kind"),
-            running: j["running"].as_bool().unwrap_or(false),
-            steps: j["steps"]
+        let job = v.get("job").filter(|j| j.is_object()).map(|j| {
+            let steps: Vec<Step> = j["steps"]
                 .as_array()
                 .map(|a| {
                     a.iter()
@@ -446,8 +462,27 @@ impl Status {
                         })
                         .collect()
                 })
-                .unwrap_or_default(),
-            error: j["error"].as_str().map(str::to_owned),
+                .unwrap_or_default();
+            // A runner from before jobs said whose they were: Prime's and
+            // InstaBox's steps carry the provider in their ids.
+            let provider = match j["provider"].as_str() {
+                Some(p) => Provider::parse(p),
+                None if steps.iter().any(|x| x.id.starts_with("prime")) => Provider::Prime,
+                None if steps.iter().any(|x| x.id.starts_with("instabox")) => Provider::Instabox,
+                None => Provider::Fly,
+            };
+            Job {
+                kind: s(j, "kind"),
+                provider,
+                service_id: j["serviceId"]
+                    .as_str()
+                    .filter(|x| !x.is_empty())
+                    .map(str::to_owned),
+                started_at: j["startedAt"].as_i64().unwrap_or(0),
+                running: j["running"].as_bool().unwrap_or(false),
+                steps,
+                error: j["error"].as_str().map(str::to_owned),
+            }
         });
         let services = v["services"]
             .as_array()
@@ -618,6 +653,55 @@ pub fn cost_detail(c: &Cost) -> String {
     )
 }
 
+/// Whose the last job is: one of the runners listed, or a provider with no
+/// runner yet (an add that didn't finish, or a remove that did).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JobOwner {
+    Service(usize),
+    Unlisted(Provider),
+}
+
+/// The runner the last job was for. Its id where the runner gave one, else
+/// the first runner on the job's provider; a provider with none is unlisted.
+pub fn job_owner(status: &Status) -> Option<JobOwner> {
+    let job = status.job.as_ref()?;
+    let by_id = job
+        .service_id
+        .as_ref()
+        .and_then(|id| status.services.iter().position(|s| &s.id == id));
+    let found = by_id.or_else(|| {
+        status
+            .services
+            .iter()
+            .position(|s| Provider::parse(&s.provider) == job.provider)
+    });
+    Some(found.map_or(JobOwner::Unlisted(job.provider), JobOwner::Service))
+}
+
+/// The badge by a runner's name: what the last job says, when it was that
+/// runner's. Another runner's failed setup says nothing of this one.
+pub fn badge_for(status: &Status, index: usize) -> Option<(&'static str, StepState)> {
+    (job_owner(status)? == JobOwner::Service(index))
+        .then(|| badge(status))
+        .flatten()
+}
+
+/// The heading of an add that didn't finish: "Prime setup didn't finish".
+pub fn unlisted_title(job: &Job) -> String {
+    let what = if job.kind == "remove" {
+        "removal"
+    } else {
+        "setup"
+    };
+    if job.running {
+        format!("{} {what} under way", job.provider.label())
+    } else if job.error.is_some() {
+        format!("{} {what} didn't finish", job.provider.label())
+    } else {
+        format!("{} {what} finished", job.provider.label())
+    }
+}
+
 /// The badge by the name: what the last job here says of it.
 pub fn badge(status: &Status) -> Option<(&'static str, StepState)> {
     let job = status.job.as_ref()?;
@@ -781,6 +865,30 @@ mod tests {
         assert_eq!(badge(&st), Some(("Ready", StepState::Ok)));
         assert!(st.done_ok("setup"));
         assert_eq!(step_line(&job.steps[0]), "ok flyctl installed: v0.3.230");
+    }
+
+    #[test]
+    fn a_failed_add_is_not_another_runners_trouble() {
+        // Fly is listed and fine; adding Prime stopped at its image.
+        let mut v = sample();
+        v["job"] = json!({ "kind": "setup", "running": false, "startedAt": 7, "error": "no image", "steps": [
+            { "id": "primeKey", "title": "Prime API key works", "state": "ok" },
+            { "id": "primeImage", "title": "Prime box image", "state": "fail" }
+        ]});
+        let st = Status::decode(&v);
+        let job = st.job.clone().unwrap();
+        // An older runner names no provider: the step ids do.
+        assert_eq!((job.provider, job.started_at), (Provider::Prime, 7));
+        assert_eq!(job_owner(&st), Some(JobOwner::Unlisted(Provider::Prime)));
+        assert_eq!(badge_for(&st, 0), None);
+        assert_eq!(unlisted_title(&job), "Prime setup didn't finish");
+        // The runner's own word wins, and its id picks the runner.
+        v["job"]["provider"] = json!("fly");
+        v["job"]["serviceId"] = json!("s1");
+        let st = Status::decode(&v);
+        assert_eq!(job_owner(&st), Some(JobOwner::Service(0)));
+        assert_eq!(badge_for(&st, 0), Some(("Needs a look", StepState::Fail)));
+        assert_eq!(job_owner(&Status::default()), None);
     }
 
     #[test]

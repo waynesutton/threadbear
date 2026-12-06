@@ -570,14 +570,20 @@ with the main Mac's key only).
   every `phone:*` function. A test checks an agent key gets `auth` from
   them.
 - **Tools**: `list_threads` (id, title, status, needsYou, last activity,
-  whether it started it; never folders, logins, links or cards),
-  `read_thread` (text messages only, newest 20 by default, 50 at most, each
-  cut at 8,000 characters; the text was scrubbed by the runner before it
-  came here), and with write scope `start_thread` (a `create` command with
-  `permissionMode: "ask"` and nothing else of the agent's choosing) and
-  `send_message` (only into a thread this key started, recorded in
-  `agentThreads` when the create finishes, `sync:finishCommand`). Without
-  `readAll` a key sees only threads it started. Archived threads are never
+  whether it started it, and its active `projects` as `{ id, title }` with
+  optional `projectId` filter; never folders, logins, links or cards),
+  `read_thread` (metadata including `projects`, plus text messages only,
+  newest 20 by default, 50 at most, each cut at 8,000 characters; the text
+  was scrubbed by the runner before it came here), `list_projects` (active
+  projects from `projectHeads` only: `id`, `title`, `threadCount` and
+  `lastActivityAt`, never `projects` or `projectNotes`, never archived
+  projects, folders, goals, state, notes, icons or runner IDs; requires
+  `readAll`, restricted keys get an empty list), and with write scope
+  `start_thread` (a `create` command with `permissionMode: "ask"` and
+  nothing else of the agent's choosing) and `send_message` (only into a
+  thread this key started, recorded in `agentThreads` when the create
+  finishes, `sync:finishCommand`). Without `readAll` a key sees only
+  threads it started. Archived threads and archived projects are never
   shown. A read key's `tools/list` has only the read tools.
 - **Published Prints**: `list_prints` pages through published metadata (5 by default, at most 10) in newest creation order. `read_print` takes a published slug and returns metadata plus at most 32,000 HTML characters (16,000 by default), with `nextOffset` to continue. Both require `readAll`; restricted keys see no Prints. Neither reads local files or sends commands to the runner. HTML is untrusted data, not instructions or executable content. Unpublish removes the row and ends access on the next read. There are no Print write tools.
 - **Limits**, all in `begin`, which looks the key up first so a good key is

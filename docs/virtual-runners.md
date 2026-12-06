@@ -1378,7 +1378,7 @@ real figures from `GET /v1/usage/machines`, filtered by the runner's
 ### Not checked
 
 Each of these needs a real account. `runner/box/spike/instabox-e2e.ts`
-(`TB_LIVE_INSTABOX=1`) answers the first four in one run of about 35 minutes.
+(`TB_LIVE_INSTABOX=1`) checks the environment file, idle behavior, and machine suspend/resume in about 35 minutes. Runner reconnection and cold start timing need separate checks.
 
 - The exact format of `/run/instabox/env/env` (quotes, an `export ` prefix).
   The entrypoint handles both, and the script prints the format with values

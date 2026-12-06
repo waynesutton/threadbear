@@ -190,6 +190,7 @@ test('a pasted token sets up everything once, and a second run changes nothing',
   await setup.wait();
   const st = await setup.status();
   assert.equal(st.job?.error, undefined, st.job?.error ?? "");
+  assert.equal(st.job?.provider, 'fly');
   assert.deepEqual(st.job?.steps.map((s) => `${s.id}:${s.state}`), ['flyctl:ok', 'token:ok', 'app:ok', 'backend:ok', 'image:ok', 'updates:ok', 'service:ok', 'test:ok']);
   assert.ok(w.apps.has('tb-boxes-wayne'));
   assert.equal(w.env.FLY_API_TOKEN, TOKEN);

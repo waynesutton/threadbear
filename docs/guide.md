@@ -651,7 +651,10 @@ to open it in your browser,
 lets you **Update web copy** after local edits or **Remove web copy** to take
 the link down. The hosted page keeps inline styles, embedded media and inline
 scripts inside a sandbox isolated from your Threadbear sign-in, with background
-requests, subresources and forms blocked. Files beside the page stay on your Mac.
+requests, subresources, forms and WebRTC blocked. Frames inside the page (an
+`<iframe>`, even one with `srcdoc`) and declarative shadow roots
+(`<template shadowrootmode>`) don't work there: the page has them taken out.
+Files beside the page stay on your Mac.
 
 #### Pages with data
 
@@ -680,7 +683,13 @@ the link can list), `public-write` (anyone can add, only you can list) or
 its header opens it with your access, for reading the RSVPs, say. A table
 holds at most `maxRows` rows (500 unless set, 1000 at most) of up to 8 KB
 each, and `fields`, when given, fixes each row's fields and their types
-(`string`, `number`, `boolean` or `any`). Taking a table out of the
+(`string`, `number`, `boolean` or `any`). So one visitor can't fill a table,
+changes from anyone without your access are limited: one place can hold a
+tenth of a table's rows (at least 5, never more than half) and make 30
+changes every ten minutes (100 a day), and a page takes 200 changes every
+ten minutes and 400 a day. Past that the
+call fails with status 429 and says how long to wait. Yours never count, and
+deleting rows makes room again. Taking a table out of the
 declaration deletes its rows, but only when the page names `threadbear-tables` in just that one declaration (or nowhere): anything less clear keeps the stored tables and says why. **Remove web copy** deletes them all.
 
 In the Mac app, a page with tables gets a **Data** button beside **Copy link**, with how many rows it holds. It swaps the page for its saved rows: a tab per table, newest first, **Export CSV** (every row, to Downloads), **Refresh**, and the bin on a row to delete it (a second click confirms). While it's open, new rows show up by themselves within a second or so; if you've loaded older rows with **Load more**, only the counts update, so you don't lose your place, and **Refresh** brings in the newest.
@@ -2245,6 +2254,17 @@ first; the window lists both under Before you start. Threadbear makes the Fly ap
 token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
 `tb cloud setup` in a terminal does the same.
+
+You can have more than one cloud runner, on the same provider or different
+ones: Add another cloud runner… is at the bottom of the section. Each runner
+is a block of its own with its threads, this month's cost, its last check and
+its buttons, and each shows by name in the composer's Runs on menu. If adding
+one stops part way, its steps show under a heading of their own, such as
+"Prime setup didn't finish", with Try again… and Dismiss; the runners you
+already have are untouched. Under them, Logins and models says how a cloud
+thread gets its login: it uses a Claude login you already have, asks once per
+login for a cloud token in a card in the thread, and takes the model you pick
+in the composer. Cloud runners run Claude Code only.
 
 With the `instaboxProvider` experiment on, the same window offers InstaBox
 beside Fly. It needs an InstaBox workspace on Pro or higher and one API key.

@@ -1,5 +1,9 @@
 # Changelog
 
+## Fixed
+
+- Refresh the sidebar when Archive finds a missing thread and prevent late remote updates from creating an Untitled row.
+
 ## Prints
 
 How Prints work today, what's missing and what's next: [Prints status](https://github.com/waynesutton/threadbear/blob/main/prds/prints-status.md).
@@ -23,6 +27,7 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 ### Added
 
 - Press ⌘, again (or click the gear again) while Settings is open to close it and go back to where you were, the same as Back. GPUI app.
+- InstaBox (instabox.sh) is a third cloud runner provider beside Fly and Prime, as an experiment that is off by default (`instaboxProvider` in Settings > General > Experiments, with `virtualRunners`). Settings > Runners > Add a cloud runner has an InstaBox card with a six-step guide, links to its API keys and plans pages, Test connection, snapshot, machine size and outbound network, and a copy button on the one terminal command. The runner's row adds Update image, Rotate key and this month's cost. `tb cloud setup|test|check|rebuild|cost|rotate|remove --provider instabox` does the same from a terminal. It needs an InstaBox workspace on Pro or higher, because the free plan pauses an idle machine after 30 minutes. Tested against a fake InstaBox API only so far, not a real account. Setup steps are in docs/virtual-runners.md.
 - On an options review board, ⌘+ and ⌘- zoom in and out round the middle of the window, and ⌘0 shows every option again. The hint under the board mentions the keys. GPUI app.
 - Drag the Notes tab beside a thread or into its own window. Notes remembers where you put it.
 
@@ -64,6 +69,8 @@ How the Tasks section works today (an experiment: turn it on in Settings > Exper
 
 ### Fixed
 
+- Settings > Runners > Cloud runners now shows each cloud runner as its own block, with its threads, this month's cost, its last check and its buttons. A setup that didn't finish for another provider (for example adding Prime without an image) shows under its own heading with Try again… and Dismiss, instead of putting red steps and "Needs a look" on a Fly runner that was fine. A new Logins and models block explains how a cloud thread gets its Claude login, cloud token and model. GPUI app.
+- The Cloud runners section in Settings > Runners no longer goes missing when you open it just after the runner starts or reconnects. It now keeps checking every few seconds while the tab is open, instead of staying hidden until you reopen Settings. GPUI app.
 - Reopen Terminal with Command-J after hiding it, keeping the same shell running.
 
 - Fill desktop backgrounds to the page edges at any app zoom.

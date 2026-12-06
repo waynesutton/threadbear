@@ -930,6 +930,12 @@ impl Threadbear {
                 self.refresh_dock_badge();
             }
             Err(e) => {
+                if e.code == threadbear_client::runner::THREAD_NOT_FOUND {
+                    // A vanished relay row can look local. Reconcile both lists
+                    // so a move or an incomplete index cannot erase a real row.
+                    self.load_list(cx);
+                    self.load_remote(cx);
+                }
                 self.show_error(e.message, cx);
                 if let Some(tok) = token {
                     let rollback = self.pending_updates.fail(id, tok, crate::now_ms());

@@ -133,6 +133,8 @@ test('Prime setup saves env vars + BOX_SEAL_KEY, registers runner service, tests
 
   const st = await h.cloud.status();
   assert.equal(st.job?.error, undefined);
+  // Whose job it is, so Settings never draws Prime's steps under a Fly runner.
+  assert.equal(st.job?.provider, 'prime');
   assert.ok(st.job?.steps.every((s) => s.state === 'ok' || s.state === 'warn'));
   assert.equal(h.env.get('PRIME_API_KEY'), h.prime.token);
   assert.equal(h.env.get('PRIME_BOX_IMAGE'), 'prime/acme/threadbear-box:v1');

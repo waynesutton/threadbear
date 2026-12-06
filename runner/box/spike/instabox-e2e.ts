@@ -4,8 +4,7 @@
 // 1. A machine made the way the backend makes one (idle pause off, no run
 //    limit) reaches running from the Threadbear snapshot.
 // 2. How InstaBox writes /run/instabox/env/env, which runner/box/entrypoint.sh
-//    parses to find its boot token. Values are masked: only each name and the
-//    first character after "=" are printed.
+//    parses to find its boot token. Only known names and quote style are printed.
 // 3. It stays running past 30 quiet minutes (InstaBox's default idle pause).
 // 4. Suspend and resume round trip on the same machine.
 // 5. Delete, and the machine is gone from the list.
@@ -43,8 +42,8 @@ export type InstaboxE2EResult = {
   deletedAndAbsent: boolean;
 };
 
-// Each line's name and the one character after "=", so the format shows and no secret does.
-export const ENV_FILE_LOOK = "sed -E 's/^((export )?[A-Za-z_][A-Za-z0-9_]*=.?).*/\\1.../' /run/instabox/env/env";
+// Print only the two expected assignments. Unknown lines may contain multiline secrets.
+export const ENV_FILE_LOOK = String.raw`sed -nE "s/^((export )?THREADBEAR_(SYNC_URL|BOX_BOOT)=)(['\"]?).*/\1\4.../p" /run/instabox/env/env`;
 
 export async function runInstaboxE2E(opts: InstaboxE2EOptions): Promise<InstaboxE2EResult> {
   const log = opts.log ?? ((line: string) => console.log(`[instabox-e2e] ${line}`));

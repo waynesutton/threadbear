@@ -180,17 +180,25 @@ export type SyncConfig = {
 // lower one means its backend hasn't been deployed since this runner was:
 // said in runner.status, tb status and the log rather than stopping, since
 // the runner only adds to what it sends while the number stays the same.
-// 142 in this copy's backend: Mike's 81 to 127, then this copy's own 128 to
-// 142 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 143 in this copy's backend: Mike's 81 to 128, then this copy's own 129 to
+// 143 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links; convex/version.ts).
-export const BACKEND_API_VERSION = 142;
+export const BACKEND_API_VERSION = 143;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-export const CLOUD_REPOS_API_VERSION = 141;
+export const CLOUD_REPOS_API_VERSION = 142;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
-// to 126, then 132 when his took 127).
-export const COMPLETION_API_VERSION = 132;
+// to 126, 132 when his took 127, then 133 when his took 128).
+export const COMPLETION_API_VERSION = 133;
+// From this one sync:threadsOf, messageHeads, sharedThreads and prune go a
+// page at a time (`cursor`), as a runner key's whole lists can be more than
+// one call may read (Daybreak 230).
+export const LIST_PAGES_API_VERSION = 128;
+// The most pages one of those reads before giving up: 3,000 threads (a
+// runner key's most) at 64 a page is 47, and the main Mac's are its own.
+const MAX_LIST_PAGES = 1_000;
+const OLD_BACKEND = Symbol('a backend from before list pages');
 export const SCHEDULE_SAFE_SAVE_API_VERSION = 127;
 export const MOVE_LOOKUP_API_VERSION = 127;
 // From this one project tasks live in Convex (project-tasks-store.ts).
@@ -238,19 +246,20 @@ const HELD_NOTES = 200;
 // took 98 and 99 (25 Nov), then 107 when his took 100 to 105 (27 Nov), then
 // 115 when his took 106 to 113 (28 Nov), then 125 when his took 114 to 123
 // (1 Dec), then 128 when his took 124 to 126 (3 Dec), then 129 when his
-// took 127 (5 Dec).
-export const WEBHOOKS_API_VERSION = 129;
+// took 127 (5 Dec), then 130 when his took 128 (6 Dec).
+export const WEBHOOKS_API_VERSION = 130;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
 // then 100 when his took 98 and 99 (25 Nov), then 106 when his took 100
 // to 105 (27 Nov), then 114 when his took 106 to 113 (28 Nov), then 124
 // when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec),
-// then 128 when his took 127 (5 Dec).
-export const PRINTS_API_VERSION = 128;
+// then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec).
+export const PRINTS_API_VERSION = 129;
 // sync:namePrint gives a published print a short link (this copy's: 140,
-// then 142 when the cloud runner work took 140 and 141).
-export const PRINT_NAMES_API_VERSION = 142;
+// then 142 when the cloud runner work took 140 and 141, then 143 when Mike
+// took 128).
+export const PRINT_NAMES_API_VERSION = 143;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -4138,12 +4147,71 @@ export class ConvexSync {
     this.scheduleFlush();
   }
 
+  // A list over all of this runner's rows: a page at a time from
+  // LIST_PAGES_API_VERSION, whole before it. A backend answering a page
+  // with the whole list (a plain array) is taken as having said it all.
+  // Asked for in pages unless the backend is known to be older, and the old
+  // way after all when a backend turns down `cursor` (the first flush can go
+  // before the heartbeat says which backend it is, Gemini's review).
+  private pagesFirst(): boolean {
+    return this.backendApiVersion === undefined || this.backendApiVersion >= LIST_PAGES_API_VERSION;
+  }
+
+  private async paged(kind: 'query' | 'mutation', fn: string, args: Record<string, unknown>, cursor: string | null): Promise<unknown> {
+    try {
+      return await this.post(kind, fn, { ...args, cursor });
+    } catch (e) {
+      if (cursor === null && /ArgumentValidationError|cursor/i.test(String(e))) return OLD_BACKEND;
+      throw e;
+    }
+  }
+
+  private async listPages(fn: string, args: Record<string, unknown>): Promise<unknown[] | null> {
+    if (!this.pagesFirst()) return (await this.post('query', fn, args)) as unknown[] | null;
+    const out: unknown[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < MAX_LIST_PAGES; i++) {
+      const got = await this.paged('query', fn, args, cursor);
+      if (got === OLD_BACKEND) return (await this.post('query', fn, args)) as unknown[] | null;
+      const res = got as { page?: unknown; cursor?: unknown; done?: unknown } | unknown[] | null;
+      if (Array.isArray(res)) return [...out, ...res];
+      if (!res || !Array.isArray(res.page)) return out.length ? out : (res as null);
+      out.push(...res.page);
+      if (res.done !== false || typeof res.cursor !== 'string') return out;
+      cursor = res.cursor;
+    }
+    throw new Error(`${fn}: more than ${MAX_LIST_PAGES} pages`);
+  }
+
+  // Its rows the mirror has that it no longer knows go, a page at a time
+  // from LIST_PAGES_API_VERSION (each call drops a bounded few and says
+  // where to go on from), in one call before it.
+  private async prune(key: string | undefined, keep: string[]): Promise<void> {
+    const args = { key, runnerId: this.runnerId, keep };
+    if (!this.pagesFirst()) {
+      await this.post('mutation', 'sync:prune', args);
+      return;
+    }
+    let cursor: string | null = null;
+    for (let i = 0; i < MAX_LIST_PAGES; i++) {
+      const got = await this.paged('mutation', 'sync:prune', args, cursor);
+      if (got === OLD_BACKEND) {
+        await this.post('mutation', 'sync:prune', args);
+        return;
+      }
+      const res = got as { cursor?: unknown; done?: unknown } | number | null;
+      if (!res || typeof res !== 'object' || res.done !== false || (res.cursor !== null && typeof res.cursor !== 'string')) return;
+      cursor = res.cursor as string | null;
+    }
+    throw new Error(`sync:prune: more than ${MAX_LIST_PAGES} pages`);
+  }
+
   // The mirror's rows shared by link, against this runner's threads: one that
   // isn't here goes, and one here that isn't shared is written again, so
   // anyone with its slug stops being able to read it whatever went wrong
   // with the write that stopped it.
   private async reconcileShares(key: string | undefined): Promise<void> {
-    const ids = await this.post('query', 'sync:sharedThreads', { key, runnerId: this.runnerId });
+    const ids = await this.listPages('sync:sharedThreads', { key, runnerId: this.runnerId });
     this.sharesDue = false;
     this.sharesCheckedAt = this.deps.clock.now();
     for (const id of Array.isArray(ids) ? ids : []) {
@@ -4780,7 +4848,7 @@ export class ConvexSync {
         const keep = [...new Set([...this.allIds(), ...(this.deps.elsewhereIds?.() ?? [])])];
         // Not a box: its key can't prune (BOX_CALLS), and it has one thread,
         // which the backend keeps to that thread anyway (ownThreadOnly).
-        if (!this.deps.box) await this.post('mutation', 'sync:prune', { key, runnerId: this.runnerId, keep });
+        if (!this.deps.box) await this.prune(key, keep);
         prependAll(messages, await this.catchUp());
         this.full = false;
         this.fullAt = this.deps.clock.now();
@@ -5242,7 +5310,7 @@ export class ConvexSync {
   private async catchUp(): Promise<MessageDoc[]> {
     const filled = this.filledThreads();
     if (!filled.size) return [];
-    const heads = (await this.post('query', 'sync:messageHeads', { key: this.deps.key, runnerId: this.runnerId })) as { threadId: string; lastSeq: number }[] | null;
+    const heads = (await this.listPages('sync:messageHeads', { key: this.deps.key, runnerId: this.runnerId })) as { threadId: string; lastSeq: number }[] | null;
     const have = new Map((heads ?? []).map((h) => [h.threadId, h.lastSeq]));
     const listed = this.deps.runner.list(ALL);
     const lastSeqs = new Map(listed.map((t) => [t.id, t.lastSeq]));

@@ -195,7 +195,8 @@ export type Service = {
 
 export type CloudStatus = {
   // The last setup, check or rebuild this runner ran, or is running.
-  job?: { kind: 'setup' | 'check' | 'rebuild' | 'remove'; running: boolean; steps: Step[]; startedAt: number; endedAt?: number; error?: string };
+  /** `provider` and `serviceId` say whose job it is, so Settings draws its steps under that runner and not under another one. */
+  job?: { kind: 'setup' | 'check' | 'rebuild' | 'remove'; provider: CloudProvider; serviceId?: string; running: boolean; steps: Step[]; startedAt: number; endedAt?: number; error?: string };
   services: Service[];
   // The last cloud.cost this runner worked out, if any since it started.
   cost?: CloudCost;
@@ -681,12 +682,12 @@ export class CloudSetup {
     if (p.provider === 'prime') {
       this.mustHavePrime();
       const params = this.checkPrimeParams(p);
-      return this.start('setup', PRIME_SETUP, (steps) => this.runPrimeSetup(params, steps));
+      return this.start('setup', PRIME_SETUP, (steps) => this.runPrimeSetup(params, steps), { provider: 'prime', serviceId: (params as { serviceId?: unknown }).serviceId });
     }
     if (p.provider === 'instabox') {
       this.mustHaveInstabox();
       const params = this.checkInstaboxParams(p);
-      return this.start('setup', INSTABOX_SETUP, (steps) => this.runInstaboxSetup(params, steps));
+      return this.start('setup', INSTABOX_SETUP, (steps) => this.runInstaboxSetup(params, steps), { provider: 'instabox', serviceId: (params as { serviceId?: unknown }).serviceId });
     }
     const params = this.checkParams(p);
     return this.start('setup', SETUP, (steps) => this.runSetup(params, steps));
@@ -696,10 +697,10 @@ export class CloudSetup {
   check(p: CheckParams = {}): { started: true } {
     this.mustBeOn();
     if (p.provider === 'prime') {
-      return this.start('check', PRIME_CHECK, (steps) => this.runPrimeCheck(p, steps));
+      return this.start('check', PRIME_CHECK, (steps) => this.runPrimeCheck(p, steps), { provider: 'prime', serviceId: p.serviceId });
     }
     if (p.provider === 'instabox') {
-      return this.start('check', INSTABOX_CHECK, (steps) => this.runInstaboxCheck(p, steps));
+      return this.start('check', INSTABOX_CHECK, (steps) => this.runInstaboxCheck(p, steps), { provider: 'instabox', serviceId: p.serviceId });
     }
     return this.start('check', CHECK, (steps) => this.runCheck(steps));
   }
@@ -713,7 +714,7 @@ export class CloudSetup {
     }
     if (p.provider === 'instabox') {
       this.mustHaveInstabox();
-      return this.start('rebuild', INSTABOX_REBUILD, (steps) => this.runInstaboxRebuild(p, steps));
+      return this.start('rebuild', INSTABOX_REBUILD, (steps) => this.runInstaboxRebuild(p, steps), { provider: 'instabox', serviceId: p.serviceId });
     }
     return this.start('rebuild', ['flyctl', 'token', 'image', 'service'], (steps) => this.runRebuild(steps));
   }
@@ -727,12 +728,12 @@ export class CloudSetup {
     this.mustBeOn();
     if (p.serviceId !== undefined && typeof p.serviceId !== 'string') throw bad('serviceId must be a string.');
     if (p.provider === 'prime') {
-      return this.start('remove', PRIME_REMOVE, (steps) => this.runPrimeRemove(p, steps));
+      return this.start('remove', PRIME_REMOVE, (steps) => this.runPrimeRemove(p, steps), { provider: 'prime', serviceId: p.serviceId });
     }
     if (p.provider === 'instabox') {
-      return this.start('remove', INSTABOX_REMOVE, (steps) => this.runInstaboxRemove(p, steps));
+      return this.start('remove', INSTABOX_REMOVE, (steps) => this.runInstaboxRemove(p, steps), { provider: 'instabox', serviceId: p.serviceId });
     }
-    return this.start('remove', ['archived', 'unlist', 'unset', 'flyApp'], (steps) => this.runRemove(p, steps));
+    return this.start('remove', ['archived', 'unlist', 'unset', 'flyApp'], (steps) => this.runRemove(p, steps), { provider: 'fly', serviceId: p.serviceId });
   }
 
   /** For tests and tb cloud: the job running now, if any. */
@@ -757,10 +758,11 @@ export class CloudSetup {
     return { ...p, ...(token ? { token } : { token: undefined }), org, app, name, cpus, memoryMb };
   }
 
-  private start(kind: 'setup' | 'check' | 'rebuild' | 'remove', ids: StepId[], body: (steps: Step[]) => Promise<void>): { started: true } {
+  private start(kind: 'setup' | 'check' | 'rebuild' | 'remove', ids: StepId[], body: (steps: Step[]) => Promise<void>, of: { provider?: CloudProvider; serviceId?: unknown } = {}): { started: true } {
     if (this.job?.running) throw new RpcError(ErrorCode.other, `A cloud ${this.job.kind} is already running. It shows in Settings, Runners.`);
     const steps: Step[] = ids.map((id) => ({ id, title: TITLES[id], state: 'todo' }));
-    const job: NonNullable<CloudStatus['job']> = { kind, running: true, steps, startedAt: this.deps.now() };
+    const serviceId = typeof of.serviceId === 'string' && of.serviceId ? of.serviceId : undefined;
+    const job: NonNullable<CloudStatus['job']> = { kind, provider: of.provider ?? 'fly', ...(serviceId ? { serviceId } : {}), running: true, steps, startedAt: this.deps.now() };
     this.job = job;
     this.going = body(steps)
       .catch((e: unknown) => {

@@ -670,6 +670,8 @@ expiresAt, lastUsedAt?, expired }`.
 
 Outside-agent `list_prints { limit?, cursor? }` and `read_print { slug, offset?, limit? }` read only published Prints, and only for keys with `readAll: true`. A restricted key gets an empty list and not-found reads. Listing returns public metadata and a cursor in newest creation order; reading returns public metadata and a bounded HTML slice as data, with a next offset when truncated. Slugs identify a published Print across runners. No local source file, recipe or path is mirrored or returned. The existing key checks, expiry, revoke and rate limits apply, including for discovery; there are no Print write tools. Unpublish or delete ends access on the next call.
 
+Outside-agent `list_threads` and `read_thread` include each thread's active `projects` (`[{ id, title }]`, defaulting to `[]`, excluding archived or cross-runner spoofed project IDs, and never folders or `cwd`), and `list_threads` accepts an optional `projectId` filter. `list_projects` returns active projects from `projectHeads` only (`id`, `title`, `threadCount`, `lastActivityAt?`), never reading `projects` or `projectNotes` and never returning archived projects, folders, goals, state, notes, icons or runner IDs. It requires `readAll: true`; restricted keys get an empty list.
+
 ### Bears
 
 **Late tool answers** (separate `lateAnswers` experiment, off by default).

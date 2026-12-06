@@ -823,8 +823,8 @@ test("a box with logins and projects listed sends neither, so its thread's messa
     log: nullLogger,
     post: onlyBoxCalls(async (_kind, fn) => {
       calls.push(fn);
-      if (fn === 'sync:heartbeat') return { apiVersion: 140 };
-      if (fn === 'sync:messageHeads') return [];
+      if (fn === 'sync:heartbeat') return { apiVersion: 143 };
+      if (fn === 'sync:messageHeads') return { page: [], cursor: null, done: true };
       return null;
     }),
     subscriber: { subscribe: () => () => {}, close: () => {} },
