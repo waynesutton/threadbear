@@ -735,7 +735,7 @@ export class Relay {
   }
 
   private active(w: Watch): boolean {
-    return this.watches.get(w.threadId) === w && !this.ownedLocally(w.threadId);
+    return this.watches.get(w.threadId) === w && !this.ownedLocally(w.threadId) && Boolean(this.find(w.threadId));
   }
 
   private assertActive(w: Watch): void {
@@ -761,7 +761,7 @@ export class Relay {
     set.add(token);
     const stale = (): boolean => {
       if (!this.inFlightMutations.get(threadId)?.has(token)) return true;
-      if (this.ownedLocally(threadId)) {
+      if (this.ownedLocally(threadId) || !this.find(threadId)) {
         this.forget(threadId);
         return true;
       }

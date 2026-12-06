@@ -32,8 +32,8 @@ function youtubeFolder(): { dir: string; file: string } {
 };
 `);
   // As scripts/youtube-panel.mjs starts the YouTube panel's server.
-  // Slow to start once there's a file called slow.
-  fs.writeFileSync(path.join(dir, 'start.mjs'), "import fs from 'node:fs';\nfs.writeFileSync('running', '');\nif (fs.existsSync('slow')) await new Promise((r) => setTimeout(r, 3000));\nfs.writeFileSync('started', '');\nconsole.log(3);\n");
+  // Holds while there's a file called slow (with a safety cap so a failed test cannot hang).
+  fs.writeFileSync(path.join(dir, 'start.mjs'), "import fs from 'node:fs';\nfs.writeFileSync('running', '');\nconst end = Date.now() + 25_000;\nwhile (fs.existsSync('slow') && Date.now() < end) await new Promise((r) => setTimeout(r, 25));\nfs.writeFileSync('started', '');\nconsole.log(3);\n");
   return { dir, file };
 }
 
@@ -41,7 +41,7 @@ async function fixture() {
   const yt = youtubeFolder();
   const trust = new PatchTrust({ file: path.join(tmpDir(), 'patch-trust.json') });
   assert.ok(trust.trust(yt.file, cardHash(yt.file)));
-  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 5000 });
+  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 30_000 });
   const brief = h.runner.create({ text: 'Daily brief', accountId: 'claude-3', cwd: fs.realpathSync(tmpDir()) }).thread;
   await tick();
   await h.runner.patchesIdle();
@@ -152,35 +152,40 @@ test('a panel button opens its panel without waiting for the thread\'s own slow 
   panels: [{ title: "Slow", url: "http://127.0.0.1:1/", badge: async ({ sh }) => Number(await sh("node ./slow.mjs")) }],
 };
 `);
-  fs.writeFileSync(path.join(briefDir, 'slow.mjs'), "import fs from 'node:fs';\nif (fs.existsSync('slow')) await new Promise((r) => setTimeout(r, 4000));\nconsole.log(1);\n");
+  fs.writeFileSync(path.join(briefDir, 'slow.mjs'), "import fs from 'node:fs';\nconst end = Date.now() + 25_000;\nwhile (fs.existsSync('slow') && Date.now() < end) await new Promise((r) => setTimeout(r, 25));\nconsole.log(1);\n");
   const trust = new PatchTrust({ file: path.join(tmpDir(), 'patch-trust.json') });
   assert.ok(trust.trust(yt.file, cardHash(yt.file)));
   assert.ok(trust.trust(slow, cardHash(slow)));
-  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 10_000 });
+  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 30_000 });
   const brief = h.runner.create({ text: 'Daily brief', accountId: 'claude-3', cwd: briefDir }).thread;
   await settle(h);
   assert.ok(h.runner.get(brief.id).panels?.some((p) => p.title === 'Slow'));
   const made = await addButton(h, brief.id)({ title: 'Go through comments', panel: { folder: yt.dir, panel: 'YouTube' } });
   const id = /button:([a-z0-9]{8})/.exec(made.text)![1]!;
-  fs.writeFileSync(path.join(briefDir, 'slow'), '');
-  // Past the live share, so the brief's read runs its slow badge again.
-  h.clock.advance(60_000);
-  const started = Date.now();
-  h.runner.pressButton(brief.id, id);
-  let after = h.runner.get(brief.id);
-  while (!after.panelRequest && Date.now() - started < 3000) {
-    await new Promise((r) => setTimeout(r, 20));
-    after = h.runner.get(brief.id);
+  const slowFlag = path.join(briefDir, 'slow');
+  fs.writeFileSync(slowFlag, '');
+  try {
+    // Past the live share, so the brief's read runs its slow badge again.
+    h.clock.advance(60_000);
+    const started = Date.now();
+    h.runner.pressButton(brief.id, id);
+    let after = h.runner.get(brief.id);
+    while (!after.panelRequest && Date.now() - started < 15_000) {
+      await new Promise((r) => setTimeout(r, 20));
+      after = h.runner.get(brief.id);
+    }
+    const panel = after.panels?.find((p) => p.from === yt.dir);
+    assert.ok(after.panelRequest, 'the panel was asked for while the slow badge still ran');
+    assert.ok(panel, 'and the thread has it, so the app can show it');
+    assert.deepEqual(checkSummary(after as never), []);
+    assert.equal(after.panelRequest.panel, panel.id);
+    assert.equal(panel.url, 'http://127.0.0.1:6427/?thread=');
+    assert.ok(fs.existsSync(path.join(yt.dir, 'started')), 'its badge ran, so its server is up');
+    // Windows CI lost the badge once by the end (4 Dec 2026): say which read lost it.
+    assert.equal(panel.badge, 3, `the press read the badge: ${JSON.stringify(panel)}`);
+  } finally {
+    fs.rmSync(slowFlag, { force: true });
   }
-  const panel = after.panels?.find((p) => p.from === yt.dir);
-  assert.ok(after.panelRequest, 'the panel was asked for while the slow badge still ran');
-  assert.ok(panel, 'and the thread has it, so the app can show it');
-  assert.deepEqual(checkSummary(after as never), []);
-  assert.equal(after.panelRequest.panel, panel.id);
-  assert.equal(panel.url, 'http://127.0.0.1:6427/?thread=');
-  assert.ok(fs.existsSync(path.join(yt.dir, 'started')), 'its badge ran, so its server is up');
-  // Windows CI lost the badge once by the end (4 Dec 2026): say which read lost it.
-  assert.equal(panel.badge, 3, `the press read the badge: ${JSON.stringify(panel)}`);
   // The slow read ends with the panel still there, badge and all.
   await settle(h);
   const end = h.runner.get(brief.id);
@@ -197,7 +202,7 @@ test('a read that started before a press keeps the panel the press opened', asyn
   const trust = new PatchTrust({ file: path.join(tmpDir(), 'patch-trust.json') });
   assert.ok(trust.trust(a.file, cardHash(a.file)));
   assert.ok(trust.trust(b.file, cardHash(b.file)));
-  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 10_000 });
+  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 30_000 });
   const brief = h.runner.create({ text: 'Daily brief', accountId: 'claude-3', cwd: fs.realpathSync(tmpDir()) }).thread;
   await settle(h);
   const add = addButton(h, brief.id);
@@ -217,27 +222,32 @@ test('a read that started before a press keeps the panel the press opened', asyn
     if (ids.includes(bId)) bOpen = true;
     markDirty(s);
   };
-  fs.writeFileSync(path.join(a.dir, 'slow'), '');
+  const aSlow = path.join(a.dir, 'slow');
+  fs.writeFileSync(aSlow, '');
   fs.rmSync(path.join(a.dir, 'running'), { force: true });
-  // The thread's read looks at what's pressed through borrowedPanels.
-  let looked = 0;
-  const borrowedPanels = inside.borrowedPanels.bind(h.runner);
-  inside.borrowedPanels = (s: unknown) => {
-    looked += 1;
-    return borrowedPanels(s);
-  };
-  h.runner.pressButton(brief.id, first);
-  // The read has looked, and is running A's slow badge.
-  let started = Date.now();
-  while ((!looked || !fs.existsSync(path.join(a.dir, 'running'))) && Date.now() - started < 3000) await new Promise((r) => setTimeout(r, 10));
-  assert.ok(looked && fs.existsSync(path.join(a.dir, 'running')), "the read never got to A's badge");
-  h.runner.pressButton(brief.id, second);
-  started = Date.now();
-  while (h.runner.get(brief.id).panelRequest?.panel !== bId && Date.now() - started < 2000) await new Promise((r) => setTimeout(r, 20));
-  assert.equal(h.runner.get(brief.id).panelRequest?.panel, bId, 'B opened while A\'s badge still ran');
+  try {
+    // The thread's read looks at what's pressed through borrowedPanels.
+    let looked = 0;
+    const borrowedPanels = inside.borrowedPanels.bind(h.runner);
+    inside.borrowedPanels = (s: unknown) => {
+      looked += 1;
+      return borrowedPanels(s);
+    };
+    h.runner.pressButton(brief.id, first);
+    // The read has looked, and is running A's slow badge.
+    let started = Date.now();
+    while ((!looked || !fs.existsSync(path.join(a.dir, 'running'))) && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 10));
+    assert.ok(looked && fs.existsSync(path.join(a.dir, 'running')), "the read never got to A's badge");
+    h.runner.pressButton(brief.id, second);
+    started = Date.now();
+    while (h.runner.get(brief.id).panelRequest?.panel !== bId && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 20));
+    assert.equal(h.runner.get(brief.id).panelRequest?.panel, bId, 'B opened while A\'s badge still ran');
+  } finally {
+    fs.rmSync(aSlow, { force: true });
+  }
   // A's badge ends and the read that started before B's press is saved.
-  started = Date.now();
-  while (!h.runner.get(brief.id).panels?.some((p) => p.id === borrowedPanelId(a.dir, 'youtube.youtube')) && Date.now() - started < 8000) await new Promise((r) => setTimeout(r, 20));
+  const started = Date.now();
+  while (!h.runner.get(brief.id).panels?.some((p) => p.id === borrowedPanelId(a.dir, 'youtube.youtube')) && Date.now() - started < 15_000) await new Promise((r) => setTimeout(r, 20));
   await settle(h);
   assert.deepEqual(lost, [], 'B went from the panels after it opened');
   // And A, pressed first but slower, didn't open over B (Codex's second look).
@@ -262,7 +272,7 @@ test('a panel button pressed again runs its badge again before showing it', asyn
   h.runner.pressButton(brief.id, id);
   const started = Date.now();
   let request = h.runner.get(brief.id).panelRequest;
-  while (!request && Date.now() - started < 3000) {
+  while (!request && Date.now() - started < 15_000) {
     await new Promise((r) => setTimeout(r, 5));
     request = h.runner.get(brief.id).panelRequest;
   }
@@ -276,7 +286,7 @@ test('a panel button for the thread\'s own folder opens its own panel', async ()
   const yt = youtubeFolder();
   const trust = new PatchTrust({ file: path.join(tmpDir(), 'patch-trust.json') });
   assert.ok(trust.trust(yt.file, cardHash(yt.file)));
-  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 10_000 });
+  const h = makeHarness(undefined, {}, { panelsRoot: fs.realpathSync(tmpDir()), patchTrust: trust, actionShell: SHELL, actionTimeoutMs: 30_000 });
   const thread = h.runner.create({ text: 'Comments', accountId: 'claude-3', cwd: yt.dir }).thread;
   await settle(h);
   const made = await addButton(h, thread.id)({ title: 'Open it', panel: { folder: yt.dir, panel: 'YouTube' } });
@@ -285,7 +295,7 @@ test('a panel button for the thread\'s own folder opens its own panel', async ()
   h.runner.pressButton(thread.id, /button:([a-z0-9]{8})/.exec(made.text)![1]!);
   const started = Date.now();
   let request = h.runner.get(thread.id).panelRequest;
-  while (!request && Date.now() - started < 3000) {
+  while (!request && Date.now() - started < 15_000) {
     await new Promise((r) => setTimeout(r, 5));
     request = h.runner.get(thread.id).panelRequest;
   }

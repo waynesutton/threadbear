@@ -3122,6 +3122,9 @@ async function dispatch(client, method, p) {
     }
     // The old runner's delete during a move arrives before the destination
     // lists the thread. Keep the destination's first row held until asked.
+    case 'mock.dropWithoutNotice':
+      threads.delete(p.threadId);
+      return { ok: true };
     case 'mock.moveAway': {
       const t = need(p.threadId);
       const destination = p.to === 'This Mac' ? null : p.to === 'cloud' ? 'runner_cloud' : BRUCE;

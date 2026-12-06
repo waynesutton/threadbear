@@ -18,7 +18,7 @@ import { ConvexError, v } from 'convex/values';
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { command as commandMachine } from './machines';
-import { pageLimit, runnerAuth, sha256 } from './lib';
+import { hasLiveKey, pageLimit, runnerAuth, sha256 } from './lib';
 import { findThread, mainRunner, queue } from './phone';
 
 export const AGENT_DEFAULT_DAYS = 30;
@@ -27,6 +27,8 @@ export const AGENT_MAX_DAYS = 90;
 export const AGENT_TEXT_MAX = 4_000;
 export const AGENT_MESSAGE_MAX = 8_000;
 export const AGENT_LIST_MAX = 30;
+export const AGENT_PROJECTS_MAX = 200;
+const AGENT_PROJECT_LINKS_MAX = 300;
 export const AGENT_READ_DEFAULT = 20;
 export const AGENT_READ_MAX = 50;
 // Per key, and for all keys together.
@@ -46,7 +48,7 @@ const PRUNE_BATCH = 4_000;
 // what it may message (it can't start more than AGENT_STARTS_PER_DAY a day).
 const OWN_THREADS_MAX = 200;
 
-export const AGENT_TOOLS = ['list_threads', 'read_thread', 'list_prints', 'read_print', 'start_thread', 'send_message'] as const;
+export const AGENT_TOOLS = ['list_threads', 'read_thread', 'list_projects', 'list_prints', 'read_print', 'start_thread', 'send_message'] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 const WRITE_TOOLS: readonly string[] = ['start_thread', 'send_message'];
 
@@ -96,8 +98,75 @@ export const begin = internalMutation({
 
 // ------------------------------------------------------------- the tools
 
-const listRow = v.object({ threadId: v.string(), title: v.string(), status: v.string(), needsYou: v.boolean(), lastActivityAt: v.string(), startedByYou: v.boolean() });
-type ListRow = { threadId: string; title: string; status: string; needsYou: boolean; lastActivityAt: string; startedByYou: boolean };
+const projectRef = v.object({ id: v.string(), title: v.string() });
+type ProjectRef = { id: string; title: string };
+const listRow = v.object({
+  threadId: v.string(),
+  title: v.string(),
+  status: v.string(),
+  needsYou: v.boolean(),
+  lastActivityAt: v.string(),
+  startedByYou: v.boolean(),
+  projects: v.array(projectRef),
+});
+type ListRow = {
+  threadId: string;
+  title: string;
+  status: string;
+  needsYou: boolean;
+  lastActivityAt: string;
+  startedByYou: boolean;
+  projects: ProjectRef[];
+};
+const projectRow = v.object({
+  id: v.string(),
+  title: v.string(),
+  threadCount: v.number(),
+  lastActivityAt: v.optional(v.string()),
+});
+
+type HeadOwner = { runnerId: string; archived: boolean };
+type ProjectOwners = (id: string) => Promise<HeadOwner | undefined | null>;
+const OWNER_LOOKUPS = 1000;
+
+// Which runner owns a project id in projectHeads (never reading `projects` or
+// `projectNotes`). Matches phone.ts projectOwners so another runner cannot
+// dress its threads under a main Mac project id (SECURITY.md).
+function projectHeadOwners(ctx: QueryCtx): ProjectOwners {
+  const seen = new Map<string, Promise<HeadOwner | undefined | null>>();
+  const owner = async (id: string): Promise<HeadOwner | undefined> => {
+    const rows = await ctx.db.query('projectHeads').withIndex('by_project_id', (q) => q.eq('id', id)).take(100);
+    if (rows.length === 0) return undefined;
+    if (rows.length === 1) return { runnerId: rows[0]!.runnerId, archived: rows[0]!.archived };
+    const main = [];
+    for (const r of rows) {
+      const runner = await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', r.runnerId)).unique();
+      if (runner?.byOwner && !(await hasLiveKey(ctx, r.runnerId))) main.push(r);
+    }
+    const winner = (main.length ? main : rows).sort((a, b) => a._creationTime - b._creationTime)[0]!;
+    return { runnerId: winner.runnerId, archived: winner.archived };
+  };
+  return (id) => {
+    let hit = seen.get(id);
+    if (!hit) seen.set(id, (hit = seen.size >= OWNER_LOOKUPS ? Promise.resolve(null) : owner(id)));
+    return hit;
+  };
+}
+
+// A thread's project refs ({ id, title } only): drop refs owned by another
+// runner or pointing at an archived project.
+async function threadProjects(t: Doc<'threads'>, owners: ProjectOwners): Promise<ProjectRef[]> {
+  const refs = t.projects;
+  if (!refs?.length) return [];
+  const out: ProjectRef[] = [];
+  for (const r of refs) {
+    const who = await owners(r.id);
+    if (who === undefined || (who !== null && who.runnerId === t.runnerId && !who.archived)) {
+      out.push({ id: r.id, title: r.title });
+    }
+  }
+  return out;
+}
 
 // The threads this key started that have landed, newest first.
 async function ownThreadIds(ctx: QueryCtx, keyId: Id<'agentKeys'>): Promise<string[]> {
@@ -106,8 +175,16 @@ async function ownThreadIds(ctx: QueryCtx, keyId: Id<'agentKeys'>): Promise<stri
 }
 
 // What a list shows of a thread: never its folder, login, links or cards.
-function project(t: Doc<'threads'>, own: Set<string>): ListRow {
-  return { threadId: t.threadId, title: t.title, status: t.status, needsYou: t.needsYou, lastActivityAt: t.lastActivityAt, startedByYou: own.has(t.threadId) };
+async function project(t: Doc<'threads'>, own: Set<string>, owners: ProjectOwners): Promise<ListRow> {
+  return {
+    threadId: t.threadId,
+    title: t.title,
+    status: t.status,
+    needsYou: t.needsYou,
+    lastActivityAt: t.lastActivityAt,
+    startedByYou: own.has(t.threadId),
+    projects: await threadProjects(t, owners),
+  };
 }
 
 // The same answer for a thread that isn't there, is archived, or isn't
@@ -125,16 +202,52 @@ async function visibleThread(ctx: QueryCtx, agent: AgentRef, threadId: string): 
 }
 
 export const listThreads = internalQuery({
-  args: { agent: agentRef, view: v.union(v.literal('inbox'), v.literal('hibernating')) },
+  args: { agent: agentRef, view: v.union(v.literal('inbox'), v.literal('hibernating')), projectId: v.optional(v.string()) },
   returns: v.array(listRow),
-  handler: async (ctx, { agent, view }) => {
+  handler: async (ctx, { agent, view, projectId }) => {
     const own = new Set(await ownThreadIds(ctx, agent.keyId));
+    const owners = projectHeadOwners(ctx);
+    if (projectId !== undefined) {
+      if (!projectId || projectId.length > 100) return [];
+      if (agent.readAll) {
+        const who = await owners(projectId);
+        if (!who || who.archived) return [];
+        const links = await ctx.db
+          .query('projectThreads')
+          .withIndex('by_runner_project', (q) => q.eq('runnerId', who.runnerId).eq('projectId', projectId))
+          .order('desc')
+          .take(AGENT_PROJECT_LINKS_MAX);
+        const seen = new Set<string>();
+        const matched: Doc<'threads'>[] = [];
+        for (const l of links) {
+          if (seen.has(l.threadId)) continue;
+          seen.add(l.threadId);
+          const t = await ctx.db.query('threads').withIndex('by_threadId', (q) => q.eq('threadId', l.threadId)).unique();
+          if (t && t.runnerId === who.runnerId && t.view === view && !t.archivedAt && t.projects?.some((p) => p.id === projectId)) {
+            matched.push(t);
+          }
+        }
+        matched.sort((a, b) => b.lastActivityMs - a.lastActivityMs);
+        const out: ListRow[] = [];
+        for (const t of matched.slice(0, AGENT_LIST_MAX)) out.push(await project(t, own, owners));
+        return out;
+      }
+      const out: ListRow[] = [];
+      for (const id of own) {
+        if (out.length >= AGENT_LIST_MAX) break;
+        const t = await ctx.db.query('threads').withIndex('by_threadId', (q) => q.eq('threadId', id)).unique();
+        if (!t || t.view !== view || t.archivedAt || !t.projects?.some((p) => p.id === projectId)) continue;
+        const row = await project(t, own, owners);
+        if (row.projects.some((p) => p.id === projectId)) out.push(row);
+      }
+      return out;
+    }
     if (agent.readAll) {
       // Walked until the list is full, not take-then-filter: a thread
       // archived while still in this view would otherwise use up a place.
       const out: ListRow[] = [];
       for await (const t of ctx.db.query('threads').withIndex('by_view_activity', (q) => q.eq('view', view)).order('desc')) {
-        if (!t.archivedAt) out.push(project(t, own));
+        if (!t.archivedAt) out.push(await project(t, own, owners));
         if (out.length >= AGENT_LIST_MAX) break;
       }
       return out;
@@ -143,9 +256,43 @@ export const listThreads = internalQuery({
     for (const id of own) {
       if (out.length >= AGENT_LIST_MAX) break;
       const t = await ctx.db.query('threads').withIndex('by_threadId', (q) => q.eq('threadId', id)).unique();
-      if (t && t.view === view && !t.archivedAt) out.push(project(t, own));
+      if (t && t.view === view && !t.archivedAt) out.push(await project(t, own, owners));
     }
     return out;
+  },
+});
+
+// Active projects from projectHeads only (never `projects` or `projectNotes`):
+// never folders, goals, state, notes, icons or runner IDs. Archived projects
+// are hidden, and restricted keys see an empty list (matching list_prints).
+export const listProjects = internalQuery({
+  args: { agent: agentRef },
+  returns: v.array(projectRow),
+  handler: async (ctx, { agent }) => {
+    if (!agent.readAll) return [];
+    const count = new Map<string, number>();
+    const active: Doc<'projectHeads'>[] = [];
+    for await (const p of ctx.db.query('projectHeads')) {
+      count.set(p.id, (count.get(p.id) ?? 0) + 1);
+      if (!p.archived) active.push(p);
+    }
+    const owners = projectHeadOwners(ctx);
+    const kept: Doc<'projectHeads'>[] = [];
+    for (const p of active) {
+      if (count.get(p.id) === 1) {
+        kept.push(p);
+        continue;
+      }
+      const who = await owners(p.id);
+      if (who && who.runnerId === p.runnerId && !who.archived) kept.push(p);
+    }
+    kept.sort((a, b) => (b.lastActivityAt ?? b.updatedAt).localeCompare(a.lastActivityAt ?? a.updatedAt));
+    return kept.slice(0, AGENT_PROJECTS_MAX).map((p) => ({
+      id: p.id,
+      title: p.title,
+      threadCount: p.threadCount,
+      ...(p.lastActivityAt !== undefined ? { lastActivityAt: p.lastActivityAt } : {}),
+    }));
   },
 });
 
@@ -156,9 +303,10 @@ const readMessage = v.object({ seq: v.number(), role: v.union(v.literal('user'),
 // backend checked again): tool output never comes here at all.
 export const readThread = internalQuery({
   args: { agent: agentRef, threadId: v.string(), limit: v.optional(v.number()) },
-  returns: v.object({ threadId: v.string(), title: v.string(), status: v.string(), needsYou: v.boolean(), messages: v.array(readMessage), more: v.boolean() }),
+  returns: v.object({ threadId: v.string(), title: v.string(), status: v.string(), needsYou: v.boolean(), projects: v.array(projectRef), messages: v.array(readMessage), more: v.boolean() }),
   handler: async (ctx, { agent, threadId, limit }) => {
     const t = await visibleThread(ctx, agent, threadId);
+    const projects = await threadProjects(t, projectHeadOwners(ctx));
     const want = pageLimit(limit, AGENT_READ_DEFAULT, AGENT_READ_MAX);
     const out: { seq: number; role: 'user' | 'assistant'; from?: string; text: string; at: string }[] = [];
     let seen = 0;
@@ -178,7 +326,7 @@ export const readThread = internalQuery({
       out.push({ seq: m.seq, role: m.role, ...(m.origin ? { from: m.origin } : {}), text, at: m.at });
     }
     out.reverse();
-    return { threadId: t.threadId, title: t.title, status: t.status, needsYou: t.needsYou, messages: out, more };
+    return { threadId: t.threadId, title: t.title, status: t.status, needsYou: t.needsYou, projects, messages: out, more };
   },
 });
 

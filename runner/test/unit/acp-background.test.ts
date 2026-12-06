@@ -1101,7 +1101,9 @@ test('late wake end_turn while steered message awaits model setup is refused and
     withEndTurn: true,
     pollMs: 20,
     settleMs: { endTurn: 600, endTurnWaitText: 600, text: 600, idle: 600 },
-    env: { FAKE_ACP_SLOW_SET: '180' },
+    // Gate session/set_config_option until the stale wake's end_turn has
+    // returned so load stalls cannot let model setup finish first.
+    env: { FAKE_ACP_SET_GATE: 'apply-model' },
   });
   try {
     const { thread } = rig.h.runner.create({
@@ -1111,17 +1113,19 @@ test('late wake end_turn while steered message awaits model setup is refused and
     });
     await until(() => rig.h.runner.get(thread.id).status === 'idle');
 
-    // Change model on the session so the next user prompt awaits session/set_config_option (180ms).
+    // Change model on the session so the next user prompt awaits session/set_config_option.
     await rig.session().setModel('fake/two');
 
     alive.delete(42060);
     await until(() => rig.h.runner.get(thread.id).background?.some((b) => b.finished === true) === true);
 
     // Start an unsolicited wake whose end_turn waits behind a gate, then release
-    // it immediately after user send() starts awaiting the 180ms applyModel RPC.
+    // it immediately after user send() starts awaiting applyModel; once the
+    // stale end_turn returns, release the applyModel gate.
     sendWake(rig.session(), {
       thought: 'Reading background output...',
       endTurnGate: 'late-end-turn',
+      releaseGateAfterEndTurn: 'apply-model',
       endTurn: { headline: 'Stale wake end_turn', needs: 'nothing', archive: true },
     });
     await until(() => rig.h.runner.get(thread.id).status === 'running');

@@ -632,8 +632,7 @@ test('a thread with a schedule booked reads as about to start, not Hibernating, 
 // changed too lately to keep, and the runner looks again once it has
 // been still two seconds (the worker has its own copy of that, so it
 // can't be shortened from here).
-function freshRepo(): { root: string; project: string } {
-  const root = tmpDir();
+function freshRepo(root = tmpDir()): { root: string; project: string } {
   const project = path.join(root, 'fresh');
   fs.mkdirSync(path.join(project, 'src'), { recursive: true });
   fs.writeFileSync(path.join(project, 'src', 'a.ts'), 'export {}\n');
@@ -666,8 +665,14 @@ function aheadHarness(t: { after: (fn: () => void) => void }, root: string) {
 }
 
 test("a new thread's first message uses the look taken when its page opened, and takes the CLI started then", aheadOnly, async (t) => {
-  const { root, project } = freshRepo();
+  const root = tmpDir();
   const { h, kept, looks, trust } = aheadHarness(t, root);
+  // Load the background trust worker before creating the repo so cold worker
+  // startup under load cannot age the folder past RACY_MS (2 s) before the
+  // first look runs.
+  await trust.lookAhead(root);
+  kept.length = 0;
+  const { project } = freshRepo(root);
   const { warmId } = h.runner.warm({ cwd: project, accountId: 'claude-3', permissionMode: 'full' }, 1);
   assert.ok(warmId);
   const spare = h.adapter.last;

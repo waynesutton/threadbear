@@ -170,7 +170,7 @@ test('a retired group number cannot block cleanup when an unrelated leaderless g
   const data = path.join(h.home, 'group.json');
   fs.writeFileSync(entry, `import fs from 'node:fs'; import { GpuiDriver } from ${JSON.stringify(path.join(root, 'features/support/gpui.ts'))};
     const file = process.env.HOME + '/ready'; const d = new GpuiDriver();
-    const c = d.child('perl', ['-e', 'open(my $f, ">", $ARGV[0]); print {$f} $$; close $f; sleep 30;', file], {});
+    const c = d.child('perl', ['-e', 'open(my $f, ">", $ARGV[0]); print {$f} $$; close $f; sleep 300;', file], {});
     while (!fs.existsSync(file) || !fs.readFileSync(file,'utf8')) await new Promise(r => setTimeout(r,10));
     const done = new Promise(r => c.once('exit',r)); await d.killChild(c); await done;
     fs.writeFileSync(${JSON.stringify(data)}, JSON.stringify({ group:c.pid, worker:process.pid, registry:process.env.THREADBEAR_PERF_CHILDREN }));
@@ -180,7 +180,8 @@ test('a retired group number cannot block cleanup when an unrelated leaderless g
   const { group, worker, registry } = JSON.parse(fs.readFileSync(data, 'utf8')) as { group: number; worker: number; registry: string };
   await until(() => fs.existsSync(path.join(registry, `retired-${group}`)), 'holder did not retire');
   assert.notEqual(spawnSync('/bin/ps', ['-p', String(group), '-o', 'pid=']).status, 0, 'original leader must be absent');
-  const other = spawn('perl', ['-e', 'sleep 30'], { detached: true, stdio: 'ignore' });
+  // Long enough that slow runs under heavy load cannot let it exit naturally before cleanup finishes.
+  const other = spawn('perl', ['-e', 'sleep 300'], { detached: true, stdio: 'ignore' });
   const otherDone = new Promise((r) => other.once('exit', r));
   let next: ReturnType<typeof h.run> | undefined;
   try {
