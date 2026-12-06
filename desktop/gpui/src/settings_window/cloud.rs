@@ -1053,6 +1053,9 @@ pub(crate) struct CloudSheet {
     status: Option<Status>,
     error: Option<String>,
     poll: Option<Task<()>>,
+    /// The terminal command just copied, shown with a checkmark for a moment.
+    copied: Option<&'static str>,
+    copied_reset: Option<Task<()>>,
 }
 
 impl CloudSheet {
@@ -1189,6 +1192,8 @@ impl CloudSheet {
             status: None,
             error: None,
             poll: None,
+            copied: None,
+            copied_reset: None,
         }
     }
 
@@ -1635,7 +1640,7 @@ impl CloudSheet {
                 }
             });
         body = body
-            .when(!self.started, |d| d.child(before_you_start(cx)))
+            .when(!self.started, |d| d.child(self.before_you_start(cx)))
             .child(label("Name"))
             .child(Input::new(&self.name).small().disabled(running))
             .child(label("Fly app for the boxes"))
@@ -1719,7 +1724,7 @@ impl CloudSheet {
             ));
         }
         body = body
-            .when(!self.started, |d| d.child(instabox_guide(cx)))
+            .when(!self.started, |d| d.child(self.instabox_guide(cx)))
             .child(label("Name"))
             .child(Input::new(&self.name).small().disabled(running))
             .child(
@@ -2036,55 +2041,135 @@ fn choice_chip(
         .child(text)
 }
 
-/// How to connect InstaBox, in order, with the pages it names one press away.
-fn instabox_guide(cx: &App) -> impl IntoElement {
-    let secondary = style::secondary_label(cx);
-    let mut box_el = v_flex()
-        .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(8.))
-        .bg(style::primary_opacity(cx, 0.04))
-        .text_size(px(12.))
-        .child(div().font_semibold().child(rules::INSTABOX_GUIDE_TITLE));
-    for line in rules::INSTABOX_GUIDE_STEPS {
-        box_el = box_el.child(div().text_color(secondary).child(line));
+impl CloudSheet {
+    /// How to connect InstaBox, in order, with the pages it names one press away.
+    fn instabox_guide(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let secondary = style::secondary_label(cx);
+        let mut box_el = v_flex()
+            .gap(px(4.))
+            .p(px(8.))
+            .rounded(px(8.))
+            .bg(style::primary_opacity(cx, 0.04))
+            .text_size(px(12.))
+            .child(div().font_semibold().child(rules::INSTABOX_GUIDE_TITLE));
+        for line in rules::INSTABOX_GUIDE_STEPS {
+            box_el = box_el.child(div().text_color(secondary).child(line));
+        }
+        for (cmd, what) in rules::INSTABOX_COMMANDS {
+            box_el = box_el.child(self.command_row(cmd, what, cx));
+        }
+        let keys = PushButton::new(
+            "cloud-instabox-open-keys",
+            "Open InstaBox API keys",
+            "Open dashboard.instabox.sh/api-keys in your browser",
+        )
+        .small()
+        .render(cx, |_, _, cx| {
+            crate::files::open_web(rules::INSTABOX_KEYS_URL, cx);
+        });
+        let plans = PushButton::new(
+            "cloud-instabox-open-pricing",
+            "See plans",
+            "Open instabox.sh/pricing in your browser",
+        )
+        .small()
+        .render(cx, |_, _, cx| {
+            crate::files::open_web(rules::INSTABOX_PRICING_URL, cx);
+        });
+        let snapshots = PushButton::new(
+            "cloud-instabox-open-snapshots",
+            "About snapshots",
+            "Open InstaBox's page on snapshots and importing an image",
+        )
+        .small()
+        .render(cx, |_, _, cx| {
+            crate::files::open_web(rules::INSTABOX_SNAPSHOT_DOCS_URL, cx);
+        });
+        box_el.child(
+            h_flex()
+                .mt(px(4.))
+                .gap(px(8.))
+                .flex_wrap()
+                .child(keys)
+                .child(plans)
+                .child(snapshots),
+        )
     }
-    let keys = PushButton::new(
-        "cloud-instabox-open-keys",
-        "Open InstaBox API keys",
-        "Open dashboard.instabox.sh/api-keys in your browser",
-    )
-    .small()
-    .render(cx, |_, _, cx| {
-        crate::files::open_web(rules::INSTABOX_KEYS_URL, cx);
-    });
-    let plans = PushButton::new(
-        "cloud-instabox-open-pricing",
-        "See plans",
-        "Open instabox.sh/pricing in your browser",
-    )
-    .small()
-    .render(cx, |_, _, cx| {
-        crate::files::open_web(rules::INSTABOX_PRICING_URL, cx);
-    });
-    let snapshots = PushButton::new(
-        "cloud-instabox-open-snapshots",
-        "About snapshots",
-        "Open InstaBox's page on snapshots and importing an image",
-    )
-    .small()
-    .render(cx, |_, _, cx| {
-        crate::files::open_web(rules::INSTABOX_SNAPSHOT_DOCS_URL, cx);
-    });
-    box_el.child(
+
+    /// The commands to run first when flyctl isn't on this Mac or signed in yet.
+    fn before_you_start(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let secondary = style::secondary_label(cx);
+        let mut list = v_flex()
+            .gap(px(4.))
+            .p(px(8.))
+            .rounded(px(8.))
+            .bg(style::primary_opacity(cx, 0.04))
+            .text_size(px(12.))
+            .child(div().text_color(secondary).child(rules::BEFORE));
+        for (cmd, what) in rules::BEFORE_STEPS {
+            list = list.child(self.command_row(cmd, what, cx));
+        }
+        list.child(div().text_color(secondary).child(rules::BEFORE_AFTER))
+    }
+
+    /// A terminal command in the mono font with a copy button beside it, then
+    /// what it does. Copies exactly the command, nothing around it.
+    fn command_row(&self, cmd: &'static str, what: &'static str, cx: &mut Context<Self>) -> Div {
+        let secondary = style::secondary_label(cx);
+        let mono = gpui_kit::component::ActiveTheme::theme(&**cx)
+            .mono_font_family
+            .clone();
+        let (hover, fg) = (
+            style::primary_opacity(cx, 0.08),
+            gpui_kit::component::ActiveTheme::theme(&**cx).foreground,
+        );
+        let copied = self.copied == Some(cmd);
+        let button = crate::highlights::tipped(
+            div()
+                .id(SharedString::from(format!("cloud-copy-{cmd}")))
+                .flex_none()
+                .size(px(20.))
+                .rounded(px(5.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .text_color(secondary)
+                .hover(move |s| s.bg(hover).text_color(fg)),
+            if copied {
+                rules::COPIED_COMMAND_TIP
+            } else {
+                rules::COPY_COMMAND_TIP
+            },
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.copy_command(cmd, cx)))
+        .child(icons::symbol(if copied { "checkmark" } else { "doc.on.doc" }).with_size(px(12.)));
         h_flex()
-            .mt(px(4.))
-            .gap(px(8.))
+            .gap(px(6.))
             .flex_wrap()
-            .child(keys)
-            .child(plans)
-            .child(snapshots),
-    )
+            .items_center()
+            .child(div().font_family(mono).child(cmd))
+            .child(button)
+            .child(div().text_color(secondary).child(what))
+    }
+
+    fn copy_command(&mut self, cmd: &'static str, cx: &mut Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(cmd.to_owned()));
+        self.copied = Some(cmd);
+        cx.notify();
+        self.copied_reset = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(1500))
+                .await;
+            this.update(cx, |this, cx| {
+                if this.copied == Some(cmd) {
+                    this.copied = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
 }
 
 /// Plain-language Prime API key setup guide with direct dashboard links.
@@ -2119,31 +2204,6 @@ fn prime_guide(cx: &App) -> impl IntoElement {
         crate::files::open_web(rules::PRIME_TOKENS_URL, cx);
     });
     box_el.child(h_flex().mt(px(4.)).gap(px(8.)).child(billing).child(tokens))
-}
-
-/// The commands to run first when flyctl isn't on this Mac or signed in yet.
-fn before_you_start(cx: &App) -> impl IntoElement {
-    let secondary = style::secondary_label(cx);
-    let mono = gpui_kit::component::ActiveTheme::theme(cx)
-        .mono_font_family
-        .clone();
-    let mut list = v_flex()
-        .gap(px(4.))
-        .p(px(8.))
-        .rounded(px(8.))
-        .bg(style::primary_opacity(cx, 0.04))
-        .text_size(px(12.))
-        .child(div().text_color(secondary).child(rules::BEFORE));
-    for (cmd, what) in rules::BEFORE_STEPS {
-        list = list.child(
-            h_flex()
-                .gap(px(8.))
-                .flex_wrap()
-                .child(div().font_family(mono.clone()).child(cmd))
-                .child(div().text_color(secondary).child(what)),
-        );
-    }
-    list.child(div().text_color(secondary).child(rules::BEFORE_AFTER))
 }
 
 /// The automation's `{"cmd":"settings", "cloudSetup": {"token": "…", "app"?: "…", "provider"?: "instabox"}}`:

@@ -53,9 +53,14 @@ pub const INSTABOX_GUIDE_STEPS: [&str; 6] = [
     "2. Open API keys and make a key named Threadbear with these scopes: machines:read, machines:write, machines:delete and images:read.",
     "3. Copy the key (it starts with ibk_) and paste it below. It goes only to your own backend.",
     "4. Press Test connection. It reads your workspace, plan and sizes, and saves nothing.",
-    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (npm install -g instabox).",
+    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (below).",
     "6. Press Add. Threadbear saves the key, adds the runner, then starts one short test box and deletes it.",
 ];
+/// Terminal commands under the InstaBox guide, each with a copy button.
+pub const INSTABOX_COMMANDS: [(&str, &str); 1] = [(
+    "npm install -g instabox",
+    "installs InstaBox's tool, for importing the image",
+)];
 pub const INSTABOX_COST_CONFIRM: &str =
     "I understand setup starts one short test box on InstaBox (about $0.017 an hour at 2 vCPU / 4 GiB while it runs) and deletes it right after.";
 pub const INSTABOX_SNAPSHOT_TIP: &str = "A snapshot id (sn_...) or name. Empty: Threadbear finds one named threadbear-runner, or imports the image below";
@@ -68,7 +73,8 @@ pub const REMOVE_INSTABOX_ABOUT: &str = "Threadbear stops offering it in Runs on
 /// The sheet's Before you start: what to run in a terminal first, with flyctl
 /// not yet on this Mac or not signed in.
 pub const BEFORE: &str = "Before you start, in Terminal:";
-pub const BEFORE_STEPS: [(&str, &str); 2] = [
+/// Each command is copied exactly as shown (settings_window/cloud.rs).
+pub const BEFORE_STEPS: [(&str, &str); 3] = [
     (
         "brew install flyctl",
         "installs flyctl, Fly's command line tool",
@@ -77,8 +83,15 @@ pub const BEFORE_STEPS: [(&str, &str); 2] = [
         "fly auth login",
         "signs it in to your Fly account in the browser",
     ),
+    (
+        "fly tokens create org -o personal",
+        "makes a token to paste below instead",
+    ),
 ];
-pub const BEFORE_AFTER: &str = "Then press Set up with flyctl's sign-in. Or paste an org token from fly tokens create org personal (or fly.io/dashboard/personal/tokens) and press Add.";
+pub const BEFORE_AFTER: &str = "Then press Set up with flyctl's sign-in. Or paste the org token (or one from fly.io/dashboard/personal/tokens) and press Add.";
+/// The copy button's tip, and what it says for a moment after.
+pub const COPY_COMMAND_TIP: &str = "Copy this command";
+pub const COPIED_COMMAND_TIP: &str = "Copied";
 pub const CHECK: &str = "Check again";
 pub const CHECK_TIP: &str = "Check the token, the app, the backend's keys and the runner again";
 pub const REBUILD: &str = "Rebuild";
