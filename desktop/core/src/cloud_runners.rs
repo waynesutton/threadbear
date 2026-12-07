@@ -702,7 +702,7 @@ pub fn threads_line(svc: &Service) -> String {
 }
 
 pub const COST_LABEL: &str = "This month";
-pub const COST_TIP: &str = "An estimate at Fly's list price, from each box's start and stop times this month. Fly has no billing API, so your bill is at fly.io/dashboard. Fly is asked only when Settings opens or you press refresh, never by an agent";
+pub const COST_TIP: &str = "An estimate at Fly's list price, from each box's start and stop times this month. Fly has no billing API, so your bill is at fly.io/dashboard. Fly is asked only when Settings or the Runners panel opens or you press refresh, never by an agent";
 pub const COST_REFRESH_TIP: &str = "Ask Fly again";
 
 /// The Runners panel's line under a cloud runner's name: "Fly · 1 running · 2 asleep".

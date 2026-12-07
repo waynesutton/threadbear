@@ -2,7 +2,7 @@
 
 ## Added
 
-- The Runners panel lists your cloud runners after your Macs: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
+- The Runners panel lists your cloud runners after your Macs, in the same text sizes as the Mac cards: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
 
 - Add a cloud runner's provider cards say when each price was checked (6 Dec 2026) and link to the provider's own price list. Fly's estimate is now about $0.018 an hour for 2 GB, from Fly's $13.39 a month.
 

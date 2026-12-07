@@ -179,11 +179,44 @@ impl Threadbear {
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
             let res = call(client, "cloud.status", json!({})).await;
-            this.update(cx, |t, cx| {
-                t.runners_panel.cloud = res.ok().map(|v| CloudStatus::decode(&v));
-                cx.notify();
-            })
-            .ok();
+            let providers = this
+                .update(cx, |t, cx| {
+                    t.runners_panel.cloud = res.ok().map(|v| CloudStatus::decode(&v));
+                    cx.notify();
+                    let mut ps: Vec<cloud_rules::Provider> = t
+                        .runners_panel
+                        .cloud
+                        .iter()
+                        .flat_map(|c| c.services.iter())
+                        .map(|s| cloud_rules::Provider::parse(&s.provider))
+                        .collect();
+                    ps.dedup();
+                    ps
+                })
+                .unwrap_or_default();
+            // This month's cost, a call per provider as Settings makes it.
+            // Only on showing and refresh, never on the panel's timer.
+            for prov in providers {
+                let params = match prov {
+                    cloud_rules::Provider::Fly => json!({}),
+                    p => json!({ "provider": p.as_str() }),
+                };
+                let Ok(client) = this.read_with(cx, |t, _| t.client.clone()) else {
+                    return;
+                };
+                let res = call(client, "cloud.cost", params).await;
+                this.update(cx, |t, cx| {
+                    if let (Ok(v), Some(st)) = (res, t.runners_panel.cloud.as_mut()) {
+                        let cost = cloud_rules::Cost::decode(&v);
+                        match prov {
+                            cloud_rules::Provider::Fly => st.cost = cost,
+                            p => st.set_extra_cost(p, cost),
+                        }
+                        cx.notify();
+                    }
+                })
+                .ok();
+            }
         })
         .detach();
     }
@@ -622,7 +655,11 @@ impl Threadbear {
         running: &[ThreadSummary],
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (tertiary, secondary) = (style::tertiary_label(cx), style::secondary_text(cx));
+        let (fg, tertiary, secondary) = (
+            style::label_text(cx),
+            style::tertiary_label(cx),
+            style::secondary_text(cx),
+        );
         let cost = self
             .runners_panel
             .cloud
@@ -632,17 +669,22 @@ impl Threadbear {
             .flex_1()
             .min_w_0()
             .gap(px(3.))
+            // The same sizes as a Mac's card: a 12 point name, the month's
+            // cost where the build is, then an 11 point line.
             .child(
                 h_flex()
-                    .gap(px(6.))
+                    .h(px(15.))
+                    .gap(px(5.))
+                    .items_center()
                     .child(
-                        div()
+                        text_line(svc.name.clone(), 12., fg)
                             .font_weight(FontWeight::MEDIUM)
-                            .truncate()
-                            .child(svc.name.clone()),
+                            .truncate(),
                     )
-                    .child(div().flex_1())
-                    .when_some(cost, |d, c| d.child(text_line(c, 11., secondary))),
+                    .child(div().flex_1().min_w(px(6.)))
+                    .when_some(cost, |d, c| {
+                        d.child(text_line(c, 10., tertiary).flex_none())
+                    }),
             )
             .child(text_line(cloud_rules::panel_line(svc), 11., secondary));
         if !running.is_empty() {
