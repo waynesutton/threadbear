@@ -3082,7 +3082,7 @@ key:
 - Copy Transcript as Markdown: `copyTranscript`, ⇧⌘C
 - Choose Model: `chooseModel`, ⌥⌘/, opens the message box's model picker with its search ready, and closes it again
 - Attach Images or Markdown: `attachFiles`, ⇧⌘A, opens the message box's + > Attach images or Markdown… picker
-- Collapse Card: `collapseCard`, ⇧⌘E, folds the card over the message box (asks, the done card) to its heading and back
+- Collapse Card: `collapseCard`, ⇧⌘E, folds the done card to its heading and back
 - Find in Thread: `findInThread`, ⌘F, in the Edit menu; ⌘G and ⇧⌘G then go to the next and previous match
 - Back: `back`, ⌘[
 - Forward: `forward`, ⌘]

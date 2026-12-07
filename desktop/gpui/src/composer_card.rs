@@ -73,6 +73,9 @@ struct TranscriptCardRenderCtx {
     origin: crate::open_gate::Origin,
     cwd: String,
     link_cards: std::cell::RefCell<HashMap<(String, String), AnyElement>>,
+    /// Amber actions for the card being drawn, worked out before the draw:
+    /// the pane is mid-update then, so `open_card` can't read it.
+    amber: bool,
 }
 
 /// Each Something else box's place in the window, by ask, for a file let go
@@ -894,10 +897,17 @@ impl Composer {
             cx.reduce_motion(),
         );
         self.sync_card(card, cx);
+        let amber = card.is_open
+            && card.completion.is_some()
+            && self
+                .app
+                .upgrade()
+                .is_some_and(|app| app.read(cx).experiment_on("clearerCompletion"));
         self.card.render_ctx = Some(TranscriptCardRenderCtx {
             origin,
             cwd,
             link_cards: std::cell::RefCell::new(link_cards),
+            amber,
         });
         let body = self.render_asks_card(card, window, cx);
         self.card.render_ctx = None;
@@ -2191,6 +2201,11 @@ pub(crate) trait AskHost: Sized + 'static {
 
 impl AskHost for Composer {
     fn amber_actions(&self, cx: &App) -> bool {
+        // Drawn in the transcript, inside the pane's own update: reading the
+        // pane here is a double lease, which GPUI aborts on.
+        if let Some(ctx) = &self.card.render_ctx {
+            return ctx.amber;
+        }
         self.open_card(cx)
             .is_some_and(|card| card.completion.is_some())
     }

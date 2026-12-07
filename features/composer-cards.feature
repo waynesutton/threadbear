@@ -77,12 +77,12 @@ Feature: The open card in the composer
     Then the open decision card is on screen with no sticky bar
 
   @card.collapse
-  Scenario: ⇧⌘E folds the card and brings it back
-    When I open the thread "Ship the beta to TestFlight"
+  Scenario: ⇧⌘E folds the done card and brings it back
+    When I open the thread "Tidy the imports in the uploader"
     And I press ⇧⌘E
-    Then the card in the composer says "Needs you (collapsed)"
+    Then the card in the composer says "Done (collapsed)"
     When I press ⇧⌘E
-    Then the card in the composer says "Needs you"
+    Then the card in the composer says "Done"
 
   @card.done
   Scenario: A done card offers the agent's follow-ups
