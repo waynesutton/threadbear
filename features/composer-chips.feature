@@ -241,11 +241,13 @@ Feature: The chips under the message box
     Then the Send later menu offers "Send tomorrow at 9 am…" and a time for when tokens reset
 
   # Settings > Appearance > Message box (Mike, 5 Dec): the arrow goes, the
-  # right-click menu stays.
+  # right-click menu stays. Settings shares the main window, so the message
+  # box is only back once Settings is left.
   @composer.schedulefromsend
   Scenario: Turning off the Send later arrow hides it but keeps Send's right-click menu
     When I open Settings on "appearance"
     And I press "Show the arrow beside Send" in Settings
+    And I leave the Settings page
     Then there's no Send later arrow beside Send
     And right-clicking Send offers "Schedule…"
 

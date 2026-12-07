@@ -359,7 +359,13 @@ impl Threadbear {
         if let Some((input, saving, baseline)) = editing {
             let changed = text != baseline;
             let min = if field == TextField::Notes { 220. } else { 90. };
-            let _ = window;
+            // Back on this page with the draft still open: the cursor goes
+            // back in it, so typing and ⌘Return carry on where they were.
+            if let Some(editing) = self.projects.editing.as_mut().filter(|e| e.refocus) {
+                editing.refocus = false;
+                input.update(cx, |s, cx| s.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
+            }
             section = section.child(
                 v_flex()
                     .w_full()

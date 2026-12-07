@@ -88,6 +88,10 @@ pub(crate) struct Editing {
     pub(crate) input: Entity<TextareaState>,
     pub(crate) baseline: String,
     pub(crate) saving: bool,
+    /// Its project's page is back after another was shown: the box takes
+    /// the cursor again when it's next drawn, as leaving the page moved it
+    /// to the shell (app.rs's focus-lost fallback).
+    pub(crate) refocus: bool,
     _events: Subscription,
 }
 
@@ -344,6 +348,9 @@ impl Threadbear {
         }
         if self.projects.open.as_deref() != Some(id) {
             self.refresh_task_board(id, cx);
+            if let Some(editing) = self.projects.editing.as_mut().filter(|e| e.project == id) {
+                editing.refocus = true;
+            }
         }
         self.refresh_bears(cx);
         self.projects.open = Some(id.to_owned());
@@ -1370,6 +1377,7 @@ impl Threadbear {
             input,
             baseline: text,
             saving: false,
+            refocus: false,
             _events: events,
         });
         cx.notify();

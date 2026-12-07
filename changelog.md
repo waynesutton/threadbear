@@ -2,13 +2,15 @@
 
 ## Added
 
+- The Runners panel lists your cloud runners after your Macs: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
+
+- Add a cloud runner's provider cards say when each price was checked (6 Dec 2026) and link to the provider's own price list. Fly's estimate is now about $0.018 an hour for 2 GB, from Fly's $13.39 a month.
+
 - Memory is a part of the customized Librarian page, so Dismiss and Approve for a waiting rule change no longer need Customize turned off. Place it under Layout like any other part. It sits above Settings until moved, and comes back while a rule change waits even when hidden, so the blue dot can always be cleared.
 
 ## Fixed
 
-- The Runners panel lists your cloud runners after your Macs: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
-
-- Add a cloud runner's provider cards say when each price was checked (6 Dec 2026) and link to the provider's own price list. Fly's estimate is now about $0.018 an hour for 2 GB, from Fly's $13.39 a month.
+- A project's notes draft keeps the cursor when you visit another project and come back, so typing and Command-Return carry on where you left off.
 
 - Deleting an archived thread that was already deleted (a cloud thread whose machine and save had gone, or one deleted on another device) no longer shows "Thread not found". The sidebar refreshes and the row goes.
 
