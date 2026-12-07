@@ -1160,6 +1160,7 @@ impl Composer {
             as_sent: None,
             captures: taken_captures,
         };
+        let is_command = text.trim_start().starts_with('/');
         pane.update(cx, |p, cx| {
             p.send_message_with_fast(
                 text,
@@ -1179,6 +1180,9 @@ impl Composer {
         }
         if let Some(at) = &review_at {
             self.review_pane_told(at, cx);
+        }
+        if !is_command {
+            self.close_review_pane_on_send(cx);
         }
         cx.notify();
     }
@@ -1620,7 +1624,11 @@ impl Composer {
         self.take_clipboard_in(&target, item, window, cx)
     }
 
-    fn take_native_paste(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    pub(crate) fn take_native_paste(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if !self.can_take_pictures(cx) {
             return false;
         }
@@ -1859,6 +1867,9 @@ impl Composer {
         for (id, path) in ids.into_iter().zip(paths) {
             self.import_picture(id, path, target.downgrade(), window, cx);
         }
+        if *target != self.input {
+            self.notify_transcript_card(cx);
+        }
         cx.notify();
     }
 
@@ -2021,6 +2032,9 @@ impl Composer {
                 }
             }
         }
+        if target != self.input {
+            self.notify_transcript_card(cx);
+        }
         cx.notify();
     }
 
@@ -2107,6 +2121,9 @@ impl Composer {
     ) {
         if let Some(range) = Self::chip_range(target, &id, cx) {
             Self::remove_chip_range(target, range, window, cx);
+        }
+        if *target != self.input {
+            self.notify_transcript_card(cx);
         }
         cx.notify();
     }
@@ -2590,6 +2607,14 @@ impl Composer {
         }
         if running && !can_send {
             let (fg, bg) = (cx.theme().background, cx.theme().foreground);
+            let stop_key = self.app.upgrade().and_then(|a| {
+                a.read(cx)
+                    .shortcut_display(threadbear_core::shortcuts::ShortcutCommand::Stop)
+            });
+            let stop_tip = match &stop_key {
+                Some(key) => format!("Stop ({key})"),
+                None => "Stop".to_owned(),
+            };
             return circle()
                 .id("composer-stop")
                 .test_support()
@@ -2602,18 +2627,11 @@ impl Composer {
                 // button doesn't look quite right").
                 .child(div().size(px(9.)).rounded(px(2.)).bg(fg))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
-                .tip_leftward(if cfg!(target_os = "macos") {
-                    "Stop (⌘.)"
-                } else {
-                    "Stop (Ctrl+.)"
-                })
+                .tip_leftward(stop_tip)
                 // Its key to the left while ⌘ is held (key_hints.rs).
                 .relative()
                 .children(crate::key_hints::hint(
-                    self.app.upgrade().and_then(|a| {
-                        a.read(cx)
-                            .shortcut_display(threadbear_core::shortcuts::ShortcutCommand::Stop)
-                    }),
+                    stop_key,
                     crate::key_hints::Placement::Before,
                 ))
                 .into_any_element();
@@ -2869,6 +2887,7 @@ impl Composer {
                     });
                 }
             })
+            .relative()
             .child(
                 bare_textarea(Textarea::new(&self.input))
                     .disabled(creating)
@@ -2909,6 +2928,14 @@ impl Composer {
                         }
                     }),
             )
+            .children(crate::key_hints::hint(
+                self.app.upgrade().and_then(|a| {
+                    a.read(cx).shortcut_display(
+                        threadbear_core::shortcuts::ShortcutCommand::FocusMessageBox,
+                    )
+                }),
+                crate::key_hints::Placement::InsideRight,
+            ))
     }
 
     /// The card over a chip while the pointer rests on it: the picture, to

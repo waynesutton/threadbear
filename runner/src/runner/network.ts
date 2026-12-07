@@ -4,14 +4,46 @@
 // is the Runner; runner.ts puts them on its prototype.
 import type { Runner } from '../runner.ts';
 import type { RunnerPart } from './part.ts';
-import type { Account, Provider } from '../protocol.ts';
+import type { Account } from '../protocol.ts';
 import type { ThreadState } from '../runner.ts';
+import { runningSession } from '../cli-session.ts';
 import { experimentOn } from '../experiments.ts';
 import { loginOk, nextLogin } from '../pools.ts';
 import { providerName } from '../providers.ts';
 import { CARRY_ON_NETWORK, CARRY_ON_NET_MOVED, NET_CARRY_ON_MAX, NET_PROBE_FIRST_MS, NET_PROBE_MAX_MS, NET_SWITCH_AFTER_MS, NET_WAIT_MAX_MS } from './carry-on.ts';
 
+function probeModel(st: ThreadState): string | undefined {
+  return st.rec.model ?? st.rec.modelInUse;
+}
+
+function probeKey(st: ThreadState): string {
+  const model = probeModel(st);
+  const vendor = st.rec.provider === 'opencode' && model ? model.split('/')[0]?.toLowerCase() : undefined;
+  return vendor ? `${st.rec.provider}:${vendor}` : st.rec.provider;
+}
+
 export const networkPart = {
+  // Remember that the network dropped or the Mac slept, so an ACP silence
+  // stall that follows it can still recognise the cause even if connectivity
+  // came back before the watchdog fired.
+  noteNetworkDisruption(this: Runner): void {
+    this.lastNetworkDisruptionAt = this.clock.now();
+  },
+
+  hadNetworkDisruptionSince(this: Runner, sinceMs: number): boolean {
+    this.checkClockJump?.();
+    return this.lastNetworkDisruptionAt !== undefined && this.lastNetworkDisruptionAt >= sinceMs;
+  },
+
+  // The Mac woke from sleep (ClockJumpWatch): tell active sessions so their
+  // silence watches don't treat sleep as a local hang, and reset the probe
+  // backoff for any threads waiting for the connection.
+  onClockJump(this: Runner, gapMs: number): void {
+    this.noteNetworkDisruption();
+    for (const st of this.threads.values()) runningSession(st.rt)?.onClockJump?.(gapMs);
+    if ([...this.threads.values()].some((st) => st.rec.waitingForNetwork)) this.armNetTimer(true);
+  },
+
   // A turn failed because the API couldn't be reached (errorKind network,
   // after the CLI's own retries): the thread waits, with a note, and
   // carries on by itself once a probe reaches the API again (3 Nov 2026:
@@ -29,7 +61,7 @@ export const networkPart = {
     delete rec.netCarryOn;
     delete rec.waitingForNetwork;
     this.markDirty(st);
-    if (this.bucket(rec) !== 'inbox' || rec.queue.length) return;
+    if (this.bucket(rec) !== 'inbox' || rec.queue.length || rec.interruptedMessages?.length) return;
     const since = chain?.since ?? this.isoNow();
     const tries = chain?.tries ?? 0;
     if (tries >= NET_CARRY_ON_MAX || this.clock.now() - Date.parse(since) > NET_WAIT_MAX_MS) {
@@ -70,7 +102,19 @@ export const networkPart = {
     if (this.probing) return;
     this.probing = true;
     try {
-      const waiting = [...this.threads.values()].filter((st) => st.rec.waitingForNetwork);
+      const now = this.clock.now();
+      const waiting: ThreadState[] = [];
+      for (const st of this.threads.values()) {
+        const w = st.rec.waitingForNetwork;
+        if (!w) continue;
+        if (now - Date.parse(w.since) > NET_WAIT_MAX_MS) {
+          delete st.rec.waitingForNetwork;
+          this.emit(st, { type: 'system.note', text: "Still can't reach the API, so this thread has stopped trying by itself. Send a message to carry on." });
+          this.markDirty(st);
+          continue;
+        }
+        waiting.push(st);
+      }
       // netFailover: a pool thread whose own API has been out of reach a
       // while may move to a login of another provider, so those get probed too.
       const switching = experimentOn(this.cfg.home, 'netFailover');
@@ -79,16 +123,24 @@ export const networkPart = {
         const others = this.netFailoverLogins(st);
         if (others.length) elsewhere.set(st, others);
       }
-      const providers = new Set(waiting.map((st) => st.rec.provider));
-      for (const others of elsewhere.values()) for (const a of others) providers.add(a.provider);
-      const up = new Map<Provider, boolean>();
-      for (const provider of providers) {
-        up.set(provider, await this.reachable(provider).catch(() => false));
+      const targets = new Map<string, { provider: ThreadState['rec']['provider']; model?: string }>();
+      for (const st of waiting) {
+        const key = probeKey(st);
+        if (!targets.has(key)) targets.set(key, { provider: st.rec.provider, model: probeModel(st) });
+      }
+      for (const others of elsewhere.values()) {
+        for (const a of others) {
+          if (!targets.has(a.provider)) targets.set(a.provider, { provider: a.provider });
+        }
+      }
+      const up = new Map<string, boolean>();
+      for (const [key, { provider, model }] of targets) {
+        up.set(key, await this.reachable(provider, model).catch(() => false));
       }
       if (this.stopping || this.draining) return;
       for (const st of waiting) {
         if (!st.rec.waitingForNetwork) continue;
-        if (up.get(st.rec.provider)) this.endNetWait(st);
+        if (up.get(probeKey(st))) this.endNetWait(st);
         else if (elsewhere.has(st)) this.netFailover(st, elsewhere.get(st)!.filter((a) => up.get(a.provider)));
       }
       this.netProbes++;
@@ -143,6 +195,12 @@ export const networkPart = {
     const w = rec.waitingForNetwork;
     if (!w) return;
     if (this.refusing) return; // a restart is coming; the next runner carries on
+    if (this.clock.now() - Date.parse(w.since) > NET_WAIT_MAX_MS) {
+      delete rec.waitingForNetwork;
+      this.emit(st, { type: 'system.note', text: "Still can't reach the API, so this thread has stopped trying by itself. Send a message to carry on." });
+      this.markDirty(st);
+      return;
+    }
     // A coordinator's helper carries on only for a run its coordinator still
     // has going: after a pause or restart the coordinator reconciles it.
     if (rec.coordinatorHelperFor && !this.coordinators?.helperRunActive(rec.id)) {
@@ -152,7 +210,7 @@ export const networkPart = {
     }
     delete rec.waitingForNetwork;
     this.markDirty(st);
-    if (rt.deleted || rt.turn || rec.queue.length || this.bucket(rec) !== 'inbox') return;
+    if (rt.deleted || rt.turn || rec.queue.length || rec.interruptedMessages?.length || this.bucket(rec) !== 'inbox') return;
     try {
       const turnId = this.sendTo(st, CARRY_ON_NETWORK, [], { origin: 'runner', queue: true, wakeReason: 'The connection came back', ...this.carryOnCeiling(st) });
       rec.netCarryOn = { turnId, since: w.since, tries: w.tries + 1 };

@@ -77,11 +77,12 @@ export const CARRY_ON_NETWORK = "The connection to the API dropped partway throu
 export const CARRY_ON_NET_MOVED = "The connection to your last login's API dropped partway through that turn and didn't come back, so this thread has moved to another login. Carry on from where you left off.";
 // How a thread waits for the network: probes 5s, 10s, 20s... apart, at
 // most a minute; a carry-on that can't get through either counts as a
-// try; after five, or six hours from the first failure, it's left to Mike.
+// try; after five, or 24 hours from the first failure (long-haul flights and
+// overnight travel), it's left to Mike.
 export const NET_PROBE_FIRST_MS = 5_000;
 export const NET_PROBE_MAX_MS = 60_000;
 export const NET_CARRY_ON_MAX = 5;
-export const NET_WAIT_MAX_MS = 6 * 3_600_000;
+export const NET_WAIT_MAX_MS = 24 * 3_600_000;
 export const NET_SWITCH_AFTER_MS = 2 * 60_000;
 // A box's thread, after its refused cloud token was replaced (holdForToken).
 export const CARRY_ON_TOKEN = "This machine's Claude token was refused partway through that turn, and a new one has been set. Carry on from where you left off.";

@@ -77,6 +77,7 @@ function apply(dir, msg) {
       if (!mode) throw new Error(`Settle ${f} by hand; prepared merge does not settle symlink or submodule conflicts.`);
       const file = walkPrepared(f, 'file');
       if (!file) {
+        // Mode 0 removes the entry without needing a work tree (unlike --force-remove).
         b(['update-index', '-z', '--index-info'], Buffer.from(`0 ${'0'.repeat(base.length)}\t${f}\0`));
         continue;
       }

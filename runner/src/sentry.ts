@@ -162,7 +162,7 @@ export const ERROR_CLASSES: ReadonlySet<string> = new Set([
   'AbortError', 'TimeoutError', 'SystemError', 'DOMException',
   'AcpExitedError', 'AcpRpcError', 'AmbiguousPeer', 'BoxBootRefused', 'BoxFolderBroken', 'CheckRefused', 'CodexExitedError', 'CodexRpcError',
   'ConvexAdminError', 'CronError', 'ForeignPeer', 'GaveUp', 'HeldLocal', 'KeysBusy', 'ModelListsPending', 'NoSwitches', 'Refused', 'RewindRefusedError',
-  'RpcClientError', 'RpcError', 'RunnerJsonError', 'RunnerNotProvedError', 'SessionNotFoundError', 'SessionUsageLimitError',
+  'RpcClientError', 'RpcError', 'RunnerJsonError', 'RunnerNotProvedError', 'SessionNetworkError', 'SessionNotFoundError', 'SessionUsageLimitError',
   'SpawnRefused', 'SpecialFile', 'StaleProcess', 'TooBig', 'TregDown', 'Unknown', 'UnresolvedPeer', 'Waiting',
   // Wayne's: Linear tasks, Prints and the approvals API.
   'LinearError', 'NoApprovalsApi', 'PageError',

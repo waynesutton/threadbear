@@ -200,6 +200,7 @@ pub enum ShortcutCommand {
     ShowScheduled,
     ShowProjects,
     ShowLibrarian,
+    ShowRecipes,
     ShowHibernating,
     ShowArchived,
     /// ⌘5: the skills store over the main panel (skills_page.rs), while
@@ -312,6 +313,7 @@ impl ShortcutCommand {
             Self::ShowScheduled => "showScheduled",
             Self::ShowProjects => "showProjects",
             Self::ShowLibrarian => "showLibrarian",
+            Self::ShowRecipes => "showRecipes",
             Self::ShowHibernating => "showHibernating",
             Self::ShowArchived => "showArchived",
             Self::ShowSkills => "showSkills",
@@ -361,6 +363,7 @@ impl ShortcutCommand {
             Self::ShowScheduled => "Show Scheduled",
             Self::ShowProjects => "Show Projects",
             Self::ShowLibrarian => "Show Librarian",
+            Self::ShowRecipes => "Show Recipes",
             Self::ShowHibernating => "Show Hibernating",
             Self::ShowArchived => "Show Archived",
             Self::ShowSkills => "Show Skills",
@@ -632,6 +635,14 @@ mod tests {
         assert_eq!(
             ShortcutCommand::from_name("newTab"),
             Some(ShortcutCommand::NewTab)
+        );
+        assert_eq!(
+            ShortcutCommand::ShowRecipes.default_key(),
+            Some(key("cmd+8"))
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("showRecipes"),
+            Some(ShortcutCommand::ShowRecipes)
         );
         // The Swift app's names and keys, as both apps read shortcuts.json.
         assert_eq!(
