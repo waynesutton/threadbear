@@ -1,5 +1,9 @@
 # Changelog
 
+## Added
+
+- Memory is a part of the customized Librarian page, so Dismiss and Approve for a waiting rule change no longer need Customize turned off. Place it under Layout like any other part. It sits above Settings until moved, and comes back while a rule change waits even when hidden, so the blue dot can always be cleared.
+
 ## Fixed
 
 - Deleting an archived thread that was already deleted (a cloud thread whose machine and save had gone, or one deleted on another device) no longer shows "Thread not found". The sidebar refreshes and the row goes.

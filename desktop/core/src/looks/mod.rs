@@ -329,6 +329,8 @@ block!(
         // Short enough for its row in Layout; the card says Threadbear activity.
         Activity => "activity", "Thread activity",
         Github => "github", "GitHub activity",
+        // Above Settings, where the standard page has it.
+        Memory => "memory", "Memory",
         Settings => "settings", "Settings",
     }
 );
@@ -513,7 +515,7 @@ impl LibrarianLook {
         match block {
             Greeting | Picture | About | Quote => Place::Top,
             Numbers | Activity | Github => Place::Middle,
-            Settings => Place::Bottom,
+            Memory | Settings => Place::Bottom,
         }
     }
 
@@ -590,6 +592,16 @@ impl LibrarianLook {
     /// The parts to draw, top to bottom: by place, then in the parts' order.
     pub fn layout(&self) -> Vec<LibrarianBlock> {
         layout_of(|b| self.place(b), |b| self.shows(b))
+    }
+
+    /// The layout while a rule change waits for an OK: Memory comes back
+    /// even when hidden, as its Dismiss and Approve are the only way to
+    /// clear the Librarian's blue dot.
+    pub fn layout_with_memory(&self) -> Vec<LibrarianBlock> {
+        layout_of(
+            |b| self.place(b),
+            |b| b == LibrarianBlock::Memory || self.shows(b),
+        )
     }
 
     /// How far today's quote has been moved on.
@@ -944,7 +956,7 @@ mod tests {
         // GitHub stays off until there's a user name.
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Numbers, B::Settings]
+            vec![B::Picture, B::About, B::Numbers, B::Memory, B::Settings]
         );
         assert!(look.is_standard());
     }
@@ -959,7 +971,14 @@ mod tests {
         look.set_place(Place::Top, B::Github);
         assert_eq!(
             look.layout(),
-            vec![B::About, B::Github, B::Numbers, B::Picture, B::Settings]
+            vec![
+                B::About,
+                B::Github,
+                B::Numbers,
+                B::Picture,
+                B::Memory,
+                B::Settings
+            ]
         );
         // Moving back to where it starts isn't stored as a change.
         look.set_place(Place::Top, B::Picture);
@@ -973,7 +992,7 @@ mod tests {
         let mut look = LibrarianLook::default();
         look.set_shown(false, B::Numbers);
         look.pic.picture = Picture::None;
-        assert_eq!(look.layout(), vec![B::About, B::Settings]);
+        assert_eq!(look.layout(), vec![B::About, B::Memory, B::Settings]);
         look.pic.picture = Picture::Own;
         assert!(!look.shows(B::Picture), "your picture needs a file");
         look.pic.picture_file = Some("picture.png".into());
@@ -981,8 +1000,22 @@ mod tests {
         look.set_shown(true, B::Numbers);
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Numbers, B::Settings]
+            vec![B::Picture, B::About, B::Numbers, B::Memory, B::Settings]
         );
+    }
+
+    #[test]
+    fn memory_comes_back_while_a_rule_change_waits() {
+        let mut look = LibrarianLook::default();
+        look.set_shown(false, B::Memory);
+        look.set_place(Place::Top, B::Memory);
+        assert!(!look.layout().contains(&B::Memory));
+        assert_eq!(
+            look.layout_with_memory(),
+            vec![B::Picture, B::About, B::Memory, B::Numbers, B::Settings],
+            "hidden, it still shows where it was put"
+        );
+        assert_eq!(LibrarianLook::decode(&look.to_value()), look);
     }
 
     #[test]
@@ -1159,7 +1192,14 @@ mod tests {
         look.set_shown(true, B::Quote);
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Quote, B::Numbers, B::Settings]
+            vec![
+                B::Picture,
+                B::About,
+                B::Quote,
+                B::Numbers,
+                B::Memory,
+                B::Settings
+            ]
         );
         look.skip_quote("2026-11-09");
         look.skip_quote("2026-11-09");
@@ -1181,18 +1221,39 @@ mod tests {
         look.set_shown(true, B::Activity);
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Numbers, B::Activity, B::Settings]
+            vec![
+                B::Picture,
+                B::About,
+                B::Numbers,
+                B::Activity,
+                B::Memory,
+                B::Settings
+            ]
         );
         // With the numbers wherever they go, until moved on its own.
         look.set_place(Place::Bottom, B::Numbers);
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Numbers, B::Activity, B::Settings]
+            vec![
+                B::Picture,
+                B::About,
+                B::Numbers,
+                B::Activity,
+                B::Memory,
+                B::Settings
+            ]
         );
         look.set_place(Place::Top, B::Activity);
         assert_eq!(
             look.layout(),
-            vec![B::Picture, B::About, B::Activity, B::Numbers, B::Settings]
+            vec![
+                B::Picture,
+                B::About,
+                B::Activity,
+                B::Numbers,
+                B::Memory,
+                B::Settings
+            ]
         );
         // Numbers went to the bottom, so GitHub (middle) is between them.
         assert_eq!(

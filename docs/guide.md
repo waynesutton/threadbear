@@ -1972,8 +1972,8 @@ page, drag it in Position to choose which part shows (it starts with its
 bottom edge on the window's), and fade it so the text stays readable in
 light and dark; move each
 part (a greeting, the picture, the title and status, a quote, the numbers,
-Threadbear activity, GitHub activity and Settings) to the top, middle or
-bottom, or hide it; hide the
+Threadbear activity, GitHub activity, Memory and Settings) to the top,
+middle or bottom, or hide it; hide the
 title, the line under it or the status line on their own; and pick which
 numbers show. Greet me puts "Good morning, Wayne" at the top (afternoon
 from 12, evening from 5 pm, night from 10 pm, by your Mac's clock), with
@@ -1994,6 +1994,12 @@ threads, with threads in a private folder left out. Hover a day for its
 count and step back through the years with the arrows. It sits with the
 numbers until you move it, and where you put it is where it goes on your
 profile page too.
+Memory is the same section the standard page has, with Open folder,
+Update memory now and the Dismiss and Approve buttons for a rule change
+waiting for your OK. It sits just above Settings until you move it, and
+shows only while shared memory is on. Hide it and it still comes back
+while a rule change waits, so the Librarian's blue dot can always be
+cleared from the page.
 GitHub activity shows a year of your public contributions, as on your
 GitHub profile, once you type your user name: step through the years with
 the arrows, hover a day for its count, and click one to open that day on

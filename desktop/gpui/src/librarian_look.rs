@@ -85,7 +85,12 @@ impl Threadbear {
         });
         let on_picture = backdrop.is_some();
         let mut zones: [Vec<AnyElement>; 3] = Default::default();
-        for block in look.layout() {
+        let layout = if self.memory_vault.proposal_count() > 0 {
+            look.layout_with_memory()
+        } else {
+            look.layout()
+        };
+        for block in layout {
             let zone = match look.place(block) {
                 Place::Top => 0,
                 Place::Middle => 1,
@@ -207,6 +212,12 @@ impl Threadbear {
             LibrarianBlock::Activity => wide(self.render_activity_card(on_picture, cx)),
             LibrarianBlock::Github => {
                 wide(self.render_github_card(&look.github_user, on_picture, cx))
+            }
+            LibrarianBlock::Memory => {
+                if !self.memory_vault.enabled() {
+                    return None;
+                }
+                narrow(self.render_librarian_memory_section(cx))
             }
             LibrarianBlock::Settings => {
                 let status = self.librarian.status.clone()?;
@@ -414,6 +425,7 @@ impl Threadbear {
                     LibrarianBlock::Github => "Show your GitHub activity. Needs a user name, below".to_owned(),
                     LibrarianBlock::Quote => "A quote a day, changing at 4 am, with a button for another".to_owned(),
                     LibrarianBlock::Activity => "Threadbear activity: a year of days shaded by how many threads you started each day, as on your profile page. Threads in a private folder aren't counted".to_owned(),
+                    LibrarianBlock::Memory => "Shared memory and rule changes waiting for your OK. Shows anyway while one waits, so the blue dot can be cleared".to_owned(),
                     _ => format!("Show or hide {} on the page", block.title().to_lowercase()),
                 };
                 layout_row(format!("look-layout-{}", block.raw()), block.title(), on, tip, look.place(block), cx, move |this, on, cx| this.show_librarian_block(block, on, cx), move |this, place, cx| this.edit_look::<LibrarianLook>(cx, |l| l.set_place(place, block)))
