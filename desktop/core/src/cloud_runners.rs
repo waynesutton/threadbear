@@ -725,6 +725,12 @@ pub fn job_owner(status: &Status) -> Option<JobOwner> {
     Some(found.map_or(JobOwner::Unlisted(job.provider), JobOwner::Service))
 }
 
+/// Whether a running job is this runner's, so only its card spins. Another
+/// runner's Rebuild leaves this card's buttons still, just unpressable.
+pub fn job_running_for(status: &Status, index: usize) -> bool {
+    status.running() && job_owner(status) == Some(JobOwner::Service(index))
+}
+
 /// The badge by a runner's name: what the last job says, when it was that
 /// runner's. Another runner's failed setup says nothing of this one.
 pub fn badge_for(status: &Status, index: usize) -> Option<(&'static str, StepState)> {
@@ -1176,6 +1182,21 @@ mod tests {
         }));
         assert!(st.prime_enabled);
         assert_eq!(st.services.len(), 2);
+        // A running Fly rebuild spins only Fly's card, never Prime's.
+        let mut busy = st.clone();
+        busy.job = Some(Job {
+            kind: "rebuild".into(),
+            provider: Provider::Fly,
+            service_id: Some("s_fly".into()),
+            started_at: 1,
+            running: true,
+            steps: Vec::new(),
+            error: None,
+        });
+        assert!(job_running_for(&busy, 0));
+        assert!(!job_running_for(&busy, 1));
+        busy.job.as_mut().unwrap().running = false;
+        assert!(!job_running_for(&busy, 0));
         assert_eq!(service_line(&st.services[0]), "Fly · 1 CPU, 2 GB");
         assert_eq!(
             service_line(&st.services[1]),

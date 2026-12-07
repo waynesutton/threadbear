@@ -533,3 +533,16 @@ test('Rebuild on one Fly runner moves only that runner to the new image', async 
   assert.equal(w.services.find((s) => s.serviceId === 'second')?.image, `registry.fly.io/tb-boxes-two@sha256:${'1'.repeat(64)}`);
   assert.equal(w.services.find((s) => s.serviceId !== 'second')?.image, old, 'the other Fly runner keeps its image');
 });
+
+test('Check again on a Fly runner says whose check it is', async () => {
+  const w = world({ imageThere: true });
+  const setup = new CloudSetup(w.deps);
+  setup.setup({ token: TOKEN, app: 'tb-boxes-check' });
+  await setup.wait();
+  setup.check({ provider: 'fly', serviceId: w.services[0]!.serviceId });
+  await setup.wait();
+  const st = await setup.status();
+  assert.equal(st.job?.kind, 'check');
+  assert.equal(st.job?.provider, 'fly');
+  assert.equal(st.job?.serviceId, w.services[0]!.serviceId);
+});

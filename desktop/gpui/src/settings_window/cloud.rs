@@ -38,6 +38,8 @@ pub(crate) struct CloudDraft {
     /// The runner answered "not on" or "too old": the section says so, or hides.
     unavailable: Option<String>,
     starting: bool,
+    /// The runner whose button was pressed, so only its card spins while the call goes.
+    starting_for: Option<String>,
     poll: Option<Task<()>>,
     /// `cloud.cost` asked since the tab showed, and whether it's on its way.
     cost_asked: bool,
@@ -338,12 +340,14 @@ impl SettingsWindow {
             return;
         }
         self.cloud.starting = true;
+        self.cloud.starting_for = params["serviceId"].as_str().map(str::to_owned);
         cx.notify();
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
             let res = call(client, method, params).await;
             this.update(cx, |this, cx| {
                 this.cloud.starting = false;
+                this.cloud.starting_for = None;
                 if let Err(e) = res {
                     this.cloud.unavailable = Some(e.message);
                 }
@@ -560,6 +564,15 @@ impl SettingsWindow {
             let edit_id = SharedString::from(format!("settings-cloud-edit{suffix}"));
             let remove_id = SharedString::from(format!("settings-cloud-remove{suffix}"));
 
+            // Every button waits while any job runs (one at a time), but only
+            // the runner the job is for spins.
+            let mine = rules::job_running_for(st, idx)
+                || (self.cloud.starting
+                    && self
+                        .cloud
+                        .starting_for
+                        .as_deref()
+                        .is_none_or(|id| id == svc.id));
             let svc_check = svc.clone();
             let svc_rebuild = svc.clone();
             let svc_edit = svc.clone();
@@ -574,15 +587,12 @@ impl SettingsWindow {
                 .w_full()
                 .child(
                 PushButton::new(check_id, rules::CHECK, rules::CHECK_TIP)
-                    .busy(busy)
+                    .busy(mine)
+                    .disabled(busy && !mine)
                     .render(cx, {
                         let me = me.clone();
                         move |_, _, cx| {
-                            let params = if svc_check.provider != "fly" {
-                                json!({ "provider": svc_check.provider, "serviceId": svc_check.id })
-                            } else {
-                                json!({})
-                            };
+                            let params = json!({ "provider": svc_check.provider, "serviceId": svc_check.id });
                             me.update(cx, |this, cx| this.start_cloud("cloud.check", params, cx))
                                 .ok();
                         }

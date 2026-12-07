@@ -705,7 +705,7 @@ export class CloudSetup {
     if (p.provider === 'instabox') {
       return this.start('check', INSTABOX_CHECK, (steps) => this.runInstaboxCheck(p, steps), { provider: 'instabox', serviceId: p.serviceId });
     }
-    return this.start('check', CHECK, (steps) => this.runCheck(steps));
+    return this.start('check', CHECK, (steps) => this.runCheck(steps), { provider: 'fly', serviceId: p.serviceId });
   }
 
   /** cloud.rebuild: the box image again, from this Mac's checkout. */
