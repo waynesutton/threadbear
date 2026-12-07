@@ -2,6 +2,12 @@
 
 ## Fixed
 
+- Cloud threads no longer fail with "There's an issue with the selected model" when the model picker still has a Cursor or other non-Claude model: they start on the login's Claude model instead.
+
+- Rebuild on a cloud runner in Settings > Runners rebuilds only that runner. Prime's Rebuild no longer shows Fly's steps, and with two Fly runners only the one you pressed moves to the new image.
+
+- Settings > Runners shows each cloud runner, and the Logins and models block, as its own card with space between them.
+
 - Fill the Prime box image field from the account and let users copy the exact image path.
 
 - Refresh the sidebar when Archive finds a missing thread and prevent late remote updates from creating an Untitled row.
