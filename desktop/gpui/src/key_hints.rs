@@ -430,7 +430,7 @@ fn badge(key: String) -> impl IntoElement {
     let themed = style::palette_choice().colours(true);
     let (fill, text): (Hsla, Hsla) = match themed {
         Some(p) => (style::hex(p.deep), style::hex(p.warning)),
-        None => (amber(), on_amber()),
+        None => (amber().into(), on_amber().into()),
     };
     div()
         .flex_none()

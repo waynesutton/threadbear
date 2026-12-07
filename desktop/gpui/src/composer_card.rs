@@ -3019,6 +3019,8 @@ pub(crate) mod metrics {
     /// Otherwise the heading is a work line, 6 over the first ask.
     pub const HEADING: f32 = 20.;
     pub const HEADING_SPACING: f32 = 6.;
+    /// The chevron (ComposerCardHost.toggleSize).
+    pub const TOGGLE: f32 = 22.;
     /// Over an ask's paragraph, and under it and under its where line.
     pub const ASK_BEFORE: f32 = 12.;
     pub const ASK_AFTER: f32 = 2.;
@@ -3148,7 +3150,7 @@ fn completion_button(
     id: impl Into<ElementId>,
     title: &str,
     look: ButtonLook,
-    tip: &'static str,
+    tip: impl Into<SharedString>,
     amber: bool,
     cx: &App,
 ) -> Stateful<Div> {

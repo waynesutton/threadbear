@@ -667,20 +667,6 @@ impl Threadbear {
         let main_context = cx.observe(&cx.entity(), |this: &mut Threadbear, _, cx| {
             this.main_context_maybe_changed(cx)
         });
-        // When a focused view leaves the tree (switching views with a composer
-        // or search box focused, folding the sidebar, closing a page), GPUI
-        // keeps `window.focus` on that off-screen handle and dispatches keys at
-        // `gpui_kit::Root` above our shell, silencing app shortcuts. Restore
-        // focus to the nearest still-rendered ancestor or the shell root.
-        let focus_lost = cx.on_focus_lost(window, |this, window, cx| {
-            let target = window
-                .focus_lost_restore_target(cx)
-                .unwrap_or_else(|| this.root_focus.clone());
-            // Leaves AppKit's keyboard where it is: a focused view leaving our
-            // GPUI tree shouldn't steal typing from a web panel beside it.
-            window.focus(&target, cx);
-            cx.notify();
-        });
 
         let mut sidebar = crate::sidebar::SidebarState::new(cx);
         sidebar.order = settings.inbox_order();
@@ -882,7 +868,6 @@ impl Threadbear {
                 main_context,
                 focus_lost,
                 browser_watch,
-                focus_lost,
             ],
         };
         // Records nothing unless it's switched on in Settings (activity.rs).

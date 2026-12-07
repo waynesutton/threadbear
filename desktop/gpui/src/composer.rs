@@ -2703,6 +2703,48 @@ impl Composer {
             .into_any_element()
     }
 
+    fn on_text_field_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let m = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        // Option + Command + F (Alt + Ctrl + F off macOS) toggles Fast lane.
+        let toggle_fast = if cfg!(target_os = "macos") {
+            m.alt && m.platform && !m.shift && !m.control && key.eq_ignore_ascii_case("f")
+        } else {
+            m.alt && m.control && !m.shift && !m.platform && key.eq_ignore_ascii_case("f")
+        };
+        if toggle_fast && self.fast_lane_available(cx) {
+            self.toggle_fast_armed(cx);
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
+        // Option + Enter (Alt + Enter) fires a one-shot Fast lane search.
+        if m.alt
+            && !m.shift
+            && !m.control
+            && !m.platform
+            && key == "enter"
+            && self.fast_lane_available(cx)
+        {
+            self.send_with_fast(Some(true), window, cx);
+            cx.stop_propagation();
+            window.prevent_default();
+            return;
+        }
+        if m.shift || m.control || m.alt || m.platform {
+            let input = self.input.read(cx);
+            self.bear_gate.dismissed_at =
+                threadbear_core::bears::token(input.value().as_ref(), input.selected_range().end)
+                    .map(|r| r.start);
+            cx.notify();
+        }
+    }
+
     /// The text field, at the transcript's body size and line height so a
     /// message keeps its rhythm when it's sent (ComposerTextField).
     fn render_text_field(&self, creating: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2721,44 +2763,7 @@ impl Composer {
             // Greyed and locked while a new thread is being made from it, or
             // while its thread moves to another machine.
             .when(creating, |s| s.opacity(0.5))
-            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let m = event.keystroke.modifiers;
-                let key = event.keystroke.key.as_str();
-                // Option + Command + F (Alt + Ctrl + F off macOS) toggles Fast lane.
-                let toggle_fast = if cfg!(target_os = "macos") {
-                    m.alt && m.platform && !m.shift && !m.control && key.eq_ignore_ascii_case("f")
-                } else {
-                    m.alt && m.control && !m.shift && !m.platform && key.eq_ignore_ascii_case("f")
-                };
-                if toggle_fast && this.fast_lane_available(cx) {
-                    this.toggle_fast_armed(cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    return;
-                }
-                // Option + Enter (Alt + Enter) fires a one-shot Fast lane search.
-                if m.alt
-                    && !m.shift
-                    && !m.control
-                    && !m.platform
-                    && key == "enter"
-                    && this.fast_lane_available(cx)
-                {
-                    this.send_with_fast(Some(true), window, cx);
-                    cx.stop_propagation();
-                    window.prevent_default();
-                    return;
-                }
-                if m.shift || m.control || m.alt || m.platform {
-                    let input = this.input.read(cx);
-                    this.bear_gate.dismissed_at = threadbear_core::bears::token(
-                        input.value().as_ref(),
-                        input.selected_range().end,
-                    )
-                    .map(|r| r.start);
-                    cx.notify();
-                }
-            }))
+            .capture_key_down(cx.listener(Self::on_text_field_key_down))
             .capture_action(cx.listener(|this, action: &Enter, window, cx| {
                 // The text box binds Option + Return to a new line (Enter with
                 // shift), and bindings run before key-down listeners, so the

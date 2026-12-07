@@ -2025,68 +2025,64 @@ impl ThreadPane {
         )
     }
 
-    fn render_transcript_view(
-        &self,
-        bg: Hsla,
-        loading: bool,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        div()
-            .id("thread-transcript-frame")
-            .relative()
-            .size_full()
-            // Return with a reply's text focused (a click to select
-            // or read takes the keys from the box) allows the
-            // waiting approval, as it does in an empty box.
-            // Embedded question and secret fields keep their own
-            // Return. Not a held key: holding it mustn't work
-            // through every card.
-            .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
-                let mods = ev.keystroke.modifiers;
-                let plain_return = ev.keystroke.key == "enter"
-                    && !ev.is_held
-                    && !mods.secondary(cx)
-                    && !mods.control
-                    && !mods.alt
-                    && !mods.shift;
-                if plain_return
-                    && this
-                        .rows
-                        .documents
-                        .values()
-                        .any(|doc| doc.read(cx).focus_handle().contains_focused(window, cx))
-                    && this.allow_next_approval(cx)
-                {
-                    cx.stop_propagation();
-                }
-            }))
-            .child(transcript_list(
-                &self.scroller,
-                bg,
-                cx.processor(|this, ix: usize, window, cx| this.render_item(ix, window, cx)),
-                cx,
-            ))
-            .children(self.asks_card_visibility_watch(cx))
-            // A small spinner in the middle of where the transcript
-            // will be, and no words, from the moment it's opened
-            // (DetailView's `ProgressView().controlSize(.small)`
-            // over the transcript while `.loading`).
-            .when(loading, |s| {
-                s.child(
-                    div()
-                        .absolute()
-                        .inset_0()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .child(self.spinner(16., cx).transcript_loader()),
-                )
-            })
-            // Where an archive's page starts from (archive_flight.rs); a sub-agent's never flies.
-            .when(self.subagent_id.is_none(), |s| {
-                s.child(crate::archive_flight::transcript_mark(cx.entity_id()))
-            })
-            .into_any_element()
+    fn render_transcript_view(&self, bg: Hsla, loading: bool, cx: &mut Context<Self>) -> Div {
+        div().size_full().child(
+            div()
+                .id("thread-transcript-frame")
+                .relative()
+                .size_full()
+                // Return with a reply's text focused (a click to select
+                // or read takes the keys from the box) allows the
+                // waiting approval, as it does in an empty box.
+                // Embedded question and secret fields keep their own
+                // Return. Not a held key: holding it mustn't work
+                // through every card.
+                .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                    let mods = ev.keystroke.modifiers;
+                    let plain_return = ev.keystroke.key == "enter"
+                        && !ev.is_held
+                        && !mods.secondary(cx)
+                        && !mods.control
+                        && !mods.alt
+                        && !mods.shift;
+                    if plain_return
+                        && this
+                            .rows
+                            .documents
+                            .values()
+                            .any(|doc| doc.read(cx).focus_handle().contains_focused(window, cx))
+                        && this.allow_next_approval(cx)
+                    {
+                        cx.stop_propagation();
+                    }
+                }))
+                .child(transcript_list(
+                    &self.scroller,
+                    bg,
+                    cx.processor(|this, ix: usize, window, cx| this.render_item(ix, window, cx)),
+                    cx,
+                ))
+                .children(self.asks_card_visibility_watch(cx))
+                // A small spinner in the middle of where the transcript
+                // will be, and no words, from the moment it's opened
+                // (DetailView's `ProgressView().controlSize(.small)`
+                // over the transcript while `.loading`).
+                .when(loading, |s| {
+                    s.child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(self.spinner(16., cx).transcript_loader()),
+                    )
+                })
+                // Where an archive's page starts from (archive_flight.rs); a sub-agent's never flies.
+                .when(self.subagent_id.is_none(), |s| {
+                    s.child(crate::archive_flight::transcript_mark(cx.entity_id()))
+                }),
+        )
     }
 
     /// Whether `at` lies inside the transcript's visible viewport (used so a
@@ -2843,10 +2839,6 @@ impl ThreadPane {
 }
 
 impl Render for ThreadPane {
-    #[expect(
-        clippy::too_many_lines,
-        reason = "baselined when the lint came in with Mike's 21 Nov 2026 release; split it when it's next worked on"
-    )]
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The first frame drawn with its rows, for the read's timings: once
         // this frame is on screen.

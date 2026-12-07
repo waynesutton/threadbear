@@ -524,6 +524,99 @@ fn section_info(id: &str, title: &str, about: &str, cx: &App) -> AnyElement {
 }
 
 impl SettingsWindow {
+    fn build_colour_pickers(
+        subs: &mut Vec<Subscription>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<ColorPickerState>, Entity<ColorPickerState>) {
+        let accent_start = style::custom_accent()
+            .unwrap_or_else(|| style::rgba_u32(Rgba::from(style::control_accent(cx))));
+        let accent_picker = cx.new(|cx| {
+            ColorPickerState::new(window, cx).default_value(Hsla::from(rgb(accent_start)))
+        });
+        subs.push(cx.subscribe_in(
+            &accent_picker,
+            window,
+            |this, _, ev: &ColorPickerEvent, window, cx| {
+                if this.accent_picker_syncing {
+                    return;
+                }
+                if let ColorPickerEvent::Change(Some(colour)) = ev {
+                    this.apply_custom_accent(style::rgba_u32(Rgba::from(*colour)), window, cx);
+                }
+            },
+        ));
+        let accent_hex_input = accent_picker.read(cx).hex_input().clone();
+        subs.push(cx.subscribe_in(
+            &accent_hex_input,
+            window,
+            |this, input, ev: &InputEvent, window, cx| {
+                if !this.accent_picker_syncing && matches!(ev, InputEvent::Change) {
+                    let text = input.read(cx).value();
+                    if let Some(colour) = threadbear_core::accent::parse_hex(text.as_str()) {
+                        this.apply_custom_accent(colour, window, cx);
+                    }
+                }
+            },
+        ));
+        subs.push(
+            cx.observe_in(&accent_picker, window, |this, picker, window, cx| {
+                let open = picker.read(cx).is_open();
+                if open && !this.accent_picker_open {
+                    this.accent_picker_opened(&picker, window, cx);
+                }
+                this.accent_picker_open = open;
+            }),
+        );
+
+        let dark_now = cx.theme().is_dark();
+        let bg_start = style::custom_background(dark_now)
+            .or_else(|| style::background_override(dark_now))
+            .unwrap_or_else(|| style::rgba_u32(Rgba::from(cx.theme().background)));
+        let background_picker =
+            cx.new(|cx| ColorPickerState::new(window, cx).default_value(Hsla::from(rgb(bg_start))));
+        subs.push(cx.subscribe_in(
+            &background_picker,
+            window,
+            |this, _, ev: &ColorPickerEvent, window, cx| {
+                if this.background_picker_syncing {
+                    return;
+                }
+                if let ColorPickerEvent::Change(Some(colour)) = ev {
+                    this.apply_custom_background(
+                        cx.theme().is_dark(),
+                        style::rgba_u32(Rgba::from(*colour)),
+                        window,
+                        cx,
+                    );
+                }
+            },
+        ));
+        let bg_hex_input = background_picker.read(cx).hex_input().clone();
+        subs.push(cx.subscribe_in(
+            &bg_hex_input,
+            window,
+            |this, input, ev: &InputEvent, window, cx| {
+                if !this.background_picker_syncing && matches!(ev, InputEvent::Change) {
+                    let text = input.read(cx).value();
+                    if let Some(colour) = threadbear_core::accent::parse_hex(text.as_str()) {
+                        this.apply_custom_background(cx.theme().is_dark(), colour, window, cx);
+                    }
+                }
+            },
+        ));
+        subs.push(
+            cx.observe_in(&background_picker, window, |this, picker, window, cx| {
+                let open = picker.read(cx).is_open();
+                if open && !this.background_picker_open {
+                    this.background_picker_opened(&picker, window, cx);
+                }
+                this.background_picker_open = open;
+            }),
+        );
+        (accent_picker, background_picker)
+    }
+
     fn new(
         app: WeakEntity<Threadbear>,
         client: std::sync::Arc<threadbear_client::runner::Client>,
@@ -632,91 +725,7 @@ impl SettingsWindow {
                 })
                 .ok();
         }));
-        let accent_start = style::custom_accent()
-            .unwrap_or_else(|| style::rgba_u32(Rgba::from(style::control_accent(cx))));
-        let accent_picker = cx.new(|cx| {
-            ColorPickerState::new(window, cx).default_value(Hsla::from(rgb(accent_start)))
-        });
-        subs.push(cx.subscribe_in(
-            &accent_picker,
-            window,
-            |this, _, ev: &ColorPickerEvent, window, cx| {
-                if this.accent_picker_syncing {
-                    return;
-                }
-                if let ColorPickerEvent::Change(Some(colour)) = ev {
-                    this.apply_custom_accent(style::rgba_u32(Rgba::from(*colour)), window, cx);
-                }
-            },
-        ));
-        let accent_hex_input = accent_picker.read(cx).hex_input().clone();
-        subs.push(cx.subscribe_in(
-            &accent_hex_input,
-            window,
-            |this, input, ev: &InputEvent, window, cx| {
-                if !this.accent_picker_syncing && matches!(ev, InputEvent::Change) {
-                    let text = input.read(cx).value();
-                    if let Some(colour) = threadbear_core::accent::parse_hex(text.as_str()) {
-                        this.apply_custom_accent(colour, window, cx);
-                    }
-                }
-            },
-        ));
-        subs.push(
-            cx.observe_in(&accent_picker, window, |this, picker, window, cx| {
-                let open = picker.read(cx).is_open();
-                if open && !this.accent_picker_open {
-                    this.accent_picker_opened(&picker, window, cx);
-                }
-                this.accent_picker_open = open;
-            }),
-        );
-
-        let dark_now = cx.theme().is_dark();
-        let bg_start = style::custom_background(dark_now)
-            .or_else(|| style::background_override(dark_now))
-            .unwrap_or_else(|| style::rgba_u32(Rgba::from(cx.theme().background)));
-        let background_picker =
-            cx.new(|cx| ColorPickerState::new(window, cx).default_value(Hsla::from(rgb(bg_start))));
-        subs.push(cx.subscribe_in(
-            &background_picker,
-            window,
-            |this, _, ev: &ColorPickerEvent, window, cx| {
-                if this.background_picker_syncing {
-                    return;
-                }
-                if let ColorPickerEvent::Change(Some(colour)) = ev {
-                    this.apply_custom_background(
-                        cx.theme().is_dark(),
-                        style::rgba_u32(Rgba::from(*colour)),
-                        window,
-                        cx,
-                    );
-                }
-            },
-        ));
-        let bg_hex_input = background_picker.read(cx).hex_input().clone();
-        subs.push(cx.subscribe_in(
-            &bg_hex_input,
-            window,
-            |this, input, ev: &InputEvent, window, cx| {
-                if !this.background_picker_syncing && matches!(ev, InputEvent::Change) {
-                    let text = input.read(cx).value();
-                    if let Some(colour) = threadbear_core::accent::parse_hex(text.as_str()) {
-                        this.apply_custom_background(cx.theme().is_dark(), colour, window, cx);
-                    }
-                }
-            },
-        ));
-        subs.push(
-            cx.observe_in(&background_picker, window, |this, picker, window, cx| {
-                let open = picker.read(cx).is_open();
-                if open && !this.background_picker_open {
-                    this.background_picker_opened(&picker, window, cx);
-                }
-                this.background_picker_open = open;
-            }),
-        );
+        let (accent_picker, background_picker) = Self::build_colour_pickers(&mut subs, window, cx);
 
         let mut this = SettingsWindow {
             app,

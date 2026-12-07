@@ -515,7 +515,6 @@ actions!(
         ShowScheduled,
         ShowProjects,
         ShowLibrarian,
-        ShowRecipes,
         ShowHibernating,
         ShowArchived,
         ShowSkills,
@@ -660,7 +659,6 @@ commands!(
         ShowLibrarian,
         Some(ShortcutCommand::ShowLibrarian)
     ),
-    (ShowRecipes, ShowRecipes, Some(ShortcutCommand::ShowRecipes)),
     (
         ShowHibernating,
         ShowHibernating,
