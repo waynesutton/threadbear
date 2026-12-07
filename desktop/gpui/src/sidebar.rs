@@ -1508,6 +1508,16 @@ impl Threadbear {
                                         Ok(_) => {
                                             this.threads.remove(&id);
                                         }
+                                        // Already deleted (a cloud thread Convex
+                                        // purged, or one deleted on another
+                                        // device): what was asked for is done.
+                                        // Both lists are read again rather than
+                                        // the row dropped, so a move or an
+                                        // incomplete index can't erase a real one.
+                                        Err(e) if delete_already_gone(&e) => {
+                                            this.load_list(cx);
+                                            this.load_remote(cx);
+                                        }
                                         Err(e) => this.show_error(e.message, cx),
                                     }
                                     cx.notify();
@@ -5401,5 +5411,39 @@ pub(crate) fn automation(
             )))
         }
         _ => Err(format!("unknown sidebar command {name}")),
+    }
+}
+
+/// A `threads.delete` the runner answered with "not found": the thread is
+/// already gone, so there's nothing to tell anyone (the error bar showed
+/// "Thread not found" for a cloud thread already deleted, 6 Dec 2026).
+fn delete_already_gone(e: &threadbear_client::runner::RpcError) -> bool {
+    e.code == threadbear_client::runner::THREAD_NOT_FOUND
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::delete_already_gone;
+    use threadbear_client::runner::{RpcError, THREAD_NOT_FOUND};
+
+    fn err(code: i64) -> RpcError {
+        RpcError {
+            code,
+            message: "x".into(),
+            data: None,
+        }
+    }
+
+    #[test]
+    fn a_delete_answered_not_found_is_already_done() {
+        // A cloud thread Convex had already deleted and purged (6 Dec 2026):
+        // the row was stale and the runner no longer knew it.
+        assert!(delete_already_gone(&err(THREAD_NOT_FOUND)));
+    }
+
+    #[test]
+    fn any_other_refusal_is_still_shown() {
+        assert!(!delete_already_gone(&err(-32000)));
+        assert!(!delete_already_gone(&err(-1)));
     }
 }

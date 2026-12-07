@@ -2,6 +2,8 @@
 
 ## Fixed
 
+- Deleting an archived thread that was already deleted (a cloud thread whose machine and save had gone, or one deleted on another device) no longer shows "Thread not found". The sidebar refreshes and the row goes.
+
 - Cloud threads no longer fail with "There's an issue with the selected model" when the model picker still has a Cursor or other non-Claude model: they start on the login's Claude model instead.
 
 - Rebuild on a cloud runner in Settings > Runners rebuilds only that runner. Prime's Rebuild no longer shows Fly's steps, and with two Fly runners only the one you pressed moves to the new image. While it runs, only that runner's card shows the spinner; the others wait without looking busy.
