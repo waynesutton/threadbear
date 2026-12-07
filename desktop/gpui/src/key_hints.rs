@@ -179,7 +179,7 @@ impl Threadbear {
         add(&mut out, "Back", C::Back);
         add(&mut out, "Forward", C::Forward);
         // Right rail Highlights toggle while a thread is open.
-        if self.pane_thread().is_some() && self.projects.open.is_none() {
+        if self.pane_thread(cx).is_some() && self.projects.open.is_none() {
             add(&mut out, "Highlights", C::TogglePanels);
         }
         // Floating Archived Undo toast (⌘Z archive undo is macOS-only).
