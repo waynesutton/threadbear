@@ -1072,8 +1072,8 @@ public enum BackendCompatibility {
     /// an older backend still gets phone:thread and the runner's paging.
     public static let currentAPIVersion = 124
     public static let messagePagesAPIVersion = 2
-    /// From 142 the phone can start a thread on a virtual runner (phone:cloudChoices, phone:startCloudThread).
-    public static let cloudThreadsAPIVersion = 142
+    /// From 143 the phone can start a thread on a virtual runner (phone:cloudChoices, phone:startCloudThread).
+    public static let cloudThreadsAPIVersion = 143
     /// From 79 phone:messages gives a login's notes to an app that asks.
     public static let loginNotesAPIVersion = 79
     /// From 3 each phone chooses when it's notified (phone:setNotifications).

@@ -230,8 +230,8 @@ async function flushHook(ctx: MutationCtx, row: Doc<'webhooks'>, now: number): P
   const webhook = { hookId: row._id as string, name: row.name };
   const args = { webhook, payloads, ...(cut ? { cut } : {}) };
   try {
-    if (row.target.kind === 'thread') await queue(ctx, row.runnerId, 'send', row.target.threadId, args);
-    else await queue(ctx, row.runnerId, 'create', undefined, { ...args, cwd: row.target.cwd, permissionMode: row.target.permissionMode });
+    if (row.target.kind === 'thread') await queue(ctx, undefined, row.runnerId, 'send', row.target.threadId, args);
+    else await queue(ctx, undefined, row.runnerId, 'create', undefined, { ...args, cwd: row.target.cwd, permissionMode: row.target.permissionMode });
   } catch (e) {
     // Too much waiting for that runner: these are dropped, and the
     // caller's next delivery tries again.

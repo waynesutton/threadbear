@@ -272,7 +272,7 @@ The composer shows completed/total and task status on both Done and Needs
 you cards without replacing asks. Neutral action buttons have an amber left
 edge. Existing fonts and manual Archive remain. A missing loose-end check
 never means no loose ends; only a successful empty check makes that claim.
-API 133 mirrors the optional snapshot for other Macs, website and phone.
+API 134 mirrors the optional snapshot for other Macs, website and phone.
 
 `threads.highlights` carries the ledger too, as `completion` (see
 Highlights), whenever the experiment is on and the thread has one: unlike

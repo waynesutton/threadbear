@@ -645,7 +645,7 @@ export const startThread = mutation({
       if (url) taskImages.push({ url });
     }
     const pictures = taskImages.length ? '\n\nPictures attached to this task:\n' + taskImages.map((_, i) => `[Picture ${i + 1}]`).join('\n') : '';
-    const commandId = await queue(ctx, runnerId, 'create', undefined, {
+    const commandId = await queue(ctx, undefined, runnerId, 'create', undefined, {
       text: row.title + (row.notes ? '\n\n' + row.notes : '') + pictures,
       ...(taskImages.length ? { taskImages } : {}),
       title: row.title,

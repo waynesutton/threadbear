@@ -2025,7 +2025,12 @@ impl ThreadPane {
         )
     }
 
-    fn render_transcript_view(&self, bg: Hsla, loading: bool, cx: &mut Context<Self>) -> AnyElement {
+    fn render_transcript_view(
+        &self,
+        bg: Hsla,
+        loading: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         div()
             .id("thread-transcript-frame")
             .relative()

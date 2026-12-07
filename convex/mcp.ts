@@ -398,7 +398,7 @@ export const startThread = internalMutation({
     if (agent.scope !== 'write') throw new ConvexError({ kind: 'forbidden', message: 'this key is read only' });
     // Ask mode always, where the phone's new threads go, on that Mac's default folder, login and model:
     // none of those are the agent's to pick.
-    const commandId = await queue(ctx, await mainRunner(ctx), 'create', undefined, { text: checkText(text), permissionMode: 'ask', ...from(agent) });
+    const commandId = await queue(ctx, undefined, await mainRunner(ctx), 'create', undefined, { text: checkText(text), permissionMode: 'ask', ...from(agent) });
     await ctx.db.insert('agentThreads', { keyId: agent.keyId, commandId });
     return { commandId };
   },
@@ -413,7 +413,7 @@ export const sendMessage = internalMutation({
     if (threadId.length > 100 || !(await ownThreadIds(ctx, agent.keyId)).includes(threadId)) hidden();
     const t = await findThread(ctx, threadId).catch(() => hidden());
     if (t.view === 'den' || t.archivedAt) hidden();
-    const commandId = await queue(ctx, t.runnerId, 'send', threadId, { text: checkText(text), ...from(agent) });
+    const commandId = await queue(ctx, undefined, t.runnerId, 'send', threadId, { text: checkText(text), ...from(agent) });
     return { commandId };
   },
 });
