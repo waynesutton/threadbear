@@ -6,6 +6,10 @@
 
 ## Fixed
 
+- The Runners panel lists your cloud runners after your Macs: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
+
+- Add a cloud runner's provider cards say when each price was checked (6 Dec 2026) and link to the provider's own price list. Fly's estimate is now about $0.018 an hour for 2 GB, from Fly's $13.39 a month.
+
 - Deleting an archived thread that was already deleted (a cloud thread whose machine and save had gone, or one deleted on another device) no longer shows "Thread not found". The sidebar refreshes and the row goes.
 
 - Cloud threads no longer fail with "There's an issue with the selected model" when the model picker still has a Cursor or other non-Claude model: they start on the login's Claude model instead.

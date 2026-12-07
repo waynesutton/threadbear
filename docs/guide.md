@@ -2259,7 +2259,9 @@ Without flyctl yet, run `brew install flyctl` and `fly auth login` in Terminal
 first; the window lists both under Before you start. Threadbear makes the Fly app, saves the
 token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
-`tb cloud setup` in a terminal does the same.
+`tb cloud setup` in a terminal does the same. Each provider's card gives an
+hourly estimate, the date that price was last checked, and a Pricing link to
+the provider's own price list, as providers change their prices.
 
 You can have more than one cloud runner, on the same provider or different
 ones: Add another cloud runner… is at the bottom of the section. Each runner
@@ -2307,7 +2309,12 @@ up. A bar turns orange when CPU or memory is 90% used, or disk is under 10 GB fr
 The figures come every 10 seconds while the details are open and the
 window can be seen; a runner too old to send them says so. The runners are
 in your order, the same as in Settings > Runners and on the phone: drag one
-to change it.
+to change it. With the `virtualRunners` experiment on, a Cloud runners
+section follows the Macs: each cloud runner (Fly, Prime, InstaBox) with its
+provider, how many of its machines are running or asleep, what that
+provider has cost this month, and the threads running on it, which open
+with a click. It has no CPU, memory or disk figures, as its machines come
+and go with their threads.
 
 A thread can move to another of your machines whole: the same thread, with
 its whole conversation, its pictures and Highlights, and the git work in

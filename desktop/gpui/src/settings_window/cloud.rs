@@ -1708,6 +1708,33 @@ impl CloudSheet {
                         .text_size(px(11.))
                         .text_color(secondary)
                         .child(prov.summary()),
+                )
+                // Prices change: say when this one was read, and link the source.
+                .child(
+                    h_flex()
+                        .gap(px(4.))
+                        .text_size(px(11.))
+                        .text_color(secondary)
+                        .child(prov.price_note())
+                        .child("·")
+                        .child(
+                            crate::highlights::tipped(
+                                div()
+                                    .id(SharedString::from(format!(
+                                        "cloud-pricing-{}",
+                                        prov.as_str()
+                                    )))
+                                    .text_color(style::accent(cx))
+                                    .cursor_pointer()
+                                    .child(rules::PRICING_LINK),
+                                format!("Open {}'s price list in your browser", prov.label()),
+                            )
+                            .on_click(move |_, _, cx| {
+                                // The card's own click picks the provider; this only opens the page.
+                                cx.stop_propagation();
+                                crate::files::open_web(prov.pricing_url(), cx);
+                            }),
+                        ),
                 );
             provider_picker = provider_picker.child(card);
         }

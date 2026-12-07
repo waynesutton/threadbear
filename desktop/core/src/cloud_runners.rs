@@ -69,6 +69,13 @@ pub const INSTABOX_SHEET_ABOUT: &str =
     "Connect your InstaBox workspace with one API key and a snapshot of Threadbear's box image. Fly stays your default unless you change it.";
 pub const INSTABOX_KEYS_URL: &str = "https://dashboard.instabox.sh/api-keys";
 pub const INSTABOX_PRICING_URL: &str = "https://instabox.sh/pricing";
+pub const FLY_PRICING_URL: &str = "https://fly.io/docs/about/pricing/";
+/// Prime's Sandboxes rates are on the overview page (its Pricing section).
+pub const PRIME_PRICING_URL: &str = "https://docs.primeintellect.ai/sandboxes/overview";
+/// The day the three providers' list prices were last read off their pages.
+/// Update it with the figures in `Provider::summary` and the estimates below.
+pub const PRICES_CHECKED: &str = "6 Dec 2026";
+pub const PRICING_LINK: &str = "Pricing";
 pub const INSTABOX_SNAPSHOT_DOCS_URL: &str = "https://instabox.sh/docs/machines/snapshots.md";
 pub const INSTABOX_GUIDE_TITLE: &str = "How to connect InstaBox:";
 pub const INSTABOX_GUIDE_STEPS: [&str; 6] = [
@@ -276,10 +283,36 @@ impl Provider {
 
     pub fn summary(self) -> &'static str {
         match self {
-            Self::Fly => "Default · ~$0.019/hr for 2 GB · auto-builds image",
+            Self::Fly => "Default · ~$0.018/hr for 2 GB · auto-builds image",
             Self::Prime => "~$0.047/hr for 2 GB · pauses any RAM",
             Self::Instabox => "$0.017/hr for 4 GB · needs Pro, $20/mo",
         }
+    }
+
+    /// The provider's own price list, linked beside the estimate so it can be checked.
+    pub fn pricing_url(self) -> &'static str {
+        match self {
+            Self::Fly => FLY_PRICING_URL,
+            Self::Prime => PRIME_PRICING_URL,
+            Self::Instabox => INSTABOX_PRICING_URL,
+        }
+    }
+
+    /// When the price in `summary` was last read off `pricing_url`. A provider
+    /// added without a checked price returns None, and its card then shows
+    /// only the link, never a made-up figure.
+    pub fn price_checked(self) -> Option<&'static str> {
+        match self {
+            Self::Fly | Self::Prime | Self::Instabox => Some(PRICES_CHECKED),
+        }
+    }
+
+    /// Under the summary: "Estimate, checked 6 Dec 2026", or "No checked price yet".
+    pub fn price_note(self) -> String {
+        self.price_checked().map_or_else(
+            || "No checked price yet".to_owned(),
+            |d| format!("Estimate, checked {d}"),
+        )
     }
 
     pub fn is_experimental(self) -> bool {
@@ -671,6 +704,26 @@ pub fn threads_line(svc: &Service) -> String {
 pub const COST_LABEL: &str = "This month";
 pub const COST_TIP: &str = "An estimate at Fly's list price, from each box's start and stop times this month. Fly has no billing API, so your bill is at fly.io/dashboard. Fly is asked only when Settings opens or you press refresh, never by an agent";
 pub const COST_REFRESH_TIP: &str = "Ask Fly again";
+
+/// The Runners panel's line under a cloud runner's name: "Fly · 1 running · 2 asleep".
+pub fn panel_line(svc: &Service) -> String {
+    format!(
+        "{} · {}",
+        Provider::parse(&svc.provider).label(),
+        threads_line(svc)
+    )
+}
+
+/// "$0.03 this month" for a cloud runner's provider, once the runner has said.
+/// The cost is the provider account's, so two runners on one provider share it.
+pub fn month_cost_label(st: &Status, svc: &Service) -> Option<String> {
+    let provider = Provider::parse(&svc.provider);
+    let cost = match provider {
+        Provider::Fly => st.cost.as_ref(),
+        other => st.extra_cost(other),
+    }?;
+    Some(format!("{} this month", cost_amount(cost)))
+}
 
 /// "$1.23", "Under $0.01" or "$0.00".
 pub fn cost_amount(c: &Cost) -> String {
@@ -1146,6 +1199,45 @@ mod tests {
         ]) {
             assert!(!words.contains('\u{2014}'));
         }
+    }
+
+    #[test]
+    fn every_provider_links_its_price_list_and_dates_the_estimate() {
+        for p in [Provider::Fly, Provider::Prime, Provider::Instabox] {
+            assert!(p.pricing_url().starts_with("https://"));
+            assert_eq!(
+                p.price_note(),
+                format!("Estimate, checked {PRICES_CHECKED}")
+            );
+        }
+        // Fly's page: shared-cpu-2x with 2 GB is $13.39 a month, about $0.018 an hour.
+        assert!(Provider::Fly.summary().contains("$0.018/hr"));
+        assert_eq!(estimated_monthly_label(Provider::Fly, 2, 2048), "~$1.11/mo");
+    }
+
+    #[test]
+    fn the_runners_panel_line_and_month_cost_for_a_cloud_runner() {
+        let st = Status::decode(&json!({
+            "services": [
+                { "serviceId": "s_fly", "name": "Cloud (Fly)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 1, "asleep": 2 },
+                { "serviceId": "s_prime", "name": "Cloud (Prime)", "provider": "prime", "image": "y", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 0, "asleep": 0 }
+            ],
+            "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 },
+            "primeCost": { "usd": 0.03, "hours": 0.6, "boxes": 6, "asOf": 1 },
+            "primeEnabled": true
+        }));
+        assert_eq!(panel_line(&st.services[0]), "Fly · 1 running · 2 asleep");
+        assert_eq!(panel_line(&st.services[1]), "Prime · None running");
+        assert_eq!(
+            month_cost_label(&st, &st.services[0]).as_deref(),
+            Some("$0.01 this month")
+        );
+        assert_eq!(
+            month_cost_label(&st, &st.services[1]).as_deref(),
+            Some("$0.03 this month")
+        );
+        let no_cost = Status { cost: None, ..st };
+        assert_eq!(month_cost_label(&no_cost, &no_cost.services[0]), None);
     }
 
     #[test]
