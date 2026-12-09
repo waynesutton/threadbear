@@ -285,7 +285,7 @@ pub struct Threadbear {
     /// it came, and where the window was then, once the sidebar had loaded.
     pub(crate) waiting_link: Option<(String, std::time::Instant, Option<crate::shell::NavPlace>)>,
     /// A thread a click just had the runner start, and when, opened once
-    /// its `thread.updated` lists it (`open_started_thread`).
+    /// its `thread.updated` lists it (`open_connector_thread`).
     pub(crate) waiting_started: Option<(String, i64)>,
     /// What the Dock badge says now (notify.rs), so it's only set when that changes.
     pub(crate) dock_badge: Option<String>,
@@ -2753,7 +2753,7 @@ impl Threadbear {
     /// A thread the runner says it just started for a click: opened now if
     /// it's listed, or once its `thread.updated` comes, as the reply naming
     /// it can arrive first (Add Linear in the Connectors panel, 19 Nov).
-    pub(crate) fn open_started_thread(
+    pub(crate) fn open_connector_thread(
         &mut self,
         id: String,
         window: &mut Window,

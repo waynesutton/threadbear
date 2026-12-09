@@ -3251,7 +3251,7 @@ impl Threadbear {
             .threads
             .get(&meta.thread_id)
             .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread())
+            .or_else(|| self.pane_thread(cx))
         else {
             return;
         };
@@ -3296,7 +3296,7 @@ impl Threadbear {
             .map(|m| m.thread_id.clone());
         let Some(thread) = thread_id
             .and_then(|id| self.threads.get(&id).map(|t| (**t).clone()))
-            .or_else(|| self.pane_thread())
+            .or_else(|| self.pane_thread(cx))
         else {
             return;
         };
