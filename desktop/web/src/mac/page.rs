@@ -15,18 +15,22 @@ use std::sync::{Arc, Mutex};
 
 pub struct Page {
     browser: Browser,
+    /// The page's pictures, made fit for Chromium (pictures.rs), held while
+    /// it's open.
+    _shelf: Arc<crate::pictures::Shelf>,
     view: *mut c_void,
     frame: Cell<(f32, f32, f32, f32)>,
     hidden: Cell<bool>,
 }
 
 impl Page {
-    /// A sealed page at `url` (a data: address the app made) in a child view
-    /// of `parent`, a window's own NSView. JavaScript is off: a sealed page
-    /// shown full size is the app's static copy of a diagram, or an agent's
-    /// html, which never runs its scripts.
-    pub fn sealed(parent: *mut c_void, url: &str) -> Result<Page, String> {
-        Self::make(parent, url, None)
+    /// A sealed page of `html` (the app's own, with its policy first) in a
+    /// child view of `parent`, a window's own NSView, at a data: address with
+    /// its data: pictures taken onto a shelf (pictures.rs, Daybreak 237).
+    /// JavaScript is off: a sealed page shown full size is the app's static
+    /// copy of a diagram, or an agent's html, which never runs its scripts.
+    pub fn sealed(parent: *mut c_void, html: &str) -> Result<Page, String> {
+        Self::make(parent, html, None)
     }
 
     /// The same, for a page shown in a window: a person's click on a web
@@ -34,7 +38,7 @@ impl Page {
     /// for each click and at most one a second, and the page stays put.
     pub fn sealed_with_links(
         parent: *mut c_void,
-        url: &str,
+        html: &str,
         on_link: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Page, String> {
         let links = Arc::new(sealed::LinksOut {
@@ -42,14 +46,17 @@ impl Page {
             gate: Mutex::new(crate::panel_rules::LeaveGate::default()),
             send: Box::new(on_link),
         });
-        Self::make(parent, url, Some(links))
+        Self::make(parent, html, Some(links))
     }
 
     fn make(
         parent: *mut c_void,
-        url: &str,
+        html: &str,
         links: Option<Arc<sealed::LinksOut>>,
     ) -> Result<Page, String> {
+        let shelf = crate::pictures::Shelf::new();
+        let url = super::rich::data_url(&shelf.take_from(html));
+        let url = url.as_str();
         if super::host::status() != super::host::Status::Ready {
             return Err("the web runtime isn't running".into());
         }
@@ -121,6 +128,7 @@ impl Page {
         }
         Ok(Page {
             browser,
+            _shelf: shelf,
             view,
             frame: Cell::new((0., 0., 0., 0.)),
             hidden: Cell::new(false),

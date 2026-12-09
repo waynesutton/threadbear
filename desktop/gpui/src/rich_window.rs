@@ -167,11 +167,9 @@ impl RichWindow {
         // A web link in it, clicked, opens in the browser through the gate;
         // the page itself never goes anywhere (sealed.rs, `LinksOut`).
         let (tx, mut rx) = futures::channel::mpsc::unbounded::<String>();
-        match threadbear_web::Page::sealed_with_links(
-            parent,
-            &threadbear_web::data_url(&html),
-            move |url| drop(tx.unbounded_send(url)),
-        ) {
+        match threadbear_web::Page::sealed_with_links(parent, &html, move |url| {
+            drop(tx.unbounded_send(url))
+        }) {
             Ok(page) => {
                 self.page = Some(Rc::new(page));
                 self._links = Some(cx.spawn(async move |_, cx| {

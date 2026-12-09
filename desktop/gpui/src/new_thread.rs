@@ -757,8 +757,11 @@ impl Threadbear {
         cx: &mut Context<Self>,
     ) {
         use threadbear_core::user_prefs::{LastPickerPrefs, UserPrefsPatch};
-        let before_picker = LastPickerPrefs::from_remembered(&self.new_thread.prefs.remembered);
         let logins = self.draft_logins_for(draft_id);
+        let before_picker =
+            LastPickerPrefs::from_remembered_for_pools(&self.new_thread.prefs.remembered, |id| {
+                self.logins.pool(id).is_some_and(|p| !p.folders.is_empty())
+            });
         if let Some(mode) = params["permissionMode"].as_str() {
             self.draft_picks_mut(draft_id).permission = Some(mode.to_owned());
             self.new_thread.prefs.remembered.set_permission(mode);
@@ -798,7 +801,10 @@ impl Threadbear {
                 .set_effort(&provider, effort.as_str());
         }
         self.new_thread.save();
-        let after_picker = LastPickerPrefs::from_remembered(&self.new_thread.prefs.remembered);
+        let after_picker =
+            LastPickerPrefs::from_remembered_for_pools(&self.new_thread.prefs.remembered, |id| {
+                self.logins.pool(id).is_some_and(|p| !p.folders.is_empty())
+            });
         if after_picker != before_picker {
             self.save_user_prefs(
                 UserPrefsPatch {

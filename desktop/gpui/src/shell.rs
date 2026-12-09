@@ -36,6 +36,8 @@ pub(crate) const TERMINAL: &str = "threadbear.terminal";
 pub(crate) const TASKS: &str = "threadbear.tasks";
 /// Notes as a dock panel, with its own draggable tab (notes_page.rs).
 pub(crate) const NOTES: &str = "threadbear.notes";
+/// Selected project task inspector opened in the right-hand dock beside Highlights.
+pub(crate) const TASK_DETAIL: &str = "threadbear.task";
 /// The activity bar's other panels (activity_panels.rs), open until Mike
 /// closes them.
 pub(crate) const UPDATES: &str = "threadbear.updates";
@@ -84,6 +86,10 @@ pub(crate) struct NavPlace {
     pub(crate) home: bool,
     /// A project's page was (`projectId`).
     pub(crate) project: Option<String>,
+    /// Which view inside the project was open (Home, Threads, PullRequests, Tasks, Brief).
+    pub(crate) project_subview: crate::projects::ProjectSubView,
+    /// Watch Tower vs Cards when `home` is Projects.
+    pub(crate) projects_home_mode: crate::projects::ProjectsHomeMode,
 }
 
 /// How many archives and hibernates ⌘Z can take back, newest first: a run
@@ -474,6 +480,7 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         TERMINAL => "terminal",
         TASKS => "checklist",
         NOTES => "note.text",
+        TASK_DETAIL => "checklist",
         HIGHLIGHTS => "pin",
         FILES => "folder",
         PRINTS => "doc.richtext",
@@ -815,6 +822,10 @@ impl Threadbear {
             TERMINAL => "Terminal".into(),
             TASKS => "Tasks".into(),
             NOTES => "Notes".into(),
+            TASK_DETAIL => self
+                .active_task_detail()
+                .map(|t| format!("Task #{}", t.number))
+                .unwrap_or_else(|| "Task".into()),
             HIGHLIGHTS => "Highlights".into(),
             FILES => "Files".into(),
             PRINTS => "Prints".into(),
@@ -882,6 +893,7 @@ impl Threadbear {
                 | TERMINAL
                 | TASKS
                 | NOTES
+                | TASK_DETAIL
         ) && crate::thread_panels::pinned_thread(panel).is_none()
             && crate::thread_panels::draft_tab(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
@@ -927,6 +939,9 @@ impl Threadbear {
         // in a saved layout by a quit has nothing to show.
         if let Some(thread) = crate::review_window::review_panel_thread(panel) {
             return crate::review_window::review_pane_is_open(thread, cx);
+        }
+        if panel == TASK_DETAIL {
+            return self.active_task_detail().is_some();
         }
         // GitHub PR, file and folder panels are always available while open in the dock.
         if threadbear_core::pull_requests::panel_url(panel).is_some()
@@ -1170,6 +1185,7 @@ impl Threadbear {
             saved.close(panel);
         }
         saved.close(TERMINAL);
+        saved.close(TASK_DETAIL);
         self.restore_review_widths(&mut saved, cx);
         saved
     }
@@ -1184,6 +1200,14 @@ impl Threadbear {
         self.thread_tabs_layout_changed(&layout, cx);
         self.review_panels_layout_changed(&layout, cx);
         crate::terminal::dock_layout_changed(self, cx);
+        if !self.thread_panels.switching_context
+            && self.tasks.active_drawer.is_some()
+            && !layout.contains(TASK_DETAIL)
+        {
+            if let Some((pid, _)) = self.tasks.active_drawer.take() {
+                self.tasks.selected.remove(&pid);
+            }
+        }
         self.settings.saved.dock_layout =
             serde_json::to_value(self.layout_for_save(&layout, cx)).ok();
         self.save_settings_soon(cx);
@@ -1252,6 +1276,10 @@ impl Threadbear {
             .set_project_sections(&self.sidebar.project_sections);
         self.settings.set_section_order(&self.sidebar.section_order);
         self.settings.set_inbox_order(self.sidebar.order);
+        self.settings.set_inbox_group(self.sidebar.group);
+        let mut open: Vec<String> = self.sidebar.open_groups.iter().cloned().collect();
+        open.sort();
+        self.settings.saved.expanded_inbox_groups = (!open.is_empty()).then_some(open);
         self.save_settings_soon(cx);
     }
 
@@ -1618,6 +1646,12 @@ impl Threadbear {
             thread: self.selected.clone(),
             home: self.home_page().is_some(),
             project: self.projects.open.clone(),
+            project_subview: if self.projects.open.is_some() {
+                self.projects.subview.clone()
+            } else {
+                crate::projects::ProjectSubView::Home
+            },
+            projects_home_mode: self.projects.home_mode,
         }
     }
 
@@ -1765,7 +1799,38 @@ impl Threadbear {
         }
         // After the thread: opening one takes a page away.
         self.shows_home = place.home;
+        self.projects.home_mode = place.projects_home_mode;
+        let prev_open = self.projects.open.clone();
         self.projects.open = place.project.filter(|id| self.project(id).is_some());
+        self.projects.subview = if let Some(ref pid) = self.projects.open {
+            if self.project_tasks_on() {
+                if let Some(old_id) = prev_open.filter(|old| old != pid) {
+                    self.projects.expanded.remove(&old_id);
+                }
+                self.projects.expanded.insert(pid.clone());
+            }
+            match &place.project_subview {
+                crate::projects::ProjectSubView::Tasks(Some(list)) => {
+                    self.tasks.list_filter.insert(pid.clone(), list.clone());
+                    self.coordinators.tab = crate::coordinators::Tab::Tasks;
+                }
+                crate::projects::ProjectSubView::Tasks(None) => {
+                    self.tasks.list_filter.remove(pid);
+                    self.coordinators.tab = crate::coordinators::Tab::Tasks;
+                }
+                crate::projects::ProjectSubView::Threads => {
+                    self.coordinators.tab = crate::coordinators::Tab::Threads;
+                }
+                crate::projects::ProjectSubView::Home => {
+                    self.coordinators.tab = crate::coordinators::Tab::Conversation;
+                }
+                crate::projects::ProjectSubView::PullRequests
+                | crate::projects::ProjectSubView::Brief => {}
+            }
+            place.project_subview
+        } else {
+            crate::projects::ProjectSubView::Home
+        };
         self.restoring_place = false;
         // What's showing is that entry now, even if it couldn't be shown just
         // as it was (the thread behind a page has gone): put in its place,
@@ -1786,7 +1851,20 @@ impl Threadbear {
             self.history.peek(back, |p| self.can_show(p))?
         };
         if let Some(project) = place.project.as_deref().and_then(|id| self.project(id)) {
-            return Some(project.title.clone());
+            return Some(match &place.project_subview {
+                crate::projects::ProjectSubView::Home => project.title.clone(),
+                crate::projects::ProjectSubView::Threads => format!("{} · Threads", project.title),
+                crate::projects::ProjectSubView::PullRequests => {
+                    format!("{} · Pull Requests", project.title)
+                }
+                crate::projects::ProjectSubView::Tasks(Some(list)) => {
+                    format!("{} · {list}", project.title)
+                }
+                crate::projects::ProjectSubView::Tasks(None) => {
+                    format!("{} · Tasks", project.title)
+                }
+                crate::projects::ProjectSubView::Brief => format!("{} · Brief", project.title),
+            });
         }
         // A page is named for itself; otherwise the thread, or the new-thread page.
         let page = place
@@ -1799,7 +1877,15 @@ impl Threadbear {
                 place.thread.and_then(|id| self.threads.get(&id).cloned()),
             ) {
                 (Some(SidebarMode::Scheduled), _) => "Scheduled".to_string(),
-                (Some(SidebarMode::Projects), _) => "Projects".to_string(),
+                (Some(SidebarMode::Projects), _) => {
+                    if self.project_tasks_on()
+                        && place.projects_home_mode == crate::projects::ProjectsHomeMode::WatchTower
+                    {
+                        "Watch Tower".to_string()
+                    } else {
+                        "Projects".to_string()
+                    }
+                }
                 (Some(_), _) => "Librarian".to_string(),
                 (None, Some(t)) if t.title.is_empty() => "Untitled".to_string(),
                 (None, Some(t)) => t.title.clone(),
@@ -2816,6 +2902,8 @@ impl Threadbear {
             TASKS => self.tasks_panel_view(ghost, window, cx),
             // Notes as a draggable dock panel (notes_page.rs).
             NOTES => self.notes_panel_view(ghost, window, cx),
+            TASK_DETAIL if ghost => div().size_full().into_any_element(),
+            TASK_DETAIL => self.render_task_detail_panel(window, cx),
             // A thread in a panel of its own (thread_panels.rs).
             _ if crate::thread_panels::pinned_thread(panel).is_some() => {
                 self.thread_panel_view(panel, ghost, window, cx)

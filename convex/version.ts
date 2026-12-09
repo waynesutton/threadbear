@@ -589,6 +589,12 @@
 //    `/a/<slug>/access-status`, sync:artifactAccessRequests,
 //    sync:resolveArtifactAccessRequest, phone:artifactAccessRequests,
 //    phone:resolveArtifactAccessRequest).
+// 130: usagePools entries carry optional `folderKept: true` when a pool is
+//    tied to specific folders, so phones skip them as defaults and don't
+//    remember them in synced `lastPicker.poolId`.
+// 131: design reviews on another runner from the desktop app: relay:queueCommand
+//    accepts `designReviews` and `respondReview`, and relay:reviewImages reads
+//    the stills, clips, sounds and HTML files that runner uploaded for a review.
 // Note: Pocket and Quick Ask were removed without bumping API_VERSION;
 // `phone:pocket`, `phone:removePocketCard`, and `phone:quickAsk` remain as
 // legacy stubs for older mobile clients.
@@ -596,77 +602,89 @@
 // for anything new: phone:cancel refuses another token's send, and
 // phone:registerDevice, setNotifications and setViewing another token's phone
 // (registerDevice moves one with its pushKey).
-// 130 to 144 are this copy's: 129 to 143 until Mike's release took 129
-//    (7 Dec 2026), 128 to 142 until his took 128 (6 Dec 2026), 127 to 139
-//    until his took 127 (5 Dec 2026), 124 to 136 until his took 124 to 126
-//    (3 Dec 2026), 114 to 126 until his took 114 to 123 (1 Dec 2026), 106 to
-//    117 until his took 106 to 113 (28 Nov 2026), 100 to 111 until his took
-//    100 to 105 (27 Nov 2026), 98 to 109 until his took 98 and 99 (25 Nov
-//    2026), and 96 to 106 before his took 96 and 97 (21 Nov 2026).
-// 130: Prints can be published (this copy's; it was 73, then 77, then 80,
+// 131: optional Linear-style task metadata on projectTasks (`list`, `priority`,
+//    `kind`, `links`). Runners strip these fields when writing to backends
+//    before 131 and preserve them locally across snapshots.
+// 132: runner screens (experiment runnerScreens, runner/src/screen.ts):
+//    sync:heartbeat takes an optional `screen` ({ state, needs?, message?,
+//    host? }, checked and cut to fit, never refused), kept on the runners row
+//    and returned by sync:runnersList and sync:otherRunnersList;
+//    relay:queueCommand's `call` takes `screen.set` ({ on }) and
+//    `screen.token` ({ key }, a raw X25519 public key in base64).
+// 133: the heartbeat's `screen` takes `port` (1 to 65535, else left out),
+//    the port the screen is served on, so the main Mac opens it only there.
+// 134 to 148 are this copy's: 130 to 144 until Mike's release took 130 to
+//    133 (9 Dec 2026), 129 to 143 until his took 129 (7 Dec 2026), 128 to
+//    142 until his took 128 (6 Dec 2026), 127 to 139 until his took 127 (5
+//    Dec 2026), 124 to 136 until his took 124 to 126 (3 Dec 2026), 114 to 126
+//    until his took 114 to 123 (1 Dec 2026), 106 to 117 until his took 106
+//    to 113 (28 Nov 2026), 100 to 111 until his took 100 to 105 (27 Nov
+//    2026), 98 to 109 until his took 98 and 99 (25 Nov 2026), and 96 to 106
+//    before his took 96 and 97 (21 Nov 2026).
+// 134: Prints can be published (this copy's; it was 73, then 77, then 80,
 //    then 81, then 106, then 114, then 124, then 127, then 128, then 129,
-//    until Mike's releases took 73 to 129). sync:publishPrint stores one
+//    then 130, until Mike's releases took 73 to 133). sync:publishPrint stores one
 //    print's index.html (static, at most 700,000 characters) under a link its
 //    runner made, sync:unpublishPrint removes it, prints:view answers the
 //    website's /p/<slug> page for anyone with the link, and prints:list gives
 //    the phone and the website the published ones. A runner publishes only
 //    from 130; nothing about a print is stored before it's published.
-// 131: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
+// 135: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
 //    then 81, then 82, then 107, then 115, then 125, then 128, then 129, then
-//    130, until Mike's releases took 77 to 129). POST /hook/<key> takes a
+//    130, then 131, until Mike's releases took 77 to 133). POST /hook/<key> takes a
 //    delivery (webhooks:deliver, capped, limited, deduped, batched);
 //    webhooks:issueWebhook, listWebhooks and revokeWebhook take the owner key.
-//    A runner offers webhooks only from 131.
-// 132: Native Tasks, cloud-owned and editable while the runner is offline.
-// 133: Tasks take a Doing status and a position on create, and preferences
+//    A runner offers webhooks only from 135.
+// 136: Native Tasks, cloud-owned and editable while the runner is offline.
+// 137: Tasks take a Doing status and a position on create, and preferences
 //    keep projectOrder and listOrder; a columnOrder saved before Doing comes
 //    back with it.
-// 134: clearer completion task summaries on thread cards (experiment clearerCompletion).
-// 135: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
-// 136: Tasks grow issue fields (this copy's): priority, dueDate, parentId
+// 138: clearer completion task summaries on thread cards (experiment clearerCompletion).
+// 139: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
+// 140: Tasks grow issue fields (this copy's): priority, dueDate, parentId
 //    (one level of sub-tasks; deleting a parent deletes them, restoring
 //    brings them back), links (link, print, image, thread; list adds
 //    imageUrl), commentCount and createdBy, and tasks:activity, comment,
 //    removeComment and addImage. create and update take an `author`
-//    from a runner key. A runner sends any of them only from 136.
-// 137: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
+//    from a runner key. A runner sends any of them only from 140.
+// 141: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
 //    dueDate, preferences take reminders { mac, channel, to, lead }, and
 //    tasks:claimReminder hands each due time's reminder to one Mac. A runner
-//    sends dueTime and reminders, and claims, only from 137.
-// 138: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
+//    sends dueTime and reminders, and claims, only from 141.
+// 142: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
 //    Building, Observing, Done, Paused, Canceled) until columns are saved, and
 //    preferences always return columns, boardColumnOrder and sectionOrder in
 //    full. tasks:deleteColumn removes any column but Building (id todo) and
 //    moves its tasks. columnId also takes a column's name. A runner sends
-//    deleteColumn only from 138.
-// 139: (this copy's) Tasks and Linear. Tasks take an optional `linear`
+//    deleteColumn only from 142.
+// 143: (this copy's) Tasks and Linear. Tasks take an optional `linear`
 //    (the issue a task was sent to, imported from or linked with, its status
 //    and a per-task sync switch), activity takes source 'linear' and an
 //    externalId, and preferences take linear { syncEvery, lastSweepAt,
 //    defaults }. tasksLinear:* claims a send, settles it, links and imports
 //    issues, applies what Linear says and claims the sync sweep. A runner
-//    offers Linear only from 139.
-// 140: (this copy's) task favorites. Tasks take an optional `favorite`, and
-//    tasks:update sets it. A runner sends favorite only from 140.
-// 141: (this copy's) boxes:removeRunnerService deletes a virtual runner once
+//    offers Linear only from 143.
+// 144: (this copy's) task favorites. Tasks take an optional `favorite`, and
+//    tasks:update sets it. A runner sends favorite only from 144.
+// 145: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
-//    uses it only from 141.
-// 142: (this copy's) Tasks column archiving. Columns in taskPreferences take
+//    uses it only from 145.
+// 146: (this copy's) Tasks column archiving. Columns in taskPreferences take
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
-//    columns only from 142.
-// 143: (this copy's) virtual runners from the phone and lost boxes.
+//    columns only from 146.
+// 147: (this copy's) virtual runners from the phone and lost boxes.
 //    phone:cloudChoices lists the virtual runners, the repos the main Mac
 //    listed (boxes:noteCloudRepos, the cloudRepos table: origins only) and
 //    the logins with a working cloud token; phone:startCloudThread starts a
 //    thread on one with no Mac awake. An archive of a thread whose box is
 //    asleep or failed archives it there, without waking it. A lost box's
 //    taken commands go back to pending once (commands.requeuedAt). A runner
-//    sends noteCloudRepos only from 143.
-// 144: (this copy's) short print links. A published print can take an
+//    sends noteCloudRepos only from 147.
+// 148: (this copy's) short print links. A published print can take an
 //    optional `name` (3 to 40 lowercase letters, digits and dashes), set
 //    and cleared only when its user asks, by sync:namePrint. prints:view
 //    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
 //    Republishing keeps the name, unpublishing drops it. A runner names a
-//    print only from 144.
-export const API_VERSION = 144;
+//    print only from 148.
+export const API_VERSION = 148;
