@@ -228,7 +228,7 @@ async function flushHook(ctx: MutationCtx, row: Doc<'webhooks'>, now: number): P
     await ctx.db.patch("webhookCalls", c._id, { state: 'sent', payload: undefined });
   }
   const webhook = { hookId: row._id as string, name: row.name };
-  const args = { webhook, payloads, ...(cut ? { cut } : {}) };
+  const args = { from: { backend: 'webhooks' }, webhook, payloads, ...(cut ? { cut } : {}) };
   try {
     if (row.target.kind === 'thread') await queue(ctx, undefined, row.runnerId, 'send', row.target.threadId, args);
     else await queue(ctx, undefined, row.runnerId, 'create', undefined, { ...args, cwd: row.target.cwd, permissionMode: row.target.permissionMode });

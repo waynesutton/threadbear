@@ -15,9 +15,12 @@ import type { Doc } from './_generated/dataModel';
 // no phone or browser token stands behind it. A phone's args never carry
 // `from` (phone.ts's validators), and every phone or browser command keeps
 // its token (issuerTokenId): one with neither is a phone's from before that
-// (7 Dec 2026), whose sender can't be checked.
+// (7 Dec 2026), whose sender can't be checked. This copy's own backend
+// callers mark theirs with an object: { agent } from an outside agent
+// (mcp.ts), { backend } from Tasks or a webhook (tasks.ts, webhooks.ts).
 export function queuedByBackend(c: { kind: string; args?: unknown }): boolean {
-  return (c.args as { from?: unknown } | undefined)?.from === 'mac' || c.kind === 'save';
+  const from = (c.args as { from?: unknown } | undefined)?.from;
+  return from === 'mac' || c.kind === 'save' || (typeof from === 'object' && from !== null && ('agent' in from || 'backend' in from));
 }
 
 export const SENDER_GONE_NOTE = 'The phone or browser that sent it was signed out before its runner took it.';

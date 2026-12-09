@@ -1466,8 +1466,8 @@ export const startCloudThread = action({
   args: { token: v.string(), serviceId: v.id('runnerServices'), repoId: v.id('cloudRepos'), login: v.optional(v.string()), text: v.string(), model: v.optional(v.string()), effort: v.optional(v.string()), permissionMode: v.optional(v.string()), plan: v.optional(v.boolean()) },
   returns: v.object({ threadId: v.string(), runnerId: v.string(), commandId: v.id('commands') }),
   handler: async (ctx, { token, ...a }): Promise<{ threadId: string; runnerId: string; commandId: Id<'commands'> }> => {
-    await ctx.runQuery(internal.phone.phoneTokenOk, { token });
-    return await startFromPhone(ctx, a);
+    const issuer: Id<'tokens'> = await ctx.runQuery(internal.phone.phoneTokenOk, { token });
+    return await startFromPhone(ctx, a, issuer);
   },
 });
 
@@ -1772,11 +1772,8 @@ export const webPushKey = action({
 // For phone actions: throws as any phone call does when the token's no good.
 export const phoneTokenOk = internalQuery({
   args: { token: v.string() },
-  returns: v.null(),
-  handler: async (ctx, { token }) => {
-    await checkPhoneToken(ctx, token);
-    return null;
-  },
+  returns: v.id('tokens'),
+  handler: async (ctx, { token }) => (await checkPhoneToken(ctx, token)).id,
 });
 
 function fromB64url(s: string): Uint8Array {

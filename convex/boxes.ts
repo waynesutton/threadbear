@@ -609,7 +609,8 @@ export const startThread = action({
 
 export const beginThread = internalMutation({
   // from: who asked, for the create's own `from` (the phone's, API 141; else the main Mac).
-  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string(), from: v.optional(v.literal('phone')) },
+  // issuer: the phone's token, so its runner runs it only while that's good (commandSender.ts).
+  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string(), from: v.optional(v.literal('phone')), issuer: v.optional(v.id('tokens')) },
   returns: v.object({ runnerId: v.string(), commandId: v.id('commands') }),
   handler: async (ctx, a) => {
     const service = await ctx.db.get("runnerServices", a.serviceId);
@@ -626,9 +627,9 @@ export const beginThread = internalMutation({
     await ctx.db.insert('runners', { runnerId: a.runnerId, name: service.name, version: '', startedAt: '', draining: false, threadCount: 0, lastSeenAt: 0, box: { serviceId: a.serviceId } });
     await addBox(ctx, { serviceId: a.serviceId, threadId: a.threadId, runnerId: a.runnerId, login: a.login, repo: a.repo, sealedThreadKey: a.sealedThreadKey });
     // For its own thread (the box takes only that), from the main Mac.
-    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: a.from ?? 'mac' }, createdAt: Date.now() });
+    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: a.from ?? 'mac' }, ...(a.issuer ? { issuerTokenId: a.issuer } : {}), createdAt: Date.now() });
     // Listed at once, everywhere, before its box has written anything (it may wait a while for a token).
-    const { from: _from, ...indexed } = a;
+    const { from: _from, issuer: _issuer, ...indexed } = a;
     await ctx.db.insert('threadIndex', firstIndexRow(indexed));
     return { runnerId: a.runnerId, commandId };
   },
@@ -1490,6 +1491,7 @@ async function liveCloudLogins(ctx: QueryCtx): Promise<string[]> {
 export async function startFromPhone(
   ctx: ActionCtx,
   a: { serviceId: Id<'runnerServices'>; repoId: Id<'cloudRepos'>; login?: string; text: string; model?: string; effort?: string; permissionMode?: string; plan?: boolean },
+  issuer: Id<'tokens'>,
 ): Promise<{ threadId: string; runnerId: string; commandId: Id<'commands'> }> {
   {
     if (!a.text.trim()) throw bad('text required');
@@ -1514,6 +1516,7 @@ export async function startFromPhone(
       runnerId,
       sealedThreadKey,
       from: 'phone',
+      issuer,
     });
     await ctx.runMutation(internal.boxes.usedCloudRepo, { repoId: a.repoId });
     return { threadId, ...begun };

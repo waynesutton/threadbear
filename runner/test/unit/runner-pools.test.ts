@@ -19,7 +19,8 @@ import { UsageStore, type UsageReading } from '../../src/usage.ts';
 import { Scheduler } from '../../src/schedules.ts';
 import { nullLogger } from '../../src/log.ts';
 import { discoverAccounts } from '../../src/accounts.ts';
-import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_NET_MOVED, CARRY_ON_SIGNED_OUT, type SignInSink, type UsageSink } from '../../src/runner.ts';
+import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_SIGNED_OUT, type SignInSink, type UsageSink } from '../../src/runner.ts';
+import { CARRY_ON_NET_MOVED } from '../../src/runner/carry-on.ts';
 
 const MIN = 60_000;
 const START = Date.parse('2026-10-26T12:00:00.000Z');

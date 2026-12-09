@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { AgentThreads, agentCommands, agentOf, quoted } from '../../src/outside-agents.ts';
-import { fromMike } from '../../src/runner.ts';
+import { fromMike } from '../../src/runner/messages.ts';
 import type { PermissionMode } from '../../src/protocol.ts';
 
 const GROK = { keyId: 'agentKeys:1', name: 'Grok Bot' };
