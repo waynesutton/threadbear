@@ -271,6 +271,22 @@ test('task launch carries project context and records the created thread across 
   assert.equal(await b.run('startThread', { id: 'launch' }), commandId);
 });
 
+test("a task thread started from a phone carries its token, and a runner key's is the backend's own", async () => {
+  const b = await setup();
+  await b.run('create', { id: 'phone-task', title: 'From the phone' });
+  await b.run('create', { id: 'mac-task', title: 'From the Mac' });
+  const phoneId = await b.run('startThread', { id: 'phone-task', auth: { token: 'phone' } });
+  const macId = await b.run('startThread', { id: 'mac-task' });
+  const token = b.rows('tokens')[0]!;
+  const phone = b.rows('commands').find(c => c._id === phoneId)!;
+  const mac = b.rows('commands').find(c => c._id === macId)!;
+  // Revoking the phone stops what it queued (commandSender.ts senderGone).
+  assert.equal(phone.issuerTokenId, token._id);
+  assert.equal(phone.args.from, undefined);
+  assert.equal(mac.issuerTokenId, undefined);
+  assert.deepEqual(mac.args.from, { backend: 'tasks' });
+});
+
 test('task launch exposes failure and refuses deleted tasks', async () => {
   const b = await setup();
   await b.run('create', { id: 'launch', title: 'Build' });

@@ -16,11 +16,14 @@ import type { Doc } from './_generated/dataModel';
 // `from` (phone.ts's validators), and every phone or browser command keeps
 // its token (issuerTokenId): one with neither is a phone's from before that
 // (7 Dec 2026), whose sender can't be checked. This copy's own backend
-// callers mark theirs with an object: { agent } from an outside agent
-// (mcp.ts), { backend } from Tasks or a webhook (tasks.ts, webhooks.ts).
+// callers mark theirs: an outside agent's carry `agent` (mcp.ts from, which
+// the runner reads in outside-agents.ts), Tasks' and a webhook's carry
+// from: { backend } (tasks.ts with a runner key, webhooks.ts).
 export function queuedByBackend(c: { kind: string; args?: unknown }): boolean {
-  const from = (c.args as { from?: unknown } | undefined)?.from;
-  return from === 'mac' || c.kind === 'save' || (typeof from === 'object' && from !== null && ('agent' in from || 'backend' in from));
+  const a = c.args as { from?: unknown; agent?: unknown } | undefined;
+  const from = a?.from;
+  const agent = a?.agent;
+  return from === 'mac' || c.kind === 'save' || (typeof from === 'object' && from !== null && 'backend' in from) || (typeof agent === 'object' && agent !== null && 'keyId' in agent);
 }
 
 export const SENDER_GONE_NOTE = 'The phone or browser that sent it was signed out before its runner took it.';

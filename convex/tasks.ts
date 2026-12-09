@@ -645,8 +645,11 @@ export const startThread = mutation({
       if (url) taskImages.push({ url });
     }
     const pictures = taskImages.length ? '\n\nPictures attached to this task:\n' + taskImages.map((_, i) => `[Picture ${i + 1}]`).join('\n') : '';
-    const commandId = await queue(ctx, undefined, runnerId, 'create', undefined, {
-      from: { backend: 'tasks' },
+    // A phone or browser's start carries its token, so revoking it stops the
+    // thread (commandSender.ts); a runner key's is the backend's own.
+    const issuer = 'token' in auth ? (await checkPhoneToken(ctx, auth.token)).id : undefined;
+    const commandId = await queue(ctx, issuer, runnerId, 'create', undefined, {
+      ...(issuer ? {} : { from: { backend: 'tasks' } }),
       text: row.title + (row.notes ? '\n\n' + row.notes : '') + pictures,
       ...(taskImages.length ? { taskImages } : {}),
       title: row.title,
