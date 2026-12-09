@@ -1,5 +1,7 @@
 # Files
 
+- `prds/cursor-background-watchdog.md` describes how the runner handles quiet Cursor turns after shell calls.
+
 ## Sidebar reconciliation
 
 - `runner/src/relay.ts` checks whether a remote thread still exists before publishing its summary.

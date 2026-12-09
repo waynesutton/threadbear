@@ -10,6 +10,8 @@
 
 ## Fixed
 
+- Check for a running background command before stopping Cursor after 20 minutes of silence.
+
 - A project's notes draft keeps the cursor when you visit another project and come back, so typing and Command-Return carry on where you left off.
 
 - Deleting an archived thread that was already deleted (a cloud thread whose machine and save had gone, or one deleted on another device) no longer shows "Thread not found". The sidebar refreshes and the row goes.

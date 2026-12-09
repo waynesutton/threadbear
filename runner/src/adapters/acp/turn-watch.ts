@@ -31,8 +31,10 @@
 //               Threadbear's own tools running (`threadbear`, e.g.
 //               show_options). No timer: Mike, or Stop, is the way out.
 //   silent      the agent is quiet with a timer on it. By what's open:
-//                 nothing   prompted: fail after 20 min (sub-agents' progress
-//                           resets it). unsolicited: see settling.
+//                 nothing   prompted: after 20 min (sub-agents' progress
+//                           resets it), and if the turn ran a command, look
+//                           for a process under the agent started since its
+//                           first one. unsolicited: see settling.
 //                 local     only read/edit/search tools: fail after 5 min.
 //                 shell     foreground shells (and local tools): after 20 min,
 //                           look for a process under the agent started since
@@ -45,6 +47,10 @@
 //               Can't tell (Windows, ps failing, or no answer within a minute):
 //               silent again, until the quiet adds up to the 2 h ceiling, then
 //               fail (work checks the network first).
+//               Cursor can close a shell tool while its command still runs.
+//               A live process after that call buys another silence window,
+//               up to 2 h because a helper can match the same probe. An empty
+//               or inconclusive probe proceeds to the usual network check.
 //   checking    a quiet turn (nothing open, or work with no process left) is
 //               checking whether the connection dropped: offline or timed out
 //               fails as a network loss so the runner carries on once back;
@@ -126,17 +132,20 @@ export const ACP_LOOK_MS = 60_000;
 export type TurnKind = 'prompted' | 'unsolicited';
 
 // What the turn is waiting on, read from the session (AcpSession.waitOf).
-// since: when the open work's first frame came (less slack), for the look.
+// since: when the open work's first frame came (less slack), for the look;
+// on nothing, when a prompted turn's first command was seen (none: no look).
 export type Wait =
   | { on: 'you' }
   | { on: 'threadbear' }
-  | { on: 'nothing' }
+  | { on: 'nothing'; since?: number }
   | { on: 'local'; label: string }
   | { on: 'shell'; label: string; since: number }
   | { on: 'work'; label: string; since: number };
 
 type Quiet = Extract<Wait, { on: 'nothing' | 'local' | 'shell' | 'work' }>;
 type Looked = Extract<Wait, { on: 'shell' | 'work' }>;
+// A turn with nothing open is looked at too, for a command it left running.
+type LookedAt = Looked | Extract<Wait, { on: 'nothing' }>;
 
 export type WatchFacts = {
   wait: Wait;
@@ -167,7 +176,7 @@ export type Watch =
   | { kind: 'preparing'; turn: 'prompted' }
   | { kind: 'paused'; turn: TurnKind; on: 'you' | 'threadbear' }
   | { kind: 'silent'; turn: TurnKind; wait: Quiet; ms: number; quiet: number; afterSleep?: true }
-  | { kind: 'looking'; turn: TurnKind; wait: Looked; ms: number; quiet: number; lookMs: number }
+  | { kind: 'looking'; turn: TurnKind; wait: LookedAt; ms: number; quiet: number; lookMs: number }
   | { kind: 'checking'; turn: TurnKind; why: Extract<StallWhy, { kind: 'nothing' | 'work' }>; ms: number }
   | { kind: 'settling'; turn: 'unsolicited'; ms: number }
   | { kind: 'quota'; turn: TurnKind; deadline?: 'idle' | 'tools'; ms?: number }
@@ -338,7 +347,11 @@ export function moveWatch(state: Watch, event: WatchEvent, facts: WatchFacts, t:
           }
           if (wait.on === 'local') return { state: { kind: 'idle' }, out: { do: 'fail', why: { kind: 'local', label: wait.label, ms: state.ms } } };
           if (state.afterSleep) return { state: { kind: 'idle' }, out: { do: 'fail', why: { kind: 'nothing', ms: state.ms, network: true } } };
-          return { state: { kind: 'checking', turn: state.turn, why: { kind: 'nothing', ms: state.ms }, ms: t.netCheck }, out: { do: 'checkNet' } };
+          // Nothing open, but a command of this turn's may still run.
+          if (wait.on === 'nothing' && wait.since !== undefined && state.turn === 'prompted' && state.quiet + state.ms < t.openWork) {
+            return { state: { kind: 'looking', turn: state.turn, wait, ms: state.ms, quiet: state.quiet + state.ms, lookMs: t.look }, out: { do: 'look', since: wait.since } };
+          }
+          return { state: { kind: 'checking', turn: state.turn, why: { kind: 'nothing', ms: state.quiet + state.ms }, ms: t.netCheck }, out: { do: 'checkNet' } };
         }
         case 'looking':
           // A look with no answer (ps hung) is one that can't tell.
@@ -353,6 +366,13 @@ export function moveWatch(state: Watch, event: WatchEvent, facts: WatchFacts, t:
       if (state.kind !== 'looking') return refuse;
       // Output came, or what's open moved, while it looked: that wins.
       if (!sameWait(state, facts)) return { state: fresh(state.turn, facts, t) };
+      if (facts.wait.on === 'nothing') {
+        const idle = facts.wait;
+        if (event.running === true) {
+          return { state: { kind: 'silent', turn: state.turn, wait: idle, ms: Math.min(windowFor(state.turn, idle, t), t.openWork - state.quiet), quiet: state.quiet } };
+        }
+        return { state: { kind: 'checking', turn: state.turn, why: { kind: 'nothing', ms: state.quiet }, ms: t.netCheck }, out: { do: 'checkNet' } };
+      }
       const wait = facts.wait as Looked;
       if (event.running === true) return { state: { kind: 'silent', turn: state.turn, wait, ms: windowFor(state.turn, wait, t), quiet: 0 } };
       if (event.running === undefined && state.quiet < t.openWork) {

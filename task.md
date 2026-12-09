@@ -28,6 +28,8 @@ Status and gap list: prds/prints-status.md
 
 ## Completed
 
+- [x] 2026-12-09 08:08 UTC. Check for background commands before timing out a quiet Cursor turn.
+
 - 2026-12-06 09:49 UTC. Handle remote rows that disappear during a sidebar update.
 
 - [x] 2026-12-06 05:55 UTC Give Notes a draggable dock tab and compact editor.

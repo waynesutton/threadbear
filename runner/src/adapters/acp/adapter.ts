@@ -622,6 +622,11 @@ type Turn = {
   dropped: string[];
   failure?: { message: string; httpStatus?: number };
   dispatched?: boolean;
+  // When this turn's first shell command was seen. A command can outlive its
+  // tool call (Cursor backgrounds a long one, then waits on it with AwaitShell,
+  // which sends no frames), so a turn quiet with nothing open is looked at for
+  // a process started since then before it's stopped as a stall (waitOf).
+  ranCommandAt?: number;
   // Antigravity's quota note; its deadline is the watch's (turn-watch.ts).
   quota?: { message: string; earlierTools: ReadonlySet<string> };
   // Opened for an agent-initiated turn (OpenCode waking for a background shell)
@@ -1189,6 +1194,9 @@ export class AcpSession implements AgentSession {
         this.turn.hadToolActivity = true;
       }
       for (const o of outputs) {
+        if (this.deps.agent.provider === 'cursor' && o.kind === 'event' && o.event.type === 'tool.call' && o.event.kind === 'command') {
+          this.turn.ranCommandAt ??= this.now();
+        }
         if (o.kind === 'event' && (o.event.type === 'tool.call' || o.event.type === 'tool.result' || o.event.type === 'edit.diff' || o.event.type === 'plan.updated')) {
           this.turn.hadToolActivity = true;
         } else if (o.kind === 'delta' && o.delta.type === 'assistant.text.delta' && !this.turn.assistantTextOverflow) {
@@ -1491,7 +1499,9 @@ export class AcpSession implements AgentSession {
     }
     const local = localLabel ?? childLocalLabel;
     if (local && allChildrenBlockedLocally) return { on: 'local', label: local };
-    return { on: 'nothing' };
+    // A prompted turn that ran a command says since when, so the watch can
+    // look for one it left running before calling the quiet a stall.
+    return turn.unsolicited || turn.ranCommandAt === undefined ? { on: 'nothing' } : { on: 'nothing', since: turn.ranCommandAt - SHELL_START_SLACK_MS };
   }
 
   // What a move of the watch asks for, while its turn is still on.

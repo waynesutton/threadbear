@@ -169,6 +169,20 @@ function walk(steps: [WatchEvent, WatchFacts][]): { state: Watch; outs: (WatchOu
   return { state, outs };
 }
 
+test('a background command cannot extend a silent Cursor turn past two hours', () => {
+  const wait = facts({ on: 'nothing', since: 1000 });
+  let state: Watch = moveWatch({ kind: 'idle' }, EVENTS.prepare!, wait, T).state;
+  state = moveWatch(state, EVENTS.dispatch!, wait, T).state;
+  for (let elapsed = T.silence; elapsed < T.openWork; elapsed += T.silence) {
+    const probe = moveWatch(state, EVENTS.timer!, wait, T);
+    assert.deepEqual(probe.out, { do: 'look', since: 1000 });
+    state = moveWatch(probe.state, EVENTS.running!, wait, T).state;
+  }
+  const deadline = moveWatch(state, EVENTS.timer!, wait, T);
+  assert.equal(deadline.state.kind, 'checking');
+  assert.deepEqual(deadline.out, { do: 'checkNet' });
+});
+
 test('7effa613 (2 Dec, 95d5c05da): a read left open after its permission reply failed stops after 5 minutes', () => {
   const r = walk([
     [EVENTS.prepare!, facts(W.nothing)],

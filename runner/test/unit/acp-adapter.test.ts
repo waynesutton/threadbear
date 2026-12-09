@@ -4109,6 +4109,30 @@ test('ACP stall watchdog: stuck local search tool fails after ACP_LOCAL_TOOL_STA
   assert.match(r.exitError()?.message ?? '', /stopped responding while running grep \(5 minutes with no update\)/);
 });
 
+test('Cursor waits for a background command after its shell tool closes', { timeout: 15_000 }, async (t) => {
+  let looks = 0;
+  const r = rig({
+    agent: ACP_AGENTS.cursor,
+    env: { FAKE_ACP_NAME: 'Cursor' },
+    mode: 'full',
+    processStartedSince: async () => ++looks === 1,
+  });
+  const s = r.start();
+  await startHangingTurn(r, s);
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  frame(s, { toolCallId: 'check', kind: 'execute', title: 'Run checks', rawInput: { command: './check.sh' }, status: 'completed' });
+
+  t.mock.timers.tick(ACP_TURN_SILENCE_MS);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(looks, 1);
+  assert.equal(r.exitError(), null);
+
+  t.mock.timers.tick(ACP_TURN_SILENCE_MS);
+  await r.exited();
+  assert.equal(looks, 2);
+  assert.match(r.exitError()?.message ?? '', /40 minutes with no update/);
+});
+
 test('ACP stall watchdog: silent turn with no open tools fails at ACP_TURN_SILENCE_MS and streaming progress resets it', { timeout: 15_000 }, async (t) => {
   const r = rig({ mode: 'full' });
   const s = r.start();
