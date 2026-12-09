@@ -237,6 +237,10 @@ pub fn symbol(name: &str) -> Icon {
 }
 
 /// The bundled icon for an SF Symbol name, if there is one yet.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one flat name-to-icon table; Mike's and the fork's symbols together pass 200 lines"
+)]
 pub fn try_symbol(name: &str) -> Option<Icon> {
     let lucide = match name {
         "star" => IconName::Star,
