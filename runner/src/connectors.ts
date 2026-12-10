@@ -13,13 +13,6 @@
 import fs from 'node:fs';
 import type { PersistedEvent } from './protocol.ts';
 import { credentialUrlProblem } from './secure-url.ts';
-import { ErrorCode, RpcError } from './protocol.ts';
-import path from 'node:path';
-import os from 'node:os';
-import { execFile } from 'node:child_process';
-import { loginShell } from './system-tools.ts';
-import { clientSetup, redirectUrl, saveClient, type ClientSetup } from './static-clients.ts';
-import { addMessage, CATALOG, catalogFor, cleanTitle, customServerProblem, idFor, localAddMessage, localServerProblem, setupMessage, type Launcher, type PanelEntry } from './connectors-catalog.ts';
 
 // How often /health is asked when nobody's looking. A sign-in that lapses
 // shows within this; the panel opening asks straight away.
@@ -39,10 +32,6 @@ export type ConnectorService = {
   message?: string;
   // Where Mike signs this one in: the gateway's own page for it.
   connectUrl?: string;
-  // Local connectors: a command plugbear runs on this Mac. It has nothing
-  // to sign in to, so no connectUrl, and a note for when it won't start.
-  local?: true;
-  stateNote?: string;
 };
 
 export type ConnectorsStatus = {
@@ -109,12 +98,7 @@ function connectUrlFor(raw: unknown, base: string): string | undefined {
 // { id: state } (the first gateway) or as [{ id, title, state, message,
 // connectUrl }]. A service that isn't connected with no URL of its own
 // gets the gateway's page for it, /admin/connect/<id>.
-//
-// `localIds`: with Local connectors on, the gateway's stdio upstreams (its
-// /health doesn't say which they are, readLocalIds does; a `type` it may
-// send one day counts too). Those are marked local, and get no connect
-// URL, as there's nothing to sign in to.
-export function parseHealth(body: unknown, base: string, localIds?: ReadonlySet<string>): Pick<ConnectorsStatus, 'version' | 'release' | 'services'> {
+export function parseHealth(body: unknown, base: string): Pick<ConnectorsStatus, 'version' | 'release' | 'services'> {
   const o = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
   const out: Pick<ConnectorsStatus, 'version' | 'release' | 'services'> = { services: [] };
   const version = str(o.version, 100);
@@ -136,74 +120,12 @@ export function parseHealth(body: unknown, base: string, localIds?: ReadonlySet<
     const service: ConnectorService = { id, title: str(item.title, 100) ?? str(item.name, 100) ?? titleFor(id), state };
     const message = str(item.message) ?? str(item.error) ?? str(item.lastError);
     if (message) service.message = message;
-    if (localIds && (localIds.has(id) || item.type === 'stdio')) {
-      service.local = true;
-      if (state === 'error' || state === 'connecting' || state === 'unknown') service.stateNote = localNote(id);
-      out.services.push(service);
-      continue;
-    }
     const url = connectUrlFor(item.connectUrl ?? item.connect_url ?? item.connectURL, base);
     if (url) service.connectUrl = url;
     else if (state !== 'connected' && state !== 'disabled') service.connectUrl = `${base}/admin/connect/${encodeURIComponent(id)}`;
     out.services.push(service);
   }
   return out;
-}
-
-// A local service's line when it isn't running: its catalog entry's, or
-// a plain one.
-function localNote(id: string): string {
-  const e = CATALOG.find((x) => x.id === id);
-  return (e?.kind === 'local' && e.notRunning) || 'Not running. The gateway\'s page for it has why.';
-}
-
-// The ids of the stdio upstreams in plugbear's config on this Mac (its
-// own upstreams.json, else the example it falls back to), for parseHealth.
-// Only `id` and `type` are read; nothing under secrets/.
-export function readLocalIds(dataDir: string): Set<string> {
-  for (const file of [path.join(dataDir, 'config', 'upstreams.json'), path.join(dataDir, 'app', 'config', 'upstreams.example.json')]) {
-    let raw: unknown;
-    try {
-      raw = JSON.parse(fs.readFileSync(file, 'utf8'));
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT') continue;
-      return new Set();
-    }
-    const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' && Array.isArray((raw as { upstreams?: unknown }).upstreams) ? (raw as { upstreams: unknown[] }).upstreams : [];
-    return new Set(list.filter((u): u is { id: string; type: string } => Boolean(u) && typeof u === 'object' && (u as { type?: unknown }).type === 'stdio' && typeof (u as { id?: unknown }).id === 'string').map((u) => u.id));
-  }
-  return new Set();
-}
-
-// Where uvx or npx is, as an absolute path plugbear can run: its
-// LaunchAgent's PATH has no ~/.local/bin (uv's own installer) or nvm's
-// folders. The usual places first, then the login shell's `command -v`.
-// Undefined when it isn't installed.
-export async function findLauncher(name: Launcher, home = os.homedir(), shell: string[] = loginShell()): Promise<string | undefined> {
-  for (const dir of [path.join(home, '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.cargo', 'bin')]) {
-    const p = path.join(dir, name);
-    try {
-      fs.accessSync(p, fs.constants.X_OK);
-      return p;
-    } catch {
-      // not here
-    }
-  }
-  const found = await new Promise<string>((resolve) => {
-    execFile(shell[0]!, [...shell.slice(1), `command -v ${name}`], { timeout: 5000, env: { HOME: home, PATH: '/usr/bin:/bin' } }, (err, out) => resolve(err ? '' : String(out).trim().split('\n').pop() ?? ''));
-  });
-  return path.isAbsolute(found) && path.basename(found) === name ? found : undefined;
-}
-
-// Whether the gateway runs on this Mac, so its config is ours to read.
-export function gatewayIsLocal(base: string | undefined): boolean {
-  if (!base) return false;
-  try {
-    const h = new URL(base).hostname;
-    return h === '127.0.0.1' || h === 'localhost' || h === '[::1]';
-  } catch {
-    return false;
-  }
 }
 
 // The gateway's base URL from its MCP URL (https://host:8443/mcp). Only
@@ -253,8 +175,6 @@ export type ConnectorsMonitorOptions = {
   setTimeout?: (fn: () => void, ms: number) => Timer;
   onChange?: (s: ConnectorsStatus) => void;
   log?: { info(msg: string, data?: Record<string, unknown>): void };
-  // Local connectors on: the gateway's stdio upstreams (readLocalIds).
-  localIds?: () => ReadonlySet<string> | undefined;
 };
 
 // Asks /health every POLL_MS and on demand, one ask at a time, and says
@@ -303,14 +223,6 @@ export class ConnectorsMonitor {
     return this.inFlight;
   }
 
-  private localIds(): ReadonlySet<string> | undefined {
-    try {
-      return this.opts.localIds?.();
-    } catch {
-      return undefined;
-    }
-  }
-
   private now(): number {
     return (this.opts.now ?? Date.now)();
   }
@@ -343,7 +255,7 @@ export class ConnectorsMonitor {
       } catch {
         throw new Error("the gateway's answer wasn't JSON");
       }
-      next = { state: 'ok', url: base, ...parseHealth(body, base, this.localIds()), checkedAt: new Date(this.now()).toISOString() };
+      next = { state: 'ok', url: base, ...parseHealth(body, base), checkedAt: new Date(this.now()).toISOString() };
     } catch (e) {
       next = { state: 'unreachable', url: base, error: plainError(e), services: [], checkedAt: new Date(this.now()).toISOString() };
     }
@@ -533,155 +445,10 @@ export function nudgedThisTurn(events: PersistedEvent[]): boolean {
 
 // ------------------------------------------------------------------ RPC
 
-// What Connectors setup (connectors-catalog.ts) needs: starting a thread
-// with a first message written here.
-export type ConnectorsSetupDeps = {
-  start: (r: { text: string; title: string; why: string }) => string;
-  // Whether a thread is still there and not archived.
-  open: (threadId: string) => boolean;
-  // Local connectors (an experiment): whether it's on, and a launcher's
-  // absolute path, or undefined when it isn't installed.
-  local?: () => boolean;
-  findLauncher?: (launcher: Launcher) => Promise<string | undefined>;
-};
-
-// A service that needs an OAuth app of the user's own (static-clients.ts),
-// for a gateway whose files are on this Mac: where those are, and how to
-// restart it. Without it, no Create button: the add thread does it.
-export type StaticClientDeps = {
-  // plugbear's data folder, when the gateway the runner uses is this Mac's.
-  dataDir: () => string | undefined;
-  restart: () => Promise<void>;
-  // How long saveClient waits for /health to list the service again.
-  waitMs?: number;
-  sleep?: (ms: number) => Promise<void>;
-};
-
-export type ConnectorsPanelStatus = Omit<ConnectorsStatus, 'services'> & { services: (ConnectorService & { clientSetup?: ClientSetup })[]; canSetUp?: boolean; canAddLocal?: boolean; catalog?: (PanelEntry & { clientSetup?: ClientSetup })[] };
-
 // connectors.status: what the panel shows. { refresh: true } asks /health
 // first (the panel opening, or Check now), unless it did within FRESH_MS.
-// Given setup's deps, also whether Set up is offered and what Add a
-// service lists; connectors.setup and connectors.add start their threads,
-// one each at a time (a second click opens the first).
-//
-// connectors.saveClient { id, clientId, clientSecret }: the Create button's
-// paste form (static-clients.ts). Not part of the experiment: a gateway
-// that has Slack in it needs this as much as one adding it.
-export function connectorsMethods(m: Pick<ConnectorsMonitor, 'status' | 'refresh'>, setup?: ConnectorsSetupDeps, clients?: StaticClientDeps): Record<string, (p: Record<string, unknown>) => unknown> {
-  const running = new Map<string, string>();
-  const dataDir = () => {
-    try {
-      return clients?.dataDir();
-    } catch {
-      return undefined;
-    }
-  };
-  const withSetup = <T extends { id: string; kind?: string }>(x: T, dir: string | undefined): T & { clientSetup?: ClientSetup } => {
-    const c = dir && x.kind !== 'local' ? clientSetup(dir, x.id) : undefined;
-    return c ? { ...x, clientSetup: c } : x;
-  };
-  const panel = (s: ConnectorsStatus): ConnectorsPanelStatus => {
-    const dir = s.state === 'ok' ? dataDir() : undefined;
-    const services = dir ? s.services.map((x) => (x.local ? x : withSetup(x, dir))) : s.services;
-    if (!setup) return { ...s, services };
-    const local = localOn();
-    return { ...s, services, canSetUp: s.state === 'off', ...(s.state === 'ok' ? { catalog: catalogFor(s.services.map((x) => x.id), local).map((e) => withSetup(e, dir)), ...(local ? { canAddLocal: true } : {}) } : {}) };
-  };
-  let saving: Promise<unknown> | undefined;
-  const localOn = () => Boolean(setup?.local?.());
-  // A local add finds its launcher first; a second click meanwhile waits
-  // for the same answer rather than starting a second thread.
-  const pending = new Map<string, Promise<{ threadId: string; already: boolean }>>();
-  const onceLocal = (key: string, make: (path: string | undefined) => { text: string; title: string; why: string }, launcher: Launcher) => {
-    const was = running.get(key);
-    if (was && setup!.open(was)) return Promise.resolve({ threadId: was, already: true });
-    const waiting = pending.get(key);
-    if (waiting) return waiting.then((r) => ({ ...r, already: true }));
-    const p = (setup!.findLauncher?.(launcher) ?? Promise.resolve(undefined))
-      .catch(() => undefined)
-      .then((found) => once(key, () => make(found)))
-      .finally(() => pending.delete(key));
-    pending.set(key, p);
-    return p;
-  };
-  const once = (key: string, make: () => { text: string; title: string; why: string }) => {
-    const was = running.get(key);
-    if (was && setup!.open(was)) return { threadId: was, already: true };
-    const threadId = setup!.start(make());
-    running.set(key, threadId);
-    return { threadId, already: false };
-  };
-  const mustBeOn = () => {
-    if (!setup) throw new RpcError(ErrorCode.other, 'Connectors setup is not available on this runner.');
-  };
+export function connectorsMethods(m: Pick<ConnectorsMonitor, 'status' | 'refresh'>): Record<string, (p: Record<string, unknown>) => unknown> {
   return {
-    'connectors.saveClient': async (p) => {
-      const dir = dataDir();
-      if (!clients || !dir) throw new RpcError(ErrorCode.other, "The gateway isn't on this Mac, so its files can't be written from here: use Add, and its thread does it.");
-      if (saving) throw new RpcError(ErrorCode.other, 'Already saving one: wait for it to finish.');
-      const run = (async () => {
-        try {
-          await saveClient({ dataDir: dir, restart: clients.restart }, p.id, p.clientId, p.clientSecret);
-        } catch (e) {
-          throw new RpcError(ErrorCode.other, `Couldn't save it: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300));
-        }
-        // plugbear back, with the service in its /health.
-        const id = p.id as string;
-        const sleep = clients.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-        const until = Date.now() + (clients.waitMs ?? 30_000);
-        let s = m.status();
-        for (;;) {
-          await sleep(1000);
-          s = await m.refresh(true);
-          if (s.state === 'ok' && s.services.some((x) => x.id === id && x.state !== 'disabled')) break;
-          if (Date.now() > until) throw new RpcError(ErrorCode.other, "Saved, but the gateway didn't come back with it within 30 seconds. Check again in a minute, or look at ~/Library/Logs/connectors.log.");
-        }
-        return { connectors: panel(s) };
-      })();
-      saving = run;
-      try {
-        return await run;
-      } finally {
-        saving = undefined;
-      }
-    },
-    'connectors.status': (p) => (p.refresh === true ? m.refresh().then((connectors) => ({ connectors: panel(connectors) })) : { connectors: panel(m.status()) }),
-    'connectors.setup': () => {
-      mustBeOn();
-      return once('setup', () => ({ text: setupMessage(), title: 'Set up Connectors', why: 'Set up in the Connectors panel' }));
-    },
-    'connectors.add': (p) => {
-      mustBeOn();
-      if (m.status().state !== 'ok') throw new RpcError(ErrorCode.other, 'The gateway has to be running before a service can be added: use Set up first.');
-      if (typeof p.id === 'string') {
-        const entry = CATALOG.find((e) => e.id === p.id && (e.kind === 'remote' || localOn()));
-        if (!entry) throw new RpcError(ErrorCode.badParams, `no service called ${p.id.slice(0, 40)}`);
-        if (entry.kind === 'local') return onceLocal(`add:${entry.id}`, (found) => ({ text: localAddMessage(entry, false, found), title: `Add ${entry.title} to Connectors`, why: 'Add in the Connectors panel' }), entry.launcher);
-        const dir = dataDir();
-        return once(`add:${entry.id}`, () => ({ text: addMessage(entry, false, dir ? redirectUrl(dir) : undefined), title: `Add ${entry.title} to Connectors`, why: `Add in the Connectors panel` }));
-      }
-      if (p.local !== undefined) {
-        if (!localOn()) throw new RpcError(ErrorCode.other, 'Local connectors is off: turn it on in Settings > General > Experiments.');
-        const l = (p.local && typeof p.local === 'object' ? p.local : {}) as Record<string, unknown>;
-        const problem = localServerProblem(l);
-        if (problem) throw new RpcError(ErrorCode.badParams, problem);
-        const launcher = l.launcher as Launcher;
-        const pkg = (l.package as string).trim();
-        const version = (l.version as string).trim();
-        const args = (l.args as string[] | undefined) ?? [];
-        const title = cleanTitle(l.title);
-        const id = idFor(title || pkg.replace(/^@[^/]+\//, ''), 'https://local.invalid');
-        if (CATALOG.some((e) => e.id === id) || m.status().services.some((s) => s.id === id)) throw new RpcError(ErrorCode.badParams, `There's already a service called ${id}: give it another name.`);
-        return onceLocal(`add:local:${launcher}:${pkg}@${version}`, (found) => ({ text: localAddMessage({ id, title, launcher, package: pkg, version, args }, true, found), title: `Add ${title || pkg} to Connectors`, why: 'Add in the Connectors panel' }), launcher);
-      }
-      if (typeof p.url !== 'string') throw new RpcError(ErrorCode.badParams, 'id or url is needed');
-      const problem = customServerProblem(p.url);
-      if (problem) throw new RpcError(ErrorCode.badParams, problem);
-      const url = new URL(p.url.trim()).toString();
-      const title = cleanTitle(p.title);
-      const id = idFor(title, url);
-      return once(`add:${url}`, () => ({ text: addMessage({ id, title, url, auth: 'oauth' }, true), title: `Add ${title || new URL(url).hostname} to Connectors`, why: 'Add in the Connectors panel' }));
-    },
+    'connectors.status': (p) => (p.refresh === true ? m.refresh().then((connectors) => ({ connectors })) : { connectors: m.status() }),
   };
 }

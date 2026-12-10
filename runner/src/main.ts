@@ -15,7 +15,6 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import { execFile } from 'node:child_process';
 import { readShareImage } from './share-images.ts';
 import { CallerGate } from './rpc-gate.ts';
 import { MARK_NAMES, ownThreadMarks, threadOfSocket } from './peer.ts';
@@ -70,9 +69,8 @@ import { Projects, drainProjectMethods, projectMethods } from './projects.ts';
 import { ProjectTaskStore, drainTaskMethods, taskMethods as projectTaskMethods, type TasksSource } from './project-tasks-store.ts';
 import { Coordinators, coordinatorMethods } from './coordinators.ts';
 import { Librarian, librarianMethods } from './librarian.ts';
-import { ConnectorsMonitor, connectorsMethods, findLauncher, gatewayBase, gatewayIsLocal, readLocalIds, type StaticClientDeps } from './connectors.ts';
-import { ownsGateway } from './static-clients.ts';
-import { GatewayApprovals, GatewayApprovalsClient, slackDescribe } from './gateway-approvals.ts';
+import { ConnectorsMonitor, connectorsMethods, gatewayBase } from './connectors.ts';
+import { GatewayApprovals, GatewayApprovalsClient, gatewayIsLocal, slackDescribe } from './gateway-approvals.ts';
 import { gatewayCaller, helperForAgent, helperHeaders } from './gateway-client.ts';
 import { DEFAULT_RECIPES_FOLDER, Recipes, recipeMethods } from './recipes.ts';
 import { createLogger } from './log.ts';
@@ -1155,20 +1153,7 @@ async function main(): Promise<void> {
     ...(cfg.connectorsRefused ? { offReason: cfg.connectorsRefused } : {}),
     log,
     onChange: (s) => runner.publish({ method: 'connectors.updated', params: { connectors: s } }),
-    // Local connectors (an experiment): which of a gateway on this Mac's
-    // services are commands it runs.
-    localIds: () => (experimentOn(cfg.home, 'localConnectors') && gatewayIsLocal(cfg.connectorsUrl) ? readLocalIds(path.join(os.homedir(), 'Library', 'Application Support', 'Connectors')) : undefined),
   });
-  // The panel's Create Slack app and paste form (static-clients.ts): only
-  // for a gateway whose files are on this Mac.
-  const plugbearData = path.join(os.homedir(), 'Library', 'Application Support', 'Connectors');
-  const staticClients: StaticClientDeps = {
-    dataDir: () => (ownsGateway(plugbearData, cfg.connectorsUrl) ? plugbearData : undefined),
-    restart: () =>
-      new Promise<void>((resolve, reject) => {
-        execFile('launchctl', ['kickstart', '-k', `gui/${process.getuid?.() ?? 501}/local.connectors`], { timeout: 20_000 }, (err) => (err ? reject(new Error("couldn't restart the gateway (launchctl kickstart local.connectors failed)")) : resolve()));
-      }),
-  };
   // Calls to the gateway's tools as the runner itself (Linear, and
   // naming where a held Slack call goes).
   const gatewayCall = cfg.connectorsClient ? gatewayCaller({ mcpUrl: cfg.connectorsClient.mcpUrl, headers: helperHeaders(cfg.connectorsClient.headersHelper) }) : undefined;
@@ -2120,7 +2105,7 @@ async function main(): Promise<void> {
         runner.syncRuleAsks();
       },
     }),
-    ...connectorsMethods(connectors, { start: (r) => startOwnThread(runner, r, undefined), open: openThread, local: () => experimentOn(cfg.home, 'localConnectors'), findLauncher: (l) => findLauncher(l) }, staticClients),
+    ...connectorsMethods(connectors),
     ...agentPluginMethods(agentPlugins),
     ...recipeMethods(recipes),
     ...settingsMethods(settings),

@@ -8,6 +8,10 @@
 
 - Memory is a part of the customized Librarian page, so Dismiss and Approve for a waiting rule change no longer need Customize turned off. Place it under Layout like any other part. It sits above Settings until moved, and comes back while a rule change waits even when hidden, so the blue dot can always be cleared.
 
+## Changed
+
+- Connectors panel now uses upstream's Connectors list and status view without the custom setup forms, catalog, Slack paste form, hide toggles, or local stdio server support, while keeping Grok Bot (Agents that use Threadbear) and in-thread approval cards.
+
 ## Fixed
 
 - Push relay registration now derives the deployment's `.convex.site` host from `CONVEX_CLOUD_URL` when `CONVEX_SITE_URL` is overridden to a custom domain, so custom HTTP Actions domains work without breaking phone push notifications.

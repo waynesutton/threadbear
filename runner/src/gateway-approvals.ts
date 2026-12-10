@@ -23,7 +23,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Clock, TimerHandle } from './clock.ts';
-import { GATEWAY_TOOL_PREFIX, gatewayIsLocal } from './connectors.ts';
+import { GATEWAY_TOOL_PREFIX } from './connectors.ts';
+
+// Whether the gateway runs on this Mac, so its local approvals key and
+// /api/approvals endpoint are ours to read.
+export function gatewayIsLocal(base: string | undefined): boolean {
+  if (!base) return false;
+  try {
+    const h = new URL(base).hostname;
+    return h === '127.0.0.1' || h === 'localhost' || h === '[::1]';
+  } catch {
+    return false;
+  }
+}
 
 export const GATEWAY_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'Connectors');
 export const APPROVALS_KEY_FILE = path.join(GATEWAY_DATA, 'secrets', 'approvals-key');

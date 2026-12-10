@@ -30,23 +30,6 @@ Feature: The Connectors panel
     Then the Connectors panel lists "Sentry: Signed in"
     And the Connectors panel doesn't list "Can't reach mac-mini: timed out."
 
-  # The Swift dump predates the setup, catalog, agent and hidden sections.
-  @connectors.panel
-  Scenario: Set up is offered without a gateway and opens its thread
-    When I open the Connectors panel
-    And no gateway is set up and setup is available
-    Then the Connectors panel lists "Set up"
-    When I press "Start a thread that installs" in the Connectors panel
-    Then the connector setup thread is open
-
-  @connectors.panel
-  Scenario: Adding a catalog service opens the thread that adds it
-    When I open the Connectors panel
-    And the connector catalog offers Slack
-    Then the Connectors panel lists "Slack [Add]"
-    When I press "Start a thread that adds Slack" in the Connectors panel
-    Then the connector setup thread is open
-
   @connectors.panel
   Scenario: A new agent key is copied through its form and can be revoked
     When I open the Connectors panel
@@ -57,33 +40,6 @@ Feature: The Connectors panel
     When I press "End this key" in the Connectors panel
     Then the Connectors panel doesn't list "Grok Bot: Read only, reads threads it started"
     And the Connectors panel doesn't list "Header value: Bearer tba_•••••••• [Copy]"
-
-  @connectors.panel
-  Scenario: Hiding a service removes its alert and the hidden menu restores it
-    When I open the Connectors panel
-    And I press "Hide Sentry from this panel" in the Connectors panel
-    Then the Connectors panel lists "+ 1 hidden"
-    And the Connectors panel doesn't list "Sentry: Signed out [Connect]"
-    And the Connectors rail has no sign-in alert
-    When I restore the hidden Sentry connector
-    Then the Connectors panel lists "Sentry: Signed out [Connect]"
-
-  @connectors.panel
-  Scenario: A local server shows its exact command before it is added
-    When I open the Connectors panel
-    And the connector catalog offers a local server
-    Then the Connectors panel lists "Blender: On this Mac [Add...]"
-    When I press "See the exact command Blender" in the Connectors panel
-    Then the Connectors panel lists "uvx mcp-for-blender@2.2.7"
-    And the Connectors panel lists "It stays at this version until you add a newer one."
-    And the command's sheet has come up
-    When I press "Don't add it" in the Connectors panel
-    Then the Connectors panel doesn't list "uvx mcp-for-blender@2.2.7"
-    When I press "See the exact command Blender" in the Connectors panel
-    And the command's sheet has come up
-    And I press "Start a thread that adds it to the gateway with exactly this command" in the Connectors panel
-    Then the connector setup thread is open
-    And the Connectors panel doesn't list "uvx mcp-for-blender@2.2.7"
 
   @connectors.panel
   Scenario: Closing the panel puts the one-time key away

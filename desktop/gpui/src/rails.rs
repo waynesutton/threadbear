@@ -715,8 +715,7 @@ impl Threadbear {
             ));
         }
         if self.connectors_on() {
-            let visible = self.visible_connectors();
-            let status = visible.as_ref();
+            let status = self.connectors_panel.status.as_ref();
             let mut button = RailButton::new(
                 "rail-connectors",
                 "powerplug",
@@ -1048,8 +1047,7 @@ impl Threadbear {
         }));
         // The foot's panels, with their dots: `dot` the accent, `quietDot` the grey.
         if self.connectors_on() {
-            let visible = self.visible_connectors();
-            let status = visible.as_ref();
+            let status = self.connectors_panel.status.as_ref();
             activity.push(json!({ "title": "Connectors", "dot": threadbear_core::connectors::needs_you(status), "quietDot": threadbear_core::connectors::quiet(status), "active": self.activity_panel_showing(shell::CONNECTORS, cx) }));
         }
         if self.remote.all_runners.len() > 1 {

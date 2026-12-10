@@ -132,7 +132,7 @@ impl Threadbear {
                 if showing {
                     self.refresh_connectors(false, cx);
                 } else {
-                    self.close_connector_forms();
+                    self.close_outside_agent_forms();
                 }
             }
             shell::SETUP if showing => self.load_setup_devices(cx),

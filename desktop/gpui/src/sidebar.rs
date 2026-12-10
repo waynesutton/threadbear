@@ -5705,7 +5705,7 @@ pub(crate) fn automation(
                     pick_target(&all)
                 });
                 if target
-                    .is_some_and(|t| crate::connectors_setup::scroll_into_view(app, t.bounds(), cx))
+                    .is_some_and(|t| crate::outside_agents::scroll_into_view(app, t.bounds(), cx))
                 {
                     window.refresh();
                     window.render_frame(cx);

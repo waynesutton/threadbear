@@ -1,6 +1,6 @@
 # Connectors for everyone (proposal)
 
-29 Oct 2026, thread 0ee93bb5. Decided the same day (section 3). Steps 3 and 4 of section 4 are built as Connectors setup (Set up and Add a service in the Connectors panel, docs/protocol.md "Connectors setup"; an experiment from 8 Nov, standard since 12 Nov); the Finish setting up item and the claude.ai nudge aren't yet.
+29 Oct 2026, thread 0ee93bb5. Decided the same day (section 3). Steps 3 and 4 of section 4 were built as Connectors setup (later removed in this fork); the Finish setting up item and the claude.ai nudge aren't yet.
 
 What Mike asked: should the Connectors gateway be part of Threadbear's onboarding,
 explaining why someone would want it, and optional? And the gateway itself should be a
