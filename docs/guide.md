@@ -3573,6 +3573,15 @@ it to open it in your browser. Threadbear never fetches one by itself, so
 whoever runs that site can't tell you're reading. On the phone a reply
 draws its first 10 pictures; any past that show as their names.
 
+You can also serve your website, published Prints, Live Pages and shared
+threads from your own domain on a Convex Pro plan. Add the domain for HTTP
+Actions in your Convex deployment's Settings > Custom Domains, create the
+unproxied CNAME and TXT records it shows, override `CONVEX_SITE_URL` once
+verified, and set `"site": "https://<your-domain>"` under `sync` in each
+runner's `runner.json` (keeping both default Convex domains enabled so sync
+and push notifications keep working). `docs/website.md` has the full setup
+steps.
+
 The website also has a Machines page, at `/machines` on your website's
 address, for whoever's signed in there: it draws each of the backend's
 state machines (so far, how a message or request from your phone or the

@@ -25,11 +25,12 @@ const json = (url: string | URL, { status, body }: Answer) => { const res = new 
 // /send taking only the newest. `hold`: registrations wait for it, so a test
 // can have two sends overlap.
 function fakeRelay() {
-  const relay = { key: undefined as string | undefined, keys: 0, registers: 0, sends: [] as { key: string; ok: boolean }[], hold: undefined as Promise<void> | undefined, failRegister: false };
+  const relay = { key: undefined as string | undefined, keys: 0, registers: 0, registerBodies: [] as Record<string, unknown>[], sends: [] as { key: string; ok: boolean }[], hold: undefined as Promise<void> | undefined, failRegister: false };
   globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === `${RELAY}/register`) {
       relay.registers++;
+      if (typeof init?.body === 'string') relay.registerBodies.push(JSON.parse(init.body) as Record<string, unknown>);
       if (relay.hold) await relay.hold;
       if (relay.failRegister) return json(input, { status: 429, body: { error: 'too many new installs today' } });
       relay.key = `k_${++relay.keys}`;
@@ -62,6 +63,7 @@ async function world(phones = 2) {
   delete process.env.PUSH_RELAY;
   for (const k of ['APNS_KEY_P8', 'APNS_KEY_ID', 'APNS_TEAM_ID', 'APNS_TOPIC', 'PUSH_VIA']) delete process.env[k];
   delete process.env.CONVEX_SITE_URL;
+  delete process.env.CONVEX_CLOUD_URL;
   const b = memoryBackend();
   const tokenId = await b.ctx.db.insert('tokens', { hash: 'h', name: 'iphone', kind: 'phone', expiresAt: Date.now() + 100 * DAY, createdAt: Date.now() });
   for (let i = 0; i < phones; i++) await b.ctx.db.insert('devices', { apnsToken: `${'a'.repeat(63)}${i}`, environment: 'production', tokenName: 'iphone', tokenId, updatedAt: Date.now() });
@@ -376,4 +378,57 @@ test('a relay status 0 or invalid response on one phone does not stop pushes or 
     assert.deepEqual(seenClear, [first, second]);
     assert.equal(w.rows('devices').some((d) => d.apnsToken === first), true, `${mode}: status 0 with gone must not drop device`);
   }
+});
+
+test('relay registration derives the .convex.site host from CONVEX_CLOUD_URL when CONVEX_SITE_URL is a custom domain', async () => {
+  const cases = [
+    {
+      name: 'custom domain on default Convex Cloud deployment',
+      site: 'https://bear.waynesutton.ai',
+      cloud: 'https://uncommon-seal-914.convex.cloud',
+      expected: 'https://uncommon-seal-914.convex.site',
+    },
+    {
+      name: 'custom domain on regional Convex Cloud deployment',
+      site: 'https://bear.example.com/',
+      cloud: 'https://happy-bear-123.ap-southeast-2.convex.cloud',
+      expected: 'https://happy-bear-123.ap-southeast-2.convex.site',
+    },
+    {
+      name: 'standard .convex.site keeps CONVEX_SITE_URL directly',
+      site: 'https://uncommon-seal-914.convex.site/',
+      cloud: 'https://other-deployment-999.convex.cloud',
+      expected: 'https://uncommon-seal-914.convex.site',
+    },
+    {
+      name: 'non-cloud CONVEX_CLOUD_URL does not forge a .convex.site host',
+      site: 'https://tb.selfhosted.example',
+      cloud: 'https://api.selfhosted.example',
+      expected: 'https://tb.selfhosted.example',
+    },
+    {
+      name: 'spoofed CONVEX_CLOUD_URL suffix does not forge a .convex.site host',
+      site: 'https://tb.selfhosted.example',
+      cloud: 'https://evil.convex.cloud.attacker.example',
+      expected: 'https://tb.selfhosted.example',
+    },
+    {
+      name: 'non-https CONVEX_CLOUD_URL does not forge a .convex.site host',
+      site: 'https://tb.selfhosted.example',
+      cloud: 'http://uncommon-seal-914.convex.cloud',
+      expected: 'https://tb.selfhosted.example',
+    },
+  ];
+  for (const c of cases) {
+    const relay = fakeRelay();
+    const w = await world(1);
+    process.env.CONVEX_SITE_URL = c.site;
+    process.env.CONVEX_CLOUD_URL = c.cloud;
+    assert.deepEqual(await w.send(), { sent: 1, failed: 0 }, c.name);
+    assert.equal(relay.registerBodies.length, 1, c.name);
+    assert.equal(relay.registerBodies[0].deployment, c.expected, c.name);
+    assert.equal(typeof relay.registerBodies[0].nonce, 'string', c.name);
+  }
+  delete process.env.CONVEX_SITE_URL;
+  delete process.env.CONVEX_CLOUD_URL;
 });

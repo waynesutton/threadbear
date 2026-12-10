@@ -34,8 +34,36 @@ const RELAY_URL = 'https://impartial-hound-393.ap-southeast-2.convex.site';
 // endpoint and this deployment posts to it itself (sendWebPush), relay or not.
 type Target = { apnsToken: string; environment: 'sandbox' | 'production'; notify: 'away' | 'always' | 'off'; pushKey?: string; platform?: 'android' | 'webpush'; webPush?: { p256dh: string; auth: string } };
 
-// This deployment's own site address (relay registration, the VAPID subject).
+// This deployment's own site address (the VAPID subject).
 const siteUrl = (): string | undefined => process.env.CONVEX_SITE_URL;
+
+// A Convex cloud deployment's `.convex.site` host for push relay registration
+// (relay/convex/verify.ts only calls back to `*.convex.site`). When
+// CONVEX_SITE_URL is overridden to a custom HTTP Actions domain, derive the
+// deployment's `.convex.site` twin from CONVEX_CLOUD_URL so verification keeps
+// working against Convex's default host.
+const CONVEX_SITE_HOST = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)?\.convex\.site$/;
+const CONVEX_CLOUD_HOST = /^[a-z0-9]+(-[a-z0-9]+)*(\.[a-z0-9]+(-[a-z0-9]+)*)?\.convex\.cloud$/;
+
+function convexHost(raw: string | undefined, pattern: RegExp): string | null {
+  if (!raw) return null;
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== 'https:' || u.port || u.username || u.password || u.search || u.hash || (u.pathname !== '/' && u.pathname !== '')) return null;
+  return pattern.test(u.hostname) ? u.hostname : null;
+}
+
+function relayDeploymentUrl(env: { CONVEX_SITE_URL?: string; CONVEX_CLOUD_URL?: string } = process.env): string | undefined {
+  const siteHost = convexHost(env.CONVEX_SITE_URL, CONVEX_SITE_HOST);
+  if (siteHost) return `https://${siteHost}`;
+  const cloudHost = convexHost(env.CONVEX_CLOUD_URL, CONVEX_CLOUD_HOST);
+  if (cloudHost) return `https://${cloudHost.slice(0, -'.convex.cloud'.length)}.convex.site`;
+  return env.CONVEX_SITE_URL;
+}
 
 // fresh: this send registered it, so a refusal of it isn't an old key's.
 type Install = { attempt: string; installId: string; installKey: string; fresh?: boolean };
@@ -72,7 +100,7 @@ async function register(ctx: ActionCtx, url: string, attempt: string, until: num
   // names by posting the nonce back to that deployment's /relay/verify
   // (http.ts), so nobody can use up its allowance of new installs by
   // calling /register anonymously (relay/convex/http.ts).
-  const deployment = siteUrl();
+  const deployment = relayDeploymentUrl();
   const nonce = randomBytes(24).toString('hex');
   // Too little of its time left to wait for an answer: another send takes over (startRelayCheck).
   if (deployment && (await ctx.runMutation(internal.devices.startRelayCheck, { nonce, attempt })) === false) return { retake: true };

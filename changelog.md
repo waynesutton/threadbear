@@ -10,6 +10,8 @@
 
 ## Fixed
 
+- Push relay registration now derives the deployment's `.convex.site` host from `CONVEX_CLOUD_URL` when `CONVEX_SITE_URL` is overridden to a custom domain, so custom HTTP Actions domains work without breaking phone push notifications.
+
 - Settings > Pools: the Backup checkbox shows one tooltip that wraps, instead of a second one running off the window's edge. A long check result on a login row, like "Gemini doesn't report its usage", ends in an ellipsis with the full text on hover, instead of running under the Backup box.
 
 - Check for a running background command before stopping Cursor after 20 minutes of silence.
