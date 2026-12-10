@@ -10,6 +10,8 @@
 
 ## Fixed
 
+- Settings > Pools: the Backup checkbox shows one tooltip that wraps, instead of a second one running off the window's edge. A long check result on a login row, like "Gemini doesn't report its usage", ends in an ellipsis with the full text on hover, instead of running under the Backup box.
+
 - Check for a running background command before stopping Cursor after 20 minutes of silence.
 
 - A project's notes draft keeps the cursor when you visit another project and come back, so typing and Command-Return carry on where you left off.
