@@ -94,7 +94,7 @@ import { outOfUsage } from './adapters/acp/connection.ts';
 import { RUNNER_VERSION, expandHome, paths, peekRunnerJson, type Config } from './config.ts';
 import { mergeCompletion, completionOpen } from './completion.ts';
 import { experimentOn, experimentsOn } from './experiments.ts';
-import { UNKNOWN_WAIT_MS, limitWhy, loginOk, nextLogin, pickInPool, poolAccounts } from './pools.ts';
+import { UNKNOWN_WAIT_MS, limitWhy, nextLogin, pickInPool, poolAccounts } from './pools.ts';
 import { copyImageInto, copyVideoInto, imageRefFor, importImageInto, placeVideoPaths, type PhoneVideoInput } from './media.ts';
 import { ImportQuota } from './media-quota.ts';
 import { isDirectory } from './fsutil.ts';
