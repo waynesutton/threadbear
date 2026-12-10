@@ -3338,7 +3338,10 @@ impl SidePane {
                 back.push(step_of(current));
                 (current.clone(), back)
             }
-            None => (crate::files::files_section_preview(thread), vec![]),
+            None => (
+                crate::files::files_section_preview(&self.files_root(thread, cx)),
+                vec![],
+            ),
         };
         if let Some(to) = path_of(&next) {
             self.note_move(&key, &current, to, Move::Forward);
