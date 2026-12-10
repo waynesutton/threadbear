@@ -755,11 +755,15 @@ impl SettingsWindow {
             account.name(),
             pool.title
         );
+        // One tip, from the holder: the kit's own `.tooltip` on the checkbox
+        // has no max width, so it ran on one line off the window's left edge
+        // and showed on top of this one.
         crate::highlights::tipped(
             h_flex()
                 .id(SharedString::from(format!("pool-backup-{}", account.id)))
+                .flex_none()
                 .mr(px(10.)),
-            tip.clone(),
+            tip,
         )
         .child(
             Checkbox::new(SharedString::from(format!(
@@ -768,7 +772,6 @@ impl SettingsWindow {
             )))
             .checked(backup)
             .label("Backup")
-            .tooltip(tip)
             .small()
             .disabled(self.pools.saving)
             .on_click(move |on: &bool, _, cx| {
@@ -819,19 +822,32 @@ impl SettingsWindow {
             .upgrade()
             .and_then(|app| app.read(cx).usage.checks.get(&account.id).cloned())
             .unwrap_or_default();
+        // A long check result ("Gemini doesn't report its usage...") gives
+        // way and ends in an ellipsis, with the whole of it on hover, rather
+        // than running under the Backup box beside it.
         let checked = check.words.clone().map(|words| {
-            div()
-                .flex_none()
-                .text_color(if check.room {
-                    style::tick_green(cx)
-                } else {
-                    secondary
-                })
-                .child(words)
+            crate::highlights::tipped_as(
+                div()
+                    .id(SharedString::from(format!(
+                        "settings-pool-check-words-{}",
+                        account.id
+                    )))
+                    .min_w_0()
+                    .truncate()
+                    .text_color(if check.room {
+                        style::tick_green(cx)
+                    } else {
+                        secondary
+                    }),
+                words.clone(),
+                gpui_kit::Role::GenericContainer,
+            )
+            .child(words)
         });
         let label = h_flex()
             .gap(px(6.))
             .min_w_0()
+            .overflow_hidden()
             .child(div().flex_none().child(title.clone()))
             .child(
                 div()
