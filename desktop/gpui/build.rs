@@ -153,6 +153,7 @@ fn main() {
             "UniformTypeIdentifiers",
             "WebKit",
             "Network",
+            "IOKit",
         ] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

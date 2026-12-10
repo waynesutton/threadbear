@@ -687,4 +687,10 @@
 //    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
 //    Republishing keeps the name, unpublishing drops it. A runner names a
 //    print only from 148.
+// 134: relay:queueCommand's `send` takes `by: "agent"` (an agent on the main
+//    Mac sent it, not Mike), with its `ceiling` (a permission mode) and
+//    `outside` (the source its sender is held back by, 40 characters), and
+//    then keeps no `answers`. A backend before it dropped all three and that
+//    runner took the words as Mike's, so a runner refuses to send an agent's
+//    message through one.
 export const API_VERSION = 148;

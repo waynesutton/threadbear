@@ -108,7 +108,7 @@ export const quietInboxPart = {
       }
     }
     const said = events.filter((e) => e.type === 'user.message');
-    return !said.slice(1).some((m) => (!m.origin || m.origin === 'phone') && !sentByAgent(m.text));
+    return !said.slice(1).some((m) => (!m.origin || m.origin === 'phone') && !m.notOwner && !sentByAgent(m.text));
   },
 };
 
