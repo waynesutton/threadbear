@@ -183,18 +183,18 @@ export type SyncConfig = {
 // the runner only adds to what it sends while the number stays the same.
 // API 134 (Mike's): a `send` command can say an agent sent it (`by: "agent"`, with
 // its ceiling and outside source). relay.ts AGENT_SEND_API.
-// 148 in this copy's backend: Mike's 81 to 133, then this copy's own 134 to
-// 148 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 149 in this copy's backend: Mike's 81 to 134, then this copy's own 135 to
+// 149 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links; convex/version.ts).
-export const BACKEND_API_VERSION = 148;
+export const BACKEND_API_VERSION = 149;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-export const CLOUD_REPOS_API_VERSION = 147;
+export const CLOUD_REPOS_API_VERSION = 148;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
-// 129, then 138 when his took 130 to 133).
-export const COMPLETION_API_VERSION = 138;
+// 129, 138 when his took 130 to 133, then 139 when his took 134).
+export const COMPLETION_API_VERSION = 139;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -266,8 +266,9 @@ const HELD_NOTES = 200;
 // 115 when his took 106 to 113 (28 Nov), then 125 when his took 114 to 123
 // (1 Dec), then 128 when his took 124 to 126 (3 Dec), then 129 when his
 // took 127 (5 Dec), then 130 when his took 128 (6 Dec), then 131 when his
-// took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec).
-export const WEBHOOKS_API_VERSION = 135;
+// took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
+// when his took 134 (10 Dec).
+export const WEBHOOKS_API_VERSION = 136;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -276,12 +277,12 @@ export const WEBHOOKS_API_VERSION = 135;
 // when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec),
 // then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec),
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
-// (9 Dec).
-export const PRINTS_API_VERSION = 134;
+// (9 Dec), then 135 when his took 134 (10 Dec).
+export const PRINTS_API_VERSION = 135;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
-// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133).
-export const PRINT_NAMES_API_VERSION = 148;
+// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134).
+export const PRINT_NAMES_API_VERSION = 149;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).

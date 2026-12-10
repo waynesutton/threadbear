@@ -1072,8 +1072,8 @@ public enum BackendCompatibility {
     /// an older backend still gets phone:thread and the runner's paging.
     public static let currentAPIVersion = 124
     public static let messagePagesAPIVersion = 2
-    /// From 147 the phone can start a thread on a virtual runner (phone:cloudChoices, phone:startCloudThread).
-    public static let cloudThreadsAPIVersion = 147
+    /// From 148 the phone can start a thread on a virtual runner (phone:cloudChoices, phone:startCloudThread).
+    public static let cloudThreadsAPIVersion = 148
     /// From 79 phone:messages gives a login's notes to an app that asks.
     public static let loginNotesAPIVersion = 79
     /// From 3 each phone chooses when it's notified (phone:setNotifications).
@@ -1601,7 +1601,7 @@ extension KeyedEncodingContainer {
 
 
 /// A thread on a virtual runner from the phone (phone:cloudChoices, backend
-/// API 147): the virtual runners, the repos the main Mac listed (newest
+/// API 148): the virtual runners, the repos the main Mac listed (newest
 /// first) and the logins with a cloud token that works. A token can only be
 /// made on a Mac, so with no login the phone says so.
 public struct PhoneCloudChoices: Codable, Sendable, Hashable {
