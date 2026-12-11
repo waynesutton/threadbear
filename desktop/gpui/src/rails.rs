@@ -549,7 +549,13 @@ impl Threadbear {
         button.badge = Some(inbox_count);
         views.push(rail_button(
             button,
-            |this, window, cx| this.run_command(shell::Command::ShowInbox, window, cx),
+            |this, window, cx| {
+                let already_inbox = this.mode == SidebarMode::Inbox && !this.shows_home;
+                this.run_command(shell::Command::ShowInbox, window, cx);
+                if already_inbox {
+                    this.scroll_sidebar_to_top(cx);
+                }
+            },
             cx,
         ));
         if self.schedules_supported {
