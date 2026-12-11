@@ -509,6 +509,7 @@ const mcp = httpAction(async (ctx, request) => {
       readPrint: (agent, slug, offset, limit) => ctx.runQuery(internal.mcp.readPrint, { agent: agent as never, slug, ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }) }),
       startThread: (agent, text) => ctx.runMutation(internal.mcp.startThread, { agent: agent as never, text }),
       sendMessage: (agent, threadId, text) => ctx.runMutation(internal.mcp.sendMessage, { agent: agent as never, threadId, text }),
+      iconUrl: new URL('/icon.png', process.env.CONVEX_SITE_URL || request.url).href,
     },
   );
   return new Response(out.body ?? null, { status: out.status, headers: out.headers });

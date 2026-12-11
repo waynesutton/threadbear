@@ -22,7 +22,7 @@ async function setup() {
   const b = memoryBackend();
   const issue = (over: Record<string, unknown> = {}) => call(b.ctx, mcp.issueAgentKey, { key: OWNER, name: 'Grok Bot', scope: 'read', readAll: false, ...over });
   // An HTTP request as http.ts makes it, with this key (or none).
-  const post = async (secret: string | undefined, body: unknown, opts: { ip?: string; now?: number; origin?: string; method?: string } = {}) => {
+  const post = async (secret: string | undefined, body: unknown, opts: { ip?: string; now?: number; origin?: string; method?: string; iconUrl?: string } = {}) => {
     const hash = secret ? await sha256(secret) : '';
     const out = await rpc.handleMcp(
       { method: opts.method ?? 'POST', header: (n: string) => (n === 'origin' ? (opts.origin ?? null) : null), body: typeof body === 'string' ? body : JSON.stringify(body) },
@@ -35,6 +35,7 @@ async function setup() {
         readPrint: (agent: unknown, slug: string, offset?: number, limit?: number) => call(b.ctx, mcp.readPrint, { agent, slug, offset, limit }),
         startThread: (agent: unknown, text: string) => call(b.ctx, mcp.startThread, { agent, text }),
         sendMessage: (agent: unknown, threadId: string, text: string) => call(b.ctx, mcp.sendMessage, { agent, threadId, text }),
+        ...(opts.iconUrl ? { iconUrl: opts.iconUrl } : {}),
       },
     );
     return { status: out.status, json: out.body ? JSON.parse(out.body) : undefined };
@@ -176,10 +177,12 @@ test('initialize, ping and tools/list answer as MCP says; a read key sees only t
   const s = await setup();
   const read = (await s.issue()).secret;
   const write = (await s.issue({ scope: 'write' })).secret;
-  const init = await s.post(read, { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2025-06-18' } });
+  const init = await s.post(read, { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { iconUrl: 'https://bear.waynesutton.ai/icon.png' });
   assert.equal(result(init).protocolVersion, '2025-06-18');
   assert.deepEqual(result(init).capabilities, { tools: { listChanged: false } });
+  assert.deepEqual(result(init).serverInfo.icons, [{ src: 'https://bear.waynesutton.ai/icon.png', mimeType: 'image/png', sizes: ['192x192'] }]);
   assert.equal((await s.post(read, { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '1999-01-01' } })).json.result.protocolVersion, '2025-11-25');
+  assert.equal((await s.post(read, { jsonrpc: '2.0', id: 7, method: 'initialize', params: { protocolVersion: '2025-11-25' } })).json.result.serverInfo.icons, undefined);
   assert.equal((await s.post(read, { jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202);
   assert.deepEqual(result(await s.post(read, { jsonrpc: '2.0', id: 2, method: 'ping' })), {});
   const names = (r: any) => result(r).tools.map((t: any) => t.name);

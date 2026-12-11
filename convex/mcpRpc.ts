@@ -22,6 +22,8 @@ export type McpDeps = {
   readPrint: (agent: McpAgent, slug: string, offset?: number, limit?: number) => Promise<unknown>;
   startThread: (agent: McpAgent, text: string) => Promise<unknown>;
   sendMessage: (agent: McpAgent, threadId: string, text: string) => Promise<unknown>;
+  // Public HTTPS URL of Threadbear's icon for MCP serverInfo.icons (2025-11-25).
+  iconUrl?: string;
 };
 export type McpRequest = { method: string; header: (name: string) => string | null; body: string };
 export type McpReply = { status: number; body?: string; headers?: Record<string, string> };
@@ -155,7 +157,21 @@ export async function handleMcp(req: McpRequest, deps: McpDeps): Promise<McpRepl
     case 'initialize': {
       const asked = typeof params.protocolVersion === 'string' ? params.protocolVersion : '';
       const protocolVersion = (MCP_PROTOCOLS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOLS[0];
-      return reply(200, { jsonrpc: '2.0', id, result: { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'threadbear', title: 'Threadbear', version: '1' }, instructions: SERVER_INSTRUCTIONS } });
+      return reply(200, {
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: {
+            name: 'threadbear',
+            title: 'Threadbear',
+            version: '1',
+            ...(deps.iconUrl ? { icons: [{ src: deps.iconUrl, mimeType: 'image/png', sizes: ['192x192'] }] } : {}),
+          },
+          instructions: SERVER_INSTRUCTIONS,
+        },
+      });
     }
     case 'ping':
       return reply(200, { jsonrpc: '2.0', id, result: {} });
