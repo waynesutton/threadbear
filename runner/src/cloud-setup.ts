@@ -31,15 +31,15 @@ import { estimate, type CloudCost, type FlyMachine } from './fly-cost.ts';
 import { estimatePrimeCost, type PrimeCloudCost, type PrimeSandboxRecord } from './prime-cost.ts';
 import { instaboxCost, instaboxHourlyRate, type InstaboxCloudCost, type InstaboxMachineUsage, type InstaboxOrgUsage } from './instabox-cost.ts';
 
-export const FLY_API = 'https://api.machines.dev/v1';
-export const PRIME_API_ROOT = 'https://api.primeintellect.ai/api/v1';
+const FLY_API = 'https://api.machines.dev/v1';
+const PRIME_API_ROOT = 'https://api.primeintellect.ai/api/v1';
 // A registry digest, as boxProviders/types.ts PINNED_IMAGE wants after the @.
 const IMAGE_DIGEST = /^sha256:[0-9a-f]{64}$/;
 const PRIME_PINNED = /^prime\/[a-z0-9][a-z0-9._-]{0,63}\/[a-z0-9][a-z0-9._/-]{0,127}:(?!latest$)[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
 const OCI_PINNED = /^[a-z0-9.-]+(?::[0-9]{1,5})?\/[a-z0-9._/-]{1,200}@sha256:[0-9a-f]{64}$/;
 const PRIME_TOKEN = /^[\x21-\x7e]{16,1000}$/;
 const ACCOUNT_KEY = /^[a-zA-Z0-9_-]{1,32}$/;
-export const INSTABOX_API = 'https://api.instabox.sh';
+const INSTABOX_API = 'https://api.instabox.sh';
 // An InstaBox API key: ibk_ and 52 characters (https://instabox.sh/docs/api.md), with room for a longer one.
 const INSTABOX_TOKEN = /^ibk_[A-Za-z0-9_-]{20,200}$/;
 // A snapshot's id, the only thing a box boots from (convex/boxProviders/types.ts INSTABOX_PINNED_IMAGE).
@@ -48,21 +48,21 @@ const INSTABOX_SNAPSHOT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 // The sizes InstaBox sells (convex/boxProviders/instabox.ts INSTABOX_SPECS).
 const INSTABOX_SIZES: readonly (readonly [number, number])[] = [[2, 4096], [4, 8192], [8, 16384], [16, 32768], [32, 65536]];
 // The scopes a restricted key needs: read and change machines, delete them, read snapshots.
-export const INSTABOX_SCOPES = 'machines:read, machines:write, machines:delete and images:read';
+const INSTABOX_SCOPES = 'machines:read, machines:write, machines:delete and images:read';
 // The name the docs' import command gives the snapshot; setup looks for it when no id is given.
-export const INSTABOX_SNAPSHOT_PREFIX = 'threadbear-runner';
+const INSTABOX_SNAPSHOT_PREFIX = 'threadbear-runner';
 // An import pulls the image, lays it over a machine, restarts it and saves it: InstaBox's own default bound is 30 minutes.
 const IMPORT_MS = 35 * 60_000;
 /** The app's image named by digest, the only form a box boots (convex/boxImage.ts). */
-export function pinned(app: string, digest: string): string {
+function pinned(app: string, digest: string): string {
   return `registry.fly.io/${app}@${digest}`;
 }
 
-export function isPrimeImagePinned(image: string): boolean {
+function isPrimeImagePinned(image: string): boolean {
   return PRIME_PINNED.test(image) || OCI_PINNED.test(image);
 }
 
-export function primeAccountSuffix(accountKey?: string): string {
+function primeAccountSuffix(accountKey?: string): string {
   const trimmed = accountKey?.trim();
   if (!trimmed) return '';
   if (!ACCOUNT_KEY.test(trimmed)) {
@@ -95,11 +95,11 @@ export type StepId =
   | 'instaboxPlan'
   | 'instaboxSnapshot'
   | 'instaboxCleanup';
-export type StepState = 'todo' | 'doing' | 'ok' | 'warn' | 'fail' | 'skipped';
+type StepState = 'todo' | 'doing' | 'ok' | 'warn' | 'fail' | 'skipped';
 export type Step = { id: StepId; title: string; state: StepState; detail?: string };
 
 export type CloudProvider = 'fly' | 'prime' | 'instabox';
-export type KeyProvider = 'prime' | 'instabox';
+type KeyProvider = 'prime' | 'instabox';
 
 // What InstaBox's API answers with, as far as setup reads it (https://api.instabox.sh/v1/openapi.json).
 type InstaboxOrg = {
@@ -302,7 +302,7 @@ export function looksLikeFlyToken(t: string): boolean {
   return FLY_TOKEN.test(t);
 }
 
-export function looksLikePrimeToken(t: string): boolean {
+function looksLikePrimeToken(t: string): boolean {
   return PRIME_TOKEN.test(t);
 }
 
@@ -349,7 +349,7 @@ function lastLine(s: string): string {
 
 // The token flyctl prints, whole: an org token runs to hundreds of characters,
 // so it mustn't go through lastLine's cut.
-export function tokenLine(s: string): string {
+function tokenLine(s: string): string {
   const lines = s.trim().split('\n').map((l) => l.trim()).filter(Boolean);
   return lines[lines.length - 1] ?? '';
 }

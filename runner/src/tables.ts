@@ -16,10 +16,10 @@ import type { Projects } from './projects.ts';
 import type { Bears } from './bears.ts';
 
 export const EXPERIMENT = 'tables';
-export const DEFAULT_MAX_TURNS = 6;
-export const MAX_TURNS_CAP = 20;
-export const TABLE_BEARS_MAX = 8;
-export const TABLE_ICON = 'person.3';
+const DEFAULT_MAX_TURNS = 6;
+const MAX_TURNS_CAP = 20;
+const TABLE_BEARS_MAX = 8;
+const TABLE_ICON = 'person.3';
 
 export type ProjectTable = { bears: string[]; maxTurns?: number };
 

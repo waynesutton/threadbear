@@ -5,7 +5,7 @@
 // snapshot saved to Convex.
 
 export const UPSTREAM_REPO = 'mikecann/threadbear';
-export const PAGE_SIZE = 100;
+const PAGE_SIZE = 100;
 export const GRID_WEEKS = 6;
 export const GRID_DAYS = GRID_WEEKS * 7;
 const MAX_PAGES = 10;
@@ -128,11 +128,11 @@ export function classifyClosedPr(otherComments: readonly string[]): ClosedPrOutc
   return 'passedOn';
 }
 
-export function localDayFromDate(d: Date): string {
+function localDayFromDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
-export function localDay(iso: string): string | undefined {
+function localDay(iso: string): string | undefined {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return undefined;
   return localDayFromDate(d);
@@ -145,7 +145,7 @@ export function addDays(day: string, delta: number): string {
 }
 
 /** 0 = Sunday .. 6 = Saturday. */
-export function dayOfWeek(day: string): number {
+function dayOfWeek(day: string): number {
   const [y, m, d] = day.split('-').map(Number) as [number, number, number];
   return new Date(y, m - 1, d, 12).getDay();
 }

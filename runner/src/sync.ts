@@ -189,7 +189,7 @@ type SyncConfig = {
 // runners from the phone, short print links; convex/version.ts).
 export const BACKEND_API_VERSION = 149;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-export const CLOUD_REPOS_API_VERSION = 148;
+const CLOUD_REPOS_API_VERSION = 148;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
@@ -278,11 +278,11 @@ export const WEBHOOKS_API_VERSION = 136;
 // then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec),
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec).
-export const PRINTS_API_VERSION = 135;
+const PRINTS_API_VERSION = 135;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134).
-export const PRINT_NAMES_API_VERSION = 149;
+const PRINT_NAMES_API_VERSION = 149;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -1887,7 +1887,7 @@ function shortLine(s: string): string {
   return line.length > 200 ? line.slice(0, 199) + '…' : line;
 }
 
-function toProjectDoc(p: Project) {
+export function toProjectDoc(p: Project) {
   return {
     id: p.id,
     title: p.title,

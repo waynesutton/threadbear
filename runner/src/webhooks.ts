@@ -20,7 +20,7 @@ export const EXPERIMENT = 'webhooks';
 export const PAYLOAD_MAX = 16 * 1024;
 const NAME_MAX = 60;
 export const WEBHOOK_ICON = 'bolt.horizontal';
-export const WEBHOOK_PREFIX = '[Webhook: "';
+const WEBHOOK_PREFIX = '[Webhook: "';
 
 export type HookFrom = { hookId: string; name: string };
 
@@ -71,7 +71,7 @@ export function webhookOf(args: Record<string, unknown>): HookFrom | undefined {
   return { hookId, name };
 }
 
-export function payloadsOf(args: Record<string, unknown>): HookPayload[] {
+function payloadsOf(args: Record<string, unknown>): HookPayload[] {
   const list = Array.isArray(args.payloads) ? args.payloads : [];
   return list.flatMap((p) => {
     const x = p as { at?: unknown; contentType?: unknown; body?: unknown } | null;

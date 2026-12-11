@@ -43,7 +43,7 @@ const cells = (line: string): string[] =>
     .split('|')
     .map((c) => c.trim());
 
-export function markdownToHtml(md: string): string {
+function markdownToHtml(md: string): string {
   const lines = md.replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let i = 0;

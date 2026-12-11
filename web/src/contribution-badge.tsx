@@ -42,7 +42,7 @@ function bearAsDataUrl(): Promise<string> {
 }
 
 /** Rasterizes the rendered badge SVG to a 1080x1080 PNG Blob with the bear embedded. */
-export async function renderBadgePng(svg: SVGSVGElement): Promise<Blob> {
+async function renderBadgePng(svg: SVGSVGElement): Promise<Blob> {
   const bearUrl = await bearAsDataUrl();
   const clone = svg.cloneNode(true) as SVGSVGElement;
   clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');

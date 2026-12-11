@@ -3068,14 +3068,14 @@ impl Threadbear {
     /// compact again without popping rows out mid-animation.
     pub(crate) fn set_section_folded(
         &mut self,
-        key: &'static str,
+        key: &str,
         folded: bool,
         animate: bool,
         cx: &mut Context<Self>,
     ) {
         let ease = animate && !cx.reduce_motion();
         if folded {
-            self.folded.insert(key);
+            self.folded.insert(key.to_owned());
             if key == "archived" && !ease {
                 self.sidebar.archive_limit = rows::ARCHIVE_FIRST;
             }
@@ -3086,7 +3086,7 @@ impl Threadbear {
             }
         }
         if ease {
-            self.start_fold(key, !folded, cx);
+            self.start_fold(key.to_owned(), !folded, cx);
         } else {
             self.sidebar.folding.remove(key);
         }
@@ -3121,7 +3121,7 @@ impl Threadbear {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let symbol = section_symbol(sticky.key);
+        let symbol = self.section_symbol_for(sticky.key);
         let title = SharedString::from(sticky.title);
         let key = sticky.key;
         let (fg, secondary, faint) = (p.fg, p.secondary, p.faint);
@@ -3146,7 +3146,7 @@ impl Threadbear {
                 this.scroll_sidebar_to_top(cx);
                 cx.notify();
             }))
-            .child(icon(symbol, 11., secondary).flex_none())
+            .child(icon(&symbol, 11., secondary).flex_none())
             .child(
                 style::group_hover_text(
                     div()
@@ -3172,7 +3172,7 @@ impl Threadbear {
                 .gap(px(6.))
                 .pl(px(OUTER_INSET + LEADING))
                 .pr(px(4.))
-                .child(icon(symbol, 11., secondary).flex_none())
+                .child(icon(&symbol, 11., secondary).flex_none())
                 .child(
                     div()
                         .flex_none()
@@ -3232,6 +3232,22 @@ impl Threadbear {
             .into_any_element()
     }
 
+    /// A section's symbol: a project section's own icon when it names one that
+    /// can be drawn (a folder otherwise), a built-in section's from
+    /// `section_symbol`. The heading and the pinned bar share it.
+    fn section_symbol_for(&self, key: &str) -> String {
+        match threadbear_core::section_drag::project_section_id(key) {
+            Some(pid) => self
+                .project(pid)
+                .and_then(|proj| proj.icon.as_ref())
+                .and_then(|ic| ic.symbol.as_deref())
+                .filter(|s| icons::try_symbol(s).is_some())
+                .unwrap_or("folder"),
+            None => section_symbol(key),
+        }
+        .to_owned()
+    }
+
     /// An inbox heading: its symbol, folding the section, dragging to reorder,
     /// and the Inbox's sort button at its end.
     #[expect(
@@ -3250,6 +3266,7 @@ impl Threadbear {
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        let project_id = threadbear_core::section_drag::project_section_id(key).map(str::to_owned);
         let symbol = self.section_symbol_for(key);
         let trailing = (key == "inbox" && !drag_active).then(|| {
             h_flex()
@@ -4659,8 +4676,8 @@ impl Threadbear {
             .iter()
             .filter(|s| !(s.rows.is_empty() && (s.key != "inbox" || searching)))
             .map(|s| {
-                let rendered_folded = !searching && (self.folded.contains(s.key) || drag_active);
-                (s.key, s.title, rendered_folded)
+                let rendered_folded = !searching && (self.folded.contains(&s.key) || drag_active);
+                (kept_str(&s.key), kept_str(&s.title), rendered_folded)
             })
             .collect();
         if searching
@@ -5600,6 +5617,26 @@ fn fill_menu(
     menu
 }
 
+/// The pinned section bar (`rows::StickyHeading`) names a section by
+/// `&'static str`, and a project section's key and title are made as the app
+/// runs. Each distinct one is kept for the app's life: a key and a title per
+/// project, and the old title too after a rename, so it stays small.
+fn kept_str(s: &str) -> &'static str {
+    thread_local! {
+        static KEPT: std::cell::RefCell<HashSet<&'static str>> =
+            std::cell::RefCell::new(HashSet::new());
+    }
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if let Some(found) = kept.get(s) {
+            return *found;
+        }
+        let made: &'static str = Box::leak(s.to_owned().into_boxed_str());
+        kept.insert(made);
+        made
+    })
+}
+
 fn section_symbol(key: &str) -> &'static str {
     match key {
         "starred" => "star",
@@ -5796,7 +5833,7 @@ pub(crate) fn automation(
                     "section must be one of starred, inbox, running, hibernating, archived, or project:<id>, not {section:?}"
                 ));
             };
-            app.update(cx, |t, cx| {
+            app.update(cx, move |t, cx| {
                 t.set_section_folded(&key, name == "collapse", false, cx);
                 cx.notify();
             });

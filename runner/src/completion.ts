@@ -1,7 +1,7 @@
 // Agent-reported task progress is independent of the runner's loose-end checks.
 import type { ThreadCompletion } from './protocol.ts';
 
-export const MAX_COMPLETION_TASKS = 30;
+const MAX_COMPLETION_TASKS = 30;
 
 type CompletionTask = ThreadCompletion['tasks'][number];
 

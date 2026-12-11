@@ -7,11 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { NativeTask } from './tasks.ts';
 
-export type ReminderChannel = 'none' | 'email' | 'slack';
+type ReminderChannel = 'none' | 'email' | 'slack';
 export type Reminders = { mac: boolean; channel: ReminderChannel; to: string; lead: number };
-export const DEFAULT_REMINDERS: Reminders = { mac: true, channel: 'none', to: '', lead: 0 };
+const DEFAULT_REMINDERS: Reminders = { mac: true, channel: 'none', to: '', lead: 0 };
 // Task due times (backend 142; Mike's releases took the numbers below it).
-export const REMINDERS_API = 142;
+const REMINDERS_API = 142;
 // A reminder missed while the Mac slept still goes out late, but not one a
 // day old: turning reminders on shouldn't send last week's.
 const LATE_LIMIT_MS = 24 * 60 * 60 * 1000;
@@ -21,7 +21,7 @@ const REFRESH_MS = 10 * 60 * 1000;
 
 export type DueTask = Pick<NativeTask, 'id' | 'title' | 'status' | 'dueDate'> & { dueTime?: string | null; remindedFor?: string };
 
-export function reminderKey(t: DueTask): string | undefined {
+function reminderKey(t: DueTask): string | undefined {
   return t.dueDate && t.dueTime ? `${t.dueDate}T${t.dueTime}` : undefined;
 }
 /** When the reminder is due, in this Mac's time zone, `lead` minutes early. */
@@ -48,7 +48,7 @@ export function readReminders(prefs: unknown): Reminders {
     lead: typeof r?.lead === 'number' && Number.isFinite(r.lead) ? r.lead : 0,
   };
 }
-export function whenLabel(t: DueTask): string {
+function whenLabel(t: DueTask): string {
   const at = remindAt(t, 0);
   if (at === undefined) return '';
   return new Date(at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });

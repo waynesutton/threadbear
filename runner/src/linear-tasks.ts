@@ -11,16 +11,16 @@
 // change does to the task (convex/tasksLinear.ts). No model is involved.
 import { randomUUID } from 'node:crypto';
 import type { Logger } from './log.ts';
-import { helperForAgent, helperHeaders, parseRpc } from './gateway-client.ts';
+import { helperForAgent, parseRpc } from './gateway-client.ts';
 import { credentialUrlProblem } from './secure-url.ts';
 import type { NativeTask, TaskLink, TaskPriority } from './tasks.ts';
 
-export const LINEAR_API = 144;
+const LINEAR_API = 144;
 const CALL_MS = 60_000;
 // A held call waits 45 seconds at the gateway; approval can take a day.
 const APPROVAL_MS = 24 * 3600_000;
 const CACHE_MS = 5 * 60_000;
-export const SWEEP_TICK_MS = 10 * 60_000;
+const SWEEP_TICK_MS = 10 * 60_000;
 const AT_ONCE = 3;
 const MAX_IMAGES = 10;
 const IMAGE_LIMIT = 10 * 1024 * 1024;
@@ -97,11 +97,11 @@ export class LinearError extends Error {
 
 // ------------------------------------------------------------- shapes
 
-export type IssueSnap = { issueId: string; identifier: string; url: string; title: string; priority: number; dueDate: string | null; status: string; statusType: string; updatedAt: string };
+type IssueSnap = { issueId: string; identifier: string; url: string; title: string; priority: number; dueDate: string | null; status: string; statusType: string; updatedAt: string };
 export type IssueRow = IssueSnap & { teamId: string; team: string; projectId?: string; project?: string; parentId?: string };
 type Json = Record<string, unknown>;
 const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
-export function parseJson(text: string): Json {
+function parseJson(text: string): Json {
   try {
     const j = JSON.parse(text) as unknown;
     if (j && typeof j === 'object') return j as Json;
@@ -139,9 +139,9 @@ export function issueRow(raw: Json): IssueRow | undefined {
     ...(str(issue.parentId) ? { parentId: str(issue.parentId)! } : {}),
   };
 }
-export const snapOf = (r: IssueRow): IssueSnap => ({ issueId: r.issueId, identifier: r.identifier, url: r.url, title: r.title, priority: r.priority, dueDate: r.dueDate, status: r.status, statusType: r.statusType, updatedAt: r.updatedAt });
+const snapOf = (r: IssueRow): IssueSnap => ({ issueId: r.issueId, identifier: r.identifier, url: r.url, title: r.title, priority: r.priority, dueDate: r.dueDate, status: r.status, statusType: r.statusType, updatedAt: r.updatedAt });
 export type CommentSnap = { id: string; body: string; author: string; createdAt: string };
-export function commentsOf(raw: Json): CommentSnap[] {
+function commentsOf(raw: Json): CommentSnap[] {
   const list = Array.isArray(raw.comments) ? (raw.comments as Json[]) : [];
   return list.flatMap((c) => {
     const id = str(c.id);
@@ -646,4 +646,3 @@ export function linearHelper(mainHelper: string, override?: string): string | un
   if (override?.trim()) return override.trim();
   return helperForAgent(mainHelper, 'threadbear');
 }
-export { helperHeaders };

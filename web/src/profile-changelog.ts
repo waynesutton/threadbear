@@ -25,7 +25,7 @@ type ApiCommit = {
 };
 
 /** At most 100 a page, GitHub's own limit. */
-export const PAGE_SIZE = 100;
+const PAGE_SIZE = 100;
 
 /** The API address for one page of `author`'s commits on `repo`'s default branch. */
 export function commitsUrl(repo: string, author: string, page: number): string {

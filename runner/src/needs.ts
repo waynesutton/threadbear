@@ -1092,7 +1092,7 @@ export const COMPLETION_LINE =
 // And once a turn, to a working turn that left it out. Called again, it's
 // taken as it is: only the agent knows whether it had tasks to report.
 export const COMPLETION_NUDGE = 'Not ended: this turn has no task list.';
-export const COMPLETION_WORK_CALLS = 5;
+const COMPLETION_WORK_CALLS = 5;
 export function completionNudge(): string {
   return `${COMPLETION_NUDGE} If it worked on the user's request, call end_turn again with completion: every task in the whole request, each completed, pending or blocked, keeping the ids of tasks already listed. If it only answered a question, call end_turn again as it was. This note comes once a turn.`;
 }

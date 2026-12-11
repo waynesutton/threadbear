@@ -20,7 +20,7 @@ import { experimentOn } from './experiments.ts';
 /** The experiment that turns the store on (experiments/skillsStore.md). */
 export const SKILLS_STORE = 'skillsStore';
 
-export type SkillSource =
+type SkillSource =
   | { kind: 'github'; repo: string; ref?: string; path?: string; url: string }
   | { kind: 'builtin' }
   // Written in the app (New Skill): its SKILL.md is his, and Edit changes it.
@@ -39,7 +39,7 @@ export type Skill = {
 export type SuggestedSkill = { id: string; name: string; description: string; url?: string };
 
 /** Suggested skills from outside, each until it's added (the built-in ones are suggested too). */
-export const SUGGESTED: { id: string; name: string; description: string; url: string }[] = [
+const SUGGESTED: { id: string; name: string; description: string; url: string }[] = [
   {
     id: 'anatomy',
     name: 'anatomy',
@@ -49,7 +49,7 @@ export const SUGGESTED: { id: string; name: string; description: string; url: st
 ];
 
 /** Where the built-in skills are, beside src/. */
-export const BUILTIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
+const BUILTIN_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'skills');
 
 const NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
@@ -744,7 +744,7 @@ export class SkillStore {
 }
 
 /** The folders under `base` with a SKILL.md: `base` itself, or up to three levels down. */
-export function findSkillDirs(base: string): string[] {
+function findSkillDirs(base: string): string[] {
   if (fs.existsSync(path.join(base, 'SKILL.md'))) return [base];
   const out: string[] = [];
   const walk = (dir: string, depth: number) => {

@@ -128,7 +128,7 @@ type AgentKey = { id: string; name: string; scope: 'read' | 'write'; readAll: bo
 // Why no key can be made: outside agents reach this Mac through the backend.
 const NO_BACKEND = "Grok Bot reaches Threadbear through your backend, and this Mac doesn't sync to one yet. Settings > Phone & browser sets that up.";
 
-export type AgentsList = { on: boolean; reason?: string; url?: string; keys: AgentKey[] };
+type AgentsList = { on: boolean; reason?: string; url?: string; keys: AgentKey[] };
 
 const fail = (message: string) => new RpcError(ErrorCode.other, message);
 

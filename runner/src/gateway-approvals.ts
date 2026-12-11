@@ -37,8 +37,8 @@ export function gatewayIsLocal(base: string | undefined): boolean {
   }
 }
 
-export const GATEWAY_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'Connectors');
-export const APPROVALS_KEY_FILE = path.join(GATEWAY_DATA, 'secrets', 'approvals-key');
+const GATEWAY_DATA = path.join(os.homedir(), 'Library', 'Application Support', 'Connectors');
+const APPROVALS_KEY_FILE = path.join(GATEWAY_DATA, 'secrets', 'approvals-key');
 
 // A gateway call is held 45 seconds before the agent hears it's waiting;
 // a little longer than that, a call that hasn't shown up isn't held.
@@ -170,7 +170,7 @@ export function slackDescribe(call: (name: string, args: Record<string, unknown>
 export type GatewayDecision = 'approve' | 'decline';
 
 // A gateway from before /api/approvals: its page is the only way.
-export class NoApprovalsApi extends Error {
+class NoApprovalsApi extends Error {
   constructor() {
     super('This gateway has no /api/approvals.');
   }

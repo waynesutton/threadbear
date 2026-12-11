@@ -13,7 +13,7 @@ export type TaskSource = {
   connection?: object;
   upload?: Upload;
 };
-export type TaskStatus = 'backlog' | 'todo' | 'doing' | 'done';
+type TaskStatus = 'backlog' | 'todo' | 'doing' | 'done';
 export type NativeTask = {
   id: string;
   title: string;
@@ -65,7 +65,6 @@ export type NativeTask = {
 export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low';
 export type TaskAuthor = { kind: 'user' | 'agent'; name: string };
 export type TaskLink = { id: string; kind: 'link' | 'print' | 'image' | 'thread'; title: string; url?: string; printId?: string; thread?: { runnerId: string; id: string }; storageId?: string; imageUrl?: string };
-export type TaskPage = { items: NativeTask[]; next: string | null };
 // tasks.related: this runner's own threads and prints for a task's project.
 export type TaskRelated = {
   threads: { id: string; title: string; status: string; lastActivityAt: string }[];

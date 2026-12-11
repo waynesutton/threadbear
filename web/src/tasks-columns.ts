@@ -2,7 +2,7 @@ export type CanonicalStatus = 'backlog' | 'todo' | 'doing' | 'done';
 export type TaskColumn = { id: string; name: string; status: CanonicalStatus; archived?: boolean };
 // Only for a backend before API 89 with nothing saved: from 89 the backend
 // always sends every column, so one that was deleted stays gone.
-export const defaultColumns: TaskColumn[] = [
+const defaultColumns: TaskColumn[] = [
   { id: 'backlog', name: 'Backlog', status: 'backlog' },
   { id: 'todo', name: 'Todo', status: 'todo' },
   { id: 'doing', name: 'Doing', status: 'doing' },

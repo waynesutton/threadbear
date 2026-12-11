@@ -22,8 +22,8 @@ import type { PermissionMode, ThreadStartedBy } from './protocol.ts';
 import { awayText, lowerMode, type BearInfo, type Bears } from './bears.ts';
 import { above, type Authority } from './threadbear-mcp.ts';
 
-export const MAX_BEARS_PER_MESSAGE = 3;
-export const REPLY_MAX = 6_000;
+const MAX_BEARS_PER_MESSAGE = 3;
+const REPLY_MAX = 6_000;
 export const BEAR_REPLY_PREFIX = '[Bear: ';
 
 type ThreadView = { id: string; title: string; cwd: string; permissionMode?: PermissionMode; status?: string; projects?: { id: string }[] };

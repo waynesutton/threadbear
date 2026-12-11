@@ -23,15 +23,15 @@ import { gitProgram, untrustedGitEnv } from './safe-git.ts';
 import { raises } from './threadbear-mcp.ts';
 
 export const EXPERIMENT = 'bears';
-export const NAME_MAX = 40;
+const NAME_MAX = 40;
 const DOES_MAX = 200;
 const PERSONALITY_MAX = 200;
-export const DEFAULT_QUIET = '19:30-08:30';
+const DEFAULT_QUIET = '19:30-08:30';
 // The daily memory tidy, at a quiet hour.
 const TIDY_CRON = '30 4 * * *';
-export const NOTE_KINDS = ['off', 'cheers', 'ideas', 'both'] as const;
-export type BearNotes = (typeof NOTE_KINDS)[number];
-export const AVATAR_DIR = path.join(import.meta.dirname, '..', 'skills', 'bears', 'avatars');
+const NOTE_KINDS = ['off', 'cheers', 'ideas', 'both'] as const;
+type BearNotes = (typeof NOTE_KINDS)[number];
+const AVATAR_DIR = path.join(import.meta.dirname, '..', 'skills', 'bears', 'avatars');
 
 // bear.json, in the bear's folder: harmless fields only.
 export type BearFile = {
@@ -80,7 +80,7 @@ export type BearSchedules = {
   delete(scheduleId: string): Promise<unknown>;
 };
 
-export type BearThreads = {
+type BearThreads = {
   // Threads this runner has, for archiving a deleted bear's.
   list(): BearThread[];
   archive(threadId: string): void;
@@ -134,7 +134,7 @@ function cleanLine(v: unknown, max: number, what: string): string | undefined {
   return v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, max) || undefined;
 }
 
-export function parseQuiet(v: string): { from: number; to: number } | undefined {
+function parseQuiet(v: string): { from: number; to: number } | undefined {
   const m = v.match(/^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/);
   if (!m) return undefined;
   const [h1, m1, h2, m2] = m.slice(1).map(Number);
@@ -193,7 +193,7 @@ export function renderFaces(avatar: AvatarDefinition, color = '#D69454'): BearFa
 
 // Checks the fields of a bear.json (from a file or an RPC), keeping only
 // the ones it knows.
-export function checkBearFile(j: Record<string, unknown>): BearFile {
+function checkBearFile(j: Record<string, unknown>): BearFile {
   const out: BearFile = { name: cleanName(j.name) };
   const icon = cleanLine(j.icon, 60, 'icon');
   if (icon) out.icon = icon;
@@ -225,7 +225,7 @@ export function checkBearFile(j: Record<string, unknown>): BearFile {
 
 // The persona: CLAUDE.md, and the same as AGENTS.md for Codex. Written only
 // when missing, so after that it's Wayne's to change.
-export function bearInstructions(b: { name: string; does?: string; personality?: string }): string {
+function bearInstructions(b: { name: string; does?: string; personality?: string }): string {
   return `# ${b.name}
 
 You are ${b.name}, one of Wayne's bears in Threadbear: a named teammate with
@@ -292,7 +292,7 @@ const TIDY_TEXT = `Tidy your memory. Change only memory/ and, if you own it, ../
 
 const ALWAYS_ON_START = '<!-- bear-always-on: start -->';
 const ALWAYS_ON_END = '<!-- bear-always-on: end -->';
-export const ALWAYS_ON_TEXT = `${ALWAYS_ON_START}
+const ALWAYS_ON_TEXT = `${ALWAYS_ON_START}
 ## Picking up unattended work
 
 - Before a routine, webhook or mention job, read memory/told.md and the

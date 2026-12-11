@@ -20,7 +20,7 @@ const projectKey = (p: Task['project']) => (p ? `${p.runnerId}/${p.id}` : 'none'
 const NONE = 'none';
 
 // Linear's status glyphs, drawn small so a row reads at a glance.
-export function StatusIcon({ status }: { status: Status }) {
+function StatusIcon({ status }: { status: Status }) {
   const common = { width: 14, height: 14, viewBox: '0 0 14 14', 'aria-hidden': true, className: `status-icon status-${status}` };
   if (status === 'backlog')
     return (

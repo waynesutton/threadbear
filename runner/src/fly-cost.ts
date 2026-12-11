@@ -8,7 +8,7 @@
 // Fly's list prices, USD, for its cheapest regions (iad, ewr), from
 // docs.fly.io/about/pricing (24 Nov 2026). A shared vCPU comes with 256 MB;
 // more RAM is per GB. A month is 30 days. Other regions cost a little more.
-export const FLY_PRICES = {
+const FLY_PRICES = {
   sharedCpuMonth: 2.19,
   ramGbMonth: 6.0,
 };

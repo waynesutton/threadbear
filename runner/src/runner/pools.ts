@@ -37,7 +37,7 @@ function claudeFiveHourLimit(account: Account, now: number, message: string): { 
 
 // How long a check of a login may take: a Claude check is a real reply,
 // which a cold CLI takes a few seconds to start for.
-export const RECHECK_TIMEOUT_MS = 45_000;
+const RECHECK_TIMEOUT_MS = 45_000;
 
 // What accounts.recheck found. room: a turn can start on it now (extra:
 // only on extra usage the user paid for). backAt: when it's back, if it's

@@ -127,7 +127,7 @@ export function claudeModelOrDefault(account: Pick<Account, 'models'>, model: un
 }
 
 // How many project folders go to the phone's list (boxes.ts CLOUD_REPOS_MAX is 30).
-export const LISTED_REPOS_MAX = 20;
+const LISTED_REPOS_MAX = 20;
 
 /** The headless helper: its one line of output, or undefined when no token came back. */
 export function runTokenHelper(cli: string, env: NodeJS.ProcessEnv, timeoutMs: number): Promise<string | undefined> {

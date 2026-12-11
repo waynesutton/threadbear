@@ -63,7 +63,7 @@ function Paper({ children }: { children?: ReactNode }) {
   );
 }
 
-export function Profile({ page, signedIn, token = null }: { page: Page; signedIn: boolean; token?: string | null }) {
+function Profile({ page, signedIn, token = null }: { page: Page; signedIn: boolean; token?: string | null }) {
   const title = page.name || 'Profile';
   useEffect(() => {
     document.title = `${title} · Threadbear`;

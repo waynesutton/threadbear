@@ -26,10 +26,9 @@ import { helperForAgent, helperHeaders, parseRpc } from './gateway-client.ts';
 import { cutSafely } from './safe-cut.ts';
 import { credentialUrlProblem } from './secure-url.ts';
 
-export const FAST_LANE_EXPERIMENT = 'fastLane';
-export const DEFAULT_FAST_LANE_ENDPOINT = 'exa.web.answer';
-export const DEFAULT_FAST_LANE_TIMEOUT_MS = 15_000;
-export const DEFAULT_EXA_ANSWER_URL = 'https://api.exa.ai/answer';
+const DEFAULT_FAST_LANE_ENDPOINT = 'exa.web.answer';
+const DEFAULT_FAST_LANE_TIMEOUT_MS = 15_000;
+const DEFAULT_EXA_ANSWER_URL = 'https://api.exa.ai/answer';
 const MIN_TIMEOUT_MS = 2_000;
 const MAX_TIMEOUT_MS = 60_000;
 const MAX_CITATIONS = 20;
@@ -54,7 +53,7 @@ export type FastCitation = {
   publishedDate?: string;
 };
 
-export type FastLookupResult = {
+type FastLookupResult = {
   answer: string;
   citations: FastCitation[];
   source: string;

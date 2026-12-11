@@ -21,9 +21,9 @@ import { ErrorCode, RpcError } from './protocol.ts';
 import { atomicWriteFileSync, readJsonSync } from './fsutil.ts';
 import { phonePicture } from './project-icons.ts';
 
-export const PROFILE_PARTS = ['picture', 'background', 'activity', 'github', 'numbers', 'projects', 'memberSince', 'changelog'] as const;
-export type ProfilePart = (typeof PROFILE_PARTS)[number];
-export const PROFILE_NUMBERS = [
+const PROFILE_PARTS = ['picture', 'background', 'activity', 'github', 'numbers', 'projects', 'memberSince', 'changelog'] as const;
+type ProfilePart = (typeof PROFILE_PARTS)[number];
+const PROFILE_NUMBERS = [
   { key: 'threads', label: 'Threads this year' },
   { key: 'activeDays', label: 'Active days' },
   { key: 'streak', label: 'Longest streak' },

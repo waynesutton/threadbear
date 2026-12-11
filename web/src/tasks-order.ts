@@ -1,6 +1,6 @@
 // Ordering rules shared by the list and the board, kept apart so they're tested.
 export type Status = 'backlog' | 'todo' | 'doing' | 'done';
-export const STATUSES: Status[] = ['backlog', 'todo', 'doing', 'done'];
+const STATUSES: Status[] = ['backlog', 'todo', 'doing', 'done'];
 
 /** The saved column order with any status it's missing put back (Doing after Todo). */
 export const LIST_STATUSES: Status[] = ['doing', 'todo', 'backlog', 'done'];

@@ -37,7 +37,7 @@ export function columnIds(order: readonly string[] | undefined, columns: readonl
   for (const id of [...fallback, ...columns.map((c) => c.id)]) if (known.has(id) && !out.includes(id)) out.push(id);
   return out;
 }
-export const taskView = v.union(v.literal('board'), v.literal('list'));
+const taskView = v.union(v.literal('board'), v.literal('list'));
 export const taskProject = v.object({ runnerId: v.string(), id: v.string() });
 // API 87: Linear-style issue fields. All optional, so rows and clients from before keep working.
 export const taskPriority = v.union(v.literal('urgent'), v.literal('high'), v.literal('normal'), v.literal('low'));
@@ -71,7 +71,7 @@ export const taskActivityFields = {
 // issues); requestId ties every later write to that one attempt. last is
 // what Linear said at the previous sync, so a field changes here only when it
 // changed in Linear, and a local edit survives until then.
-export const linearSync = v.union(v.literal('1h'), v.literal('6h'), v.literal('12h'), v.literal('1d'));
+const linearSync = v.union(v.literal('1h'), v.literal('6h'), v.literal('12h'), v.literal('1d'));
 export const taskLinear = v.object({
   state: v.union(v.literal('creating'), v.literal('linked'), v.literal('failed')),
   requestId: v.string(),

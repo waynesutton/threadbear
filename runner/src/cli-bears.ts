@@ -52,7 +52,7 @@ export function autoNote(b: { name: string; model?: string; state: { permissionM
   return codex ? `Note: ${b.name} runs on Codex, where Auto works like Ask: its unattended runs still ask before tools that need a yes.` : undefined;
 }
 
-export function untilFrom(v: string, now = Date.now()): string | null {
+function untilFrom(v: string, now = Date.now()): string | null {
   if (v === 'off' || v === 'none') return null;
   const m = v.match(/^(\d+)([hd])$/);
   if (m) return new Date(now + Number(m[1]) * (m[2] === 'h' ? 3_600_000 : 86_400_000)).toISOString();

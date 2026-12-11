@@ -35,14 +35,14 @@ import type { Action, Panel } from './protocol.ts';
 import { gitProgram, untrustedGit } from './safe-git.ts';
 
 export const GIT_PATCH = 'git';
-export const GIT_ICON = 'arrow.triangle.branch';
-export const GIT_PREFIX = '/git/';
+const GIT_ICON = 'arrow.triangle.branch';
+const GIT_PREFIX = '/git/';
 
-export type GitChips = 'when-needed' | 'always' | 'off';
+type GitChips = 'when-needed' | 'always' | 'off';
 // runner.json's `gitPanel`.
 export type GitPanelSettings = { pushOwners?: string[]; chips?: GitChips };
 
-export type GitGenerate = (p: { feature: string; cwd?: string; system?: string; prompt: string; maxTokens?: number }) => Promise<{ ok: true; value: string } | { ok: false; reason: string; message: string }>;
+type GitGenerate = (p: { feature: string; cwd?: string; system?: string; prompt: string; maxTokens?: number }) => Promise<{ ok: true; value: string } | { ok: false; reason: string; message: string }>;
 
 // What the runner hands the panel once it's listening (main.ts). Until
 // then, and in a runner that never calls it (tests), there's no Git panel.
@@ -85,7 +85,7 @@ export function gitPanelKey(token: string, top: string): string {
   return crypto.createHmac('sha256', token).update(`git-panel\u0000${top}`).digest('base64url');
 }
 
-export function gitPanelUrl(port: number, token: string, top: string): string {
+function gitPanelUrl(port: number, token: string, top: string): string {
   return `http://127.0.0.1:${port}${GIT_PREFIX}?repo=${encodeURIComponent(top)}&k=${gitPanelKey(token, top)}`;
 }
 
@@ -233,7 +233,7 @@ type Counts = { staged: number; upstream: boolean; ahead: number; behind: number
 const states = new Map<string, { at: number; value: Promise<Counts | undefined> }>();
 const COUNTS_MS = 5_000;
 
-export function counts(top: string): Promise<Counts | undefined> {
+function counts(top: string): Promise<Counts | undefined> {
   const hit = states.get(top);
   if (hit && Date.now() - hit.at < COUNTS_MS) return hit.value;
   const value = readCounts(top);

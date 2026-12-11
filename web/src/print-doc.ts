@@ -19,7 +19,7 @@ export type PrintTheme = 'system' | 'light' | 'dark';
 // settles the query in the CSS itself, read the same by every browser and
 // every print ever made, and marks the page `data-theme` for newer prints'
 // own rules.
-export function forceTheme(html: string, theme: PrintTheme): string {
+function forceTheme(html: string, theme: PrintTheme): string {
   if (theme === 'system') return html;
   const query = /\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)/gi;
   const forced = html.replace(query, (_, scheme: string) => (scheme.toLowerCase() === theme ? '(min-width: 0px)' : '(max-width: -1px)'));

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 import { PAGE_THEME_CSS } from './page-doc.ts';
 
 export const DIAGRAM_SOURCE = 'source.mmd';
-export const DIAGRAM_SOURCE_MAX = 20_000;
+const DIAGRAM_SOURCE_MAX = 20_000;
 const RENDER_MS = 1_500;
 const SVG_MAX = 800_000;
 let library: vm.Script | undefined;

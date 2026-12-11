@@ -54,7 +54,7 @@ export function toggleItem(md: string, n: number): string {
   return all.join('\n');
 }
 
-export type BoardCard = { n: number; line: number; text: string };
+type BoardCard = { n: number; line: number; text: string };
 export type BoardColumn = { name: string; line: number; cards: BoardCard[] };
 
 export function parseBoard(md: string): { columns: BoardColumn[] } {

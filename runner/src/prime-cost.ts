@@ -6,7 +6,7 @@
 // Paused sandboxes stop billing CPU and RAM and bill disk only.
 import { monthStart } from './fly-cost.ts';
 
-export const PRIME_PRICES = {
+const PRIME_PRICES = {
   vcpuHour: 0.02,
   ramGbHour: 0.0125,
   diskGbHour: 0.0002,

@@ -11,10 +11,10 @@
 // so nothing here guesses at a bill: the estimates are for the size picker.
 import { monthStart } from './fly-cost.ts';
 
-export const INSTABOX_PRICES = { vcpuHour: 0.004, ramGbHour: 0.00225, diskGbHour: 0.00011, egressGb: 0.02 };
+const INSTABOX_PRICES = { vcpuHour: 0.004, ramGbHour: 0.00225, diskGbHour: 0.00011, egressGb: 0.02 };
 
 // Fee, the credits it comes with, and the disk it includes across the workspace.
-export const INSTABOX_PLANS: Record<string, { feeUsd: number; creditsUsd: number; includedDiskGb: number }> = {
+const INSTABOX_PLANS: Record<string, { feeUsd: number; creditsUsd: number; includedDiskGb: number }> = {
   pro: { feeUsd: 20, creditsUsd: 20, includedDiskGb: 200 },
   builder: { feeUsd: 100, creditsUsd: 100, includedDiskGb: 1024 },
   team: { feeUsd: 500, creditsUsd: 500, includedDiskGb: 5120 },

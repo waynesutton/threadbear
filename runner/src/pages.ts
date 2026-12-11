@@ -21,26 +21,26 @@ import { DIAGRAM_SOURCE, renderDiagram } from './page-diagram.ts';
 export const MAX_VERSIONS = 10;
 export const MAX_HTML_BYTES = 1_000_000;
 // Room for one short MP4 clip next to the page.
-export const MAX_PAGE_BYTES = 25_000_000;
+const MAX_PAGE_BYTES = 25_000_000;
 export const MAX_SUMMARY = 280;
 export const MAX_TITLE = 120;
 // What a page folder may hold besides index.html: passive assets only.
 // No .js (scripts live inline, and only on live pages) and no .json (a
 // page can't read data files; that's for a later host channel).
-export const PAGE_ASSETS = new Set(['.html', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.woff2', '.md', '.mmd']);
+const PAGE_ASSETS = new Set(['.html', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.woff2', '.md', '.mmd']);
 export const MAX_RECIPE = 1000;
 // The backend's cap on a published print's HTML (convex/sync.ts PRINT_HTML_MAX).
 export const PUBLISH_HTML_MAX = 700_000;
 // A deleted page is kept this long so Restore can bring it back.
-export const DELETED_KEEP_MS = 7 * 24 * 3600 * 1000;
+const DELETED_KEEP_MS = 7 * 24 * 3600 * 1000;
 // What a page is, for its icon and what Refresh and Edit mean. A doc is
 // markdown the runner draws (page-doc.ts), which the user can edit too.
 // todo and board are markdown too, drawn as a checklist or a kanban board
 // the user changes with a click (page-list.ts).
 export const PAGE_KINDS = ['page', 'chart', 'dashboard', 'report', 'doc', 'diagram', 'bundle', 'todo', 'board'] as const;
-export type PageKind = (typeof PAGE_KINDS)[number];
+type PageKind = (typeof PAGE_KINDS)[number];
 
-export type PageProject = { id: string; by: ProjectMaker; pinned?: boolean };
+type PageProject = { id: string; by: ProjectMaker; pinned?: boolean };
 
 export type PageRecord = {
   id: string;
@@ -464,7 +464,7 @@ function cleanSummary(t: string): string {
 
 // Every file under dir, refusing links and anything not on PAGE_ASSETS, so
 // a page can't carry scripts or data files in beside it.
-export function readPageDir(dir: string): { rel: string; data: Buffer }[] {
+function readPageDir(dir: string): { rel: string; data: Buffer }[] {
   let st: fs.Stats;
   try {
     st = fs.lstatSync(dir);
