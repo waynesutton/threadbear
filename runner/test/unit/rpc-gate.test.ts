@@ -131,6 +131,9 @@ const READS = [
   'schedules.list', 'schedules.preview', 'runners.list', 'runners.stats', 'remoteThreads.list', 'projects.list', 'projects.get', 'coordinators.list',
   'coordinators.get', 'instructions.get', 'librarian.status', 'settings.get', 'starredModels.get', 'userPrefs.get', 'runner.status', 'upstream.status',
   'clis.list', 'connectors.status', 'plugins.list', 'usage.stats', 'media.import',
+  // This fork's own reads (bears, tables, tasks, Linear, webhooks), on a line
+  // of their own so Mike's list above merges without a clash.
+  'bears.faces', 'bears.get', 'bears.list', 'linear.status', 'tables.list', 'tasks.count', 'tasks.list', 'tasks.photo', 'tasks.preferences', 'tasks.projectCount', 'tasks.projects', 'webhooks.list',
 ];
 
 test('the reads, and only these, are open to every thread as they are asked: any mode, held back by an email, or one the runner no longer has', () => {
@@ -139,7 +142,9 @@ test('the reads, and only these, are open to every thread as they are asked: any
   const { gate } = world({ threads: { 'caller-bare-0008': { title: 'No mode saved' } } });
   for (const caller of [...Object.values(ME), LOWERED, HELD, GONE, 'caller-bare-0008']) {
     for (const method of READS) {
-      assert.deepEqual(gate.check(caller, method, { threadId: THEM.full, path: '/tmp/x.png' }), { threadId: THEM.full, path: '/tmp/x.png' }, `${caller} ${method}`);
+      // This fork's bears and tables reads also carry who asked (rpc-gate.ts).
+      const named = method.startsWith('bears.') || method.startsWith('tables.') ? { _caller: caller } : {};
+      assert.deepEqual(gate.check(caller, method, { threadId: THEM.full, path: '/tmp/x.png' }), { threadId: THEM.full, path: '/tmp/x.png', ...named }, `${caller} ${method}`);
     }
   }
 });
