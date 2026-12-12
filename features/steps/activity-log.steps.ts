@@ -59,6 +59,14 @@ Then('the activity log has the page {string}', async function (this: ThreadbearW
   await line(this, `the page "${name}" opened`, (x) => x.kind === 'view' && x.page === name);
 });
 
+Then('the activity log has the menu pick {string}', async function (this: ThreadbearWorld, target: string) {
+  await line(this, `the menu pick "${target}"`, (x) => x.kind === 'menu' && x.target === target);
+});
+
+Then('the activity log has the window {string}', async function (this: ThreadbearWorld, name: string) {
+  await line(this, `the window "${name}" coming to the front`, (x) => x.kind === 'window' && x.window === name);
+});
+
 Then('the activity log has a message sent in {string}', async function (this: ThreadbearWorld, title: string) {
   const d = await this.app.dump();
   const id = this.thread(d, title)?.id;

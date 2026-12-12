@@ -41,7 +41,7 @@ import type { Clock, TimerHandle } from './clock.ts';
 import type { Logger } from './log.ts';
 import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isPermissionMode, isProvider, remoteCreateModeOf, sentByAgent } from './protocol.ts';
 import type { AskViews } from './rule-cards.ts';
-import type { Account, ArchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadSummary } from './protocol.ts';
+import type { Account, ArchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadStartedBy, ThreadSummary } from './protocol.ts';
 import { REMOTE_ALLOW_REFUSED, remoteAllowRefused, remoteCardShowsAll, summaryField } from './tools.ts';
 import type { Notification } from './runner.ts';
 import type { ScheduleBackend, StoredSchedule } from './schedules.ts';
@@ -183,18 +183,25 @@ type SyncConfig = {
 // the runner only adds to what it sends while the number stays the same.
 // API 134 (Mike's): a `send` command can say an agent sent it (`by: "agent"`, with
 // its ceiling and outside source). relay.ts AGENT_SEND_API.
-// 149 in this copy's backend: Mike's 81 to 134, then this copy's own 135 to
-// 149 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// API 135: a `create` command and a request for a thread on another runner
+// can carry `outside`, so a thread a held-back one starts elsewhere starts
+// held back as it would here.
+// API 136: a `create` command can say an agent's thread asked for it (`by:
+// "agent"`, `starter`). relay.ts AGENT_CREATE_API.
+// 151 in this copy's backend: Mike's 81 to 136, then this copy's own 137 to
+// 151 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links; convex/version.ts).
-export const BACKEND_API_VERSION = 149;
+export const BACKEND_API_VERSION = 151;
+const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 148;
+const CLOUD_REPOS_API_VERSION = 150;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
-// 129, 138 when his took 130 to 133, then 139 when his took 134).
-export const COMPLETION_API_VERSION = 139;
+// 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
+// his took 135 and 136).
+export const COMPLETION_API_VERSION = 141;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -931,7 +938,7 @@ export type CommandHost = {
   hibernateWhen?(p: { threadId: string; said: string }): unknown;
   // Seen up to the last event it has.
   markSeen(threadId: string): unknown;
-  create(p: { text: string; images?: ImageRef[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone'; fromThread?: true }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
+  create(p: { text: string; images?: ImageRef[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone'; fromThread?: true; startedBy?: ThreadStartedBy; detached?: boolean; outside?: string }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
   // Stops the thread's turn (a command from the main Mac, API 44).
   interrupt?(threadId: string, opts?: { byMike?: boolean }): unknown;
   share(threadId: string, p: { access: 'off' | 'link'; newLink?: boolean }): unknown;
@@ -2010,7 +2017,10 @@ export function toAccountDoc(a: Account, apiVersion = 0) {
 type ListName = 'projects' | 'schedules' | 'accounts';
 
 // A request for a thread on another runner (convex/relay.ts fileRequest).
-export type RunnerRequestInput = { text: string; title?: string; cwd?: string; model?: string; effort?: string; permissionMode?: string; why?: string };
+// `outside`: the thread asking is held back by outside content (its source,
+// runner/outside.ts), so the thread it asks for starts held back too. Set
+// by its runner, never by its agent.
+export type RunnerRequestInput = { text: string; title?: string; cwd?: string; model?: string; effort?: string; permissionMode?: string; why?: string; outside?: string };
 export type RunnerRequestRow = RunnerRequestInput & {
   docId: string;
   requestId: string;
@@ -3435,6 +3445,8 @@ export class ConvexSync {
 
   async fileRequest(p: { requestId: string; threadId: string; target: string; request: RunnerRequestInput }): Promise<void> {
     this.mustBeOn();
+    // A backend from before would refuse the field anyway; this says why.
+    if (p.request.outside && (this.relaySource()?.apiVersion ?? 0) < HELD_CREATE_API_VERSION) throw new Error('Asking for a thread on another runner from a thread outside content holds back works once your Convex backend is updated, which happens with the next runner update.');
     await this.backend('mutation', 'relay:fileRequest', { key: this.deps.key, ...p });
   }
 
@@ -6748,6 +6760,11 @@ export class ConvexSync {
         // Before anything is made: a mode it can't read refuses the
         // command rather than starting on full access.
         const mode = remoteCreateModeOf(a);
+        // The main Mac's thread that asked for it (API 135; only its runner
+        // can say so: the phone's create has no `by`).
+        const starter = a.by === 'agent' && typeof a.starter === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(a.starter) ? a.starter : undefined;
+        // An agent's with nobody named would start as the user's own.
+        if (a.by === 'agent' && !starter) throw new Error("This new thread is an agent's, but doesn't say which thread asked for it, so it wasn't started.");
         const { thread } = await this.withPhoneMedia(a.images, a.videos, (images, videos) => host.create({
           text,
           ...(images.length ? { images } : {}),
@@ -6765,7 +6782,20 @@ export class ConvexSync {
           // first: cross-runner.ts startedHeader and askedHeader, rpc.ts): that thread's
           // words, held to the new thread's own mode (new-threads.ts,
           // startCeiling; Codex's review of Daybreak finding 224).
-          ...(sentByAgent(text) || /^\[(?:Started|Asked for) by thread [A-Za-z0-9_-]+ on /.test(text) ? { fromThread: true as const } : {}),
+          ...(sentByAgent(text) || /^\[(?:Started|Asked for) by thread [A-Za-z0-9_-]+ on /.test(text) || a.by === 'agent' ? { fromThread: true as const } : {}),
+          // And that thread started it, not Mike: without a starter it read
+          // as his own (live memory writes, "Started by: the user" to the
+          // card reviewer, a first turn that was his; 10 Dec 2026). A
+          // starter this runner doesn't have counts as remote to the memory
+          // vault. Said by the command, never read from the brief: Mike
+          // pasting such a first line is still Mike. A row of its own
+          // (detached), as nothing here says its result reaches its starter:
+          // it isn't put away as a finished helper (quiet-inbox.ts).
+          ...(starter ? { startedBy: { kind: 'thread' as const, label: 'Agent', threadId: starter }, detached: true } : {}),
+          // The thread that asked is held back by outside content (API 135):
+          // this one starts held back too, as one it started on its own
+          // runner would (runner/outside.ts). Only ever holding back.
+          ...(typeof a.outside === 'string' && a.outside ? { outside: a.outside.slice(0, 40) } : {}),
           ...origin,
         }), a.taskImages);
         return { threadId: thread.id };
