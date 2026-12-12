@@ -15,7 +15,7 @@ import { helperForAgent, parseRpc } from './gateway-client.ts';
 import { credentialUrlProblem } from './secure-url.ts';
 import type { NativeTask, TaskLink, TaskPriority } from './tasks.ts';
 
-const LINEAR_API = 144;
+const LINEAR_API = 146;
 const CALL_MS = 60_000;
 // A held call waits 45 seconds at the gateway; approval can take a day.
 const APPROVAL_MS = 24 * 3600_000;

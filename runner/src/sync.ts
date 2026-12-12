@@ -274,8 +274,8 @@ const HELD_NOTES = 200;
 // (1 Dec), then 128 when his took 124 to 126 (3 Dec), then 129 when his
 // took 127 (5 Dec), then 130 when his took 128 (6 Dec), then 131 when his
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
-// when his took 134 (10 Dec).
-export const WEBHOOKS_API_VERSION = 136;
+// when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec).
+export const WEBHOOKS_API_VERSION = 138;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -284,12 +284,13 @@ export const WEBHOOKS_API_VERSION = 136;
 // when his took 114 to 123 (1 Dec), then 127 when his took 124 to 126 (3 Dec),
 // then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec),
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
-// (9 Dec), then 135 when his took 134 (10 Dec).
-const PRINTS_API_VERSION = 135;
+// (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
+// 135 and 136 (12 Dec).
+const PRINTS_API_VERSION = 137;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
-// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134).
-const PRINT_NAMES_API_VERSION = 149;
+// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136).
+const PRINT_NAMES_API_VERSION = 151;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).

@@ -631,8 +631,8 @@
 //    them and that runner took the thread as Mike's own, so a runner
 //    refuses an agent's create through one. `by: "agent"` with no `starter`
 //    is refused.
-// 135 to 149 are this copy's: 134 to 148 until Mike's release took 134
-//    (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
+// 137 to 151 are this copy's: 135 to 149 until Mike's release took 135
+//    and 136 (12 Dec 2026), 134 to 148 until his took 134 (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
 //    129 to 143 until his took 129 (7 Dec 2026), 128 to 142 until his
 //    took 128 (6 Dec 2026), 127 to 139 until his took 127 (5
 //    Dec 2026), 124 to 136 until his took 124 to 126 (3 Dec 2026), 114 to 126
@@ -650,7 +650,7 @@
 //    from 130; nothing about a print is stored before it's published.
 // 138: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
 //    then 81, then 82, then 107, then 115, then 125, then 128, then 129, then
-//    130, then 131, then 135, until Mike's releases took 77 to 134). POST /hook/<key> takes a
+//    130, then 131, then 135, then 136, until Mike's releases took 77 to 136). POST /hook/<key> takes a
 //    delivery (webhooks:deliver, capped, limited, deduped, batched);
 //    webhooks:issueWebhook, listWebhooks and revokeWebhook take the owner key.
 //    A runner offers webhooks only from 138.

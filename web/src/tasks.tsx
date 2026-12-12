@@ -1272,14 +1272,14 @@ function TasksContent({ token, projectFilter = '', issues = false }: { token: st
 export function TasksPage(props: { token: string; projectFilter?: string }) {
   const me = useQuery(api.phone.me, { token: props.token });
   if (!me) return <p className="pad">Loading Tasks…</p>;
-  if (me.apiVersion < 140) return <p className="pad">Update your Threadbear backend to use Tasks here.</p>;
-  return <TasksContent key={props.projectFilter ?? ''} {...props} issues={me.apiVersion >= 141} />;
+  if (me.apiVersion < 142) return <p className="pad">Update your Threadbear backend to use Tasks here.</p>;
+  return <TasksContent key={props.projectFilter ?? ''} {...props} issues={me.apiVersion >= 143} />;
 }
 
 export function ProjectTasksLink({ token, runnerId, id }: { token: string; runnerId: string; id: string }) {
   const me = useQuery(api.phone.me, { token });
-  const count = useQuery(api.tasks.count, (me?.apiVersion ?? 0) >= 137 ? { auth: { token }, project: { runnerId, id } } : 'skip');
-  if ((me?.apiVersion ?? 0) < 137) return null;
+  const count = useQuery(api.tasks.count, (me?.apiVersion ?? 0) >= 139 ? { auth: { token }, project: { runnerId, id } } : 'skip');
+  if ((me?.apiVersion ?? 0) < 139) return null;
   const href = `/tasks/${encodeURIComponent(`${runnerId}/${id}`)}`;
   return (
     <a
