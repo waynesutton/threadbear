@@ -837,6 +837,10 @@ pub struct NewThreadPicks {
     pub account: Option<String>,
     pub pool: Option<String>,
     pub provider: Option<String>,
+    /// Explicit model picked for this draft (cleared on send or pool switch).
+    pub model: Option<String>,
+    /// Explicit effort picked for this draft (cleared on send or pool switch).
+    pub effort: Option<String>,
     pub permission: Option<String>,
     pub project: Option<String>,
     /// The runner it starts on; None for this Mac.
@@ -1181,6 +1185,61 @@ impl Draft<'_> {
             .collect()
     }
 
+    /// Model choice for this draft: a locked pool always follows its default,
+    /// an unlocked pool with a per-provider override follows its default unless
+    /// a model was picked on this draft, and other pools keep `last_models`.
+    pub fn draft_model(&self) -> Option<String> {
+        if let Some(pool) = self.pool() {
+            let provider = self.provider_in(pool);
+            if pool.lock_models {
+                return None;
+            }
+            if pool.default_models.contains_key(&provider) {
+                return self.picks.model.clone();
+            }
+            return self
+                .picks
+                .model
+                .clone()
+                .or_else(|| self.mem.last_models.get(&provider).cloned());
+        }
+        let account = self.account_id();
+        let provider = self
+            .logins
+            .account(&account)
+            .map_or("claude", Account::provider_id);
+        self.picks
+            .model
+            .clone()
+            .or_else(|| self.mem.last_models.get(provider).cloned())
+    }
+
+    /// Effort choice for this draft, respecting pool-level model/effort overrides.
+    pub fn draft_effort(&self) -> Option<String> {
+        if let Some(pool) = self.pool() {
+            let provider = self.provider_in(pool);
+            if pool.default_efforts.contains_key(&provider)
+                || pool.default_models.contains_key(&provider)
+            {
+                return self.picks.effort.clone();
+            }
+            return self
+                .picks
+                .effort
+                .clone()
+                .or_else(|| self.mem.last_efforts.get(&provider).cloned());
+        }
+        let account = self.account_id();
+        let provider = self
+            .logins
+            .account(&account)
+            .map_or("claude", Account::provider_id);
+        self.picks
+            .effort
+            .clone()
+            .or_else(|| self.mem.last_efforts.get(provider).cloned())
+    }
+
     /// `threads.create`'s params for this draft (AppModel.newThreadRequest):
     /// the text, its pictures' JSON, and the folder, pool or login, model,
     /// effort and mode. `away` is a runner that hasn't said its logins yet.
@@ -1204,12 +1263,11 @@ impl Draft<'_> {
             if pool_providers(pool, &self.logins.accounts).len() > 1 {
                 out["provider"] = serde_json::json!(provider);
             }
-            let mut model = self.mem.last_models.get(&provider).cloned();
+            let mut model = self.draft_model();
             if model.is_none() && pool_providers(pool, &self.logins.accounts).len() > 1 {
                 model = self
                     .logins
-                    .defaults
-                    .model_for(&provider)
+                    .default_model_for(&provider, Some(pool))
                     .map(str::to_owned)
                     .or_else(|| {
                         self.logins
@@ -1220,22 +1278,17 @@ impl Draft<'_> {
             if let Some(model) = model {
                 out["model"] = serde_json::json!(model);
             }
-            if let Some(effort) = self.mem.last_efforts.get(&provider) {
+            if let Some(effort) = self.draft_effort() {
                 out["effort"] = serde_json::json!(effort);
             }
             return out;
         }
         let account = self.account_id();
         out["accountId"] = serde_json::json!(account);
-        let provider = self
-            .logins
-            .account(&account)
-            .map_or("claude", Account::provider_id)
-            .to_owned();
-        if let Some(model) = self.mem.last_models.get(&provider) {
+        if let Some(model) = self.draft_model() {
             out["model"] = serde_json::json!(model);
         }
-        if let Some(effort) = self.mem.last_efforts.get(&provider) {
+        if let Some(effort) = self.draft_effort() {
             out["effort"] = serde_json::json!(effort);
         }
         out
@@ -2080,5 +2133,111 @@ mod tests {
         // Group badge: None when at least one login has plenty of room.
         assert_eq!(group_chip_badge(&all), None);
         assert_eq!(best_room_of(&all), Some(90.));
+    }
+
+    #[test]
+    fn draft_respects_pool_model_defaults_and_lock_over_remembered_last_models() {
+        let logins = RunnerLogins::from_hello(&serde_json::json!({
+            "defaults": {
+                "cwd": "/Users/alex/code",
+                "accountId": "claude-main",
+                "poolId": "all",
+                "models": { "claude": "opus" },
+                "efforts": { "claude": "high" }
+            },
+            "accounts": [
+                {
+                    "id": "claude-main",
+                    "provider": "claude",
+                    "defaultModel": "opus",
+                    "models": [
+                        { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5", "effortLevels": ["low", "medium", "high"] },
+                        { "id": "sonnet", "model": "claude-sonnet-5-5", "title": "Sonnet 5.5", "effortLevels": ["low", "medium", "high"] },
+                        { "id": "haiku", "model": "claude-haiku-4-5", "title": "Haiku 4.5" }
+                    ]
+                }
+            ],
+            "pools": [
+                { "id": "all", "title": "all", "accountIds": ["claude-main"] },
+                {
+                    "id": "work-email",
+                    "title": "WorkEmail",
+                    "accountIds": ["claude-main"],
+                    "defaultModels": { "claude": "haiku" }
+                },
+                {
+                    "id": "quick",
+                    "title": "quick",
+                    "accountIds": ["claude-main"],
+                    "defaultModels": { "claude": "haiku" },
+                    "lockModels": true
+                }
+            ]
+        }));
+        let mut mem = Remembered::default();
+        mem.set_model("claude", Some("opus"));
+        mem.set_effort("claude", Some("high"));
+
+        // Normal pool keeps remembered last_models/last_efforts.
+        let picks_all = NewThreadPicks {
+            pool: Some("all".into()),
+            ..Default::default()
+        };
+        let d_all = Draft {
+            logins: &logins,
+            picks: &picks_all,
+            mem: &mem,
+            home: "/Users/alex",
+            now_ms: 0,
+        };
+        assert_eq!(d_all.draft_model().as_deref(), Some("opus"));
+        assert_eq!(d_all.draft_effort().as_deref(), Some("high"));
+
+        // Unlocked pool with per-provider override uses pool default unless explicitly picked on this draft.
+        let picks_work = NewThreadPicks {
+            pool: Some("work-email".into()),
+            ..Default::default()
+        };
+        let d_work = Draft {
+            logins: &logins,
+            picks: &picks_work,
+            mem: &mem,
+            home: "/Users/alex",
+            now_ms: 0,
+        };
+        assert_eq!(d_work.draft_model(), None);
+        assert_eq!(d_work.draft_effort(), None);
+        let work_params = d_work.create_params("reply", vec![], false);
+        assert!(work_params.get("model").is_none());
+
+        // Explicit pick on WorkEmail draft overrides Haiku with Sonnet.
+        let picks_work_sonnet = NewThreadPicks {
+            pool: Some("work-email".into()),
+            model: Some("sonnet".into()),
+            ..Default::default()
+        };
+        let d_work_sonnet = Draft {
+            logins: &logins,
+            picks: &picks_work_sonnet,
+            mem: &mem,
+            home: "/Users/alex",
+            now_ms: 0,
+        };
+        assert_eq!(d_work_sonnet.draft_model().as_deref(), Some("sonnet"));
+
+        // Locked pool ignores both remembered and draft model picks.
+        let picks_quick = NewThreadPicks {
+            pool: Some("quick".into()),
+            model: Some("opus".into()),
+            ..Default::default()
+        };
+        let d_quick = Draft {
+            logins: &logins,
+            picks: &picks_quick,
+            mem: &mem,
+            home: "/Users/alex",
+            now_ms: 0,
+        };
+        assert_eq!(d_quick.draft_model(), None);
     }
 }

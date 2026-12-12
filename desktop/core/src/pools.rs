@@ -198,6 +198,82 @@ pub fn new_id(title: &str, taken: &[String]) -> String {
         .unwrap_or(base)
 }
 
+/// Sets or clears a pool's per-provider default model override (API 152).
+pub fn set_default_model(pool: &mut Pool, provider: &str, model: Option<&str>) {
+    match model.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(m) => {
+            pool.default_models
+                .insert(provider.to_owned(), m.to_owned());
+        }
+        None => {
+            pool.default_models.remove(provider);
+        }
+    }
+}
+
+/// Sets or clears a pool's per-provider default effort override (API 152).
+pub fn set_default_effort(pool: &mut Pool, provider: &str, effort: Option<&str>) {
+    match effort.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(e) => {
+            pool.default_efforts
+                .insert(provider.to_owned(), e.to_owned());
+        }
+        None => {
+            pool.default_efforts.remove(provider);
+        }
+    }
+}
+
+/// Sets whether a pool stays locked to its configured default models (API 152).
+pub fn set_lock_models(pool: &mut Pool, locked: bool) {
+    pool.lock_models = locked;
+}
+
+/// Compact pill text for active per-provider model defaults on a pool row
+/// (e.g. "Haiku 4.5", "GPT-6 Luna +1 · Locked"), or None when inheriting all
+/// defaults and unlocked.
+pub fn model_summary(pool: &Pool, accounts: &[Account]) -> Option<String> {
+    let mut ordered_providers: Vec<String> = crate::new_thread::pool_providers(pool, accounts);
+    let mut extra: Vec<String> = pool
+        .default_models
+        .keys()
+        .filter(|p| !ordered_providers.contains(p))
+        .cloned()
+        .collect();
+    extra.sort();
+    ordered_providers.extend(extra);
+    let overridden: Vec<(&str, &str)> = ordered_providers
+        .iter()
+        .filter_map(|p| pool.default_models.get(p).map(|m| (p.as_str(), m.as_str())))
+        .collect();
+    let label = if let Some((provider, first_model)) = overridden.first() {
+        let title = accounts
+            .iter()
+            .filter(|a| a.provider_id() == *provider)
+            .find_map(|a| crate::logins::choice_for(first_model, &a.models))
+            .map_or_else(
+                || crate::composer::model_title(Some(first_model)),
+                |c| c.title.clone(),
+            );
+        if overridden.len() > 1 {
+            format!("{title} +{}", overridden.len() - 1)
+        } else {
+            title
+        }
+    } else if !pool.default_efforts.is_empty() {
+        "Custom effort".to_owned()
+    } else if pool.lock_models {
+        return Some("Locked".to_owned());
+    } else {
+        return None;
+    };
+    Some(if pool.lock_models {
+        format!("{label} · Locked")
+    } else {
+        label
+    })
+}
+
 /// A pool as `pools.save` takes it.
 pub fn to_json(pool: &Pool) -> Value {
     let mut v = json!({ "id": pool.id, "title": pool.title, "accountIds": pool.account_ids, "folders": pool.folders });
@@ -206,6 +282,15 @@ pub fn to_json(pool: &Pool) -> Value {
     }
     if !pool.backup.is_empty() {
         v["backup"] = json!(pool.backup);
+    }
+    if !pool.default_models.is_empty() {
+        v["defaultModels"] = json!(pool.default_models);
+    }
+    if !pool.default_efforts.is_empty() {
+        v["defaultEfforts"] = json!(pool.default_efforts);
+    }
+    if pool.lock_models {
+        v["lockModels"] = json!(true);
     }
     v
 }
@@ -379,5 +464,62 @@ mod tests {
         let taken = vec!["new-pool".to_owned(), "new-pool-2".to_owned()];
         assert_eq!(new_id("New pool", &taken), "new-pool-3");
         assert_eq!(new_id("!!", &[]), "pool");
+    }
+
+    #[test]
+    fn model_defaults_lock_summary_and_wire_roundtrip() {
+        let accounts = vec![
+            serde_json::from_value::<Account>(json!({
+                "id": "c",
+                "provider": "claude",
+                "models": [
+                    { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" },
+                    { "id": "haiku", "model": "claude-haiku-4-5", "title": "Haiku 4.5" }
+                ]
+            }))
+            .unwrap(),
+            serde_json::from_value::<Account>(json!({
+                "id": "x",
+                "provider": "codex",
+                "models": [
+                    { "id": "gpt-6-luna", "model": "gpt-6-luna", "title": "GPT-6 Luna" }
+                ]
+            }))
+            .unwrap(),
+        ];
+        let mut p = pool("quick", &["c", "x"]);
+        assert_eq!(model_summary(&p, &accounts), None);
+        assert!(to_json(&p).get("defaultModels").is_none());
+        assert!(to_json(&p).get("defaultEfforts").is_none());
+        assert!(to_json(&p).get("lockModels").is_none());
+
+        set_default_model(&mut p, "claude", Some("haiku"));
+        assert_eq!(model_summary(&p, &accounts).as_deref(), Some("Haiku 4.5"));
+        set_default_model(&mut p, "codex", Some("gpt-6-luna"));
+        set_default_effort(&mut p, "claude", Some("low"));
+        set_lock_models(&mut p, true);
+        assert_eq!(
+            model_summary(&p, &accounts).as_deref(),
+            Some("Haiku 4.5 +1 · Locked")
+        );
+
+        let wire = to_json(&p);
+        assert_eq!(wire["defaultModels"]["claude"], "haiku");
+        assert_eq!(wire["defaultModels"]["codex"], "gpt-6-luna");
+        assert_eq!(wire["defaultEfforts"]["claude"], "low");
+        assert_eq!(wire["lockModels"], true);
+
+        let back: Pool = serde_json::from_value(wire).unwrap();
+        assert_eq!(back.default_models, p.default_models);
+        assert_eq!(back.default_efforts, p.default_efforts);
+        assert!(back.lock_models);
+
+        set_default_model(&mut p, "claude", None);
+        set_default_model(&mut p, "codex", None);
+        set_default_effort(&mut p, "claude", None);
+        set_lock_models(&mut p, false);
+        assert_eq!(model_summary(&p, &accounts), None);
+        assert!(to_json(&p).get("defaultModels").is_none());
+        assert!(to_json(&p).get("lockModels").is_none());
     }
 }

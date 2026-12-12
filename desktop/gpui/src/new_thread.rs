@@ -330,22 +330,10 @@ impl Threadbear {
             let provider = d.provider();
             ThreadSummary {
                 account_id: d.account_id(),
-                provider: provider.clone(),
+                provider,
                 pool_id: d.pool_id(),
-                model: self
-                    .new_thread
-                    .prefs
-                    .remembered
-                    .last_models
-                    .get(&provider)
-                    .cloned(),
-                effort: self
-                    .new_thread
-                    .prefs
-                    .remembered
-                    .last_efforts
-                    .get(&provider)
-                    .cloned(),
+                model: d.draft_model(),
+                effort: d.draft_effort(),
                 permission_mode: d.permission(),
                 cwd: d.cwd(),
                 ..Default::default()
@@ -771,6 +759,10 @@ impl Threadbear {
         }
         if let Some(account) = params["accountId"].as_str() {
             let picks = self.draft_picks_mut(draft_id);
+            if picks.account.as_deref() != Some(account) || picks.pool.is_some() {
+                picks.model = None;
+                picks.effort = None;
+            }
             picks.account = Some(account.to_owned());
             picks.pool = None;
             picks.provider = None;
@@ -778,6 +770,10 @@ impl Threadbear {
         if let Some(pool) = params["poolId"].as_str() {
             let provider = params["provider"].as_str().map(str::to_owned);
             let picks = self.draft_picks_mut(draft_id);
+            if picks.pool.as_deref() != Some(pool) || picks.provider != provider {
+                picks.model = None;
+                picks.effort = None;
+            }
             picks.account = None;
             picks.pool = Some(pool.to_owned());
             picks.provider = provider.clone();
@@ -787,18 +783,35 @@ impl Threadbear {
                 .remembered
                 .used_pool(pool, folder_kept, provider.as_deref());
         }
-        let provider = self.with_draft_for(draft_id, &logins, |d| d.provider());
+        let (provider, pool_overrides_model, pool_overrides_effort) =
+            self.with_draft_for(draft_id, &logins, |d| {
+                let provider = d.provider();
+                let pool = d.pool();
+                let overrides_model =
+                    pool.is_some_and(|p| p.lock_models || p.default_models.contains_key(&provider));
+                let overrides_effort = pool.is_some_and(|p| {
+                    p.default_efforts.contains_key(&provider)
+                        || p.default_models.contains_key(&provider)
+                });
+                (provider, overrides_model, overrides_effort)
+            });
         if let Some(model) = params.get("model") {
-            self.new_thread
-                .prefs
-                .remembered
-                .set_model(&provider, model.as_str());
+            self.draft_picks_mut(draft_id).model = model.as_str().map(str::to_owned);
+            if !pool_overrides_model {
+                self.new_thread
+                    .prefs
+                    .remembered
+                    .set_model(&provider, model.as_str());
+            }
         }
         if let Some(effort) = params.get("effort") {
-            self.new_thread
-                .prefs
-                .remembered
-                .set_effort(&provider, effort.as_str());
+            self.draft_picks_mut(draft_id).effort = effort.as_str().map(str::to_owned);
+            if !pool_overrides_effort {
+                self.new_thread
+                    .prefs
+                    .remembered
+                    .set_effort(&provider, effort.as_str());
+            }
         }
         self.new_thread.save();
         let after_picker =
@@ -1971,23 +1984,8 @@ fn new_thread_dump_line(app: &Entity<Threadbear>, cx: &App) -> String {
     let t = app.read(cx);
     let logins = t.draft_logins();
     t.with_draft(&logins, |d| {
-        let provider = d.provider();
-        let model = t
-            .new_thread
-            .prefs
-            .remembered
-            .last_models
-            .get(&provider)
-            .cloned()
-            .unwrap_or_else(|| "default".to_owned());
-        let effort = t
-            .new_thread
-            .prefs
-            .remembered
-            .last_efforts
-            .get(&provider)
-            .cloned()
-            .unwrap_or_else(|| "default".to_owned());
+        let model = d.draft_model().unwrap_or_else(|| "default".to_owned());
+        let effort = d.draft_effort().unwrap_or_else(|| "default".to_owned());
         let ask = d.permission() == "ask";
         format!(
             "ok cwd={} account={}{} model={model} effort={effort} ask={ask}",

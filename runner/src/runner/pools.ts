@@ -327,8 +327,14 @@ export const poolsPart = {
     if (p.model) {
       const model = p.model;
       // Pools kept for other folders, and logins only they hold, aren't
-      // this folder's fallback.
+      // this folder's fallback. An implicit model pick also skips pools
+      // locked to a different default model (unless kept for this folder).
       const here = (x: Pool) => !x.folders?.length || poolForFolder([x], p.cwd) !== undefined;
+      const allowsModel = (x: Pool, sample: Account) => {
+        if (!x.lockModels) return true;
+        const target = this.defaultModelFor(sample.provider, x) ?? sample.defaultModel;
+        return this.sameModelOn(sample, model, target);
+      };
       const search = pool ? [pool, ...pools.filter((x) => !named && x !== pool && here(x))] : [];
       const pooledIds = new Set(search.flatMap((x) => x.accountIds));
       const kept = new Set(pools.filter((x) => !here(x)).flatMap((x) => x.accountIds));
@@ -359,6 +365,7 @@ export const poolsPart = {
         const seen = eligible.map((a) => viewForModel(a, model));
         let withoutRoom: { poolId: string; accountId: string } | undefined;
         for (const candidate of search) {
+          if (!named && candidate !== pool && !allowsModel(candidate, first)) continue;
           const accountId = pickInPool(candidate, seen, { provider: first.provider, prefer, now });
           if (accountId) return { poolId: candidate.id, accountId };
           const member = poolAccounts(candidate, eligible)[0];
@@ -374,6 +381,7 @@ export const poolsPart = {
         const unprobed = members.filter((a) => a.provider === native && a.models === undefined && this.modelFits(a, model)
           && (!p.modelFallback || !exhaustedModelWindow(a, model, now)));
         for (const candidate of search) {
+          if (!named && candidate !== pool && unprobed[0] && !allowsModel(candidate, unprobed[0])) continue;
           const accountId = pickInPool(candidate, unprobed, { provider: native, prefer, now });
           if (accountId) return { poolId: candidate.id, accountId };
         }
@@ -386,10 +394,10 @@ export const poolsPart = {
     const providers = poolProviders(pool, accounts);
     const mainProviders = poolProviders(pool, accounts.filter((a) => !isBackup(pool, a)));
     const provider = !p.modelFallback && hint && providers.includes(hint) ? hint : mainProviders[0] ?? providers[0];
-    const fallback = p.modelFallback ? accounts.filter((a) => this.scheduleFallbackModel(a, now) !== null) : accounts;
+    const fallback = p.modelFallback ? accounts.filter((a) => this.scheduleFallbackModel(a, now, pool) !== null) : accounts;
     // Each as the model a new thread there runs sees it (an `agy` login by
     // that model's group).
-    const seen = fallback.map((a) => viewForModel(a, this.newThreadModel(a, now, Boolean(p.modelFallback))));
+    const seen = fallback.map((a) => viewForModel(a, this.newThreadModel(a, now, Boolean(p.modelFallback), pool)));
     let accountId = pickInPool(pool, seen, { provider, prefer, now });
     if (!accountId && (p.modelFallback || !(p.model && hint === provider))) {
       const next = nextLogin(pool, seen, { accountId: '', provider }, now);
@@ -408,10 +416,14 @@ export const poolsPart = {
 
   // Undefined leaves the model to the CLI. Null means its known models
   // and default have no room.
-  scheduleFallbackModel(this: Runner, account: Account, now: number): string | undefined | null {
-    const configured = this.defaultModelFor(account.provider);
+  scheduleFallbackModel(this: Runner, account: Account, now: number, pool?: Pool): string | undefined | null {
+    const configured = this.defaultModelFor(account.provider, pool);
     const canRun = (model: string) => !exhaustedModelWindow(account, model, now);
     if (configured && this.modelFits(account, configured) && canRun(configured)) return configured;
+    if (pool?.lockModels) {
+      if (configured) return null;
+      return account.defaultModel && canRun(account.defaultModel) ? undefined : null;
+    }
     if (account.defaultModel && canRun(account.defaultModel)) return undefined;
     // An `agy` login whose default's group is out: a model from the other.
     if (antigravityRunsBothGroups(account) && account.models?.some((m) => !canRun(m.id))) return account.models.find((m) => canRun(m.id))?.id ?? null;
@@ -425,19 +437,20 @@ export const poolsPart = {
   // provider's (unless a schedule's fallback must change it), else what a
   // move there gives it (moveLogin).
   turnModel(this: Runner, rec: ThreadRecord, account: Account, now: number): string | undefined {
+    const pool = this.poolById(rec.poolId);
     if (account.provider === rec.provider) {
       const model = rec.model ?? account.defaultModel;
       if (!rec.modelFallback || !model || !exhaustedModelWindow(account, model, now)) return model;
     }
-    return this.newThreadModel(account, now, Boolean(rec.modelFallback));
+    return this.newThreadModel(account, now, Boolean(rec.modelFallback), pool);
   },
 
   // The model a thread new to this login runs there (a new thread naming
-  // none, or moveLogin): the schedule's fallback, else the runner's default
-  // for the provider, either dropped for the login's own when the login
-  // doesn't offer it (checkSettings).
-  newThreadModel(this: Runner, account: Account, now: number, fallback: boolean): string | undefined {
-    const model = fallback ? this.scheduleFallbackModel(account, now) ?? undefined : this.defaultModelFor(account.provider);
+  // none, or moveLogin): the schedule's fallback, else the pool/runner
+  // default for the provider, either dropped for the login's own when the
+  // login doesn't offer it (checkSettings).
+  newThreadModel(this: Runner, account: Account, now: number, fallback: boolean, pool?: Pool): string | undefined {
+    const model = fallback ? this.scheduleFallbackModel(account, now, pool) ?? undefined : this.defaultModelFor(account.provider, pool);
     return (model && this.modelFits(account, model) ? model : undefined) ?? account.defaultModel;
   },
 
@@ -451,7 +464,7 @@ export const poolsPart = {
     if (!rec.modelFallback) return false;
     const model = rec.model ?? account.defaultModel;
     const now = this.clock.now();
-    if (!model) return typeof this.scheduleFallbackModel(account, now) === 'string';
+    if (!model) return typeof this.scheduleFallbackModel(account, now, this.poolById(rec.poolId)) === 'string';
     const currentCatalogPending = rec.accountId === account.id && account.models === undefined;
     return Boolean((rec.model && !currentCatalogPending && !this.modelFits(account, model)) || exhaustedModelWindow(account, model, now));
   },
@@ -470,7 +483,7 @@ export const poolsPart = {
   },
 
   poolSelectedModelHasRoom(this: Runner, rec: ThreadRecord, account: Account, now: number): boolean {
-    const configured = this.defaultModelFor(account.provider);
+    const configured = this.defaultModelFor(account.provider, this.poolById(rec.poolId));
     const selected = account.provider === rec.provider
       ? rec.model ?? account.defaultModel
       : configured && this.modelFits(account, configured) ? configured : account.defaultModel;
@@ -489,7 +502,7 @@ export const poolsPart = {
     const preferred = matches.filter(a => this.poolSelectedModelHasRoom(rec, a, now));
     if (!rec.modelFallback || (rec.explicitModel && preferred.some((a) => modelLoginOk(a, rec.model ?? a.defaultModel)))) return preferred;
     return accounts.filter(a => (a.provider === rec.provider && preferred.includes(a) && !this.needsScheduledFallback(rec, a))
-      || this.scheduleFallbackModel(a, now) !== null);
+      || this.scheduleFallbackModel(a, now, pool) !== null);
   },
 
   // A scheduled run can wait for a model reset even when the login still
@@ -498,14 +511,14 @@ export const poolsPart = {
     const matches = this.poolModelMatches(rec, pool, accounts);
     if (!rec.modelFallback && !deferred) return roomWait(pool, this.modelViews(rec, matches, now), now, (id) => this.dryUntil(id));
     const hasModel = (a: Account, at: number) => (matches.includes(a) && this.poolSelectedModelHasRoom(rec, a, at))
-      || (rec.modelFallback && this.scheduleFallbackModel(a, at) !== null);
+      || (rec.modelFallback && this.scheduleFallbackModel(a, at, pool) !== null);
     let first = Infinity;
     let accountId: string | undefined;
     for (const account of poolAccounts(pool, accounts)) {
       if (account.signedOut || account.planEnded) continue;
       // A schedule's fallback can run either of an `agy` login's groups: the
-      // first back counts.
-      const models = rec.modelFallback && antigravityRunsBothGroups(account)
+      // first back counts. A locked pool stays on its own model.
+      const models = rec.modelFallback && !pool.lockModels && antigravityRunsBothGroups(account)
         ? [...new Map((account.models ?? []).map((m) => [antigravityModelGroup(account, m.id), m.id])).values()]
         : [this.turnModel(rec, account, now)];
       const backs = models.map((m) => viewForModel(account, m)).map((seen) => (loginOk(seen) ? now : backAt(seen, now, this.dryUntil(account.id)))).filter((t): t is number => t !== undefined);
@@ -821,9 +834,10 @@ export const poolsPart = {
       delete rec.cliVersion;
     }
     if (providerChanged || modelUnavailable) {
-      const model = rec.modelFallback ? this.scheduleFallbackModel(to, this.clock.now()) ?? undefined : this.defaultModelFor(to.provider);
+      const pool = this.poolById(rec.poolId);
+      const model = rec.modelFallback ? this.scheduleFallbackModel(to, this.clock.now(), pool) ?? undefined : this.defaultModelFor(to.provider, pool);
       if (rec.modelFallback) delete rec.explicitModel;
-      const checked = this.checkSettings(to, model, this.defaultEffortFor(to.provider));
+      const checked = this.checkSettings(to, model, this.effectiveDefaultEffort(to, model, pool), pool);
       if (checked.model) rec.model = checked.model;
       else delete rec.model;
       if (checked.effort) rec.effort = checked.effort;

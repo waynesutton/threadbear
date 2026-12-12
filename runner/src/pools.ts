@@ -4,8 +4,8 @@
 // pure, so the rules can be tested without a runner; runner.ts calls it.
 import os from 'node:os';
 import path from 'node:path';
-import type { Account, Pool, Provider, UsageWindow } from './protocol.ts';
-import { PROVIDERS } from './protocol.ts';
+import type { Account, EffortLevel, Pool, Provider, UsageWindow } from './protocol.ts';
+import { isEffortLevel, PROVIDERS } from './protocol.ts';
 import { providerName } from './providers.ts';
 import { ACP_AGENTS, ACP_PROVIDERS } from './adapters/acp/agents.ts';
 import { accountRoom, MIN_ROOM_PERCENT, resetTime, spendLimited } from './usage.ts';
@@ -113,6 +113,28 @@ function shapeOf(raw: unknown): Pool | undefined {
   // Only the app draws it, so anything that isn't a name is dropped rather
   // than refusing the pool.
   if (typeof r.icon === 'string' && r.icon.trim()) pool.icon = r.icon.trim();
+  if (r.defaultModels !== undefined) {
+    if (!r.defaultModels || typeof r.defaultModels !== 'object' || Array.isArray(r.defaultModels)) return undefined;
+    const models: Partial<Record<Provider, string>> = {};
+    for (const [k, v] of Object.entries(r.defaultModels)) {
+      if (!(PROVIDERS as readonly string[]).includes(k) || typeof v !== 'string' || !v.trim()) return undefined;
+      models[k as Provider] = v.trim();
+    }
+    if (Object.keys(models).length) pool.defaultModels = models;
+  }
+  if (r.defaultEfforts !== undefined) {
+    if (!r.defaultEfforts || typeof r.defaultEfforts !== 'object' || Array.isArray(r.defaultEfforts)) return undefined;
+    const efforts: Partial<Record<Provider, EffortLevel>> = {};
+    for (const [k, v] of Object.entries(r.defaultEfforts)) {
+      if (!(PROVIDERS as readonly string[]).includes(k) || !isEffortLevel(v)) return undefined;
+      efforts[k as Provider] = v;
+    }
+    if (Object.keys(efforts).length) pool.defaultEfforts = efforts;
+  }
+  if (r.lockModels !== undefined) {
+    if (typeof r.lockModels !== 'boolean') return undefined;
+    if (r.lockModels) pool.lockModels = true;
+  }
   return pool;
 }
 
@@ -495,7 +517,16 @@ export function findPool(pools: Pool[], q: string): Pool | undefined {
 // folders signed in to one account, issue 18) carries both: its runner
 // takes it by id, and the others by email as usual.
 export type PoolMember = { provider: Provider; email?: string; runnerId?: string; accountId?: string; backup?: boolean };
-export type SharedPool = { id: string; title: string; members: PoolMember[]; folders?: string[]; icon?: string };
+export type SharedPool = {
+  id: string;
+  title: string;
+  members: PoolMember[];
+  folders?: string[];
+  icon?: string;
+  defaultModels?: Partial<Record<Provider, string>>;
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>>;
+  lockModels?: boolean;
+};
 
 const emailOf = (a: Account): string | undefined => a.email?.trim().toLowerCase() || undefined;
 
@@ -561,7 +592,17 @@ export function fromShared(shared: SharedPool[], accounts: Account[], runnerId: 
         backup[id] = matching.every((m) => m.backup ?? backupByDefault(m.provider));
       }
     }
-    out.push({ id: p.id, title: p.title, accountIds: ids, ...(Object.keys(backup).length ? { backup } : {}), ...(p.folders?.length ? { folders: [...p.folders] } : {}), ...(p.icon ? { icon: p.icon } : {}) });
+    out.push({
+      id: p.id,
+      title: p.title,
+      accountIds: ids,
+      ...(Object.keys(backup).length ? { backup } : {}),
+      ...(p.folders?.length ? { folders: [...p.folders] } : {}),
+      ...(p.icon ? { icon: p.icon } : {}),
+      ...(p.defaultModels && Object.keys(p.defaultModels).length ? { defaultModels: { ...p.defaultModels } } : {}),
+      ...(p.defaultEfforts && Object.keys(p.defaultEfforts).length ? { defaultEfforts: { ...p.defaultEfforts } } : {}),
+      ...(p.lockModels ? { lockModels: true } : {}),
+    });
   }
   return out;
 }
@@ -633,7 +674,16 @@ export function toShared(saved: Pool[], previous: SharedPool[], accounts: Accoun
       }
       members.push(...chosen.slice(next));
     }
-    return { id: p.id, title: p.title, members, ...(p.folders?.length ? { folders: [...p.folders] } : {}), ...(p.icon ? { icon: p.icon } : {}) };
+    return {
+      id: p.id,
+      title: p.title,
+      members,
+      ...(p.folders?.length ? { folders: [...p.folders] } : {}),
+      ...(p.icon ? { icon: p.icon } : {}),
+      ...(p.defaultModels && Object.keys(p.defaultModels).length ? { defaultModels: { ...p.defaultModels } } : {}),
+      ...(p.defaultEfforts && Object.keys(p.defaultEfforts).length ? { defaultEfforts: { ...p.defaultEfforts } } : {}),
+      ...(p.lockModels ? { lockModels: true } : {}),
+    };
   });
   for (const p of previous) {
     if (!out.some((x) => x.id === p.id) && !p.members.some(seen)) out.push(p);
@@ -666,6 +716,21 @@ export function readShared(raw: unknown): SharedPool[] {
       if (folders.length) pool.folders = folders;
     }
     if (typeof r.icon === 'string' && r.icon.trim()) pool.icon = r.icon.trim();
+    if (r.defaultModels && typeof r.defaultModels === 'object' && !Array.isArray(r.defaultModels)) {
+      const models: Partial<Record<Provider, string>> = {};
+      for (const [k, v] of Object.entries(r.defaultModels)) {
+        if ((PROVIDERS as readonly string[]).includes(k) && typeof v === 'string' && v.trim()) models[k as Provider] = v.trim();
+      }
+      if (Object.keys(models).length) pool.defaultModels = models;
+    }
+    if (r.defaultEfforts && typeof r.defaultEfforts === 'object' && !Array.isArray(r.defaultEfforts)) {
+      const efforts: Partial<Record<Provider, EffortLevel>> = {};
+      for (const [k, v] of Object.entries(r.defaultEfforts)) {
+        if ((PROVIDERS as readonly string[]).includes(k) && isEffortLevel(v)) efforts[k as Provider] = v;
+      }
+      if (Object.keys(efforts).length) pool.defaultEfforts = efforts;
+    }
+    if (r.lockModels === true) pool.lockModels = true;
     out.push(pool);
   }
   return out;

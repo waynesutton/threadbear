@@ -446,6 +446,8 @@ pub struct ScheduleModels {
     pub rows: Vec<PickerRow>,
     /// The levels for the model (or the default model).
     pub effort_levels: Vec<String>,
+    /// True when the chosen pool locks threads and schedules to its default models.
+    pub locked: bool,
     /// A named pool of several kinds of login: `provider`'s name, over
     /// `rows`.
     pub title: Option<String>,
@@ -511,7 +513,7 @@ impl ScheduleModels {
         let provider = account.map_or("claude", Account::provider_id).to_owned();
         let choices: &[ModelChoice] = account.map_or(&[], |a| a.models.as_slice());
         let default_model = resolved_model(&[
-            logins.defaults.model_for(&provider),
+            logins.default_model_for(&provider, pool),
             account.and_then(|a| a.default_model.as_deref()),
         ])
         .map(str::to_owned);
@@ -520,7 +522,7 @@ impl ScheduleModels {
             effective,
             choices,
             account,
-            logins.defaults.efforts.get(&provider).map(String::as_str),
+            logins.effective_default_effort_for(&provider, pool, effective, choices),
         );
         let rows = picker_rows(choices, default_model.as_deref(), model, "", &provider);
         let effort_levels = logins.effort_levels(effective, choices, &provider);
@@ -545,8 +547,7 @@ impl ScheduleModels {
                         .or(members.first())
                         .copied();
                     let default = logins
-                        .defaults
-                        .model_for(p)
+                        .default_model_for(p, Some(pool))
                         .map(str::to_owned)
                         .or_else(|| listing.and_then(|a| a.default_model.clone()));
                     let rows = picker_rows(
@@ -572,6 +573,7 @@ impl ScheduleModels {
             account: account.cloned(),
             default_model,
             default_effort,
+            locked: pool.is_some_and(|p| p.lock_models),
             rows,
             effort_levels,
             others,

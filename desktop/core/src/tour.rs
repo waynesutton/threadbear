@@ -629,9 +629,7 @@ mod tests {
             id: "claude".into(),
             title: "Claude".into(),
             account_ids: (0..n).map(|i| i.to_string()).collect(),
-            backup: Default::default(),
-            icon: None,
-            folders: vec![],
+            ..Pool::default()
         };
         assert!(!pools_intro_due(&[pool(2)], false), "not before the tour");
         assert!(

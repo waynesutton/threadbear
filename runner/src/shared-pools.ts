@@ -18,6 +18,7 @@ export type PoolBackend = {
   // here sharing an email, pools.ts memberOf). False or missing: email only.
   readonly pins?: boolean;
   readonly backups?: boolean;
+  readonly modelDefaults?: boolean;
 };
 
 export type SharedPoolsDeps = {
@@ -96,6 +97,9 @@ export class SharedPools {
     if (pools.some((p) => Object.keys(p.backup ?? {}).length) && !this.backend.backups) {
       throw new Error('Backup choices need backend API 111. Update the backend before changing them.');
     }
+    if (pools.some(hasModelDefaults) && !this.backend.modelDefaults) {
+      throw new Error('Pool model defaults need backend API 152. Update the backend before changing them.');
+    }
     const accounts = this.deps.accounts();
     const local = this.deps.localPools();
     const pin = !!this.backend.pins;
@@ -143,6 +147,7 @@ export class SharedPools {
     if (!local?.length) return;
     // Keep a new config local until the backend can store its choices.
     if (local.some((p) => Object.keys(p.backup ?? {}).length) && !this.backend.backups) return;
+    if (local.some(hasModelDefaults) && !this.backend.modelDefaults) return;
     const accounts = this.deps.accounts();
     const used = new Set(local.flatMap((p) => p.accountIds));
     if (accounts.some((a) => used.has(a.id) && !a.email)) return;
@@ -156,4 +161,12 @@ export class SharedPools {
       this.adopting = false;
     }
   }
+}
+
+function hasModelDefaults(p: Pool): boolean {
+  return Boolean(
+    Object.keys(p.defaultModels ?? {}).length ||
+    Object.keys(p.defaultEfforts ?? {}).length ||
+    p.lockModels,
+  );
 }

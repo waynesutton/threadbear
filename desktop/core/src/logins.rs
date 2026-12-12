@@ -142,6 +142,15 @@ pub struct Pool {
     /// Folders whose threads start in this pool (`Pools.forFolder`).
     #[serde(default, deserialize_with = "crate::wire::list")]
     pub folders: Vec<String>,
+    /// Per-provider default model overrides for this pool (API 152).
+    #[serde(default, deserialize_with = "crate::wire::map")]
+    pub default_models: HashMap<String, String>,
+    /// Per-provider default effort overrides for this pool (API 152).
+    #[serde(default, deserialize_with = "crate::wire::map")]
+    pub default_efforts: HashMap<String, String>,
+    /// When true, threads, schedules and failover stay on this pool's default models only (API 152).
+    #[serde(default, deserialize_with = "crate::wire::field")]
+    pub lock_models: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -394,6 +403,68 @@ impl RunnerLogins {
 
     pub fn pool(&self, id: &str) -> Option<&Pool> {
         self.pools.iter().find(|p| p.id == id)
+    }
+
+    /// The default model for `provider`, checking `pool`'s per-provider override first (API 152).
+    pub fn default_model_for<'a>(
+        &'a self,
+        provider: &str,
+        pool: Option<&'a Pool>,
+    ) -> Option<&'a str> {
+        pool.and_then(|p| p.default_models.get(provider))
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| self.defaults.model_for(provider))
+    }
+
+    /// The default effort for `provider`, checking `pool`'s per-provider override first (API 152).
+    pub fn default_effort_for<'a>(
+        &'a self,
+        provider: &str,
+        pool: Option<&'a Pool>,
+    ) -> Option<&'a str> {
+        pool.and_then(|p| p.default_efforts.get(provider))
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                self.defaults
+                    .efforts
+                    .get(provider)
+                    .map(String::as_str)
+                    .filter(|s| !s.is_empty())
+            })
+    }
+
+    /// Effective default effort for `provider` on `model`. When `pool` overrides
+    /// the model without overriding effort, drop an inherited global effort that
+    /// `model` doesn't offer.
+    pub fn effective_default_effort_for<'a>(
+        &'a self,
+        provider: &str,
+        pool: Option<&'a Pool>,
+        model: Option<&str>,
+        choices: &[ModelChoice],
+    ) -> Option<&'a str> {
+        if let Some(pool_effort) = pool
+            .and_then(|p| p.default_efforts.get(provider))
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            return Some(pool_effort);
+        }
+        let global = self
+            .defaults
+            .efforts
+            .get(provider)
+            .map(String::as_str)
+            .filter(|s| !s.is_empty())?;
+        if pool.is_some_and(|p| p.default_models.contains_key(provider)) {
+            let offered = self.effort_levels(model, choices, provider);
+            if !offered.iter().any(|e| e == global) {
+                return None;
+            }
+        }
+        Some(global)
     }
 
     /// Whether pools are in use: the rail lists them, and the login is the
@@ -742,7 +813,7 @@ impl<'a> ChipSettings<'a> {
 
     pub fn default_model(&self) -> Option<String> {
         let runner_default = if self.is_new {
-            self.logins.defaults.model_for(&self.provider)
+            self.logins.default_model_for(&self.provider, self.pool())
         } else {
             self.model_in_use.as_deref()
         };
@@ -760,12 +831,14 @@ impl<'a> ChipSettings<'a> {
     }
 
     pub fn effective_effort(&self) -> Option<String> {
+        let effective_model = self.effective_model();
         let runner_default = if self.is_new {
-            self.logins
-                .defaults
-                .efforts
-                .get(&self.provider)
-                .map(String::as_str)
+            self.logins.effective_default_effort_for(
+                &self.provider,
+                self.pool(),
+                effective_model.as_deref(),
+                self.choices(),
+            )
         } else {
             None
         };
@@ -774,7 +847,7 @@ impl<'a> ChipSettings<'a> {
             .or_else(|| self.effort_in_use.clone())
             .or_else(|| {
                 implied_effort(
-                    self.effective_model().as_deref(),
+                    effective_model.as_deref(),
                     self.choices(),
                     self.logins.account(&self.account),
                     runner_default,
@@ -843,7 +916,11 @@ impl<'a> ChipSettings<'a> {
     pub fn model_chip_help(&self) -> String {
         let mut parts = Vec::new();
         if let Some(pool) = self.pool() {
-            parts.push(format!("{} pool", pool.title));
+            if pool.lock_models {
+                parts.push(format!("{} pool (locked to default models)", pool.title));
+            } else {
+                parts.push(format!("{} pool", pool.title));
+            }
         } else if self.uses_pools() {
             parts.push(format!(
                 "Pinned to {}",
@@ -956,6 +1033,7 @@ impl<'a> ChipSettings<'a> {
         own: bool,
         logins: &[&Account],
         provider: &str,
+        pool: Option<&Pool>,
         query: &str,
     ) -> Vec<PickerRow> {
         // The login whose list it shows: the thread's own, else (or
@@ -972,8 +1050,12 @@ impl<'a> ChipSettings<'a> {
             } else {
                 self.choices()
             };
-            let default = self
-                .default_model()
+            let pool_default = pool
+                .filter(|p| p.default_models.contains_key(provider) || p.lock_models)
+                .and_then(|p| self.logins.default_model_for(provider, Some(p)))
+                .map(str::to_owned);
+            let default = pool_default
+                .or_else(|| self.default_model())
                 .or_else(|| listing.and_then(|a| a.default_model.clone()));
             let chosen =
                 resolved_model(&[self.model.as_deref(), default.as_deref()]).map(str::to_owned);
@@ -987,8 +1069,7 @@ impl<'a> ChipSettings<'a> {
         } else {
             let default = self
                 .logins
-                .defaults
-                .model_for(provider)
+                .default_model_for(provider, pool)
                 .map(str::to_owned)
                 .or_else(|| listing.and_then(|a| a.default_model.clone()));
             picker_rows(
@@ -1004,7 +1085,7 @@ impl<'a> ChipSettings<'a> {
     fn pool_provider_rows(&self, shown: &Pool, provider: &str, query: &str) -> Vec<PickerRow> {
         let own = self.pool().is_some_and(|p| p.id == shown.id) && provider == self.provider;
         let logins = crate::new_thread::pool_logins(shown, &self.logins.accounts, Some(provider));
-        self.group_provider_rows(own, &logins, provider, query)
+        self.group_provider_rows(own, &logins, provider, Some(shown), query)
     }
 
     fn unpooled_provider_rows(&self, provider: &str, query: &str) -> Vec<PickerRow> {
@@ -1014,7 +1095,7 @@ impl<'a> ChipSettings<'a> {
             &self.logins.accounts,
             Some(provider),
         );
-        self.group_provider_rows(own, &logins, provider, query)
+        self.group_provider_rows(own, &logins, provider, None, query)
     }
 
     /// A column's models (ThreadSettings.sections). Without pools a column

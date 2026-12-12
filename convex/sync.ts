@@ -1905,16 +1905,35 @@ export const heartbeat = mutation({
   handler: async (ctx, { key, runner, held }) => {
     const caller = await runnerAuth(ctx, key, 'heartbeat', { housekeeping: held === true });
     runner = clean(runner);
-    if (runner.usagePools) runner.usagePools = runner.usagePools.slice(0, 50).map((p) => ({ id: cutBytes(p.id, 128), title: cutBytes(p.title, 200), accountIds: p.accountIds.slice(0, 50).map((id) => cutBytes(id, 128)), ...(p.backup ? { backup: Object.fromEntries(Object.entries(p.backup).filter(([id]) => p.accountIds.includes(id)).slice(0, 50).map(([id, value]) => [cutBytes(id, 128), value])) } : {}), ...(p.folderKept ? { folderKept: true } : {}) }));
+    const cutStringMap = (m?: Record<string, string>) => {
+      if (!m) return undefined;
+      const entries = Object.entries(m)
+        .filter(([k, val]) => k.trim() && val.trim())
+        .slice(0, 20)
+        .map(([k, val]) => [cutBytes(k.trim(), 64), cutBytes(val.trim(), 128)] as const);
+      return entries.length ? Object.fromEntries(entries) : undefined;
+    };
+    if (runner.usagePools) runner.usagePools = runner.usagePools.slice(0, 50).map((p) => {
+      const defaultModels = cutStringMap(p.defaultModels);
+      const defaultEfforts = cutStringMap(p.defaultEfforts);
+      return {
+        id: cutBytes(p.id, 128),
+        title: cutBytes(p.title, 200),
+        accountIds: p.accountIds.slice(0, 50).map((id) => cutBytes(id, 128)),
+        ...(p.backup ? { backup: Object.fromEntries(Object.entries(p.backup).filter(([id]) => p.accountIds.includes(id)).slice(0, 50).map(([id, value]) => [cutBytes(id, 128), value])) } : {}),
+        ...(p.folderKept ? { folderKept: true } : {}),
+        ...(defaultModels ? { defaultModels } : {}),
+        ...(defaultEfforts ? { defaultEfforts } : {}),
+        ...(p.lockModels ? { lockModels: true } : {}),
+      };
+    });
     if (runner.defaults) {
-      const cutMap = (m?: Record<string, string>) =>
-        m ? Object.fromEntries(Object.entries(m).slice(0, 20).map(([k, val]) => [cutBytes(k, 64), cutBytes(val, 128)])) : undefined;
       const d = runner.defaults;
       runner.defaults = {
         ...(d.poolId ? { poolId: cutBytes(d.poolId, 128) } : {}),
         ...(d.accountId ? { accountId: cutBytes(d.accountId, 128) } : {}),
-        ...(d.models ? { models: cutMap(d.models) } : {}),
-        ...(d.efforts ? { efforts: cutMap(d.efforts) } : {}),
+        ...(d.models ? { models: cutStringMap(d.models) } : {}),
+        ...(d.efforts ? { efforts: cutStringMap(d.efforts) } : {}),
       };
     }
     // A runner key heartbeats as its own runner only: the row has the
@@ -3605,7 +3624,16 @@ export const requestScheduleRun = mutation({
 // ------------------------------------------------------------ pools (API 38)
 
 const poolMemberDoc = v.object({ provider: v.string(), email: v.optional(v.string()), runnerId: v.optional(v.string()), accountId: v.optional(v.string()), backup: v.optional(v.boolean()) });
-const sharedPoolDoc = v.object({ id: v.string(), title: v.string(), members: v.array(poolMemberDoc), folders: v.optional(v.array(v.string())), icon: v.optional(v.string()) });
+const sharedPoolDoc = v.object({
+  id: v.string(),
+  title: v.string(),
+  members: v.array(poolMemberDoc),
+  folders: v.optional(v.array(v.string())),
+  icon: v.optional(v.string()),
+  defaultModels: v.optional(v.record(v.string(), v.string())),
+  defaultEfforts: v.optional(v.record(v.string(), v.string())),
+  lockModels: v.optional(v.boolean()),
+});
 
 // Every runner subscribes to this and works out its own pools from it.
 export const pools = query({
@@ -3623,7 +3651,16 @@ export const pools = query({
     const mine = (m: { runnerId?: string }) => caller.owner || m.runnerId === undefined || m.runnerId === caller.runnerId;
     const forCaller = (members: { provider: string; email?: string; runnerId?: string; accountId?: string; backup?: boolean }[]) =>
       members.flatMap((m) => (mine(m) ? [m] : m.email ? [{ provider: m.provider, email: m.email, ...(m.backup !== undefined ? { backup: m.backup } : {}) }] : []));
-    return rows.map(({ id, title, members, folders, icon }) => ({ id, title, members: forCaller(members), ...(folders ? { folders } : {}), ...(icon ? { icon } : {}) }));
+    return rows.map(({ id, title, members, folders, icon, defaultModels, defaultEfforts, lockModels }) => ({
+      id,
+      title,
+      members: forCaller(members),
+      ...(folders ? { folders } : {}),
+      ...(icon ? { icon } : {}),
+      ...(defaultModels && Object.keys(defaultModels).length ? { defaultModels } : {}),
+      ...(defaultEfforts && Object.keys(defaultEfforts).length ? { defaultEfforts } : {}),
+      ...(lockModels ? { lockModels: true } : {}),
+    }));
   },
 });
 
@@ -3656,7 +3693,29 @@ export const adoptPools = mutation({
   },
 });
 
-async function writePools(ctx: { db: MutationCtx['db'] }, runnerId: string, pools: { id: string; title: string; members: { provider: string; email?: string; runnerId?: string; accountId?: string; backup?: boolean }[]; folders?: string[]; icon?: string }[]): Promise<void> {
+function cleanPoolMap(map?: Record<string, string>): Record<string, string> | undefined {
+  if (!map) return undefined;
+  const entries = Object.entries(map)
+    .filter(([k, val]) => k.trim() && val.trim())
+    .slice(0, 20)
+    .map(([k, val]) => [cutBytes(k.trim(), 64), cutBytes(val.trim(), 128)] as const);
+  return entries.length ? Object.fromEntries(entries) : undefined;
+}
+
+async function writePools(
+  ctx: { db: MutationCtx['db'] },
+  runnerId: string,
+  pools: {
+    id: string;
+    title: string;
+    members: { provider: string; email?: string; runnerId?: string; accountId?: string; backup?: boolean }[];
+    folders?: string[];
+    icon?: string;
+    defaultModels?: Record<string, string>;
+    defaultEfforts?: Record<string, string>;
+    lockModels?: boolean;
+  }[],
+): Promise<void> {
   const ids = new Set<string>();
   for (const p of pools) {
     if (!p.id.trim() || ids.has(p.id)) throw new ConvexError(`Pool ids must be unique and not empty: "${p.id}"`);
@@ -3667,12 +3726,42 @@ async function writePools(ctx: { db: MutationCtx['db'] }, runnerId: string, pool
   const now = new Date().toISOString();
   for (const [order, p] of pools.entries()) {
     const row = existing.find((r) => r.id === p.id);
-    const doc = { id: p.id, title: p.title, members: keepBackupChoices(p.members, row?.members ?? []), ...(p.folders?.length ? { folders: p.folders } : {}), ...(p.icon ? { icon: p.icon } : {}), order };
+    const defaultModels = cleanPoolMap(p.defaultModels);
+    const defaultEfforts = cleanPoolMap(p.defaultEfforts);
+    const doc = {
+      id: p.id,
+      title: p.title,
+      members: keepBackupChoices(p.members, row?.members ?? []),
+      ...(p.folders?.length ? { folders: p.folders } : {}),
+      ...(p.icon ? { icon: p.icon } : {}),
+      ...(defaultModels ? { defaultModels } : {}),
+      ...(defaultEfforts ? { defaultEfforts } : {}),
+      ...(p.lockModels ? { lockModels: true } : {}),
+      order,
+    };
     if (!row) {
       await ctx.db.insert('pools', { ...doc, updatedAt: now, updatedBy: runnerId });
       continue;
     }
-    const same = JSON.stringify({ title: row.title, members: row.members, folders: row.folders, icon: row.icon, order: row.order }) === JSON.stringify({ title: doc.title, members: doc.members, folders: doc.folders, icon: doc.icon, order });
+    const same = JSON.stringify({
+      title: row.title,
+      members: row.members,
+      folders: row.folders,
+      icon: row.icon,
+      defaultModels: row.defaultModels,
+      defaultEfforts: row.defaultEfforts,
+      lockModels: row.lockModels,
+      order: row.order,
+    }) === JSON.stringify({
+      title: doc.title,
+      members: doc.members,
+      folders: doc.folders,
+      icon: doc.icon,
+      defaultModels: doc.defaultModels,
+      defaultEfforts: doc.defaultEfforts,
+      lockModels: doc.lockModels,
+      order,
+    });
     if (!same) await ctx.db.replace(row._id, { ...doc, updatedAt: now, updatedBy: runnerId });
   }
 }

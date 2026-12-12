@@ -2636,7 +2636,11 @@ signed-in provider (or leave a provider on Account default to use its own
 CLI default).
 
 Logins are grouped into pools, one for Claude and one for Codex to begin
-with (Settings > Pools). Picking a model starts the thread on a login
+with (Settings > Pools). Each pool can also set its own per-provider default
+model and effort (leaving a provider on Inherit follows Settings > Models >
+Default models), and an optional lock ("Keep this pool on its default models
+only") keeps tasks, schedules and failover inside that pool on those models
+instead of stepping up to another model. Picking a model starts the thread on a login
 that offers it. A pool kept for certain folders is where new threads in
 them start; picked for a thread anywhere else, it's for that thread only,
 and the next one goes back to your usual pool. A new thread in a pool starts on the login with room whose

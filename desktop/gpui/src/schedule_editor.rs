@@ -1205,6 +1205,9 @@ impl EditorState {
         if let Some(model) = params.get("model") {
             self.model = model.as_str().map(str::to_owned);
         }
+        if self.schedule_models(logins).locked {
+            self.model = None;
+        }
         if let Some(effort) = params.get("effort") {
             self.effort = effort.as_str().map(str::to_owned);
         }

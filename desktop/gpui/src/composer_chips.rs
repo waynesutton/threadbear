@@ -2293,17 +2293,27 @@ impl ModelPickerView {
         let Some(listing) = self.listed(&data, cx) else {
             return;
         };
+        let locked_pool = pools
+            && data
+                .logins
+                .pool(&listing.pool)
+                .is_some_and(|p| p.lock_models);
         let picked = listing
             .sections
             .into_iter()
-            .find_map(|s| s.rows.into_iter().next().map(|r| (s.provider, r)))
+            .find_map(|s| {
+                s.rows
+                    .into_iter()
+                    .find(|r| !locked_pool || r.is_default)
+                    .map(|r| (s.provider, r))
+            })
             .or_else(|| {
                 (listing.active_provider.as_deref() == Some(STARRED_PROVIDER))
                     .then(|| {
                         listing
                             .starred_rows
                             .into_iter()
-                            .next()
+                            .find(|item| !locked_pool || item.row.is_default)
                             .map(|item| (item.provider, item.row))
                     })
                     .flatten()
@@ -2725,6 +2735,11 @@ impl ModelPickerView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let pools = data.settings().is_some_and(|s| s.uses_pools());
+        let locked_pool = pools
+            .then(|| data.logins.pool(&listing.pool))
+            .flatten()
+            .filter(|p| p.lock_models);
+        let locked_pool_title = locked_pool.map(|p| p.title.clone());
         let starred = self.starred_models(cx);
         let this = cx.entity().downgrade();
         let carry_on = self.from_limit;
@@ -2742,6 +2757,14 @@ impl ModelPickerView {
             } else {
                 provider.to_owned()
             };
+            let locked_out = locked_pool_title
+                .as_ref()
+                .filter(|_| !row.is_default)
+                .map(|title| {
+                    format!(
+                        "{title} is locked to its default models. Pick another pool on the left for other models."
+                    )
+                });
             let (data_snap, picked, section) =
                 (self.chip_snapshot(cx), row.clone(), provider.to_owned());
             let (star_tab, star_provider, star_id) =
@@ -2752,6 +2775,8 @@ impl ModelPickerView {
                 provider,
                 provider_label,
                 is_starred,
+                locked_out,
+                locked_pool_title.is_some(),
                 cx,
                 move |window, cx| {
                     if let Some(this) = this_pick.upgrade() {
@@ -2822,6 +2847,9 @@ impl ModelPickerView {
                 })
         };
         let mut list = v_flex().p(px(6.)).gap(px(1.));
+        if let Some(title) = &locked_pool_title {
+            list = list.child(locked_pool_banner(title, cx));
+        }
         if query.trim().is_empty() && listing.active_provider.as_deref() == Some(STARRED_PROVIDER) {
             if listing.starred_rows.is_empty() {
                 let pool_label = if !pools {
@@ -3602,8 +3630,9 @@ pub(crate) fn login_pick(login: Option<String>, pool: &str, data: &ChipData) -> 
             .as_deref()
             .and_then(|id| data.logins.account(id))
             .map_or_else(|| settings.provider.clone(), |a| a.provider_id().to_owned());
-        let switched =
-            (provider != settings.provider).then(|| provider_defaults(&data.logins, provider));
+        let target_pool = data.logins.pool(pool);
+        let switched = (provider != settings.provider)
+            .then(|| provider_defaults(&data.logins, provider, target_pool));
         let guess = (pool.to_owned(), moved, switched);
         return pick_change(
             move |t| {
@@ -3628,7 +3657,7 @@ pub(crate) fn login_pick(login: Option<String>, pool: &str, data: &ChipData) -> 
         .map(|a| a.provider_id().to_owned());
     let switched = provider
         .filter(|p| *p != settings.provider)
-        .map(|p| provider_defaults(&data.logins, p));
+        .map(|p| provider_defaults(&data.logins, p, None));
     let guess = login.clone();
     pick_change(
         move |t| {
@@ -3792,6 +3821,13 @@ pub(crate) fn model_pick(
     data: &ChipData,
 ) -> Option<PickChange> {
     let settings = data.settings()?;
+    let target_pool = settings
+        .uses_pools()
+        .then(|| data.logins.pool(column))
+        .flatten();
+    if target_pool.is_some_and(|p| p.lock_models) && !row.is_default {
+        return None;
+    }
     let model = (!row.is_default).then(|| row.id.clone());
     if settings.uses_pools() {
         if column == UNPOOLED_COLUMN {
@@ -3812,7 +3848,7 @@ pub(crate) fn model_pick(
                 return pick_change(|_| {}, json!({ "accountId": account_id, "model": model }));
             }
             let switched = (provider != settings.provider)
-                .then(|| provider_defaults(&data.logins, provider.to_owned()));
+                .then(|| provider_defaults(&data.logins, provider.to_owned(), None));
             let (guess_id, guess_model) = (account_id.clone(), model.clone());
             return pick_change(
                 move |t| {
@@ -3837,7 +3873,17 @@ pub(crate) fn model_pick(
         // the star is the runner's default for that provider, and a null
         // model on a move clears it, so the thread would land on the
         // login's own default instead (Codex's and Gemini's review, 20 Nov).
-        let model = Some(row.id.clone());
+        // When moving a new-thread draft onto a pool's default row that has
+        // a per-provider pool override or lock, send null so the draft follows
+        // the pool's default rather than sticking an explicit override.
+        let model = if data.is_new
+            && row.is_default
+            && target_pool.is_some_and(|p| p.lock_models || p.default_models.contains_key(provider))
+        {
+            None
+        } else {
+            Some(row.id.clone())
+        };
         // On a new thread the draft moves to that pool and the provider
         // of the section picked from (AppModel.choosePool); the model is
         // remembered under it.
@@ -3903,10 +3949,16 @@ struct ProviderSwitch {
     effort: Option<String>,
 }
 
-fn provider_defaults(logins: &RunnerLogins, provider: String) -> ProviderSwitch {
+fn provider_defaults(
+    logins: &RunnerLogins,
+    provider: String,
+    pool: Option<&threadbear_core::logins::Pool>,
+) -> ProviderSwitch {
     ProviderSwitch {
-        model: logins.defaults.model_for(&provider).map(str::to_owned),
-        effort: logins.defaults.efforts.get(&provider).cloned(),
+        model: logins.default_model_for(&provider, pool).map(str::to_owned),
+        effort: logins
+            .default_effort_for(&provider, pool)
+            .map(str::to_owned),
         provider,
     }
 }
@@ -3922,16 +3974,46 @@ fn switch_provider(t: &mut ThreadSummary, to: ProviderSwitch) {
     t.effort_in_use = None;
 }
 
+fn locked_pool_banner(title: &str, cx: &App) -> AnyElement {
+    h_flex()
+        .mx(px(4.))
+        .mb(px(4.))
+        .px(px(8.))
+        .py(px(5.))
+        .gap(px(6.))
+        .items_center()
+        .rounded(px(6.))
+        .bg(style::primary_opacity(cx, 0.06))
+        .text_size(px(11.5))
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            crate::icons::symbol("lock")
+                .with_size(px(11.))
+                .text_color(cx.theme().muted_foreground),
+        )
+        .child(div().flex_1().child(format!(
+            "{title} is locked to its default models. Pick another pool on the left for other models."
+        )))
+        .into_any_element()
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "model row carries pool lock state alongside display and star callbacks"
+)]
 fn model_row(
     row: PickerRow,
     provider: &str,
     provider_label: Option<String>,
     is_starred: bool,
+    locked_out: Option<String>,
+    pool_locked: bool,
     cx: &App,
     action: impl Fn(&mut Window, &mut App) + 'static,
     on_toggle_star: impl Fn(&mut Window, &mut App) + 'static,
 ) -> impl IntoElement {
     let selected = row.is_selected;
+    let disabled = locked_out.is_some();
     let (fg, secondary) = (cx.theme().foreground, cx.theme().muted_foreground);
     let (selected_fill, hover_fill) = (
         style::primary_opacity(cx, 0.09),
@@ -3963,10 +4045,16 @@ fn model_row(
         .px(px(8.))
         .py(px(6.))
         .rounded(px(7.))
-        .cursor_pointer()
-        .when(selected, |s| s.bg(selected_fill))
-        .when(!selected, |s| s.hover(move |s| s.bg(hover_fill)))
-        .on_click(move |_, window, cx| action(window, cx))
+        .when(disabled, |s| s.opacity(0.45))
+        .when(!disabled, |s| s.cursor_pointer())
+        .when(selected && !disabled, |s| s.bg(selected_fill))
+        .when(!selected && !disabled, |s| {
+            s.hover(move |s| s.bg(hover_fill))
+        })
+        .when_some(locked_out, |s, tip| s.tip(tip))
+        .when(!disabled, |s| {
+            s.on_click(move |_, window, cx| action(window, cx))
+        })
         // `ModelRow`: the provider's logo on a faint tile.
         .child(
             div()
@@ -4019,8 +4107,16 @@ fn model_row(
                             .text_size(px(10.5))
                             .font_weight(FontWeight::MEDIUM)
                             .text_color(style::faint_text(cx))
-                            .tip("Default model for this provider")
-                            .child("Default"),
+                            .tip(if pool_locked {
+                                "Locked default model for this pool"
+                            } else {
+                                "Default model for this provider"
+                            })
+                            .child(if pool_locked {
+                                "Default · Locked"
+                            } else {
+                                "Default"
+                            }),
                     )
                 })
                 .when(selected, |s| {
@@ -4521,7 +4617,9 @@ fn unpooled_provider_switch(
 
 #[cfg(test)]
 mod unpooled_switch_tests {
-    use super::unpooled_provider_switch;
+    use super::{model_pick, unpooled_provider_switch, ChipData};
+    use serde_json::json;
+    use threadbear_core::inbox::ThreadSummary;
     use threadbear_core::logins::{Account, PickerRow, RunnerLogins};
 
     #[test]
@@ -4553,5 +4651,78 @@ mod unpooled_switch_tests {
             unpooled_provider_switch(&starred, "codex", &logins),
             Some(("codex-1".into(), "gpt-6.1-sol".into()))
         );
+    }
+
+    #[test]
+    fn locked_pool_blocks_non_default_model_pick_and_allows_default() {
+        let logins = RunnerLogins::from_hello(&json!({
+            "defaults": {
+                "cwd": "/tmp",
+                "accountId": "claude-1",
+                "poolId": "quick",
+                "models": { "claude": "opus" }
+            },
+            "accounts": [
+                {
+                    "id": "claude-1",
+                    "provider": "claude",
+                    "defaultModel": "opus",
+                    "models": [
+                        { "id": "opus", "model": "claude-opus-5-5", "title": "Opus 5.5" },
+                        { "id": "haiku", "model": "claude-haiku-4-5", "title": "Haiku 4.5" }
+                    ]
+                }
+            ],
+            "pools": [
+                {
+                    "id": "quick",
+                    "title": "quick",
+                    "accountIds": ["claude-1"],
+                    "defaultModels": { "claude": "haiku" },
+                    "lockModels": true
+                },
+                {
+                    "id": "all",
+                    "title": "all",
+                    "accountIds": ["claude-1"]
+                }
+            ]
+        }));
+        let data = ChipData {
+            summary: Some(ThreadSummary {
+                account_id: "claude-1".into(),
+                provider: "claude".into(),
+                pool_id: Some("all".into()),
+                ..Default::default()
+            }),
+            logins,
+            is_new: true,
+            away: None,
+            runner: None,
+        };
+        let non_default = PickerRow {
+            id: "opus".into(),
+            title: "Opus 5.5".into(),
+            subtitle: None,
+            is_default: false,
+            is_selected: false,
+            is_older: false,
+        };
+        let default_row = PickerRow {
+            id: "haiku".into(),
+            title: "Haiku 4.5".into(),
+            subtitle: None,
+            is_default: true,
+            is_selected: false,
+            is_older: false,
+        };
+        assert!(
+            model_pick(&non_default, "quick", "claude", &data).is_none(),
+            "non-default model cannot be picked inside a locked pool"
+        );
+        let picked = model_pick(&default_row, "quick", "claude", &data)
+            .expect("locked pool's default model stays pickable");
+        assert_eq!(picked.params["poolId"], "quick");
+        assert!(picked.params["model"].is_null());
     }
 }

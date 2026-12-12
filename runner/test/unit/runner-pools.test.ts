@@ -3240,3 +3240,105 @@ test("a pinned agy thread whose model is changed while it waits on the group it 
   await tick();
   assert.equal(h.runner.get(thread.id).waitingForRoom, undefined, "its wait ended with Claude's hold, not at the guessed 30 minutes");
 });
+
+// ---- Per-provider pool model defaults & lockModels (Option A, API 152)
+
+test('unlocked pool model defaults override global defaults while allowing explicit --model overrides', () => {
+  const claudeModels: ModelChoice[] = [
+    { id: 'opus', model: 'claude-opus-5-5', title: 'Opus 5.5', effortLevels: ['low', 'medium', 'high'] },
+    { id: 'sonnet', model: 'claude-sonnet-5-5', title: 'Sonnet 5.5', effortLevels: ['low', 'medium', 'high'] },
+    { id: 'haiku', model: 'claude-haiku-4-5', title: 'Haiku 4.5' },
+  ];
+  const accounts: Account[] = [
+    { id: 'claude-main', provider: 'claude', title: 'claude-main', configDir: '/tmp/c1', defaultModel: 'opus', models: claudeModels },
+  ];
+  const workEmail: Pool = { id: 'work-email', title: 'WorkEmail', accountIds: ['claude-main'], defaultModels: { claude: 'haiku' } };
+  const all: Pool = { id: 'all', title: 'all', accountIds: ['claude-main'] };
+  const h = poolHarness({ accounts, pools: [all, workEmail] });
+  h.runner.cfg.defaults.models = { claude: 'opus' };
+  h.runner.cfg.defaults.efforts = { claude: 'high' };
+
+  // Default thread in WorkEmail uses Haiku and silently drops incompatible global High effort.
+  const t1 = h.runner.create({ text: 'draft reply', poolId: 'work-email' });
+  assert.equal(t1.thread.model, 'haiku');
+  assert.equal(t1.thread.effort, undefined);
+  assert.deepEqual(notes(h, t1.thread.id), []);
+
+  // Explicit --model sonnet still overrides on an unlocked pool (WorkEmail Inbox escalation).
+  const t2 = h.runner.create({ text: 'escalate draft', poolId: 'work-email', model: 'sonnet' });
+  assert.equal(t2.thread.model, 'sonnet');
+  assert.equal(t2.thread.effort, 'high');
+
+  // Other pool still inherits global defaults (opus + high).
+  const t3 = h.runner.create({ text: 'code task', poolId: 'all' });
+  assert.equal(t3.thread.model, 'opus');
+  assert.equal(t3.thread.effort, 'high');
+});
+
+test('locked pool keeps new threads, threads.update, schedules, and cross-provider failover on pool defaults', async () => {
+  const claudeModels: ModelChoice[] = [
+    { id: 'opus', model: 'claude-opus-5-5', title: 'Opus 5.5', effortLevels: ['low', 'medium', 'high'] },
+    { id: 'haiku', model: 'claude-haiku-4-5', title: 'Haiku 4.5', effortLevels: ['low', 'medium'] },
+  ];
+  const codexModels: ModelChoice[] = [
+    { id: 'gpt-6.3-astra', model: 'gpt-6.3-astra', title: 'GPT 6.3 Astra', effortLevels: ['low', 'medium', 'high'] },
+    { id: 'gpt-6-luna', model: 'gpt-6-luna', title: 'GPT 6 Luna', effortLevels: ['low', 'medium'] },
+  ];
+  const accounts: Account[] = [
+    { id: 'claude-main', provider: 'claude', title: 'claude-main', configDir: '/tmp/c1', defaultModel: 'opus', models: claudeModels, usage: room(80) },
+    { id: 'codex-main', provider: 'codex', title: 'codex-main', configDir: '/tmp/x1', defaultModel: 'gpt-6.3-astra', models: codexModels, usage: room(80) },
+  ];
+  const quick: Pool = {
+    id: 'quick',
+    title: 'quick',
+    accountIds: ['claude-main', 'codex-main'],
+    defaultModels: { claude: 'haiku', codex: 'gpt-6-luna' },
+    defaultEfforts: { claude: 'low', codex: 'low' },
+    lockModels: true,
+  };
+  const h = poolHarness({ accounts, pools: [quick] });
+  h.runner.cfg.defaults.models = { claude: 'opus', codex: 'gpt-6.3-astra' };
+  h.runner.cfg.defaults.efforts = { claude: 'high', codex: 'high' };
+
+  // Explicit opus on a locked pool is kept on haiku with a note.
+  const { thread } = h.runner.create({ text: 'quick job', poolId: 'quick', model: 'opus' });
+  assert.equal(thread.model, 'haiku');
+  assert.equal(thread.effort, 'low');
+  assert.ok(notes(h, thread.id).some((n) => n.includes('quick is locked to its default models')));
+
+  // threads.update attempting to switch to opus is refused back to haiku with a note.
+  h.runner.update({ threadId: thread.id, model: 'opus' });
+  assert.equal(h.runner.get(thread.id).model, 'haiku');
+  assert.ok(notes(h, thread.id).some((n) => n.includes('instead of opus')));
+
+  // Cross-provider failover moves to Codex on quick's configured gpt-6-luna + low, not global Astra + high.
+  h.adapter.last.init();
+  limit(h.adapter.last);
+  await tick();
+  await tick();
+  const moved = h.runner.get(thread.id);
+  assert.equal(moved.provider, 'codex');
+  assert.equal(moved.model, 'gpt-6-luna');
+  assert.equal(moved.effort, 'low');
+
+  // scheduleFallbackModel on a locked pool returns null when the locked model's weekly quota is out (never steps up to opus).
+  const sonnetPool: Pool = { ...quick, defaultModels: { claude: 'sonnet', codex: 'gpt-6-luna' }, lockModels: true };
+  const unlockedSonnetPool: Pool = { ...sonnetPool, lockModels: undefined };
+  const exhaustedSonnet: Account = {
+    ...accounts[0]!,
+    models: [
+      ...claudeModels,
+      { id: 'sonnet', model: 'claude-sonnet-5-5', title: 'Sonnet 5.5', effortLevels: ['low', 'medium', 'high'] },
+    ],
+    usage: {
+      readAt: new Date(START).toISOString(),
+      source: 'live',
+      windows: [
+        { kind: 'five_hour', title: '5-hour', remainingPercent: 80 },
+        { kind: 'weekly_model', title: 'Weekly Sonnet', remainingPercent: 0, resetsAt: new Date(START + 60 * MIN).toISOString() },
+      ],
+    },
+  };
+  assert.equal(h.runner.scheduleFallbackModel(exhaustedSonnet, START, sonnetPool), null);
+  assert.equal(h.runner.scheduleFallbackModel(exhaustedSonnet, START, unlockedSonnetPool), undefined);
+});

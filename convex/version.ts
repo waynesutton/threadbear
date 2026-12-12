@@ -706,4 +706,9 @@
 //    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
 //    Republishing keeps the name, unpublishing drops it. A runner names a
 //    print only from 151.
-export const API_VERSION = 151;
+// 152: (this copy's) per-provider pool model defaults (`defaultModels`,
+//    `defaultEfforts`) and optional model lock (`lockModels`) on shared
+//    `pools` and heartbeat `usagePools`. Empty maps and false `lockModels`
+//    are omitted. Older backends strip these fields and refuse explicit
+//    pool-model edits until deployed.
+export const API_VERSION = 152;

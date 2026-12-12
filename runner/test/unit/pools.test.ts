@@ -294,3 +294,39 @@ test('a spend limit refused again straight after its wait waits twice as long, u
   // Refused long after the last wait ended: a new run of them.
   assert.equal(nextSpendLimitWait(last, last.until + UNKNOWN_WAIT_MS + 1).wait, UNKNOWN_WAIT_MS);
 });
+
+test('per-provider pool model defaults and lockModels validate, trim, and omit empty/false', () => {
+  const accounts: Account[] = [acct('c'), acct('x', { provider: 'codex' })];
+  const valid = validatePools([
+    {
+      id: 'quick',
+      title: 'Quick',
+      accountIds: ['c', 'x'],
+      defaultModels: { claude: ' haiku ', codex: 'gpt-6-luna' },
+      defaultEfforts: { claude: 'low', codex: 'medium' },
+      lockModels: true,
+    },
+    {
+      id: 'clean',
+      title: 'Clean',
+      accountIds: ['c'],
+      defaultModels: {},
+      defaultEfforts: {},
+      lockModels: false,
+    },
+  ], accounts);
+  assert.ok('pools' in valid);
+  assert.deepEqual(valid.pools[0], {
+    id: 'quick',
+    title: 'Quick',
+    accountIds: ['c', 'x'],
+    defaultModels: { claude: 'haiku', codex: 'gpt-6-luna' },
+    defaultEfforts: { claude: 'low', codex: 'medium' },
+    lockModels: true,
+  });
+  assert.deepEqual(valid.pools[1], { id: 'clean', title: 'Clean', accountIds: ['c'] });
+  assert.ok('error' in validatePools([{ id: 'p', title: 'P', accountIds: ['c'], defaultModels: { nope: 'haiku' } }], accounts));
+  assert.ok('error' in validatePools([{ id: 'p', title: 'P', accountIds: ['c'], defaultModels: { claude: '  ' } }], accounts));
+  assert.ok('error' in validatePools([{ id: 'p', title: 'P', accountIds: ['c'], defaultEfforts: { claude: 'turbo' } }], accounts));
+  assert.ok('error' in validatePools([{ id: 'p', title: 'P', accountIds: ['c'], lockModels: 'yes' }], accounts));
+});

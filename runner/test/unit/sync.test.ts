@@ -5258,6 +5258,53 @@ test('backup pool fields and shared member writes are gated on backend API 111',
   }
 });
 
+test('pool model defaults and lockModels are gated on backend API 152', async () => {
+  for (const apiVersion of [151, 152]) {
+    const { h, sync, calls } = setup({ answer: (fn) => (fn === 'sync:heartbeat' ? { apiVersion } : null) });
+    h.cfg.pools = [
+      {
+        id: 'quick',
+        title: 'Quick',
+        accountIds: ['claude-3'],
+        defaultModels: { claude: 'haiku' },
+        defaultEfforts: { claude: 'low' },
+        lockModels: true,
+      },
+    ];
+    sync.start();
+    await tick();
+    h.clock.advance(HEARTBEAT_MS);
+    await tick();
+    const runner = calls.filter((c) => c.fn === 'sync:heartbeat').at(-1)!.args.runner as {
+      usagePools?: { defaultModels?: unknown; defaultEfforts?: unknown; lockModels?: unknown }[];
+    };
+    assert.deepEqual(runner.usagePools?.[0]?.defaultModels, apiVersion >= 152 ? { claude: 'haiku' } : undefined);
+    assert.deepEqual(runner.usagePools?.[0]?.defaultEfforts, apiVersion >= 152 ? { claude: 'low' } : undefined);
+    assert.equal(runner.usagePools?.[0]?.lockModels, apiVersion >= 152 ? true : undefined);
+    const backend = sync.poolBackend();
+    assert.equal(backend.modelDefaults, apiVersion >= 152);
+    await backend.save([
+      {
+        id: 'quick',
+        title: 'Quick',
+        members: [{ provider: 'claude', email: 'a@example.com' }],
+        defaultModels: { claude: 'haiku' },
+        defaultEfforts: { claude: 'low' },
+        lockModels: true,
+      },
+    ]);
+    const saved = calls.filter((c) => c.fn === 'sync:savePools').at(-1)!.args.pools as {
+      defaultModels?: unknown;
+      defaultEfforts?: unknown;
+      lockModels?: unknown;
+    }[];
+    assert.deepEqual(saved[0]?.defaultModels, apiVersion >= 152 ? { claude: 'haiku' } : undefined);
+    assert.deepEqual(saved[0]?.defaultEfforts, apiVersion >= 152 ? { claude: 'low' } : undefined);
+    assert.equal(saved[0]?.lockModels, apiVersion >= 152 ? true : undefined);
+    await sync.stop();
+  }
+});
+
 for (const apiVersion of [undefined, 119, 120]) test(`schedule authority binding is negotiated before mutations (backend ${apiVersion ?? 'unknown'})`, async () => {
   const { sync, calls } = setup({ answer: (fn) => fn === 'sync:heartbeat' ? { apiVersion } : true });
   if (apiVersion !== undefined) { sync.start(); await tick(); }

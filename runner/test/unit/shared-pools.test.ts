@@ -215,3 +215,32 @@ test('a default-backup twin yields to an explicit main twin and all backups stay
   shared[0].members[1].backup = true;
   assert.equal(fromShared(shared, accounts, 'r')[0].backup?.g, true);
 });
+
+test('pool defaultModels, defaultEfforts, and lockModels round-trip through shared pools', () => {
+  const pool: Pool = {
+    id: 'quick',
+    title: 'Quick',
+    accountIds: ['claude-main', 'codex-main'],
+    defaultModels: { claude: 'haiku', codex: 'gpt-6-luna' },
+    defaultEfforts: { claude: 'low', codex: 'medium' },
+    lockModels: true,
+  };
+  const shared = toShared([pool], [], LAPTOP, 'laptop');
+  assert.deepEqual(shared[0]!.defaultModels, { claude: 'haiku', codex: 'gpt-6-luna' });
+  assert.deepEqual(shared[0]!.defaultEfforts, { claude: 'low', codex: 'medium' });
+  assert.equal(shared[0]!.lockModels, true);
+  const back = fromShared(roundTrip(shared), LAPTOP, 'laptop')[0]!;
+  assert.deepEqual(back, pool);
+  // Invalid values in shared JSON are skipped without dropping the pool.
+  const messy = readShared([
+    {
+      ...shared[0],
+      defaultModels: { claude: 'haiku', bogus: 'x', codex: '  ' },
+      defaultEfforts: { claude: 'low', codex: 'mega' },
+      lockModels: 'yes',
+    },
+  ])[0]!;
+  assert.deepEqual(messy.defaultModels, { claude: 'haiku' });
+  assert.deepEqual(messy.defaultEfforts, { claude: 'low' });
+  assert.equal(messy.lockModels, undefined);
+});

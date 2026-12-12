@@ -3,14 +3,19 @@
 // as a draft and saved whole (`pools.save`) whenever the runner would take
 // it. What it would refuse is said under the form instead of sent.
 use super::{plain_note, row_with, section, section_with_body, SettingsWindow};
+use crate::a11y::A11yRole as _;
+use crate::tips::Tip as _;
 use crate::{call, icons, style};
+use gpui_kit::base::TestSupportExt as _;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::dialog::DialogButtonProps;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::popover::Popover;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::{
-    h_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    h_flex, v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -104,9 +109,10 @@ impl SettingsWindow {
         let Some(app) = self.app.upgrade() else {
             return vec![plain_note("Not connected to the runner.", cx)];
         };
-        let (runner_pools, accounts, connected) = {
+        let (logins, runner_pools, accounts, connected) = {
             let t = app.read(cx);
             (
+                t.logins.clone(),
                 t.logins.pools.clone(),
                 t.logins.accounts.clone(),
                 t.connected(),
@@ -240,6 +246,7 @@ impl SettingsWindow {
                 group(rows, cx),
                 cx,
             ));
+            sections.push(self.pool_models_section(&pool, &logins, cx));
             // Its folders.
             let secondary = style::secondary_text(cx);
             let mut rows: Vec<AnyElement> = Vec::new();
@@ -565,6 +572,20 @@ impl SettingsWindow {
             title: pool.title.clone().into(),
             symbol,
         };
+        // The lock icon already says Locked, so the row keeps only the model
+        // part: the longer text pushed the login names off a narrow row.
+        let model_pill = pools::model_summary(pool, accounts).map(|label| {
+            label
+                .strip_suffix(" · Locked")
+                .map_or(label.clone(), str::to_owned)
+        });
+        let pill_fill = style::primary_opacity(cx, 0.08);
+        let pill_tip = if pool.lock_models {
+            format!("{} is locked to its default models", pool.title)
+        } else {
+            format!("{} overrides the default model or effort", pool.title)
+        };
+        let pill_id = SharedString::from(format!("settings-pool-models-pill-{}", pool.id));
         crate::highlights::tipped(
             h_flex()
                 .id(SharedString::from(format!("settings-pool-{}", pool.id)))
@@ -601,6 +622,37 @@ impl SettingsWindow {
                                 .when(selected, |s| s.font_semibold())
                                 .child(pool.title.clone()),
                         )
+                        .when_some(model_pill, |s, label| {
+                            s.child(
+                                crate::highlights::tipped_as(
+                                    h_flex()
+                                        .id(pill_id)
+                                        // Kept whole: it is short now, and the
+                                        // login names beside it truncate.
+                                        .flex_none()
+                                        .gap(px(4.))
+                                        .items_center()
+                                        .px(px(6.))
+                                        .py(px(1.5))
+                                        .rounded(px(5.))
+                                        .bg(pill_fill)
+                                        .text_size(px(11.))
+                                        .text_color(secondary),
+                                    pill_tip,
+                                    gpui_kit::Role::GenericContainer,
+                                )
+                                .when(pool.lock_models, |p| {
+                                    p.child(
+                                        div().flex_none().child(
+                                            icons::symbol("lock")
+                                                .with_size(px(10.))
+                                                .text_color(secondary),
+                                        ),
+                                    )
+                                })
+                                .child(label),
+                            )
+                        })
                         .child(div().flex_1().min_w(px(12.)))
                         .child(
                             div()
@@ -660,6 +712,401 @@ impl SettingsWindow {
         self.pools.list = next;
         self.save_pools(cx);
         cx.notify();
+    }
+
+    /// Per-provider model & effort overrides plus the optional model lock for
+    /// the selected pool (Option A, API 152).
+    fn pool_models_section(
+        &self,
+        pool: &Pool,
+        logins: &threadbear_core::logins::RunnerLogins,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let secondary = style::secondary_text(cx);
+        let providers = pool_model_providers(pool, &logins.accounts);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if providers.is_empty() {
+            rows.push(row_with(
+                div()
+                    .text_color(secondary)
+                    .child("Tick a login above to pick default models for its provider.")
+                    .into_any_element(),
+                div().into_any_element(),
+                cx,
+            ));
+        } else {
+            for provider in &providers {
+                rows.push(self.pool_model_row(pool, provider, logins, cx));
+            }
+        }
+        // Lock toggle row at the bottom of the Models card.
+        let pool_id = pool.id.clone();
+        let locked = pool.lock_models;
+        let lock_tip = format!(
+            "Keep {} on its default models only so tasks, schedules and failover stay on them",
+            pool.title
+        );
+        let me = cx.entity().downgrade();
+        let lock_switch = div()
+            .id(SharedString::from(format!(
+                "settings-pool-lock-models-{}-holder",
+                pool.id
+            )))
+            .test_support()
+            .a11y_role(Role::GenericContainer)
+            .aria_label(lock_tip.clone())
+            .tip(lock_tip)
+            .flex_none()
+            .child(
+                crate::mac_switch::MacSwitch::new(
+                    SharedString::from(format!("settings-pool-lock-models-{}", pool.id)),
+                    locked,
+                )
+                .on_change(move |on, _, cx| {
+                    let id = pool_id.clone();
+                    me.update(cx, |this, cx| {
+                        this.change_pool(&id, cx, move |p| pools::set_lock_models(p, on));
+                    })
+                    .ok();
+                }),
+            )
+            .into_any_element();
+        let lock_label = v_flex()
+            .gap(px(2.))
+            .min_w_0()
+            .child(div().child("Keep this pool on its default models only"))
+            .child(
+                div()
+                    .text_size(px(11.5))
+                    .line_height(px(15.))
+                    .text_color(secondary)
+                    .child("Tasks, schedules and failover stay on the models picked above instead of stepping up to another model."),
+            )
+            .into_any_element();
+        rows.push(row_with(lock_label, lock_switch, cx));
+
+        section(
+            "settings-pool-models",
+            "Models",
+            "Overrides Settings > Models only for threads, schedules and failover inside this pool. Leave a provider on Inherit to follow your global default.",
+            "set default models or lock a pool to its default models.",
+            rows,
+            cx,
+        )
+    }
+
+    fn pool_model_row(
+        &self,
+        pool: &Pool,
+        provider: &str,
+        logins: &threadbear_core::logins::RunnerLogins,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use threadbear_core::composer::model_title;
+        use threadbear_core::logins::choice_for;
+
+        let (secondary, tertiary) = (style::secondary_text(cx), style::tertiary_label(cx));
+        let name = logins.provider_title(provider);
+        let in_pool = pools::providers(pool, &logins.accounts)
+            .iter()
+            .any(|p| p == provider);
+        let models = pool_provider_models(pool, logins, provider);
+        let current_model = pool.default_models.get(provider).map(String::as_str);
+        let current_effort = pool.default_efforts.get(provider).map(String::as_str);
+
+        let inherited_model_raw = logins.defaults.model_for(provider).or_else(|| {
+            logins
+                .accounts
+                .iter()
+                .filter(|a| a.provider_id() == provider)
+                .find_map(|a| a.default_model.as_deref())
+                .filter(|s| !s.is_empty())
+        });
+        let inherited_model_title = inherited_model_raw.map(|raw| {
+            choice_for(raw, &models).map_or_else(
+                || model_title(Some(raw)),
+                |c| {
+                    if c.title.is_empty() {
+                        model_title(Some(if c.model.is_empty() { &c.id } else { &c.model }))
+                    } else {
+                        c.title.clone()
+                    }
+                },
+            )
+        });
+
+        let mut left = h_flex()
+            .gap(px(8.))
+            .items_center()
+            .flex_none()
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(18.))
+                    .flex()
+                    .justify_center()
+                    .when(!in_pool, |d| d.opacity(0.55))
+                    .child(icons::provider_icon(
+                        provider,
+                        px(14.),
+                        if in_pool { secondary } else { tertiary },
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .whitespace_nowrap()
+                    .when(!in_pool, |s| s.text_color(tertiary))
+                    .child(name.clone()),
+            );
+        if !in_pool {
+            left = left.child(
+                crate::highlights::tipped(
+                    div()
+                        .id(SharedString::from(format!(
+                            "settings-pool-model-missing-{}-{provider}",
+                            pool.id
+                        )))
+                        .text_size(px(11.))
+                        .text_color(tertiary)
+                        .whitespace_nowrap(),
+                    format!("No {name} login is ticked in {} right now", pool.title),
+                )
+                .child("Not in pool"),
+            );
+        }
+
+        let mut pickers = h_flex()
+            .gap(px(6.))
+            .items_center()
+            .flex_1()
+            .min_w_0()
+            // One line: wrapped, the effort picker sat under the model's and
+            // the row read as two settings.
+            .justify_end();
+
+        if (in_pool && !models.is_empty()) || current_model.is_some() {
+            let inherit_choice = inherited_model_title
+                .as_deref()
+                .map_or_else(|| "Inherit".to_owned(), |t| format!("Inherit ({t})"));
+            let effort_incompatible = |next_model: Option<&str>| -> bool {
+                let Some(eff) = current_effort else {
+                    return false;
+                };
+                if !in_pool {
+                    return false;
+                }
+                let effective = next_model.or(inherited_model_raw);
+                let next_levels = logins.effort_levels(effective, &models, provider);
+                !next_levels.iter().any(|l| l == eff)
+            };
+            let mut choices: Vec<(String, bool, Option<String>, bool)> = vec![(
+                inherit_choice,
+                current_model.is_none(),
+                None,
+                effort_incompatible(None),
+            )];
+            for m in &models {
+                let id = if m.model.is_empty() {
+                    m.id.clone()
+                } else {
+                    m.model.clone()
+                };
+                let title = if m.title.is_empty() {
+                    model_title(Some(&id))
+                } else {
+                    m.title.clone()
+                };
+                let picked =
+                    current_model == Some(id.as_str()) || current_model == Some(m.id.as_str());
+                let drop_effort = effort_incompatible(Some(&id));
+                choices.push((title, picked, Some(id), drop_effort));
+            }
+            let button_label = current_model.map_or_else(
+                || "Inherit".to_owned(),
+                |m| {
+                    choice_for(m, &models).map_or_else(
+                        || model_title(Some(m)),
+                        |c| {
+                            if c.title.is_empty() {
+                                model_title(Some(m))
+                            } else {
+                                c.title.clone()
+                            }
+                        },
+                    )
+                },
+            );
+            let tip = inherited_model_title.as_deref().map_or_else(
+                || {
+                    format!(
+                        "Default {name} model for {} (overrides Settings > Models)",
+                        pool.title
+                    )
+                },
+                |t| format!("Default {name} model for {} (Inherit uses {t})", pool.title),
+            );
+            let pool_id = pool.id.clone();
+            let provider_owned = provider.to_owned();
+            pickers = pickers.child(self.pool_model_menu(
+                format!("settings-pool-model-{}-{provider}", pool.id),
+                button_label,
+                tip,
+                choices,
+                cx,
+                move |this, next_model, drop_effort, cx| {
+                    let prov = provider_owned.clone();
+                    this.change_pool(&pool_id, cx, move |p| {
+                        pools::set_default_model(p, &prov, next_model.as_deref());
+                        if drop_effort {
+                            pools::set_default_effort(p, &prov, None);
+                        }
+                    });
+                },
+            ));
+        } else {
+            pickers = pickers.child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(tertiary)
+                    .child("Inherit"),
+            );
+        }
+
+        let effective_model = current_model.or(inherited_model_raw);
+        let levels = if in_pool {
+            logins.effort_levels(effective_model, &models, provider)
+        } else {
+            Vec::new()
+        };
+        if !levels.is_empty() || current_effort.is_some() {
+            pickers = pickers.child(self.pool_effort_picker(
+                pool,
+                provider,
+                &name,
+                &levels,
+                current_effort,
+                logins,
+                cx,
+            ));
+        }
+
+        h_flex()
+            .min_h(px(36.))
+            .px(px(super::ROW_INSET))
+            .py(px(6.))
+            .gap(px(12.))
+            .items_center()
+            .text_size(px(13.))
+            .line_height(px(17.))
+            .child(left)
+            .child(pickers)
+            .into_any_element()
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "effort picker renders one pool-provider cell from already-resolved levels"
+    )]
+    fn pool_effort_picker(
+        &self,
+        pool: &Pool,
+        provider: &str,
+        name: &str,
+        levels: &[String],
+        current_effort: Option<&str>,
+        logins: &threadbear_core::logins::RunnerLogins,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use threadbear_core::composer::effort_title;
+
+        let global_effort = logins
+            .defaults
+            .efforts
+            .get(provider)
+            .map(String::as_str)
+            .filter(|e| levels.iter().any(|l| l == e));
+        let inherit_effort_choice = global_effort.map_or_else(
+            || "Inherit".to_owned(),
+            |e| format!("Inherit ({})", effort_title(e)),
+        );
+        let mut choices: Vec<(String, bool, Option<String>, bool)> =
+            vec![(inherit_effort_choice, current_effort.is_none(), None, false)];
+        for l in levels {
+            choices.push((
+                effort_title(l),
+                current_effort == Some(l.as_str()),
+                Some(l.clone()),
+                false,
+            ));
+        }
+        let effort_label = current_effort
+            .map(effort_title)
+            .unwrap_or_else(|| "Inherit".into());
+        let pool_id = pool.id.clone();
+        let provider_owned = provider.to_owned();
+        self.pool_model_menu(
+            format!("settings-pool-effort-{}-{provider}", pool.id),
+            effort_label,
+            format!("Default {name} effort level for {}", pool.title),
+            choices,
+            cx,
+            move |this, next_effort, _, cx| {
+                let prov = provider_owned.clone();
+                this.change_pool(&pool_id, cx, move |p| {
+                    pools::set_default_effort(p, &prov, next_effort.as_deref());
+                });
+            },
+        )
+    }
+
+    fn pool_model_menu(
+        &self,
+        id: String,
+        label: String,
+        tip: String,
+        choices: Vec<(String, bool, Option<String>, bool)>,
+        cx: &mut Context<Self>,
+        on_pick: impl Fn(&mut Self, Option<String>, bool, &mut Context<Self>) + 'static,
+    ) -> AnyElement {
+        let me = cx.entity().downgrade();
+        let on_pick = std::rc::Rc::new(on_pick);
+        let button = Button::new(SharedString::from(id.clone()))
+            .label(label)
+            .small()
+            .secondary()
+            .dropdown_caret(true)
+            .tooltip(tip.clone());
+        div()
+            .id(SharedString::from(format!("{id}-holder")))
+            .test_support()
+            .a11y_role(Role::GenericContainer)
+            .aria_label(tip)
+            .flex_none()
+            .child(crate::popup_host::dropdown_button(
+                SharedString::from(id),
+                button,
+                px(190.),
+                move |menu: PopupMenu, _, _, _| {
+                    let mut menu = menu;
+                    for (title, checked, value, flag) in &choices {
+                        let (me, on_pick, value, flag) =
+                            (me.clone(), on_pick.clone(), value.clone(), *flag);
+                        menu = menu.item(
+                            PopupMenuItem::new(title.clone())
+                                .checked(*checked)
+                                .on_click(move |_, _, cx| {
+                                    let on_pick = on_pick.clone();
+                                    let value = value.clone();
+                                    me.update(cx, |this, cx| on_pick(this, value, flag, cx))
+                                        .ok();
+                                }),
+                        );
+                    }
+                    menu
+                },
+            ))
+            .into_any_element()
     }
 
     /// The Icon row's button, which opens a grid of the choices.
@@ -1096,6 +1543,47 @@ impl RenderOnce for IconFace {
                 .text_color(self.secondary),
         )
     }
+}
+
+/// Providers shown under a pool's Models section: every provider ticked in
+/// `pool` in pool order, plus any provider with a saved override whose login
+/// is no longer ticked so it can still be seen and reset to Inherit.
+fn pool_model_providers(pool: &Pool, accounts: &[Account]) -> Vec<String> {
+    let mut out = pools::providers(pool, accounts);
+    let mut extras: Vec<String> = pool
+        .default_models
+        .keys()
+        .chain(pool.default_efforts.keys())
+        .filter(|p| !out.iter().any(|existing| existing == *p))
+        .cloned()
+        .collect();
+    extras.sort();
+    extras.dedup();
+    out.extend(extras);
+    out
+}
+
+/// Models offered for `provider` in `pool`, preferring a login inside the pool
+/// and falling back to any signed-in login of that provider.
+fn pool_provider_models(
+    pool: &Pool,
+    logins: &threadbear_core::logins::RunnerLogins,
+    provider: &str,
+) -> Vec<threadbear_core::logins::ModelChoice> {
+    pools::logins(pool, &logins.accounts)
+        .into_iter()
+        .filter(|a| a.provider_id() == provider && !a.models.is_empty())
+        .map(|a| a.models.clone())
+        .next()
+        .or_else(|| {
+            logins
+                .accounts
+                .iter()
+                .filter(|a| a.provider_id() == provider && !a.models.is_empty())
+                .map(|a| a.models.clone())
+                .next()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

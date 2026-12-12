@@ -5,7 +5,7 @@
 import type { Runner } from '../runner.ts';
 import type { RunnerPart } from './part.ts';
 import { SAMPLE_THREADS, WELCOME_PATCH } from '../samples.ts';
-import type { Account, EffortLevel, ImageRef, MessageOrigin, PermissionMode, Provider, ThreadStartedBy, ThreadSummary } from '../protocol.ts';
+import type { Account, EffortLevel, ImageRef, MessageOrigin, PermissionMode, Pool, Provider, ThreadStartedBy, ThreadSummary } from '../protocol.ts';
 import { ErrorCode, LIMITS, RpcError } from '../protocol.ts';
 import type { ThreadRecord } from '../store.ts';
 import { expandHome, peekRunnerJson } from '../config.ts';
@@ -398,8 +398,21 @@ export const newThreadsPart = {
     accountId ??= this.defaultAccountId();
     const account = this.accounts.get(accountId);
     if (!account) throw new RpcError(ErrorCode.accountNotFound, `No account called ${accountId}`);
-    const fallbackModel = usesFallback ? this.scheduleFallbackModel(account, this.clock.now()) : undefined;
+    const pool = poolId ? this.poolById(poolId) : undefined;
+    const fallbackModel = usesFallback ? this.scheduleFallbackModel(account, this.clock.now(), pool) : undefined;
     if (usesFallback) model = fallbackModel ?? undefined;
+    let lockedModelNote: string | undefined;
+    let lockedReplaced = false;
+    if (!usesFallback && pool?.lockModels && model) {
+      const lockedModel = this.defaultModelFor(account.provider, pool);
+      const lockedTarget = lockedModel ?? account.defaultModel;
+      if (!this.sameModelOn(account, model, lockedTarget)) {
+        const uses = lockedModel ? modelTitle(account, lockedModel) : account.defaultModel ? modelTitle(account, account.defaultModel) : "the account's default model";
+        lockedModelNote = `${pool.title} is locked to its default models, so this thread uses ${uses}.`;
+        model = lockedModel;
+        lockedReplaced = true;
+      }
+    }
     this.checkProvider(account);
     if (model && account.models === undefined && account.provider !== 'claude' && account.provider !== 'codex') throw new ModelListsPending([account]);
     if (!isDirectory(cwd)) throw new RpcError(ErrorCode.badParams, `Folder not found: ${cwd}`);
@@ -435,15 +448,17 @@ export const newThreadsPart = {
       pendingApprovals: [],
       ...(params.coordinatorHelperFor ? { coordinatorHelperFor: params.coordinatorHelperFor } : {}),
     };
-    const selectedModel = usesFallback ? model : model || this.defaultModelFor(account.provider);
-    const checked = this.checkSettings(account, selectedModel, params.effort ?? this.defaultEffortFor(account.provider));
+    const selectedModel = usesFallback ? model : model || this.defaultModelFor(account.provider, pool);
+    const selectedEffort = params.effort ?? this.effectiveDefaultEffort(account, selectedModel, pool);
+    const checked = this.checkSettings(account, selectedModel, selectedEffort, pool);
+    if (lockedModelNote) checked.notes.unshift(lockedModelNote);
     if (usesFallback && fallbackModel !== null) {
       const uses = checked.model ?? account.defaultModel;
       checked.notes.unshift(`${params.model} is unavailable in the schedule's pool, so this run uses ${uses ? modelTitle(account, uses) : "the account's default model"}.`);
     }
     if (checked.model) {
       rec.model = checked.model;
-      if (!usesFallback && model === checked.model) {
+      if (!usesFallback && !lockedReplaced && model === checked.model) {
         rec.explicitModel = explicitModelKind(account, checked.model);
       }
     }
@@ -481,11 +496,11 @@ export const newThreadsPart = {
   // default; an effort the model doesn't offer is dropped. Each says so in
   // a note rather than failing the call, since an older app always sends a
   // model and can't get past an error.
-  checkSettings(this: Runner, account: Account, model: string | undefined, effort: EffortLevel | undefined): { model?: string; effort?: EffortLevel; notes: string[] } {
+  checkSettings(this: Runner, account: Account, model: string | undefined, effort: EffortLevel | undefined, pool?: Pool): { model?: string; effort?: EffortLevel; notes: string[] } {
     const notes: string[] = [];
     const provider = account.provider;
     if (model && !this.modelFits(account, model)) {
-      const replacement = this.defaultModelFor(provider);
+      const replacement = this.defaultModelFor(provider, pool);
       const fallback = replacement && this.modelFits(account, replacement) ? replacement : undefined;
       const uses = fallback ? modelTitle(account, fallback) : account.defaultModel ? modelTitle(account, account.defaultModel) : "the account's default model";
       notes.push(`${model} isn't a ${providerName(provider)} model, so this thread uses ${uses}.`);
@@ -499,7 +514,7 @@ export const newThreadsPart = {
       const hasEffortList = Boolean(account.models?.some((m) => m.effortLevels?.length));
       const offered = (e: EffortLevel) => !(noUltra && e === 'ultra') && (row?.effortLevels ? row.effortLevels.includes(e) : !(row && hasEffortList));
       if (!offered(effort)) {
-        const fallback = this.defaultEffortFor(provider);
+        const fallback = this.defaultEffortFor(provider, pool);
         const next = fallback && fallback !== effort && offered(fallback) ? fallback : undefined;
         const why = noUltra && effort === 'ultra' ? `${effortTitle(effort)} effort is Codex only` : `${row ? row.title : 'This model'} doesn't offer ${effortTitle(effort)} effort`;
         notes.push(`${why}, so this thread uses ${next ? `${effortTitle(next)} effort` : "the model's own level"}.`);

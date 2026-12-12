@@ -54,7 +54,7 @@ import type {
   TurnOutcome,
 } from './protocol.ts';
 import { agentsStillWorking, ErrorCode, LIMITS, PROTOCOL_VERSION, RpcError, sentByAgent } from './protocol.ts';
-import { cliName, providerName, providersForHello } from './providers.ts';
+import { cliName, providerInfo, providerName, providersForHello } from './providers.ts';
 import { unsupportedResetMessage } from './reset-hint.ts';
 import { ceilingMode, leavesPlan, lowerMode, PLAN_EXIT_REFUSED, raises } from './access.ts';
 import type { ArchivedBy, ArchiveVerdict, UnarchiveVerdict, LibrarianStatus, LooseEnd, Project, Schedule } from './protocol.ts';
@@ -151,7 +151,7 @@ import { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_NETWORK, CARRY_ON_RESTART, CARR
 export { CARRY_ON_BACK, CARRY_ON_MOVED, CARRY_ON_NETWORK, CARRY_ON_RESTART, CARRY_ON_SIGNED_OUT, CARRY_ON_TOKEN, WROTE_INSTEAD };
 import { askedLine, checkImages, checkVideos, cleanTitle, fromMike, isAutomaticInput, oneLine, scheduledMessageId, titleFrom, userMessage } from './runner/messages.ts';
 export { askedLine, cleanTitle, oneLine, scheduledMessageId, titleFrom };
-import { antigravityBestGroupRoom, antigravityRunsBothGroups, effortTitle, explicitModelKind, modelAccounts, modelLoginOk, modelTitle, ModelListsPending, viewForModel, type AntigravityModelGroup } from './runner/models.ts';
+import { antigravityBestGroupRoom, antigravityRunsBothGroups, effortTitle, explicitModelKind, modelAccounts, modelLoginOk, modelRow, modelTitle, ModelListsPending, viewForModel, type AntigravityModelGroup } from './runner/models.ts';
 import { newRuntime } from './runner/runtime.ts';
 import { FolderCache } from './folder-cache.ts';
 import { worktreesPart, type WorktreesPart } from './runner/worktrees.ts';
@@ -2444,15 +2444,45 @@ export class Runner {
     return last ?? 'claude-main';
   }
 
-  // What a thread on this provider gets when it names no model: the
-  // runner's default for that provider, or for Claude the older single
-  // default. Undefined means the account's own.
-  defaultModelFor(provider: Provider): string | undefined {
-    return this.cfg.defaults.models?.[provider] ?? (provider === 'claude' ? this.cfg.defaults.model : undefined);
+  // What a thread on this provider gets when it names no model: the pool's
+  // per-provider override (API 152), else the runner's default for that
+  // provider, or for Claude the older single default. Undefined means the
+  // account's own.
+  defaultModelFor(provider: Provider, pool?: Pool): string | undefined {
+    return pool?.defaultModels?.[provider] ?? this.cfg.defaults.models?.[provider] ?? (provider === 'claude' ? this.cfg.defaults.model : undefined);
   }
 
-  defaultEffortFor(provider: Provider): EffortLevel | undefined {
-    return this.cfg.defaults.efforts?.[provider];
+  defaultEffortFor(provider: Provider, pool?: Pool): EffortLevel | undefined {
+    return pool?.defaultEfforts?.[provider] ?? this.cfg.defaults.efforts?.[provider];
+  }
+
+  // Effort to inherit for a thread when none was asked for explicitly.
+  // When a pool overrides the model without overriding effort, drop an
+  // inherited global effort that the pool's model doesn't offer so new
+  // threads don't emit a noisy mismatch note on every start.
+  effectiveDefaultEffort(account: Account, model: string | undefined, pool?: Pool): EffortLevel | undefined {
+    const provider = account.provider;
+    if (pool?.defaultEfforts?.[provider]) return pool.defaultEfforts[provider];
+    const global = this.cfg.defaults.efforts?.[provider];
+    if (!global) return undefined;
+    if (pool?.defaultModels?.[provider]) {
+      if (providerInfo(provider).effort === 'none') return undefined;
+      const row = modelRow(account, model ?? account.defaultModel);
+      const noUltra = providerInfo(provider).effort === 'claude';
+      const hasEffortList = Boolean(account.models?.some((m) => m.effortLevels?.length));
+      const offered = !(noUltra && global === 'ultra') && (row?.effortLevels ? row.effortLevels.includes(global) : !(row && hasEffortList));
+      if (!offered) return undefined;
+    }
+    return global;
+  }
+
+  // True when two model ids refer to the same model on this account.
+  sameModelOn(account: Account, a: string | undefined, b: string | undefined): boolean {
+    if (!a || !b) return a === b;
+    if (a === b) return true;
+    const ra = modelRow(account, a);
+    const rb = modelRow(account, b);
+    return Boolean(ra && rb && ra.id === rb.id);
   }
 
   // ------------------------------------------------------------------ pools
@@ -5924,11 +5954,13 @@ export class Runner {
     }
     if (newAccount && toAccountId !== rec.accountId) this.checkProvider(newAccount);
     // Pinned (an account named, or poolId null), or into a pool.
+    const prevPoolId = rec.poolId;
     if (params.accountId !== undefined || params.poolId === null) {
       delete rec.poolId;
       delete rec.modelFallback;
       delete rec.waitingForRoom;
     } else if (pool) rec.poolId = pool.id;
+    const poolChanged = Boolean(pool && pool.id !== prevPoolId);
     const cwdChanged = newCwd !== undefined && newCwd !== rec.cwd;
     const fromCwd = rec.cwd;
     const accountChanged = toAccountId !== undefined && toAccountId !== rec.accountId;
@@ -6003,27 +6035,52 @@ export class Runner {
       rec.provider = newAccount!.provider;
       delete rec.allowRules;
       delete rec.cliVersion;
-      model = this.defaultModelFor(rec.provider);
-      effort = this.defaultEffortFor(rec.provider);
+      model = this.defaultModelFor(rec.provider, activePool);
+      effort = this.effectiveDefaultEffort(newAccount!, model, activePool);
+      touched = true;
+    } else if (poolChanged && pool && account) {
+      if (params.model === undefined && (pool.defaultModels?.[rec.provider] || pool.lockModels)) {
+        model = this.defaultModelFor(rec.provider, pool);
+        touched = true;
+      }
+      if (params.effort === undefined && (pool.defaultEfforts?.[rec.provider] || pool.defaultModels?.[rec.provider])) {
+        effort = this.effectiveDefaultEffort(account, model, pool);
+        touched = true;
+      }
+    }
+    let lockedModelReplaced = false;
+    if (params.model !== undefined) {
+      model = params.model || activePool?.defaultModels?.[rec.provider] || undefined;
       touched = true;
     }
-    if (params.model !== undefined) {
-      model = params.model || undefined;
-      touched = true;
+    if (activePool?.lockModels && account && (touched || params.model !== undefined)) {
+      const lockedModel = this.defaultModelFor(account.provider, activePool);
+      const lockedTarget = lockedModel ?? account.defaultModel;
+      if (model && !this.sameModelOn(account, model, lockedTarget)) {
+        const requested = model;
+        model = lockedModel;
+        lockedModelReplaced = true;
+        const uses = lockedModel ? modelTitle(account, lockedModel) : account.defaultModel ? modelTitle(account, account.defaultModel) : "the account's default model";
+        this.emit(st, { type: 'system.note', text: `${activePool.title} is locked to its default models, so this thread uses ${uses} instead of ${requested}.` }, rt.turn?.turnId);
+        touched = true;
+      } else if (!model && lockedModel) {
+        model = lockedModel;
+        touched = true;
+      }
     }
     if (params.effort !== undefined) {
       effort = params.effort || undefined;
       touched = true;
     }
     if (touched && account) {
-      const checked = this.checkSettings(account, model, effort);
+      const checked = this.checkSettings(account, model, effort, activePool);
       model = checked.model;
       effort = checked.effort;
       for (const text of checked.notes) this.emit(st, { type: 'system.note', text }, rt.turn?.turnId);
     }
     if (params.model !== undefined || providerChanged || model !== rec.model) {
       delete rec.modelFallback;
-      if (account && model && model === params.model) rec.explicitModel = explicitModelKind(account, model);
+      if (account && model && !lockedModelReplaced && model === params.model) rec.explicitModel = explicitModelKind(account, model);
       else delete rec.explicitModel;
     }
     if (model !== rec.model) {

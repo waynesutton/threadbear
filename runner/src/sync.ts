@@ -188,11 +188,15 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 151 in this copy's backend: Mike's 81 to 136, then this copy's own 137 to
-// 151 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 152 in this copy's backend: Mike's 81 to 136, then this copy's own 137 to
+// 152 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
-// runners from the phone, short print links; convex/version.ts).
-export const BACKEND_API_VERSION = 151;
+// runners from the phone, short print links, per-provider pool model
+// defaults; convex/version.ts).
+export const BACKEND_API_VERSION = 152;
+// API 152: per-provider defaultModels/defaultEfforts and optional lockModels
+// on shared pools and usagePools heartbeats.
+const POOL_MODEL_DEFAULTS_API_VERSION = 152;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
 const CLOUD_REPOS_API_VERSION = 150;
@@ -5762,12 +5766,15 @@ export class ConvexSync {
       threadCount: this.allIds().length,
       ...((this.backendApiVersion ?? 0) >= INDEX_POOL_API_VERSION && this.deps.runner.listPools
         ? {
-            usagePools: this.deps.runner.listPools().pools.map(({ id, title, accountIds, backup, folders }) => ({
+            usagePools: this.deps.runner.listPools().pools.map(({ id, title, accountIds, backup, folders, defaultModels, defaultEfforts, lockModels }) => ({
               id,
               title,
               accountIds,
               ...((this.backendApiVersion ?? 0) >= POOL_BACKUPS_API_VERSION && backup ? { backup } : {}),
               ...((this.backendApiVersion ?? 0) >= POOL_FOLDER_KEPT_API_VERSION && folders?.length ? { folderKept: true } : {}),
+              ...((this.backendApiVersion ?? 0) >= POOL_MODEL_DEFAULTS_API_VERSION && defaultModels && Object.keys(defaultModels).length ? { defaultModels } : {}),
+              ...((this.backendApiVersion ?? 0) >= POOL_MODEL_DEFAULTS_API_VERSION && defaultEfforts && Object.keys(defaultEfforts).length ? { defaultEfforts } : {}),
+              ...((this.backendApiVersion ?? 0) >= POOL_MODEL_DEFAULTS_API_VERSION && lockModels ? { lockModels: true } : {}),
             })),
           }
         : {}),
@@ -6237,14 +6244,27 @@ export class ConvexSync {
     const key = this.deps.key;
     const runnerId = this.runnerId;
     const sync = this;
-    const compatible = (pools: SharedPool[]) => (sync.backendApiVersion ?? 0) >= POOL_BACKUPS_API_VERSION ? pools
-      : pools.map((p) => ({ ...p, members: p.members.map(({ backup: _backup, ...m }) => m) }));
+    const compatible = (pools: SharedPool[]) => {
+      const api = sync.backendApiVersion ?? 0;
+      return pools.map((p) => {
+        const next: SharedPool = api >= POOL_BACKUPS_API_VERSION ? { ...p } : { ...p, members: p.members.map(({ backup: _backup, ...m }) => m) };
+        if (api < POOL_MODEL_DEFAULTS_API_VERSION) {
+          delete next.defaultModels;
+          delete next.defaultEfforts;
+          delete next.lockModels;
+        }
+        return next;
+      });
+    };
     this.poolsTable = {
       get backups() {
         return (sync.backendApiVersion ?? 0) >= POOL_BACKUPS_API_VERSION;
       },
       get pins() {
         return (sync.backendApiVersion ?? 0) >= POOL_PINS_API_VERSION;
+      },
+      get modelDefaults() {
+        return (sync.backendApiVersion ?? 0) >= POOL_MODEL_DEFAULTS_API_VERSION;
       },
       subscribe: (onRows, onError) => {
         if (!this.subscriber) {

@@ -655,9 +655,7 @@ mod tests {
             id: "claude".into(),
             title: "Claude".into(),
             account_ids: vec!["claude-main".into(), "claude-1".into()],
-            backup: Default::default(),
-            icon: None,
-            folders: vec![],
+            ..Pool::default()
         };
         assert_eq!(
             login_line("claude-main", &accounts, Some(&pool)),
@@ -718,9 +716,7 @@ mod tests {
             id: "claude".into(),
             title: "Claude".into(),
             account_ids: vec!["claude-main".into(), "claude-1".into(), "claude-2".into()],
-            backup: Default::default(),
-            icon: None,
-            folders: vec![],
+            ..Pool::default()
         };
         let rows = pool_login_rows(&pool, &accounts, Some("claude"), None, &now());
         assert_eq!(
@@ -948,9 +944,8 @@ mod tests {
             id: id.into(),
             title: id.into(),
             account_ids: accounts.iter().map(|a| a.to_string()).collect(),
-            backup: Default::default(),
-            icon: None,
             folders: folders.iter().map(|f| f.to_string()).collect(),
+            ..Pool::default()
         };
         let pools = vec![
             pool("claude", &["claude-main", "claude-3"], &[]),
@@ -1096,9 +1091,7 @@ mod tests {
             id: "main".into(),
             title: "Main".into(),
             account_ids: vec!["claude-main".into()],
-            backup: Default::default(),
-            icon: None,
-            folders: vec![],
+            ..Pool::default()
         }];
         assert_eq!(
             login_line_for("claude-solo", &accounts, None, true),
@@ -1168,9 +1161,7 @@ mod tests {
             id: "codex".into(),
             title: "Codex".into(),
             account_ids: vec!["codex-1".into(), "codex-2".into()],
-            backup: Default::default(),
-            icon: None,
-            folders: vec![],
+            ..Pool::default()
         };
         let rows = pool_login_rows(&pool, &accounts, Some("codex"), None, &now());
         assert!(rows[0].reset.is_none(), "not on Auto");
