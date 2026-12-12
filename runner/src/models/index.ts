@@ -142,7 +142,6 @@ type Attempt<T> = {
   jsonSchema?: { name: string; schema: Record<string, unknown> };
   read: (text: string) => T | undefined;
   waiting?: boolean;
-  timeoutMs?: number;
 };
 
 // The one CLI started ahead, and what it was started for.
