@@ -247,7 +247,8 @@ test('a test box whose image lacks the runner fails setup, and one that cannot b
   assert.match(job.error!, /runner isn't in it: the snapshot wasn't imported from the box image/);
   assert.equal(h.ib.machines.length, 0, 'the test box is deleted either way');
 
-  const scoped = harness({ scopes: ['machines:read', 'machines:write', 'machines:delete', 'images:read'] });
+  const scoped = harness();
+  scoped.ib.execRefused = true;
   const j2 = await scoped.run(() => scoped.cloud.setup({ provider: 'instabox', token: scoped.ib.token }));
   assert.equal(scoped.stepOf(j2, 'test').state, 'warn');
   assert.equal(j2.error, undefined);
@@ -326,6 +327,24 @@ test('remove wants the threads archived, deletes only this runner\'s machines, a
   assert.equal(h.env.has('INSTABOX_SNAPSHOT_ID'), false);
   assert.equal(h.env.has('INSTABOX_EGRESS_ALLOWLIST'), false);
   assert.equal(h.env.get('BOX_SEAL_KEY'), seal);
+});
+
+test("remove reads every page of the runner's machines, and waits out a change that's still running on one", async () => {
+  const h = harness({ pageSize: 1 });
+  await h.run(() => h.cloud.setup({ provider: 'instabox', token: h.ib.token }));
+  const svc = h.services[0]!;
+  for (const name of ['tb-a', 'tb-b', 'tb-c']) {
+    await h.ib.fetch(`${h.ib.url}/v1/machines`, { method: 'POST', redirect: 'error', headers: { 'x-api-key': h.ib.token, 'idempotency-key': name, 'content-type': 'application/json' }, body: JSON.stringify({ name, snapshotId: SNAPSHOT, vcpus: 2, memMiB: 4096, metadata: { tb_service: svc.serviceId } }) });
+  }
+  // A change is still running on the last one: its delete is a 409 naming the operation, then goes through.
+  const last = h.ib.machines[h.ib.machines.length - 1]!;
+  const op = h.ib.operations[h.ib.operations.length - 1]!;
+  h.ib.failNext('DELETE', last.id, 409, { error: { code: 'operation_conflict', message: 'another operation runs', retryable: true, operationId: op.id } });
+  const job = await h.run(() => h.cloud.remove({ provider: 'instabox' }));
+  assert.equal(job.error, undefined, job.error ?? '');
+  assert.equal(h.ib.machines.length, 0);
+  assert.match(h.stepOf(job, 'instaboxCleanup').detail!, /deleted 3 machines/);
+  assert.ok(h.ib.seen.some((r) => r.method === 'GET' && r.path === `/v1/operations/${op.id}`), 'the running change was waited on');
 });
 
 test('cost: InstaBox\'s published prices, the plan\'s credits, and this month from InstaBox\'s own usage', async () => {

@@ -63,3 +63,18 @@ test('what the machine was started with wins over the file', () => {
   assert.notEqual(r.code, 64);
   assert.doesNotMatch(r.err, /isn't set/);
 });
+
+test("on InstaBox a runner that has ended isn't started again by the unit's restart", () => {
+  const done = path.join(os.tmpdir(), `tb-entry-done-${process.pid}`);
+  fs.writeFileSync(done, 'exit 1\n');
+  try {
+    const env = 'THREADBEAR_BOX_BOOT=tbt_abc\nTHREADBEAR_SYNC_URL=https://x.convex.cloud\n';
+    const r = run(env, { THREADBEAR_BOX_DONE_FILE: done });
+    assert.equal(r.code, 0);
+    assert.match(r.err, /already run and ended \(exit 1\)/);
+    // Off InstaBox (no file) the mark means nothing: Fly stops the machine when the runner exits.
+    assert.notEqual(run(undefined, { THREADBEAR_BOX_DONE_FILE: done, THREADBEAR_BOX_BOOT: 'tbt_abc', THREADBEAR_SYNC_URL: 'https://x.convex.cloud' }).code, 0);
+  } finally {
+    fs.rmSync(done, { force: true });
+  }
+});

@@ -10,6 +10,8 @@
 
 ## Changed
 
+- InstaBox cloud runners (the `instaboxProvider` experiment) were checked against InstaBox's current API reference, which changed eleven things before any real machine ran. Sleep and wake wait through every phase of InstaBox's change instead of giving up at the first. A box whose runner ended isn't restarted in a loop. A plan that can't keep a box awake is named as that, not as a wrong size. Remove deletes every leftover machine, not the first page. This month's cost reads InstaBox's usage 100 rows at a time. Setup asks for a Restricted key, and says an imported snapshot runs at 4 vCPU / 8 GB ($0.034 an hour). `docs/virtual-runners.md` has the list and how logins reach a box.
+
 - Connectors panel now uses upstream's Connectors list and status view without the custom setup forms, catalog, Slack paste form, hide toggles, or local stdio server support, while keeping Grok Bot (Agents that use Threadbear) and in-thread approval cards.
 
 ## Fixed

@@ -9,7 +9,7 @@ reminder: 00000000
 
 ## What it does
 
-Adds InstaBox (`provider: 'instabox'`, https://instabox.sh) beside Fly and Prime in Settings > Runners > Cloud runners. Fly stays the default and is unchanged. An InstaBox box is a machine made from a snapshot of the box image, with InstaBox's own idle pause turned off so only Threadbear's sleep pauses it. A pause keeps memory at every size, and the smallest size is 2 vCPU / 4 GiB at $0.017 an hour. It needs InstaBox's Pro plan or higher: the free plan can't turn idle pause off. Built and tested against a fake InstaBox API on 5 Dec 2026. Not yet run against a real account.
+Adds InstaBox (`provider: 'instabox'`, https://instabox.sh) beside Fly and Prime in Settings > Runners > Cloud runners. Fly stays the default and is unchanged. An InstaBox box is a machine made from a snapshot of the box image, with InstaBox's own idle pause turned off so only Threadbear's sleep pauses it. A pause keeps memory at every size, and the smallest size is 2 vCPU / 4 GiB at $0.017 an hour. It needs InstaBox's Pro plan or higher: the free plan can't turn idle pause off. Built and tested against a fake InstaBox API on 5 Dec 2026, and checked against InstaBox's API reference on 13 Dec 2026 (docs/virtual-runners.md, "What the 13 Dec check changed"). Not yet run against a real account. An imported snapshot runs at 4 vCPU / 8 GiB, $0.034 an hour.
 
 ## Lives in
 

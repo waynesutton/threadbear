@@ -7,7 +7,7 @@
 #
 # Without a boot token the runner would start as an ordinary runner, which
 # a box must never be, so it says why and stops at once (64, EX_USAGE).
-# There's no restart loop: the runner exiting stops the machine, as the
+# There's no restart loop on Fly: the runner exiting stops the machine, as the
 # Fly adapter's `restart: no` intends (a crashed runner shows as a stopped
 # machine, not a new process passing for the old).
 #
@@ -56,5 +56,24 @@ if [ -z "${THREADBEAR_SYNC_URL:-}" ]; then
   exit 64
 fi
 
+DONE="${THREADBEAR_BOX_DONE_FILE:-/run/threadbear-box.done}"
+if [ "$on_instabox" = 1 ] && [ -z "${THREADBEAR_BOX_STRICT:-}" ]; then
+  # InstaBox restarts this unit when it fails, and its exit doesn't stop the
+  # machine (https://instabox.sh/docs/machines/custom-images). A runner that
+  # ended would be started again with a boot token that's spent, over and
+  # over, so its first end is the last: the mark is in /run, which a fresh
+  # boot clears, and the one run that follows such a boot fails its exchange
+  # and leaves the mark again. The backend's own checks then find the box.
+  if [ -e "$DONE" ]; then
+    echo "threadbear-box: this box's runner has already run and ended ($(cat "$DONE" 2>/dev/null || true)). It isn't started twice." >&2
+    exit 0
+  fi
+  cd /opt/threadbear/runner
+  code=0
+  node src/main.ts || code=$?
+  echo "exit $code" >"$DONE" 2>/dev/null || true
+  echo "threadbear-box: the runner ended with $code." >&2
+  exit 0
+fi
 cd /opt/threadbear/runner
 exec node src/main.ts

@@ -2381,8 +2381,9 @@ The window lists the steps and has buttons to InstaBox's API keys and plans
 pages: paste the key, press Test connection, then Add. InstaBox boots a
 machine from a snapshot of the box image, and Threadbear finds one named
 threadbear-runner or imports it for you with InstaBox's `instabox` tool
-(`npm install -g instabox`). The smallest machine is 2 vCPU / 4 GB at $0.017
-an hour while it runs. Its row has Check again, Update image, Rotate key…,
+(`npm install -g instabox`, and the key then needs `images:write` too). The
+smallest machine is 2 vCPU / 4 GB at $0.017 an hour while it runs; a snapshot
+Threadbear imports runs at 4 vCPU / 8 GB, $0.034 an hour. Its row has Check again, Update image, Rotate key…,
 Edit… and Remove…, and a line with what its machines cost this month.
 `echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox` does the same.
 

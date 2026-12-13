@@ -81,10 +81,18 @@ test('create allows only the default names and the Convex host out, unless told 
 });
 
 test('instaboxNetworkPolicy keeps to 100 names and 50 ranges', () => {
-  const many = Array.from({ length: 150 }, (_, i) => `h${i}.example.com`).concat(Array.from({ length: 60 }, (_, i) => `10.0.${i}.0/24`));
+  const many = Array.from({ length: 150 }, (_, i) => `h${i}.example.com`).concat(Array.from({ length: 60 }, (_, i) => `203.0.${i}.0/24`));
   const p = instaboxNetworkPolicy(many);
   assert.equal(p.allowDomains.length, 100);
   assert.equal(p.allowCidrs.length, 50);
+});
+
+test('instaboxNetworkPolicy leaves out the ranges InstaBox refuses a create for', () => {
+  // Private, loopback, link-local, shared, reserved, and everything at once: one of them is a 400 for the whole box.
+  const refused = ['10.0.0.0/8', '172.16.5.0/24', '192.168.1.1', '127.0.0.1', '169.254.169.254', '100.64.0.0/10', '0.0.0.0/0', '224.0.0.1', '::1', 'fd00::/8', 'fe80::1', '::/0', '999.1.1.1'];
+  const p = instaboxNetworkPolicy([...refused, '203.0.113.7', '198.51.100.0/24', '2606:4700::/32', 'github.com']);
+  assert.deepEqual(p.allowCidrs, ['203.0.113.7', '198.51.100.0/24', '2606:4700::/32']);
+  assert.deepEqual(p.allowDomains, ['github.com']);
 });
 
 test('create again finds the first machine rather than making a second', async () => {
@@ -127,9 +135,23 @@ test('the free plan cannot turn idle pause off: create says a virtual runner nee
   const e = await make(ib).create({ ...spec, cpus: 4, memoryMb: 8192 }).catch((x: unknown) => x);
   assert.ok(e instanceof InstaboxError);
   assert.equal(e.status, 403);
-  assert.match(e.message, /Pro plan or higher/);
+  assert.match(e.message, /idle pause off, which needs Pro or higher/);
   assert.equal(transient(e), false);
   assert.equal(ib.machines.length, 0);
+  // A server from before `spec_not_allowed` says permission_denied: the same advice.
+  const old = await make(fakeInstabox({ tier: 'free', olderServer: true })).create({ ...spec, cpus: 4, memoryMb: 8192 }).catch((x: unknown) => x);
+  assert.ok(old instanceof InstaboxError);
+  assert.equal(old.status, 403);
+  assert.match(old.message, /Pro plan or higher/);
+});
+
+test('create selects no Org Secrets and asks to be refused at once when no host has room', async () => {
+  const ib = fakeInstabox();
+  await make(ib).create(spec);
+  const body = ib.seen.find((r) => r.method === 'POST' && r.path === '/v1/machines')!.json as Record<string, unknown>;
+  assert.deepEqual(body.secrets, []);
+  assert.equal(body.vault, false);
+  assert.equal(body.failFast, true);
 });
 
 test('a size the plan or the snapshot does not take is explained, not retried', async () => {
@@ -159,7 +181,9 @@ test('a create whose operation fails at once says why, and a full host is worth 
 test('a slow create is not waited for: the box boots on its own', async () => {
   const ib = fakeInstabox();
   ib.opPolls = 5;
-  const { providerBoxId } = await make(ib, { waitSeconds: 25 }).create(spec);
+  // A clock that has run out by the first answer: the fake answers at once, where InstaBox holds a poll open.
+  let t = 0;
+  const { providerBoxId } = await make(ib, { waitSeconds: 25, now: () => (t += 60_000) }).create(spec);
   assert.equal(ib.machine(providerBoxId)!.state, 'creating');
   // One look at the operation, no more.
   assert.equal(ib.seen.filter((r) => r.path.startsWith('/v1/operations/')).length, 1);
@@ -192,7 +216,9 @@ test('a listing that ignores the filter never hands over another box', async () 
 
 test('pause and resume ask with an Idempotency-Key and wait for the operation to end', async () => {
   const ib = fakeInstabox();
-  const p = make(ib, { waitSeconds: 25 });
+  // The clock runs out after one poll (the fake answers at once, where InstaBox holds a poll open).
+  let t = 0;
+  const p = make(ib, { waitSeconds: 25, now: () => (t += 60_000) });
   const { providerBoxId: id } = await p.create(spec);
   ib.opPolls = 1;
   ib.seen.length = 0;
@@ -215,6 +241,26 @@ test('pause and resume ask with an Idempotency-Key and wait for the operation to
   await p.resume(id);
   assert.equal(ib.machine(id)!.state, 'running');
   assert.equal((await p.get(id))!.state, 'running');
+});
+
+test('a long poll that answers at each change of phase is asked again until the operation ends', async () => {
+  // InstaBox answers a poll as soon as the phase moves, not only at the end
+  // (GET /v1/operations/{id}): one wait must see a pause through its phases.
+  const ib = fakeInstabox();
+  const p = make(ib, { waitSeconds: 25, now: () => 0 });
+  const { providerBoxId: id } = await p.create(spec);
+  ib.opPolls = 4;
+  ib.seen.length = 0;
+  await p.pause(id);
+  assert.equal(ib.machine(id)!.state, 'suspended');
+  assert.equal(ib.seen.filter((r) => r.path.startsWith('/v1/operations/')).length, 5);
+  // And never without end: a server that keeps answering with nothing new is given up on.
+  ib.opPolls = 500;
+  ib.seen.length = 0;
+  const e = await p.resume(id).catch((x: unknown) => x);
+  assert.ok(e instanceof ProviderError);
+  assert.equal(e.status, 408);
+  assert.equal(ib.seen.filter((r) => r.path.startsWith('/v1/operations/')).length, 12);
 });
 
 test('a second pause of a paused box, and a second resume of a running one, are fine', async () => {

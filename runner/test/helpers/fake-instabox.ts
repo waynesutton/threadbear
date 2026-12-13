@@ -50,6 +50,8 @@ export function fakeInstabox(
     token?: string;
     tier?: 'free' | 'pro' | 'builder';
     pageSize?: number;
+    // Answer a plan's refusal of idle pause off as servers did before `spec_not_allowed` (403 permission_denied).
+    olderServer?: boolean;
     // Scopes the key has. Default: everything a virtual runner needs.
     scopes?: string[];
     costUsd?: number;
@@ -73,8 +75,10 @@ export function fakeInstabox(
     operations,
     seen,
     tier: opts.tier ?? 'pro',
-    scopes: opts.scopes ?? ['machines:read', 'machines:write', 'machines:delete', 'images:read', 'machines:exec'],
+    scopes: opts.scopes ?? ['machines:read', 'machines:write', 'machines:delete', 'images:read'],
     snapshots: opts.snapshots ?? [{ id: 'sn_threadbearrunner0000000001', name: 'threadbear-runner', status: 'ready', sizeLocked: true, defaultSpec: { vcpus: 2, memMiB: 4096 }, files: { '/etc/instabox/image.json': JSON.stringify({ reference: 'registry.fly.io/tb-boxes@sha256:' + '1'.repeat(64), digest: 'sha256:' + '1'.repeat(64) }) } }],
+    // Refuse a command in a machine (403), whatever the key's scopes.
+    execRefused: false,
     costUsd: opts.costUsd ?? 3.21,
     creditRemainingUsd: opts.creditRemainingUsd ?? 16.79,
     // Reads of an operation before it ends (0: it has ended by the first read).
@@ -185,7 +189,11 @@ export function fakeInstabox(
     if (path === '/v1/usage/machines' && method === 'GET') {
       const want = u.searchParams.getAll('metadata').map((kv) => kv.split(':'));
       const rows = machines.filter((m) => want.every(([k, v]) => m.metadata[k!] === v)).map((m) => ({ id: m.id, name: m.name, runningSeconds: 0, computeUSD: 0, diskUSD: 0, egressUSD: 0 }));
-      return needs('machines:read') ?? json(200, { machines: rows, total: rows.length });
+      // A page is 100 at most, 20 unless asked (their API reference).
+      const limit = Number(u.searchParams.get('limit') ?? 20);
+      const offset = Number(u.searchParams.get('offset') ?? 0);
+      if (!(limit >= 1 && limit <= 100) || !(offset >= 0)) return err(400, 'bad_request', 'limit is 1 to 100');
+      return needs('machines:read') ?? json(200, { machines: rows.slice(offset, offset + limit), total: rows.length });
     }
     if (path === '/v1/snapshots' && method === 'GET') return needs('images:read') ?? json(200, { snapshots: state.snapshots.map(({ files: _files, ...s }) => s) });
     const snapFile = /^\/v1\/snapshots\/([^/]+)\/files$/.exec(path);
@@ -232,11 +240,11 @@ export function fakeInstabox(
       const denied = needs('machines:write');
       if (denied) return denied;
       const b = body ?? {};
-      const known = ['name', 'templateId', 'snapshotId', 'vcpus', 'memMiB', 'metadata', 'env', 'autoSuspendAfterSeconds', 'maxRunMinutes', 'vault', 'networkPolicy', 'deleteAfterSeconds', 'desiredState'];
+      const known = ['name', 'templateId', 'snapshotId', 'vcpus', 'memMiB', 'metadata', 'env', 'autoSuspendAfterSeconds', 'maxRunMinutes', 'vault', 'secrets', 'failFast', 'networkPolicy', 'deleteAfterSeconds', 'desiredState'];
       const unknown = Object.keys(b).find((k) => !known.includes(k));
       if (unknown) return err(400, 'unknown_field', `unknown field ${unknown}`);
       const t = TIERS[state.tier]!;
-      if (b.autoSuspendAfterSeconds === 0 && !t.alwaysOn) return err(403, 'permission_denied', 'the free plan pauses a machine after 30 idle minutes; another autoSuspendAfterSeconds is refused');
+      if (b.autoSuspendAfterSeconds === 0 && !t.alwaysOn) return err(403, opts.olderServer ? 'permission_denied' : 'spec_not_allowed', 'the free plan pauses a machine after 30 idle minutes; another autoSuspendAfterSeconds is refused');
       const s = b.snapshotId ? state.snapshots.find((x) => x.id === b.snapshotId || x.name === b.snapshotId) : undefined;
       if (b.snapshotId && !s) return err(404, 'not_found', 'no such snapshot');
       const vcpus = b.vcpus ?? s?.defaultSpec?.vcpus ?? 4;
@@ -284,11 +292,12 @@ export function fakeInstabox(
         const op = begin(m, 'delete', 'deleting', 'deleted');
         return remember(202, view(op));
       }
-      if (one[2] === 'exec' && method === 'POST') return needs('machines:exec') ?? (m.state === 'running' ? json(200, state.execResult) : err(409, 'machine_not_running', `machine is ${m.state}; start it first`));
+      if (one[2] === 'exec' && method === 'POST') return needs('machines:write') ?? (state.execRefused ? err(403, 'permission_denied', 'exec is off for this key') : undefined) ?? (m.state === 'running' ? json(200, state.execResult) : err(409, 'machine_not_running', `machine is ${m.state}; start it first`));
       if ((one[2] === 'suspend' || one[2] === 'resume') && method === 'POST') {
         const denied = needs('machines:write');
         if (denied) return denied;
-        if (body && Object.keys(body).some((k) => k !== 'vault')) return err(400, 'unknown_field', 'unknown field');
+        // Suspend takes no fields at all; resume takes `vault`.
+        if (body && Object.keys(body).some((k) => one[2] === 'suspend' || k !== 'vault')) return err(400, 'unknown_field', 'unknown field');
         if (busy) return err(409, 'operation_conflict', 'another operation runs', { operationId: busy.id, retryable: true });
         if (one[2] === 'suspend') {
           if (m.state !== 'running') return err(409, 'machine_not_running', `machine is ${m.state}`);

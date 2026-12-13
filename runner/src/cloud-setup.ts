@@ -1879,7 +1879,12 @@ export class CloudSetup {
       ...(password ? { input: password } : {}),
       timeoutMs: IMPORT_MS,
     });
-    if (!r.ok) throw new Error(`The import failed: ${scrub(scrub(lastLine(r.err) || lastLine(r.out) || 'no answer', token), password)}`);
+    if (!r.ok) {
+      const said = scrub(scrub(lastLine(r.err) || lastLine(r.out) || 'no answer', token), password);
+      // An import saves a snapshot at its end, which a key with only images:read can't.
+      const scope = /missing_scope|images:write/.test(`${r.err}\n${r.out}`) ? ` The key needs the images:write scope to save the snapshot: add it at dashboard.instabox.sh/api-keys, or run "${byHand(image)}" yourself with the instabox tool signed in, and give its snapshot id here.` : '';
+      throw new Error(`The import failed: ${said}${scope}`);
+    }
     const made = await this.findSnapshot(token, name);
     if (!made) throw new Error(`The import finished, but there's no snapshot named ${name} in this key's workspace.`);
     return made;
@@ -1929,17 +1934,21 @@ export class CloudSetup {
       token,
       'POST',
       '/v1/machines',
-      { name: `tb-test-${tag}`, snapshotId: snap.id, vcpus: snap.cpus, memMiB: snap.memoryMb, autoSuspendAfterSeconds: 0, maxRunMinutes: -1, vault: false, deleteAfterSeconds: 900, metadata: { tb_test: '1' } },
+      { name: `tb-test-${tag}`, snapshotId: snap.id, vcpus: snap.cpus, memMiB: snap.memoryMb, autoSuspendAfterSeconds: 0, maxRunMinutes: -1, vault: false, secrets: [], deleteAfterSeconds: 900, metadata: { tb_test: '1' } },
       { headers: { 'idempotency-key': `tb-test-${tag}` } },
     );
     if (made.status === 402) throw new Error(`InstaBox's billing stopped the test box (${made.code ?? 402}): check the plan and credits at dashboard.instabox.sh.`);
-    if (made.status === 403 && made.code !== 'missing_scope') throw new Error(`InstaBox refused a box with idle pause off (${made.text}). That needs the Pro plan or higher.`);
+    // 403 spec_not_allowed (permission_denied from an older server): the plan has no always-on, or doesn't sell the snapshot's size.
+    if (made.status === 403 && made.code !== 'missing_scope') throw new Error(`InstaBox's plan refused the test box (${made.text}). A box with idle pause off needs Pro or higher, and the plan must sell the snapshot's size (${snap.cpus} vCPU / ${snap.memoryMb / 1024} GiB).`);
+    if (made.status === 503 || made.code === 'no_capacity') throw new Error(`InstaBox has no host with room for the test box right now (${made.code ?? made.status}). Nothing was made: try again in a few minutes.`);
     if (made.status >= 300 || !made.json?.machineId) throw new Error(`InstaBox couldn't start a test box (${made.status}${made.code ? ` ${made.code}` : ''}): ${made.text}`);
     const id = made.json.machineId;
     try {
       let op = made.json;
-      // Each read waits up to 25 s for the operation to move: about four minutes in all.
-      for (let i = 0; i < 10 && op.state !== 'succeeded' && op.state !== 'failed'; i++) {
+      // A read answers as soon as the operation's phase changes, or after 25 s
+      // with none: asked again for four minutes (and 60 times at most).
+      const until = this.deps.now() + 240_000;
+      for (let i = 0; i < 60 && this.deps.now() < until && op.state !== 'succeeded' && op.state !== 'failed'; i++) {
         s.detail = `starting a test box (${op.phase ?? op.state})`;
         const r = await this.ib<InstaboxOp>(token, 'GET', `/v1/operations/${encodeURIComponent(op.id)}?wait=25s`, undefined, { timeoutMs: 40_000 });
         if (r.status >= 300 || !r.json) throw new Error(`InstaBox answered ${r.status}: ${r.text}`);
@@ -1957,9 +1966,21 @@ export class CloudSetup {
         throw new Error("The test box started, but Threadbear's runner isn't in it: the snapshot wasn't imported from the box image (runner/box/Dockerfile).");
       } else s.detail = 'a box starts from the snapshot with idle pause off, the runner is in it, and it was deleted';
     } finally {
-      const gone = await this.ib(token, 'DELETE', `/v1/machines/${encodeURIComponent(id)}`, undefined, { headers: { 'idempotency-key': `tb-test-del-${tag}`, 'x-confirm-delete': id } }).catch(() => undefined);
+      const gone = await this.instaboxDelete(token, id, `tb-test-del-${tag}`).catch(() => undefined);
       if (!gone || (gone.status >= 300 && gone.status !== 404)) this.deps.log.warn('cloud: the test box was left on InstaBox (it deletes itself within 15 minutes)', { machine: id });
     }
+  }
+
+  // Deletes one machine by its own id. A machine with a change still running
+  // answers 409 operation_conflict naming the operation (only a queued one is
+  // replaced), so that's waited on once and the delete asked again.
+  private async instaboxDelete(token: string, id: string, key: string): Promise<{ status: number; text: string; code?: string }> {
+    const del = (k: string) => this.ib<{ error?: { operationId?: string | null } }>(token, 'DELETE', `/v1/machines/${encodeURIComponent(id)}`, undefined, { headers: { 'idempotency-key': k, 'x-confirm-delete': id } });
+    const first = await del(key);
+    if (first.status !== 409 || first.code !== 'operation_conflict') return first;
+    const opId = first.json?.error?.operationId;
+    if (opId) await this.ib(token, 'GET', `/v1/operations/${encodeURIComponent(opId)}?wait=25s`, undefined, { timeoutMs: 40_000 }).catch(() => undefined);
+    return del(`${key}-2`);
   }
 
   // The plan step, shared by setup and check: a cloud runner needs a plan that can keep a box awake.
@@ -2137,12 +2158,19 @@ export class CloudSetup {
         return;
       }
       // Only machines carrying this runner's own tag, each deleted by its own id.
-      const listed = await this.ib<{ machines?: { id: string; metadata?: Record<string, string> }[] }>(token, 'GET', `/v1/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}`);
-      if (listed.status >= 300) throw new Error(`InstaBox answered ${listed.status}: ${listed.text}`);
-      const left = (listed.json?.machines ?? []).filter((m) => m.metadata?.tb_service === svc.serviceId);
+      // Every page of them (twenty at most), so none is left running and billed.
+      const left: { id: string; metadata?: Record<string, string> }[] = [];
+      let cursor: string | null | undefined;
+      for (let page = 0; page < 20; page++) {
+        const listed = await this.ib<{ machines?: { id: string; state?: string; metadata?: Record<string, string> }[]; nextCursor?: string | null }>(token, 'GET', `/v1/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`);
+        if (listed.status >= 300) throw new Error(`InstaBox answered ${listed.status}: ${listed.text}`);
+        left.push(...(listed.json?.machines ?? []).filter((m) => m.metadata?.tb_service === svc.serviceId && m.state !== 'deleted' && m.state !== 'deleting'));
+        cursor = listed.json?.nextCursor;
+        if (!cursor) break;
+      }
       let gone = 0;
       for (const m of left) {
-        const r = await this.ib(token, 'DELETE', `/v1/machines/${encodeURIComponent(m.id)}`, undefined, { headers: { 'idempotency-key': `tb-remove-${m.id}`, 'x-confirm-delete': m.id } });
+        const r = await this.instaboxDelete(token, m.id, `tb-remove-${m.id}`);
         if (r.status >= 300 && r.status !== 404) throw new Error(`InstaBox couldn't delete ${m.id} (${r.status}): ${r.text}`);
         gone += 1;
       }
@@ -2175,9 +2203,9 @@ export class CloudSetup {
     const mine = (await this.services()).filter((x) => x.provider === 'instabox' && (serviceId ? x.serviceId === serviceId : (x.accountKey ?? '') === (accountKey ?? '')));
     const machines: InstaboxMachineUsage[] = [];
     for (const svc of mine) {
-      // Pages of 200, until InstaBox's own count is reached (ten pages at most).
-      for (let offset = 0; offset < 2000; offset += 200) {
-        const r = await this.ib<{ machines?: InstaboxMachineUsage[]; total?: number }>(token, 'GET', `/v1/usage/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}&limit=200&offset=${offset}`);
+      // Pages of 100 (the most InstaBox gives), until its own count is reached (twenty pages at most).
+      for (let offset = 0; offset < 2000; offset += 100) {
+        const r = await this.ib<{ machines?: InstaboxMachineUsage[]; total?: number }>(token, 'GET', `/v1/usage/machines?metadata=${encodeURIComponent(`tb_service:${svc.serviceId}`)}&limit=100&offset=${offset}`);
         if (r.status >= 300 || !Array.isArray(r.json?.machines)) throw new RpcError(ErrorCode.other, `InstaBox answered ${r.status}: ${r.text}`);
         machines.push(...r.json.machines);
         if (!r.json.machines.length || offset + r.json.machines.length >= (r.json.total ?? 0)) break;

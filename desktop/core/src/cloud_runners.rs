@@ -80,10 +80,10 @@ pub const INSTABOX_SNAPSHOT_DOCS_URL: &str = "https://instabox.sh/docs/machines/
 pub const INSTABOX_GUIDE_TITLE: &str = "How to connect InstaBox:";
 pub const INSTABOX_GUIDE_STEPS: [&str; 6] = [
     "1. Sign in at dashboard.instabox.sh and put the workspace on Pro or higher. The free plan pauses a machine after 30 idle minutes and can't turn that off, so a thread would stop under you.",
-    "2. Open API keys and make a key named Threadbear with these scopes: machines:read, machines:write, machines:delete and images:read.",
+    "2. Open API keys and make a Restricted key named Threadbear with these scopes: machines:read, machines:write, machines:delete and images:read. Add images:write if you want Threadbear to import the box image for you (step 5).",
     "3. Copy the key (it starts with ibk_) and paste it below. It goes only to your own backend.",
     "4. Press Test connection. It reads your workspace, plan and sizes, and saves nothing.",
-    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (below).",
+    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (below). An imported snapshot runs at InstaBox's default size, 4 vCPU / 8 GiB ($0.034 an hour).",
     "6. Press Add. Threadbear saves the key, adds the runner, then starts one short test box and deletes it.",
 ];
 /// Terminal commands under the InstaBox guide, each with a copy button.
@@ -92,10 +92,10 @@ pub const INSTABOX_COMMANDS: [(&str, &str); 1] = [(
     "installs InstaBox's tool, for importing the image",
 )];
 pub const INSTABOX_COST_CONFIRM: &str =
-    "I understand setup starts one short test box on InstaBox (about $0.017 an hour at 2 vCPU / 4 GiB while it runs) and deletes it right after.";
+    "I understand setup starts one short test box on InstaBox ($0.017 to $0.034 an hour while it runs, by the snapshot's size) and deletes it right after.";
 pub const INSTABOX_SNAPSHOT_TIP: &str = "A snapshot id (sn_...) or name. Empty: Threadbear finds one named threadbear-runner, or imports the image below";
 pub const INSTABOX_SOURCE_TIP: &str = "A registry image to import as the snapshot, pinned by digest: registry/image@sha256:... Empty: the Fly runner's own box image, if you have one. Needs the instabox command line tool on this Mac";
-pub const INSTABOX_SIZE_TIP: &str = "The machine each thread gets. A snapshot made by an import only starts at the size it was imported at, so leave this on Same as the snapshot unless yours isn't locked";
+pub const INSTABOX_SIZE_TIP: &str = "The machine each thread gets. A snapshot made by an import only starts at the size it was imported at (4 vCPU / 8 GiB, InstaBox's default), so leave this on Same as the snapshot unless yours isn't locked";
 pub const INSTABOX_EGRESS_TIP: &str = "What a box may reach on the internet. Allowlist keeps it to GitHub, npm, Anthropic, OpenAI and your backend, plus any hosts you add. Open lifts the limit";
 pub const INSTABOX_REIMPORT: &str = "Update image";
 pub const INSTABOX_REIMPORT_TIP: &str = "Find the newest threadbear-runner snapshot on InstaBox, or import the box image again, and move this runner to it";
@@ -285,7 +285,7 @@ impl Provider {
         match self {
             Self::Fly => "Default · ~$0.018/hr for 2 GB · auto-builds image",
             Self::Prime => "~$0.047/hr for 2 GB · pauses any RAM",
-            Self::Instabox => "$0.017/hr for 4 GB · needs Pro, $20/mo",
+            Self::Instabox => "From $0.017/hr for 4 GB · needs Pro, $20/mo",
         }
     }
 

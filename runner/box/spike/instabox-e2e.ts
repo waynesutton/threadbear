@@ -9,7 +9,7 @@
 // 4. Suspend and resume round trip on the same machine.
 // 5. Delete, and the machine is gone from the list.
 //
-// Usage (spends real InstaBox credits while it runs, about $0.01 for 31 minutes at 2 vCPU / 4 GiB):
+// Usage (spends real InstaBox credits while it runs, one or two cents for 31 minutes, by the snapshot's size):
 //   TB_LIVE_INSTABOX=1 \
 //   INSTABOX_API_KEY="ibk_..." \
 //   INSTABOX_SNAPSHOT_ID="sn_..." \
@@ -133,7 +133,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!res.ok) throw new Error(`InstaBox answered ${res.status}`);
     return String(((await res.json()) as { stdout?: string }).stdout ?? '');
   };
+  // A snapshot made by an import starts only at the size it was saved at
+  // (4 vCPU / 8 GiB for an import, InstaBox's default), so the machine takes the snapshot's own.
+  const snap = (await fetch(`${INSTABOX_API}/v1/snapshots/${encodeURIComponent(snapshotId)}`, { redirect: 'error', headers: { 'x-api-key': token } })
+    .then((r) => (r.ok ? r.json() : undefined))
+    .catch(() => undefined)) as { defaultSpec?: { vcpus?: number; memMiB?: number } | null } | undefined;
+  const size = snap?.defaultSpec?.vcpus && snap.defaultSpec.memMiB ? { cpus: snap.defaultSpec.vcpus, memoryMb: snap.defaultSpec.memMiB } : undefined;
+  console.log(`[instabox-e2e] Size: ${size ? `${size.cpus} vCPU / ${size.memoryMb / 1024} GiB, the snapshot's own` : '2 vCPU / 4 GiB (the snapshot names none)'}`);
   runInstaboxE2E({
+    ...(size ?? {}),
     // Open outbound network here: the test is about the machine's life, not the allowlist.
     provider: instaboxProvider({ token, egressAllowlist: null }),
     snapshotId,

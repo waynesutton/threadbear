@@ -27,9 +27,16 @@
 // - Sizes are the plan's fixed list (2 vCPU / 4 GiB is the smallest): any
 //   other is refused here rather than rounded up, so what a runner says its
 //   boxes are is what's billed. No disk size and no region can be named.
-// - Create, pause, resume and delete answer 202 with an operation. Create
-//   waits one short long poll, to say why a box that failed at once did.
-//   Pause and resume wait for the operation to end.
+// - Create, pause, resume and delete answer 202 with an operation, and a
+//   long poll of one answers at each change of phase, so a wait asks again
+//   until it has ended. Create waits a short while, to say why a box that
+//   failed at once did. Pause and resume wait for the operation to end.
+// - A resume can succeed with the programs lost (the machine booted fresh,
+//   `runtime.processesPreserved` false). Nothing here says so: the runner
+//   in it starts again with a spent boot token and stops, and the service
+//   finds a box with no key heartbeat as it does on any provider.
+// - The image's command is a systemd unit that's restarted when it fails,
+//   and its exit doesn't stop the machine (runner/box/entrypoint.sh).
 // - Every lifecycle call needs an `Idempotency-Key`, and a delete needs
 //   `X-Confirm-Delete` naming the machine.
 // - The image's ENTRYPOINT runs as a systemd unit, which doesn't get the
@@ -77,6 +84,8 @@ export type InstaboxOptions = {
   createWaitSeconds?: number;
   // For tests: the Idempotency-Key of a pause, resume or delete.
   newKey?: () => string;
+  // For tests: the clock a wait on an operation is measured by.
+  now?: () => number;
 };
 
 export type InstaboxMachine = {
@@ -118,6 +127,9 @@ export class InstaboxError extends ProviderError {
 
 const enc = encodeURIComponent;
 
+// The most long polls one wait on an operation makes (see `operation`).
+const OPERATION_POLLS = 12;
+
 /** InstaBox's machine states folded into the three BoxProvider knows. Deleted ones are dropped by list. */
 export function instaboxState(state: string): ProviderBoxState {
   if (['creating', 'starting', 'running', 'resuming'].includes(state)) return 'running';
@@ -141,6 +153,17 @@ export function instaboxName(name: string): string {
 const DOMAIN = /^(?:\*\.)?[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
 const CIDR = /^(?:[0-9]{1,3}(?:\.[0-9]{1,3}){3}|[0-9a-f:]+:[0-9a-f:]*)(?:\/[0-9]{1,3})?$/i;
 
+// A range InstaBox's network policy won't take (https://instabox.sh/docs/security/network-policy).
+function refusedRange(entry: string): boolean {
+  const [addr, bits] = entry.split('/') as [string, string | undefined];
+  if (bits === '0') return true;
+  if (addr.includes(':')) return /^(?:::1?|f[cd][0-9a-f]{2}:|fe[89ab][0-9a-f]:)/i.test(addr) || addr === '::';
+  const o = addr.split('.').map(Number);
+  if (o.length !== 4 || o.some((n) => !(n >= 0 && n <= 255))) return true;
+  const [a, b] = o as [number, number, number, number];
+  return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b <= 127) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+}
+
 /**
  * An allowlist as InstaBox's `networkPolicy` (https://instabox.sh/docs/machines/sizes,
  * `networkPolicy`): names go to `allowDomains` (at most 100), addresses and
@@ -152,7 +175,11 @@ export function instaboxNetworkPolicy(allowlist: readonly string[]): { outbound:
   for (const raw of allowlist) {
     const entry = raw.trim().toLowerCase();
     if (!entry) continue;
-    if (CIDR.test(entry)) cidrs.add(entry);
+    if (CIDR.test(entry)) {
+      // InstaBox refuses the whole create for one of these (400): private,
+      // loopback and reserved ranges, and everything at once.
+      if (!refusedRange(entry)) cidrs.add(entry);
+    }
     else if (DOMAIN.test(entry)) domains.add(entry);
   }
   return { outbound: 'restricted', allowDomains: Array.from(domains).slice(0, 100), allowCidrs: Array.from(cidrs).slice(0, 50) };
@@ -219,8 +246,12 @@ function explain(method: string, path: string, status: number, err: InstaboxErro
   if (status === 401 || CREDENTIAL.includes(code)) return make(401, `InstaBox refused the API key (${code || status}): make a new one at https://dashboard.instabox.sh/api-keys and save it in Settings, Runners`);
   if (code === 'missing_scope' || code === 'insufficient_scope') return make(403, `The InstaBox API key is missing a scope it needs (${INSTABOX_SCOPES}): ${said}`);
   if (status === 402 || BILLING.includes(code)) return make(402, `InstaBox's billing stopped this (${code || status}): check the plan and credits at https://dashboard.instabox.sh (${said})`);
+  // 403: the plan doesn't offer it (a size, or idle pause off). 400: no plan does.
+  if (code === 'spec_not_allowed' && status === 403) return make(403, `InstaBox's plan for this workspace refused the box: ${said}. A cloud runner's boxes turn idle pause off, which needs Pro or higher, and a box made from a snapshot is the size the snapshot was saved at, which the plan must sell`);
   if (code === 'spec_not_allowed') return make(400, `InstaBox doesn't offer that size here: ${INSTABOX_SPEC_HELP}, and a box made from a snapshot can only be the size the snapshot was saved at (${said})`);
-  if (code === 'quota_exceeded') return make(429, `An InstaBox limit was reached: ${said}`);
+  if (code === 'quota_exceeded' || code === 'rate_limited' || code === 'concurrency_limit') return make(429, `An InstaBox limit was reached (${code}): ${said}`);
+  // No host has room, or none can apply the network policy: theirs to fix, so worth another try.
+  if (code === 'no_capacity' || code === 'host_unavailable') return make(503, `InstaBox has no host for this box right now (${code}): ${said}`);
   if (err.retryable === true && status < 500 && status !== 408 && status !== 429) return make(503, `${code}: ${said}`);
   return make(status, code ? `${code}: ${said}` : said);
 }
@@ -232,14 +263,15 @@ export function instaboxProvider(opts: InstaboxOptions): BoxProvider {
   const fetchImpl: Fetch = (url, init) => rawFetch(url, { ...init, redirect: 'error' });
   const auth = { 'x-api-key': opts.token };
   const newKey = opts.newKey ?? (() => `tb-${crypto.randomUUID()}`);
+  const now = opts.now ?? (() => Date.now());
   // A long poll must end before the call's own deadline does.
   const roomSeconds = opts.timeoutMs ? Math.floor((opts.timeoutMs - 5_000) / 1000) : 25;
   const waitSeconds = Math.max(0, Math.min(opts.waitSeconds ?? 25, 30, roomSeconds));
   const createWaitSeconds = Math.max(0, Math.min(opts.createWaitSeconds ?? 10, waitSeconds));
 
-  async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
+  async function api<T>(method: string, path: string, body?: unknown, headers: Record<string, string> = {}, timeoutMs = opts.timeoutMs): Promise<T> {
     try {
-      return await call<T>(fetchImpl, method, base, path, { ...auth, ...headers }, body, opts.timeoutMs);
+      return await call<T>(fetchImpl, method, base, path, { ...auth, ...headers }, body, timeoutMs);
     } catch (e) {
       if (!(e instanceof ProviderError)) throw e;
       if (e.status === 0) throw new ProviderError(method, path.split('?')[0]!, 0, scrubInstaboxSecret(e.body, opts.token));
@@ -277,7 +309,26 @@ export function instaboxProvider(opts: InstaboxOptions): BoxProvider {
     }
   }
 
-  const operation = (id: string, wait: number) => api<InstaboxOperation>('GET', `/v1/operations/${enc(id)}${wait > 0 ? `?wait=${wait}s` : ''}`);
+  // A later poll of a wait gets only the time the wait has left (and 5 s
+  // for the answer), so the whole wait stays inside one call's deadline.
+  const readOperation = (id: string, wait: number, timeoutMs?: number) => api<InstaboxOperation>('GET', `/v1/operations/${enc(id)}${wait > 0 ? `?wait=${wait}s` : ''}`, undefined, {}, timeoutMs ?? opts.timeoutMs);
+  const ended = (op: InstaboxOperation | undefined): boolean => op?.state === 'succeeded' || op?.state === 'failed';
+
+  // A long poll answers as soon as the operation's state or phase changes,
+  // not only when it ends (their API reference, GET /v1/operations/{id}:
+  // "Loop on it instead of polling"). So this asks again until it has ended
+  // or `seconds` have gone, and never more than OPERATION_POLLS times: a
+  // server that answers at once with nothing new can't spin it.
+  async function operation(id: string, seconds: number): Promise<InstaboxOperation> {
+    const until = now() + seconds * 1000;
+    let op = await readOperation(id, Math.floor(seconds));
+    for (let i = 1; i < OPERATION_POLLS && !ended(op); i++) {
+      const left = Math.floor((until - now()) / 1000);
+      if (left < 1) break;
+      op = await readOperation(id, Math.min(left, 30), opts.timeoutMs ? Math.min(opts.timeoutMs, left * 1000 + 5_000) : undefined);
+    }
+    return op;
+  }
 
   function failed(op: InstaboxOperation, method: string, path: string): InstaboxError {
     const err = op.error ?? {};
@@ -352,6 +403,12 @@ export function instaboxProvider(opts: InstaboxOptions): BoxProvider {
         maxRunMinutes: -1,
         // The key owner's own Vault items have no business in a box.
         vault: false,
+        // Nor have the workspace's Org Secrets: none are selected (their API
+        // reference advises naming both when a machine should get neither).
+        secrets: [],
+        // No host with room: refused at once (503 no_capacity, nothing made)
+        // rather than leaving a stopped machine behind for the reaper.
+        failFast: true,
         // The boot token works once, for ten minutes (decision 5). The API
         // never returns `env` values, only their names.
         env: spec.env,
@@ -367,6 +424,8 @@ export function instaboxProvider(opts: InstaboxOptions): BoxProvider {
           const again = usable(await machines(idem));
           if (again) return again;
         }
+        // Idle pause off on a plan without it: 403 permission_denied from
+        // an older server (spec_not_allowed, from a newer one, says so in `explain`).
         if (e instanceof InstaboxError && e.status === 403 && e.code === 'permission_denied') {
           throw new InstaboxError('POST', '/v1/machines', 403, `${e.body} A virtual runner's boxes turn InstaBox's idle pause off, which needs the Pro plan or higher.`, e.code);
         }
@@ -401,7 +460,11 @@ export function instaboxProvider(opts: InstaboxOptions): BoxProvider {
         // X-Confirm-Delete names the machine, so a wrong id deletes nothing.
         await api('DELETE', `/v1/machines/${enc(id)}`, undefined, { 'idempotency-key': newKey(), 'x-confirm-delete': id });
       } catch (e) {
-        if (!notFound(e)) throw e;
+        if (notFound(e)) return;
+        // Another change is running on it (a queued one is replaced, a
+        // running one isn't): try again once it has ended, as a 503 does.
+        if (e instanceof InstaboxError && e.code === 'operation_conflict') throw new InstaboxError('DELETE', `/v1/machines/${enc(id)}`, 503, `machine ${id} is mid-change, so it can't be deleted yet: ${e.body}`, e.code, e.operationId);
+        throw e;
       }
     },
   };
