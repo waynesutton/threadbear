@@ -2082,7 +2082,7 @@ impl Threadbear {
                     "floating": dock.layout().is_floating(id),
                     "perThread": self.thread_panels.thread_tabs.contains_key(id),
                     "pr": side.prs.describe(url),
-                    "autoFix": side.pr_tab_watch(url, self.pane_thread()).map(|(_, on, pending)| json!({ "on": on, "pending": pending, "default": self.runner_settings_state.displayed().and_then(|s| s["prAutoFix"].as_bool()) })),
+                    "autoFix": side.pr_tab_watch(url, self.pane_thread(cx)).map(|(_, on, pending)| json!({ "on": on, "pending": pending, "default": self.runner_settings_state.displayed().and_then(|s| s["prAutoFix"].as_bool()) })),
                 }))
             })
             .collect();
