@@ -4,7 +4,7 @@ use crate::activity_panels::{icon_button, push_button, small_heading, text_line}
 use crate::app::Threadbear;
 use crate::highlights::tipped_as;
 use crate::style::px;
-use crate::{call, now_ms, shell, style};
+use crate::{call, now_ms, style};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::*;

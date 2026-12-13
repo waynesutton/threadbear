@@ -2,6 +2,9 @@
 // with GPUI and gpui-kit's components. GPUI has no tokio, so the
 // connection runs on a runtime of its own and hands its events across on a
 // channel; requests run there too and their results come back as tasks.
+// Settings' automation dump is one json! with both Mike's and this copy's
+// fields, past serde_json's default macro depth.
+#![recursion_limit = "256"]
 // Read-outs that exist only for the scripted control (`automation.rs`).
 #![cfg_attr(
     not(feature = "automation"),
