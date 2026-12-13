@@ -171,8 +171,9 @@ impl ShortcutKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum ShortcutCommand {
     NewThread,
-    /// ⌘T starts a new thread in the main panel and keeps the current thread
-    /// open as a tab beside it. The GPUI app's own.
+    /// ⌘T, as a browser's new tab: the thread in the main panel moves to a
+    /// tab of its own beside it, and the main panel goes to a new thread
+    /// (thread_panels.rs). The GPUI app's own.
     NewTab,
     Archive,
     Hibernate,
@@ -200,6 +201,9 @@ pub enum ShortcutCommand {
     ShowScheduled,
     ShowProjects,
     ShowLibrarian,
+    /// ⌘9, the Live pages page (experiment livePagesList), after this copy's
+    /// Skills, Notes, Tasks and Recipes on ⌘5 to ⌘8. The GPUI app's own.
+    ShowLivePages,
     ShowHibernating,
     ShowArchived,
     /// ⌘5: the skills store over the main panel (skills_page.rs), while
@@ -249,7 +253,7 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 40] = [
+    pub const ALL: [ShortcutCommand; 41] = [
         Self::NewThread,
         Self::NewTab,
         Self::Archive,
@@ -268,6 +272,7 @@ impl ShortcutCommand {
         Self::ShowScheduled,
         Self::ShowProjects,
         Self::ShowLibrarian,
+        Self::ShowLivePages,
         Self::ShowHibernating,
         Self::ShowArchived,
         Self::ShowSkills,
@@ -312,6 +317,7 @@ impl ShortcutCommand {
             Self::ShowScheduled => "showScheduled",
             Self::ShowProjects => "showProjects",
             Self::ShowLibrarian => "showLibrarian",
+            Self::ShowLivePages => "showLivePages",
             Self::ShowHibernating => "showHibernating",
             Self::ShowArchived => "showArchived",
             Self::ShowSkills => "showSkills",
@@ -361,6 +367,7 @@ impl ShortcutCommand {
             Self::ShowScheduled => "Show Scheduled",
             Self::ShowProjects => "Show Projects",
             Self::ShowLibrarian => "Show Librarian",
+            Self::ShowLivePages => "Show Live Pages",
             Self::ShowHibernating => "Show Hibernating",
             Self::ShowArchived => "Show Archived",
             Self::ShowSkills => "Show Skills",
@@ -400,6 +407,7 @@ impl ShortcutCommand {
     pub fn default_key(self) -> Option<ShortcutKey> {
         match self {
             Self::NewThread => Some(ShortcutKey::new("n")),
+            // Every browser's key for a new tab.
             Self::NewTab => Some(ShortcutKey::new("t")),
             Self::Settings => Some(ShortcutKey::new(",")),
             Self::Archive => Some(ShortcutKey::new("e")),
@@ -423,6 +431,8 @@ impl ShortcutCommand {
             Self::ShowNotes => Some(ShortcutKey::new("6")),
             Self::ShowTasks => Some(ShortcutKey::new("7")),
             Self::ShowRecipes => Some(ShortcutKey::new("8")),
+            // Mike's ⌘6; this copy has Notes there, so the next free number.
+            Self::ShowLivePages => Some(ShortcutKey::new("9")),
             // ⌘= is the key under the + sign, so ⌘+ works without shift.
             Self::ZoomIn => Some(ShortcutKey::new("=")),
             Self::ZoomOut => Some(ShortcutKey::new("-")),
@@ -616,7 +626,7 @@ mod tests {
     }
 
     #[test]
-    fn the_defaults_are_the_twenty_eight_in_the_menus() {
+    fn the_defaults_are_the_ones_in_the_menus() {
         let keys: Vec<ShortcutKey> = ShortcutCommand::ALL
             .iter()
             .filter_map(|c| c.default_key())
@@ -627,11 +637,14 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 40);
-        assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
+        assert_eq!(ShortcutCommand::ALL.len(), 41);
         assert_eq!(
-            ShortcutCommand::from_name("newTab"),
-            Some(ShortcutCommand::NewTab)
+            ShortcutCommand::ShowLivePages.default_key(),
+            Some(key("cmd+9"))
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("showLivePages"),
+            Some(ShortcutCommand::ShowLivePages)
         );
         assert_eq!(
             ShortcutCommand::ShowRecipes.default_key(),
@@ -747,6 +760,16 @@ mod tests {
         assert_eq!(
             ShortcutCommand::AttachFiles.default_key(),
             Some(key("cmd+shift+a"))
+        );
+        assert_eq!(ShortcutCommand::NewTab.default_key(), Some(key("cmd+t")));
+        assert_eq!(
+            ShortcutCommand::NewTab.default_key().unwrap().chord(false),
+            "ctrl-t",
+            "Ctrl+T off a Mac"
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("newTab"),
+            Some(ShortcutCommand::NewTab)
         );
         assert_eq!(
             ShortcutCommand::from_name("toggleSidebarPanels"),

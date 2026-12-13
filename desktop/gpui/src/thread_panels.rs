@@ -6,7 +6,9 @@
 //   whatever the sidebar picks, with its title line and menus in its bar and
 //   its transcript and box under them, as in the main panel. Picking it again
 //   anywhere brings its panel to the front. One transcript is drawn in one
-//   place, so a main panel left with it selected says so (`OpenElsewhereNote`);
+//   place, so a main panel left with it selected says so (`OpenElsewhereNote`).
+//   Open in New Tab and ⌘T put the same panel in the main panel's group as a
+//   tab, rather than beside it;
 // - tabs opened beside the main panel for what it shows (an agent's
 //   show_panel as a tab), which close when the main panel moves on unless
 //   they've been dragged out of its group.
@@ -294,6 +296,12 @@ impl Threadbear {
             None => DockDrop::window(DockEdge::Right),
         };
         self.open_thread_panel_at(id, drop, true, cx);
+    }
+
+    /// Mike's name for Open as Tab (`open_thread_in_tab`, his Open in New
+    /// Tab): the fork's tab code does the same, so his callers land here.
+    pub(crate) fn open_thread_in_tab(&mut self, id: String, cx: &mut Context<Self>) {
+        self.open_thread_as_tab(id, cx);
     }
 
     /// The thread currently showing at the front of MAIN's tab group: the
@@ -1042,6 +1050,9 @@ impl Threadbear {
     /// on first visit after launch). Run whenever the app changes, as that's
     /// every way the main panel can move on.
     pub(crate) fn main_context_maybe_changed(&mut self, cx: &mut Context<Self>) {
+        // The Live pages page's viewer lets go of its file once the main
+        // panel shows something else (live_pages_list.rs).
+        self.live_pages_page_left(cx);
         let now = self.current_main_context(cx);
         let before = self.thread_panels.context.replace(now.clone());
         crate::terminal::sync_context_visibility(self, cx);
@@ -1180,7 +1191,8 @@ impl Threadbear {
     }
 }
 
-/// The automation's `open-panel`, `open-tab`, `new-tab` and `move-to-main`.
+/// The automation's `open-panel` (Open in New Panel, or Open as Tab with
+/// `tab`), `open-tab`, `new-tab` and `move-to-main` (Move to Main Panel).
 #[cfg(feature = "automation")]
 pub(crate) fn automation(
     app: &Entity<Threadbear>,
@@ -1227,6 +1239,9 @@ pub(crate) fn automation(
             cx.notify();
             Ok(())
         })?,
+        _ if cmd["tab"].as_bool() == Some(true) => {
+            app.update(cx, |t, cx| t.open_thread_in_tab(id.clone(), cx))
+        }
         _ => app.update(cx, |t, cx| t.open_thread_in_panel(id.clone(), cx)),
     }
     // Drawn, so its transcript starts reading as a person would see it.

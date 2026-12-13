@@ -143,6 +143,9 @@ pub struct Saved {
     /// as the box's keys ("thread:<id>", "panel:<place>|<id>"). The GPUI
     /// app's own; the Swift app hasn't got the box.
     pub open_anything_recent: Option<Vec<String>>,
+    /// `livePagesHideOneOffs`: the Live pages list's filter, hiding pages
+    /// opened only once (live_pages_list.rs). None is off: every page shows.
+    pub live_pages_hide_one_offs: Option<bool>,
     /// `tourSeen`: the first-run tour was done or skipped, so it doesn't come
     /// up by itself again (tour.rs). Brought across from the Swift app's.
     pub tour_seen: Option<bool>,
@@ -228,6 +231,9 @@ pub struct Saved {
     /// Remembered height share of the Terminal dock panel when reopened under
     /// the main panel (0.15..=0.75, default 0.32).
     pub terminal_height_fraction: Option<f64>,
+    /// `newThreadStats`: the new-thread page's collapsible bottom Floating
+    /// Active Horizon settings (open, view, metric, breakdown, range, period).
+    pub new_thread_stats: Option<threadbear_core::new_thread_stats::NewThreadStatsPrefs>,
     /// Fields this build doesn't know (a newer build's), kept as they are,
     /// so going back a version and forward again loses nothing.
     #[serde(flatten)]

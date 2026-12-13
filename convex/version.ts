@@ -631,8 +631,13 @@
 //    them and that runner took the thread as Mike's own, so a runner
 //    refuses an agent's create through one. `by: "agent"` with no `starter`
 //    is refused.
-// 137 to 151 are this copy's: 135 to 149 until Mike's release took 135
-//    and 136 (12 Dec 2026), 134 to 148 until his took 134 (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
+// 137: sync:artifactsList (owner key only): every hosted HTML page's link,
+//    title, visibility, whether it has tables, size, when it last changed
+//    and the hash of its file's path, for the runner's Live pages list
+//    (artifacts.list). A backend before it has no such function, so a
+//    runner lists only the pages it has seen opened itself.
+// 138 to 153 are this copy's: 137 to 152 until Mike's release took 137
+//    (13 Dec 2026), 135 to 149 until his took 135 and 136 (12 Dec 2026), 134 to 148 until his took 134 (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
 //    129 to 143 until his took 129 (7 Dec 2026), 128 to 142 until his
 //    took 128 (6 Dec 2026), 127 to 139 until his took 127 (5
 //    Dec 2026), 124 to 136 until his took 124 to 126 (3 Dec 2026), 114 to 126
@@ -640,75 +645,75 @@
 //    to 113 (28 Nov 2026), 100 to 111 until his took 100 to 105 (27 Nov
 //    2026), 98 to 109 until his took 98 and 99 (25 Nov 2026), and 96 to 106
 //    before his took 96 and 97 (21 Nov 2026).
-// 137: Prints can be published (this copy's; it was 73, then 77, then 80,
+// 138: Prints can be published (this copy's; it was 73, then 77, then 80,
 //    then 81, then 106, then 114, then 124, then 127, then 128, then 129,
-//    then 130, then 134, then 135, until Mike's releases took 73 to 136). sync:publishPrint stores one
+//    then 130, then 134, then 135, then 137, until Mike's releases took 73 to 137). sync:publishPrint stores one
 //    print's index.html (static, at most 700,000 characters) under a link its
 //    runner made, sync:unpublishPrint removes it, prints:view answers the
 //    website's /p/<slug> page for anyone with the link, and prints:list gives
 //    the phone and the website the published ones. A runner publishes only
 //    from 130; nothing about a print is stored before it's published.
-// 138: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
+// 139: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
 //    then 81, then 82, then 107, then 115, then 125, then 128, then 129, then
-//    130, then 131, then 135, then 136, until Mike's releases took 77 to 136). POST /hook/<key> takes a
+//    130, then 131, then 135, then 136, then 138, until Mike's releases took 77 to 137). POST /hook/<key> takes a
 //    delivery (webhooks:deliver, capped, limited, deduped, batched);
 //    webhooks:issueWebhook, listWebhooks and revokeWebhook take the owner key.
-//    A runner offers webhooks only from 138.
-// 139: Native Tasks, cloud-owned and editable while the runner is offline.
-// 140: Tasks take a Doing status and a position on create, and preferences
+//    A runner offers webhooks only from 139.
+// 140: Native Tasks, cloud-owned and editable while the runner is offline.
+// 141: Tasks take a Doing status and a position on create, and preferences
 //    keep projectOrder and listOrder; a columnOrder saved before Doing comes
 //    back with it.
-// 141: clearer completion task summaries on thread cards (experiment clearerCompletion).
-// 142: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
-// 143: Tasks grow issue fields (this copy's): priority, dueDate, parentId
+// 142: clearer completion task summaries on thread cards (experiment clearerCompletion).
+// 143: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
+// 144: Tasks grow issue fields (this copy's): priority, dueDate, parentId
 //    (one level of sub-tasks; deleting a parent deletes them, restoring
 //    brings them back), links (link, print, image, thread; list adds
 //    imageUrl), commentCount and createdBy, and tasks:activity, comment,
 //    removeComment and addImage. create and update take an `author`
-//    from a runner key. A runner sends any of them only from 143.
-// 144: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
+//    from a runner key. A runner sends any of them only from 144.
+// 145: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
 //    dueDate, preferences take reminders { mac, channel, to, lead }, and
 //    tasks:claimReminder hands each due time's reminder to one Mac. A runner
-//    sends dueTime and reminders, and claims, only from 144.
-// 145: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
+//    sends dueTime and reminders, and claims, only from 145.
+// 146: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
 //    Building, Observing, Done, Paused, Canceled) until columns are saved, and
 //    preferences always return columns, boardColumnOrder and sectionOrder in
 //    full. tasks:deleteColumn removes any column but Building (id todo) and
 //    moves its tasks. columnId also takes a column's name. A runner sends
-//    deleteColumn only from 145.
-// 146: (this copy's) Tasks and Linear. Tasks take an optional `linear`
+//    deleteColumn only from 146.
+// 147: (this copy's) Tasks and Linear. Tasks take an optional `linear`
 //    (the issue a task was sent to, imported from or linked with, its status
 //    and a per-task sync switch), activity takes source 'linear' and an
 //    externalId, and preferences take linear { syncEvery, lastSweepAt,
 //    defaults }. tasksLinear:* claims a send, settles it, links and imports
 //    issues, applies what Linear says and claims the sync sweep. A runner
-//    offers Linear only from 146.
-// 147: (this copy's) task favorites. Tasks take an optional `favorite`, and
-//    tasks:update sets it. A runner sends favorite only from 147.
-// 148: (this copy's) boxes:removeRunnerService deletes a virtual runner once
+//    offers Linear only from 147.
+// 148: (this copy's) task favorites. Tasks take an optional `favorite`, and
+//    tasks:update sets it. A runner sends favorite only from 148.
+// 149: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
-//    uses it only from 148.
-// 149: (this copy's) Tasks column archiving. Columns in taskPreferences take
+//    uses it only from 149.
+// 150: (this copy's) Tasks column archiving. Columns in taskPreferences take
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
-//    columns only from 149.
-// 150: (this copy's) virtual runners from the phone and lost boxes.
+//    columns only from 150.
+// 151: (this copy's) virtual runners from the phone and lost boxes.
 //    phone:cloudChoices lists the virtual runners, the repos the main Mac
 //    listed (boxes:noteCloudRepos, the cloudRepos table: origins only) and
 //    the logins with a working cloud token; phone:startCloudThread starts a
 //    thread on one with no Mac awake. An archive of a thread whose box is
 //    asleep or failed archives it there, without waking it. A lost box's
 //    taken commands go back to pending once (commands.requeuedAt). A runner
-//    sends noteCloudRepos only from 150.
-// 151: (this copy's) short print links. A published print can take an
+//    sends noteCloudRepos only from 151.
+// 152: (this copy's) short print links. A published print can take an
 //    optional `name` (3 to 40 lowercase letters, digits and dashes), set
 //    and cleared only when its user asks, by sync:namePrint. prints:view
 //    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
 //    Republishing keeps the name, unpublishing drops it. A runner names a
-//    print only from 151.
-// 152: (this copy's) per-provider pool model defaults (`defaultModels`,
+//    print only from 152.
+// 153: (this copy's) per-provider pool model defaults (`defaultModels`,
 //    `defaultEfforts`) and optional model lock (`lockModels`) on shared
 //    `pools` and heartbeat `usagePools`. Empty maps and false `lockModels`
 //    are omitted. Older backends strip these fields and refuse explicit
 //    pool-model edits until deployed.
-export const API_VERSION = 152;
+export const API_VERSION = 153;

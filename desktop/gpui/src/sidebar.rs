@@ -494,9 +494,10 @@ pub(crate) enum MenuAction {
     CopyId,
     Sort(InboxOrder),
     Group(InboxGroup),
-    /// A thread in a panel of its own, or as a tab in the main panel, and back (thread_panels.rs).
+    /// A thread in a panel of its own, beside the main panel or as a tab in
+    /// its group, and back (thread_panels.rs).
     OpenInPanel,
-    OpenAsTab,
+    OpenInNewTab,
     MoveToMainPanel,
     /// The header's ... menu (header.rs).
     CopyTranscript,
@@ -538,6 +539,8 @@ pub(crate) enum MenuAction {
     Print(crate::prints::PrintAction),
     /// A row's menu in Bears & Tables (bears_panel.rs).
     Bears(crate::bears_panel::BearsAction),
+    /// A page's row menu on the Live pages list (live_pages_list.rs).
+    LivePage(crate::live_pages_list::PageAction),
 }
 
 /// The sidebar's own state; the app holds one of these (`Threadbear::sidebar`).
@@ -1671,6 +1674,7 @@ impl Threadbear {
                 return self.set_schedule_paused(id, paused, cx)
             }
             MenuAction::DeleteSchedule(id) => return self.delete_schedule(id, window, cx),
+            MenuAction::LivePage(action) => return self.run_live_page_action(action, window, cx),
             MenuAction::Project(action) => return self.run_project_action(action, window, cx),
             MenuAction::BearColor(bear, color) => return self.set_bear_color(bear, color, cx),
             MenuAction::Print(action) => return self.run_print_action(action, window, cx),
@@ -1738,7 +1742,7 @@ impl Threadbear {
             MenuAction::CopyId => cx.write_to_clipboard(ClipboardItem::new_string(id)),
             // BearDock isn't in this app yet, so a thread opens in the main pane.
             MenuAction::OpenInPanel => self.open_thread_in_panel(id, cx),
-            MenuAction::OpenAsTab => self.open_thread_as_tab(id, cx),
+            MenuAction::OpenInNewTab => self.open_thread_in_tab(id, cx),
             MenuAction::MoveToMainPanel => self.move_to_main_panel(id, window, cx),
             MenuAction::CopyTranscript => {
                 // The menu's thread: in the main panel, or a panel of its own.
@@ -1780,6 +1784,7 @@ impl Threadbear {
             | MenuAction::RunSchedule(_)
             | MenuAction::PauseSchedule(..)
             | MenuAction::DeleteSchedule(_)
+            | MenuAction::LivePage(_)
             | MenuAction::Project(_)
             | MenuAction::BearColor(..)
             | MenuAction::Print(_)
@@ -1794,26 +1799,28 @@ impl Threadbear {
         let coordinator = self.coordinator_for_thread(&t.id);
         let active_coordinator =
             coordinator.is_some_and(|c| c.state == threadbear_core::coordinators::State::Active);
-        let mut rows = Vec::new();
-        // So several threads can be open at once (thread_panels.rs).
-        if self.has_thread_panel(&t.id, cx) {
-            rows.push(MenuRow::item(
+        // So several threads can be open at once (thread_panels.rs): beside
+        // the main panel, or as a tab in its group.
+        let mut rows = if self.has_thread_panel(&t.id, cx) {
+            vec![MenuRow::item(
                 "Move to Main Panel",
                 "rectangle.portrait.and.arrow.forward",
                 MenuAction::MoveToMainPanel,
-            ));
+            )]
         } else {
-            rows.push(MenuRow::item(
-                "Open in New Panel",
-                "rectangle.split.2x1",
-                MenuAction::OpenInPanel,
-            ));
-            rows.push(MenuRow::item(
-                "Open as Tab",
-                "square.stack",
-                MenuAction::OpenAsTab,
-            ));
-        }
+            vec![
+                MenuRow::item(
+                    "Open in New Panel",
+                    "rectangle.split.2x1",
+                    MenuAction::OpenInPanel,
+                ),
+                MenuRow::item(
+                    "Open in New Tab",
+                    "plus.square.on.square",
+                    MenuAction::OpenInNewTab,
+                ),
+            ]
+        };
         rows.extend([
             MenuRow::separator(),
             MenuRow::item("Rename", "pencil", MenuAction::Rename),
@@ -5932,7 +5939,7 @@ pub(crate) fn automation(
             // lands on it (settings_window::scroll_into_view). Partly counts
             // as shown above, with its middle maybe past the pane's edge.
             // The same elsewhere, for one wholly out of sight: the PR tab's
-            // Close without merging and the Runners panel's Paste code sit
+            // Close without merging and Settings > Runners' Paste code sit
             // below their pane's bottom on GitHub's 1024 by 768 Macs. Each
             // scroll whose column it's in is tried till it shows.
             let pick_target = |elements: &[gpui_kit::base::test_support::ElementSnapshot]| {

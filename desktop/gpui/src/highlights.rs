@@ -433,6 +433,10 @@ pub(crate) enum MenuAction {
     OpenThreadInPanel {
         id: String,
     },
+    OpenThreadInTab {
+        id: String,
+    },
+    /// The fork's older name for Open in New Tab; same action.
     OpenThreadAsTab {
         id: String,
     },
@@ -453,6 +457,18 @@ pub(crate) enum MenuAction {
         url: String,
         action: String,
     },
+    // A PR tab's Auto-fix menu: the wand for this PR, and the default for
+    // PRs a thread opens (the runner's `prAutoFix`).
+    PrAutoFix {
+        url: String,
+        thread_id: String,
+        on: bool,
+    },
+    PrAutoFixDefault {
+        on: bool,
+    },
+    // Settings > Code review, where the repos it starts in are named.
+    PrAutoFixRepos,
 }
 
 /// The app's window of files read so far and folders looked at lives in
@@ -1384,14 +1400,40 @@ impl SidePane {
             MenuAction::PrReview { url, action } => {
                 self.pr_menu_action(&url, &action, None, window, cx)
             }
+            // Off picked while it's off asks nothing. On picked while it's on
+            // still does: one the runner turned on by itself becomes one you
+            // turned on, kept whatever the default is changed to.
+            MenuAction::PrAutoFix { url, thread_id, on } => {
+                let changes = self
+                    .pr_tab_watch(&url, self.thread(cx))
+                    .is_some_and(|(_, now, pending)| !pending && (on || now));
+                if changes {
+                    self.press_pr_watch(thread_id, url, on, cx);
+                }
+            }
+            MenuAction::PrAutoFixRepos => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.open_settings(Some(crate::settings_window::Tab::CodeReview), cx)
+                    });
+                }
+            }
+            MenuAction::PrAutoFixDefault { on } => {
+                if let Some(app) = self.app.upgrade() {
+                    app.update(cx, |app, cx| {
+                        app.update_runner_settings(serde_json::json!({ "prAutoFix": on }), cx)
+                    });
+                }
+                cx.notify();
+            }
             MenuAction::OpenThreadInPanel { id } => {
                 if let Some(app) = self.app.upgrade() {
                     app.update(cx, |app, cx| app.open_thread_in_panel(id, cx));
                 }
             }
-            MenuAction::OpenThreadAsTab { id } => {
+            MenuAction::OpenThreadInTab { id } | MenuAction::OpenThreadAsTab { id } => {
                 if let Some(app) = self.app.upgrade() {
-                    app.update(cx, |app, cx| app.open_thread_as_tab(id, cx));
+                    app.update(cx, |app, cx| app.open_thread_in_tab(id, cx));
                 }
             }
             MenuAction::AddToTasks { title, link } => {
@@ -2884,7 +2926,8 @@ impl SidePane {
                                 app.update(cx, |t, cx| t.open(id, window, cx));
                             }
                         })
-                        // Open, Open in New Panel, or Open as Tab (`startedRow`'s menu).
+                        // Open, Open in New Panel or Open in New Tab
+                        // (`startedRow`'s menu).
                         .on_menu(move |this, pos, window, cx| {
                             let in_panel = this
                                 .app
@@ -2906,11 +2949,12 @@ impl SidePane {
                                     },
                                 ),
                             ];
+                            // Hidden once the thread has a panel of its own.
                             if !in_panel {
                                 items.push(MenuItem::action(
-                                    "Open as Tab",
-                                    "square.stack",
-                                    MenuAction::OpenThreadAsTab {
+                                    "Open in New Tab",
+                                    "plus.square.on.square",
+                                    MenuAction::OpenThreadInTab {
                                         id: menu_id.clone(),
                                     },
                                 ));
@@ -3625,11 +3669,6 @@ impl SidePane {
         } else {
             None
         };
-        let viewer = if hosts {
-            self.viewer_overlay(window, cx)
-        } else {
-            None
-        };
         // The section's width as drawn, for the folder list's columns (the
         // column hides under a width, FolderPaneView's layout).
         let measure = {
@@ -3678,7 +3717,6 @@ impl SidePane {
                 )
             })
             .when_some(popover, |s, card| s.child(card))
-            .when_some(viewer, |s, v| s.child(v))
             .into_any_element()
     }
 }

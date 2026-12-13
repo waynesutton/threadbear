@@ -34,6 +34,7 @@ import { phonePicture } from './project-icons.ts';
 import { RunnerStats, type MachineStats } from './runner-stats.ts';
 import { screenInfoOf, type ScreenInfo } from './screen.ts';
 import { draftFromPhone, mergePhoneMarks, phoneReview, reviewStills } from './phone-reviews.ts';
+import type { HostedPage } from './live-pages-store.ts';
 import { imagesInEvent, PAGE_TYPE, pastedImagesInEvent, readReplyImage, readShareImage, readShareMedia, replyImagesInEvent, type ReplyImage, type ShareImage } from './share-images.ts';
 import { extForMediaType, MAX_PHONE_VIDEO_BYTES, readVideoInfo, sniffImage, type PhoneVideoInput } from './media.ts';
 import { makeFunctionReference } from 'convex/server';
@@ -188,24 +189,26 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 152 in this copy's backend: Mike's 81 to 136, then this copy's own 137 to
-// 152 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 153 in this copy's backend: Mike's 81 to 137, then this copy's own 138 to
+// 153 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults; convex/version.ts).
-export const BACKEND_API_VERSION = 152;
-// API 152: per-provider defaultModels/defaultEfforts and optional lockModels
+export const BACKEND_API_VERSION = 153;
+// API 137: sync:artifactsList, every hosted page for the Live pages list.
+export const ARTIFACT_LIST_API_VERSION = 137;
+// API 153: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 152;
+const POOL_MODEL_DEFAULTS_API_VERSION = 153;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 150;
+const CLOUD_REPOS_API_VERSION = 151;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
-// his took 135 and 136).
-export const COMPLETION_API_VERSION = 141;
+// his took 135 and 136, then 142 when his took 137).
+export const COMPLETION_API_VERSION = 142;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -278,8 +281,9 @@ const HELD_NOTES = 200;
 // (1 Dec), then 128 when his took 124 to 126 (3 Dec), then 129 when his
 // took 127 (5 Dec), then 130 when his took 128 (6 Dec), then 131 when his
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
-// when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec).
-export const WEBHOOKS_API_VERSION = 138;
+// when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
+// (13 Dec).
+export const WEBHOOKS_API_VERSION = 139;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -289,12 +293,12 @@ export const WEBHOOKS_API_VERSION = 138;
 // then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec),
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
-// 135 and 136 (12 Dec).
-const PRINTS_API_VERSION = 137;
+// 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec).
+const PRINTS_API_VERSION = 138;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
-// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136).
-const PRINT_NAMES_API_VERSION = 151;
+// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137).
+const PRINT_NAMES_API_VERSION = 152;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -322,10 +326,10 @@ const MESSAGE_ANSWERS_API_VERSION = 89;
 // as this Mac does ("Sent by the runner: codex answered").
 export const MESSAGE_WAKE_REASON_API_VERSION = 98;
 // From this one an accounts row carries a Claude login's sign-in
-// (loginEndsAt, signedOut, yearToken's madeAt), for the Mac's Runners panel,
+// (loginEndsAt, signedOut, yearToken's madeAt), for the Mac's Settings > Runners,
 // and a `call` can be accounts.yearToken.
 export const LOGIN_STATE_API_VERSION = 90;
-// From this one the Mac app's Runners panel can ask for every runner's machine
+// From this one the Mac app's Settings > Runners can ask for every runner's machine
 // figures (runners.stats): sync:watchRunnersFromMac and sync:runnerStatsList,
 // on top of the website's runnerStats rows (API 45).
 export const MAC_RUNNER_STATS_API_VERSION = 46;
@@ -963,18 +967,18 @@ export type CommandHost = {
   // The Mac's Move sheet (`moves.describe` and `moves.preview` calls).
   moveDescribe?: (threadId: string) => Promise<MoveInfo>;
   movePreview?: (p: { info: MoveInfo; cwd?: string; accountId?: string }) => Promise<MovePreview>;
-  // The Mac's Runners panel: Year-long token… for a login here (an
+  // The Mac's Settings > Runners: Year-long token… for a login here (an
   // `accounts.yearToken` call, year-token-maker.ts). Never on a box.
   yearToken?: (accountId: string, p: { code?: string; check?: boolean; cancel?: boolean }) => Promise<unknown>;
   // `accounts.useReset` from the main Mac (rpc.ts useResetElsewhere).
   useReset?: (accountId: string) => Promise<unknown>;
-  // The Mac's Runners panel's Use this Mac's Claude logins (login-share.ts):
+  // The Mac's Settings > Runners' Use this Mac's Claude logins (login-share.ts):
   // this runner's public sealing key, and the main Mac's logins sealed to it,
   // with when the backend queued them (an older one than the newest applied
   // is refused). Never on a box.
   loginsSealKey?: () => string;
   loginsShare?: (logins: { email: unknown; box: unknown }[], sentAt: number) => Promise<unknown>;
-  // The Runners panel's Screen switch and open button on the main Mac, for
+  // Settings > Runners' Screen switch and open button on the main Mac, for
   // this runner (screen.ts): its new state, and its password sealed to the
   // main Mac's key with where the screen is. Absent where there's no screen.
   // A screen.set older than the newest applied (sentAt, its createdAt)
@@ -2642,6 +2646,17 @@ export class ConvexSync {
     };
   }
 
+  // Every hosted page, for the Live pages list (API 137): undefined when
+  // there is nothing to ask (sync off, not the owner's key, an older
+  // backend), and the list is then the runner's own record alone.
+  async artifactsList(): Promise<HostedPage[] | undefined> {
+    const key = this.deps.key;
+    if (this.off || !key || !this.ownerKey()) return undefined;
+    if (!this.backendHeard || (this.backendApiVersion ?? 0) < ARTIFACT_LIST_API_VERSION) return undefined;
+    const rows = (await this.backend('query', 'sync:artifactsList', { key })) as HostedPage[];
+    return rows.map((row) => ({ ...row, url: this.rewriteArtifactUrl(row.url) ?? row.url }));
+  }
+
   // A hosted page's own tables, for its owner's Data view in the app
   // (API 123): the page is found by its file, as manageArtifact finds it.
   async artifactData(source: string, req: Record<string, unknown>, expected?: string): Promise<unknown> {
@@ -3409,7 +3424,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 141).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 151).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
@@ -6015,7 +6030,7 @@ export class ConvexSync {
 
   /**
    * runners.stats: each runner's latest CPU, memory and disk, for the Mac
-   * app's Runners panel while a runner's details are open. Asking marks the
+   * app's Settings > Runners while a runner's details are open. Asking marks the
    * figures wanted, as the website's Runners view does (runner-stats.ts), so
    * every runner reports every few seconds until nobody asks for a while.
    * Empty with sync off, on an older backend, or on a runner key, which
@@ -6853,10 +6868,10 @@ export class ConvexSync {
           if (!info) throw new Error("The move preview didn't say what thread it's for.");
           return { result: await host.movePreview({ info, ...(typeof params.cwd === 'string' && params.cwd ? { cwd: params.cwd } : {}), ...(typeof params.accountId === 'string' && params.accountId ? { accountId: params.accountId } : {}) }) };
         }
-        // Year-long token… from the main Mac's Runners panel: only its own
+        // Year-long token… from the main Mac's Settings > Runners: only its own
         // (a phone's command never says from: "mac"), and the answer is a
         // state and the claude.ai page, never the token.
-        // Use this Mac's Claude logins, from the main Mac's Runners panel
+        // Use this Mac's Claude logins, from the main Mac's Settings > Runners
         // (login-share.ts): only a command the owner key queued (from:
         // "mac"), never a phone's or another runner's. The answers carry
         // a public key and how each login went, never a token.
@@ -6874,7 +6889,7 @@ export class ConvexSync {
           if (!Array.isArray(params.logins)) throw new Error('Which logins?');
           return { result: await host.loginsShare(params.logins as { email: unknown; box: unknown }[], c.createdAt) };
         }
-        // The Runners panel's Screen switch and open button on the main Mac
+        // Settings > Runners' Screen switch and open button on the main Mac
         // (screen.ts): only a command the owner key queued (from: "mac"),
         // and only fresh, as an old "on" could start a screen switched off
         // since. The password goes sealed to the key it gave, never clear.

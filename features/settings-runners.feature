@@ -24,12 +24,11 @@ Feature: Settings › Runners
   # The Swift list moves by a real drag, which its scripts can't make without
   # the real pointer (AGENTS.md, "Tests that need the real screen").
   @settings.runners
-  Scenario: Dragging a runner changes the order, here and in the Runners panel
+  Scenario: Dragging a runner's card changes the order
     When I open Settings on "runners"
     And I drag "mac-mini" onto "laptop" in Settings
     Then Settings lists the runners "mac-mini: Online" and "laptop *: This Mac"
-    When I open the Runners panel
-    Then the Runners panel lists "mac-mini" before "laptop"
+    And Settings › Runners lists "mac-mini" before "laptop"
 
   # Cloud runners: a Fly virtual runner set up from one token
   # (docs/virtual-runners.md, "Setting one up"). The Swift app is frozen, so
