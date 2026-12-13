@@ -109,6 +109,21 @@ Then("{string} isn't in a panel of its own", async function (this: ThreadbearWor
   await this.until(`${title}'s own panel gone`, (d) => !panelOf(d, id) && !(d.dock ?? '').includes(`thread:${id}`));
 });
 
+// An empty new-thread tab (`draftTabs` in the dump) in the main panel's
+// group, at the front of it: what ⌘T opens in this copy.
+type DraftTab = { showing: boolean; inMainGroup: boolean };
+Then('a new-thread tab is in front, with the main panel', async function (this: ThreadbearWorld) {
+  await this.until('a new-thread tab in front with the main panel', (d) =>
+    ((d as unknown as { draftTabs?: DraftTab[] }).draftTabs ?? []).some((t) => t.showing && t.inMainGroup));
+});
+
+// What the main panel itself holds, whichever of its group's tabs is in front.
+Then('the main panel still has {string}', async function (this: ThreadbearWorld, title: string) {
+  const id = await threadId(this, title);
+  await this.until(`the main panel still has ${title}`, (d) =>
+    d.selection?.id === id);
+});
+
 Then('the new-thread page shows in the main panel', async function (this: ThreadbearWorld) {
   await this.until('the new-thread page', (d) => !d.selection && d.composer.draft === 'new');
 });

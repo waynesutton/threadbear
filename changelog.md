@@ -14,6 +14,10 @@
 
 ## Fixed
 
+- The left bar's Skills, Notes and Tasks buttons have their names under them like the others, and the bar counts them when it decides whether the window is tall enough for names.
+
+- A Connectors gateway running on this Mac is called "This Mac" again in Settings › Connectors, instead of "127".
+
 - Push relay registration now derives the deployment's `.convex.site` host from `CONVEX_CLOUD_URL` when `CONVEX_SITE_URL` is overridden to a custom domain, so custom HTTP Actions domains work without breaking phone push notifications.
 
 - Settings > Pools: the Backup checkbox shows one tooltip that wraps, instead of a second one running off the window's edge. A long check result on a login row, like "Gemini doesn't report its usage", ends in an ellipsis with the full text on hover, instead of running under the Backup box.

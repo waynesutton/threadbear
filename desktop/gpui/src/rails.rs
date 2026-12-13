@@ -603,7 +603,10 @@ impl Threadbear {
         let views = 2
             + usize::from(self.schedules_supported)
             + 2 * usize::from(self.projects_supported)
-            + usize::from(self.live_pages.on);
+            + usize::from(self.live_pages.on)
+            + usize::from(self.skills_shown())
+            + usize::from(self.notes_shown())
+            + usize::from(self.experiment_on("tasks"));
         let foot = 3 + usize::from(self.setup_shows_icon());
         (views, foot)
     }
@@ -718,7 +721,8 @@ impl Threadbear {
                 "sparkles",
                 "Skills",
                 self.skills_page.is_some(),
-            );
+            )
+            .named("Skills", names);
             button.tip = self.shortcut_tip("Skills", ShortcutCommand::ShowSkills);
             button.hint = self.shortcut_display(ShortcutCommand::ShowSkills);
             views.push(rail_button(
@@ -732,7 +736,8 @@ impl Threadbear {
         // Settings is, so it doesn't slide the views' lit square.
         if self.notes_shown() {
             let mut button =
-                RailButton::new("rail-notes", "note.text", "Notes", self.notes_showing(cx));
+                RailButton::new("rail-notes", "note.text", "Notes", self.notes_showing(cx))
+                    .named("Notes", names);
             button.tip = self.shortcut_tip("Notes", ShortcutCommand::ShowNotes);
             button.hint = self.shortcut_display(ShortcutCommand::ShowNotes);
             views.push(rail_button(
@@ -743,7 +748,8 @@ impl Threadbear {
         }
         if self.experiment_on("tasks") {
             let mut button =
-                RailButton::new("rail-tasks", "checklist", "Tasks", self.tasks_showing(cx));
+                RailButton::new("rail-tasks", "checklist", "Tasks", self.tasks_showing(cx))
+                    .named("Tasks", names);
             button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
             button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
             views.push(rail_button(

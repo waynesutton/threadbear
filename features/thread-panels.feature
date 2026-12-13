@@ -81,33 +81,31 @@ Feature: The panels round the thread
     And "Morning brief" is in a panel of its own, showing its transcript
     And the open thread is "Rename the Settings tabs"
 
+  # This copy's tabs work like a browser's (Wayne's, kept over Mike's 13 Dec
+  # model when his release came in): picking a thread in the sidebar shows it
+  # in the tab in front, and ⌘T opens an empty new-thread tab beside the open
+  # thread, which stays where it is.
   @dock.threadtab
-  Scenario: Open in New Tab on the open thread moves it to a tab, and the main panel moves on
+  Scenario: Open in New Tab on the open thread moves it to a tab, and a sidebar pick shows in that tab
     When I open the thread "Morning brief"
     And I open "Morning brief" in a new tab
     Then "Morning brief" is a tab with the main panel, in front
     And "Morning brief" is in a panel of its own, showing its transcript
-    When I open the thread "Rename the Settings tabs"
-    Then the open thread is "Rename the Settings tabs"
-    And "Morning brief" is a tab with the main panel, behind it
+    When I pick "Rename the Settings tabs" in the sidebar
+    Then "Rename the Settings tabs" is a tab with the main panel, in front
+    And "Morning brief" isn't in a panel of its own
 
   @dock.threadtab @menu.file
-  Scenario: ⌘T moves the open thread to a tab and starts a new thread in front
+  Scenario: ⌘T opens an empty new-thread tab in front and leaves the open thread in the main panel
     When I open the thread "Morning brief"
     And I press "t" with "cmd"
-    Then the new-thread page shows in the main panel
-    And "Morning brief" is a tab with the main panel, behind it
-    When I open the thread "Rename the Settings tabs"
-    And I press "t" with "cmd"
-    Then the new-thread page shows in the main panel
-    And "Morning brief" is a tab with the main panel, behind it
-    And "Rename the Settings tabs" is a tab with the main panel, behind it
+    Then a new-thread tab is in front, with the main panel
+    And the main panel still has "Morning brief"
 
   @dock.threadtab @menu.file
-  Scenario: ⌘T with no thread open is New Thread
+  Scenario: ⌘T with no thread open adds a new-thread tab too
     When I press "t" with "cmd"
-    Then the new-thread page shows in the main panel
-    And the panels are laid out as "row[threads (no title) 29% | thread 47% | highlights 24%]"
+    Then a new-thread tab is in front, with the main panel
 
   @dock.threadpanel
   Scenario: Picking a thread that's in its own panel leaves the main panel as it is

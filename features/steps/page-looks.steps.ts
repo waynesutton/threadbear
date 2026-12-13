@@ -111,8 +111,11 @@ Then('the background reaches the window edges at {int} percent zoom', async func
     await sleep(80);
   }
   assert.ok(picture && redAt(picture, 0.6, 0.15), 'the photo is visible in the page');
-  assert.ok(redAt(picture, 0.6, 0.075), `the photo reaches below the title bar at ${percent}% zoom`);
-  assert.ok(redAt(picture, 0.6, 0.975), `the photo reaches the bottom at ${percent}% zoom`);
+  // Just under the title bar, clear of a tab strip's edge (Tasks opens as a
+  // tab), and the bottom at the right, clear of the new thread page's
+  // centred stats pill.
+  assert.ok(redAt(picture, 0.6, 0.09), `the photo reaches below the title bar at ${percent}% zoom`);
+  assert.ok(redAt(picture, 0.975, 0.975), `the photo reaches the bottom at ${percent}% zoom`);
   assert.ok(redAt(picture, 0.975, 0.15), `the photo reaches the right edge at ${percent}% zoom`);
 });
 
