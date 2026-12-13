@@ -44,7 +44,7 @@
 //   (runner/box/entrypoint.sh).
 // - InstaBox documents no variable holding the machine's own id inside it,
 //   so `machineIdEnv` is left out, as for Prime.
-import { accountEnvSuffix, buildPrimeEgressAllowlist } from './prime';
+import { accountEnvSuffix, buildPrimeEgressAllowlist, withSiteHost } from './prime';
 import { call, IDEMPOTENCY_TAG, isInstaboxPinnedImage, notFound, ProviderError } from './types';
 import type { BoxProvider, CreateSpec, Fetch, ListedBox, ProviderBoxState } from './types';
 
@@ -205,7 +205,7 @@ export function instaboxFromEnv(env: Record<string, string | undefined>, _memory
   const keyName = `INSTABOX_API_KEY${suffix}`;
   const token = env[keyName]?.trim();
   if (!token) throw new Error(`${keyName} must be set on this deployment for an InstaBox virtual runner`);
-  const egressAllowlist = parseEgressEnv(env.INSTABOX_EGRESS_ALLOWLIST);
+  const egressAllowlist = withSiteHost(parseEgressEnv(env.INSTABOX_EGRESS_ALLOWLIST), env);
   return instaboxProvider({
     token,
     ...(egressAllowlist !== undefined ? { egressAllowlist } : {}),

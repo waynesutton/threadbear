@@ -375,6 +375,23 @@ test('INSTABOX_EGRESS_ALLOWLIST adds names, or opens the network', async () => {
   assert.ok(names.includes('crates.io') && names.includes('github.com'));
 });
 
+test('a custom site address is allowed out, so a box can upload its save', async () => {
+  // Seen on a real box (13 Dec 2026): CONVEX_SITE_URL pointed at a custom
+  // domain, the save's upload went there, the policy refused it and the box never slept.
+  const via = (ib: ReturnType<typeof fakeInstabox>) => ((u: string, i?: RequestInit) => ib.fetch(u.replace('https://api.instabox.sh', ib.url), i)) as never;
+  const ib = fakeInstabox();
+  await instaboxFromEnv({ INSTABOX_API_KEY: ib.token, CONVEX_SITE_URL: 'https://Bear.Example.com/' }, 4096, via(ib)).create(spec);
+  const names = ib.seen.find((r) => r.method === 'POST')!.json.networkPolicy.allowDomains;
+  assert.ok(names.includes('bear.example.com') && names.includes('bold-bear-123.convex.cloud') && names.includes('github.com'));
+  const open = fakeInstabox();
+  await instaboxFromEnv({ INSTABOX_API_KEY: open.token, INSTABOX_EGRESS_ALLOWLIST: 'open', CONVEX_SITE_URL: 'https://bear.example.com' }, 4096, via(open)).create(spec);
+  assert.equal('networkPolicy' in open.seen.find((r) => r.method === 'POST')!.json, false);
+  const { withSiteHost } = load('boxProviders/prime');
+  assert.deepEqual(withSiteHost(['crates.io'], { CONVEX_SITE_URL: 'https://bear.example.com' }), ['crates.io', 'bear.example.com']);
+  assert.deepEqual(withSiteHost(undefined, { CONVEX_SITE_URL: 'not a url' }), undefined);
+  assert.equal(withSiteHost(null, { CONVEX_SITE_URL: 'https://bear.example.com' }), null);
+});
+
 test('the live test script: create, env file look, 31 quiet minutes, suspend, resume, delete, gone from the list', async () => {
   const { runInstaboxE2E, ENV_FILE_LOOK } = await import('../../box/spike/instabox-e2e.ts');
   const ib = fakeInstabox();

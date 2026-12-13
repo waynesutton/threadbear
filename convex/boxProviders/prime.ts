@@ -184,6 +184,26 @@ export function buildPrimeEgressAllowlist(syncUrl?: string, extra?: readonly str
   return Array.from(hosts);
 }
 
+/**
+ * The extra names from a provider's own allowlist variable, with the host of
+ * the deployment's CONVEX_SITE_URL added. A box uploads its save to a ticket
+ * URL on that address (sync:iconUploadUrl), so with a custom HTTP Actions
+ * domain there the upload is refused by the box's network policy, no save
+ * ever lands and the box never sleeps (seen on InstaBox, 13 Dec 2026).
+ * `null` (an open network) stays null.
+ */
+export function withSiteHost(extra: string[] | null | undefined, env: Record<string, string | undefined>): string[] | null | undefined {
+  if (extra === null) return null;
+  let host: string | undefined;
+  try {
+    host = env.CONVEX_SITE_URL?.trim() ? new URL(env.CONVEX_SITE_URL.trim()).hostname.toLowerCase() : undefined;
+  } catch {
+    host = undefined;
+  }
+  if (!host || !EGRESS_ENTRY_RE.test(host) || extra?.includes(host)) return extra;
+  return [...(extra ?? []), host];
+}
+
 // Normalizes an optional account key into an env-var suffix (e.g. "2" -> "_2").
 // Rejects malformed keys so arbitrary strings can never resolve unexpected env vars.
 export function accountEnvSuffix(accountKey?: string): string {
@@ -222,7 +242,7 @@ export function primeFromEnv(
   const teamId = env[teamName]?.trim() || (!suffix ? env.PRIME_TEAM_ID?.trim() : undefined) || undefined;
   const rawDisk = Number(env.PRIME_DISK_GB);
   const diskGb = Number.isFinite(rawDisk) && rawDisk >= 1 ? rawDisk : undefined;
-  const egressAllowlist = parseEgressEnv(env.PRIME_EGRESS_ALLOWLIST);
+  const egressAllowlist = withSiteHost(parseEgressEnv(env.PRIME_EGRESS_ALLOWLIST), env);
   return primeProvider({
     token,
     ...(teamId ? { teamId } : {}),

@@ -1332,6 +1332,12 @@ only a real account can answer.
   OpenAI and your Convex deployment's hosts (Prime's base list).
   `INSTABOX_EGRESS_ALLOWLIST` on the backend adds hosts (`crates.io,
   *.crates.io`) or, set to `open`, lifts the limit.
+  The host of the backend's `CONVEX_SITE_URL` is added too (Prime gets the
+  same): a box uploads its save to that address, so with a custom domain
+  there and the host left out, the upload failed with "fetch failed", no
+  save landed and the box stayed awake (a real box, 13 Dec 2026). A box keeps
+  the list it was made with, so one made before this fix still can't save:
+  archive its thread, or delete the thread to delete the box.
 - **Deleting needs a confirmation header.** `DELETE /v1/machines/{id}` is sent
   with `X-Confirm-Delete: <id>` and an idempotency key. A machine with a
   change still running answers 409 until that ends, which is tried again.

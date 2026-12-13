@@ -18,6 +18,8 @@
 
 ## Fixed
 
+- A cloud box on InstaBox or Prime can save and sleep when your backend's website is on your own domain (`CONVEX_SITE_URL`). The box's allowed network left that address out, so its save upload failed and an InstaBox box stayed awake, and billed, instead of sleeping after 10 idle minutes. Boxes made before this keep their old list: archive or delete their threads.
+
 - Add a cloud runner's provider cards wrap their "Estimate, checked" line, so the Pricing link no longer runs over the next card in a narrow window.
 
 - The left bar's Skills, Notes and Tasks buttons have their names under them like the others, and the bar counts them when it decides whether the window is tall enough for names.
