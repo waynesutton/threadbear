@@ -150,15 +150,15 @@ test('adoption waits for a backend that can store configured backup choices', as
   }
 });
 
-test('saving and adopting pool model defaults wait for backend API 152', async () => {
+test('saving and adopting pool model defaults wait for backend API 153', async () => {
   const b = fakeBackend();
   const withDefaults: Pool = { ...MAC_POOLS[0]!, defaultModels: { claude: 'haiku' }, lockModels: true };
   const mac = follower(MAC, 'laptop', [withDefaults]);
   try {
     mac.sp.attach(b.backend);
     await settle();
-    assert.equal(b.calls.length, 0, 'adoption holds back until backend supports API 152');
-    await assert.rejects(mac.sp.save([withDefaults]), /backend API 152/);
+    assert.equal(b.calls.length, 0, 'adoption holds back until backend supports API 153');
+    await assert.rejects(mac.sp.save([withDefaults]), /backend API 153/);
     assert.equal(b.calls.length, 0);
     Object.defineProperty(b.backend, 'modelDefaults', { value: true });
     mac.sp.attach(b.backend);

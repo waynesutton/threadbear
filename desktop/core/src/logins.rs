@@ -142,13 +142,13 @@ pub struct Pool {
     /// Folders whose threads start in this pool (`Pools.forFolder`).
     #[serde(default, deserialize_with = "crate::wire::list")]
     pub folders: Vec<String>,
-    /// Per-provider default model overrides for this pool (API 152).
+    /// Per-provider default model overrides for this pool (API 153).
     #[serde(default, deserialize_with = "crate::wire::map")]
     pub default_models: HashMap<String, String>,
-    /// Per-provider default effort overrides for this pool (API 152).
+    /// Per-provider default effort overrides for this pool (API 153).
     #[serde(default, deserialize_with = "crate::wire::map")]
     pub default_efforts: HashMap<String, String>,
-    /// When true, threads, schedules and failover stay on this pool's default models only (API 152).
+    /// When true, threads, schedules and failover stay on this pool's default models only (API 153).
     #[serde(default, deserialize_with = "crate::wire::field")]
     pub lock_models: bool,
 }
@@ -405,7 +405,7 @@ impl RunnerLogins {
         self.pools.iter().find(|p| p.id == id)
     }
 
-    /// The default model for `provider`, checking `pool`'s per-provider override first (API 152).
+    /// The default model for `provider`, checking `pool`'s per-provider override first (API 153).
     pub fn default_model_for<'a>(
         &'a self,
         provider: &str,
@@ -417,7 +417,7 @@ impl RunnerLogins {
             .or_else(|| self.defaults.model_for(provider))
     }
 
-    /// The default effort for `provider`, checking `pool`'s per-provider override first (API 152).
+    /// The default effort for `provider`, checking `pool`'s per-provider override first (API 153).
     pub fn default_effort_for<'a>(
         &'a self,
         provider: &str,
