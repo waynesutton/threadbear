@@ -210,6 +210,62 @@ pub fn prime_test_line(v: &Value) -> (String, Vec<String>) {
     (msg, images)
 }
 
+/// What Test connection found to fill the InstaBox form with: the snapshot
+/// setup would boot from, or with none, the image it would import.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct InstaboxFill {
+    pub snapshot: Option<String>,
+    pub import_image: Option<String>,
+    /// Said under the fields that were filled in.
+    pub note: Option<String>,
+}
+
+/// From `cloud.testConnection`'s answer for InstaBox (`snapshot`, `importImage`).
+pub fn instabox_fill(v: &Value) -> InstaboxFill {
+    let snap = &v["snapshot"];
+    if let Some(id) = snap["id"].as_str().filter(|s| !s.is_empty()) {
+        let name = snap["name"].as_str().unwrap_or(id);
+        let size = match (snap["cpus"].as_u64(), snap["memoryMb"].as_u64()) {
+            (Some(c), Some(m)) => format!(", {c} vCPU / {} GB", m / 1024),
+            _ => String::new(),
+        };
+        return InstaboxFill {
+            snapshot: Some(id.to_owned()),
+            import_image: None,
+            note: Some(format!(
+                "Filled in from your workspace: snapshot {name}{size}. Nothing else to enter."
+            )),
+        };
+    }
+    if let Some(img) = v["importImage"].as_str().filter(|s| !s.is_empty()) {
+        return InstaboxFill {
+            snapshot: None,
+            import_image: Some(img.to_owned()),
+            note: Some(
+                "No snapshot in this workspace yet, so Image to import is filled in with your Fly runner's box image. Add imports it (a few minutes)."
+                    .to_owned(),
+            ),
+        };
+    }
+    InstaboxFill::default()
+}
+
+/// Whether the plan Test connection read can run a cloud runner (idle pause off).
+pub fn instabox_plan_ok(v: &Value) -> bool {
+    v["alwaysOn"].as_bool().unwrap_or(true)
+}
+
+/// Shown in red under Test connection when the plan can't run a cloud runner.
+pub fn instabox_plan_line(v: &Value) -> String {
+    let plan = v["plan"].as_str().unwrap_or("free");
+    let ws = v["workspace"]
+        .as_str()
+        .map_or_else(String::new, |w| format!(" ({w})"));
+    format!(
+        "The key works, but its workspace{ws} is on the {plan} plan, which pauses a machine after 30 idle minutes. A cloud runner needs Pro or higher. Upgrade that workspace, or make the key in the workspace that has Pro (a key reaches only the workspace it was made in), then press Test connection again."
+    )
+}
+
 /// Under Test connection, from `cloud.testConnection`'s answer for InstaBox.
 pub fn instabox_test_line(v: &Value) -> String {
     let last4 = v["last4"].as_str().unwrap_or("????");
@@ -1127,6 +1183,31 @@ mod tests {
             assert!(!w.contains('\u{2014}'));
         }
         assert!(!MENU_NOT_HERE.contains('\u{2014}'));
+    }
+
+    #[test]
+    fn instabox_form_fill_and_plan_line() {
+        let found = json!({ "alwaysOn": true, "snapshot": { "id": "sn_abc12345", "name": "threadbear-runner-1a2b", "cpus": 4, "memoryMb": 8192 } });
+        let f = instabox_fill(&found);
+        assert_eq!(f.snapshot.as_deref(), Some("sn_abc12345"));
+        assert_eq!(f.import_image, None);
+        assert!(f
+            .note
+            .unwrap()
+            .contains("threadbear-runner-1a2b, 4 vCPU / 8 GB"));
+        let none = json!({ "importImage": "registry.fly.io/tb@sha256:11" });
+        let f = instabox_fill(&none);
+        assert_eq!(f.snapshot, None);
+        assert_eq!(
+            f.import_image.as_deref(),
+            Some("registry.fly.io/tb@sha256:11")
+        );
+        assert_eq!(instabox_fill(&json!({})), InstaboxFill::default());
+        assert!(instabox_plan_ok(&found));
+        let free = json!({ "alwaysOn": false, "plan": "free", "workspace": "wayne" });
+        assert!(!instabox_plan_ok(&free));
+        let line = instabox_plan_line(&free);
+        assert!(line.contains("(wayne) is on the free plan") && line.contains("Pro or higher"));
     }
 
     #[test]

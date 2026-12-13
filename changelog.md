@@ -2,6 +2,8 @@
 
 ## Added
 
+- Adding an InstaBox cloud runner fills the form in for you. After Test connection, Snapshot takes the box image snapshot found in your workspace, or with none, Image to import takes your Fly runner's box image, and Machine size goes to Same as the snapshot. A workspace on the Free plan is named in red under Test connection, with what to do, before you press Add.
+
 - The Runners panel lists your cloud runners after your Macs, in the same text sizes as the Mac cards: each one's provider, its machines running and asleep, this month's cost, and the threads running on it.
 
 - Add a cloud runner's provider cards say when each price was checked (6 Dec 2026) and link to the provider's own price list. Fly's estimate is now about $0.018 an hour for 2 GB, from Fly's $13.39 a month.
@@ -15,6 +17,8 @@
 - Connectors panel now uses upstream's Connectors list and status view without the custom setup forms, catalog, Slack paste form, hide toggles, or local stdio server support, while keeping Grok Bot (Agents that use Threadbear) and in-thread approval cards.
 
 ## Fixed
+
+- Add a cloud runner's provider cards wrap their "Estimate, checked" line, so the Pricing link no longer runs over the next card in a narrow window.
 
 - The left bar's Skills, Notes and Tasks buttons have their names under them like the others, and the bar counts them when it decides whether the window is tall enough for names.
 

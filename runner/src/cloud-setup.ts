@@ -164,6 +164,11 @@ export type TestConnectionResult = {
   plan?: string;
   alwaysOn?: boolean;
   sizes?: { cpus: number; memoryMb: number; hourUsd: number }[];
+  // InstaBox, for filling the form in: the newest ready snapshot of the box
+  // image in the workspace (what setup would pick with Snapshot left empty),
+  // and with none, the image setup would import (the Fly runner's own).
+  snapshot?: { id: string; name: string; cpus?: number; memoryMb?: number };
+  importImage?: string;
 };
 
 export type RotateKeyParams = {
@@ -1760,7 +1765,7 @@ export class CloudSetup {
     const read = await this.ib(token, 'GET', '/v1/machines?limit=1');
     if (read.status === 403) return fail(`The key can't read machines. A restricted key needs the scopes ${INSTABOX_SCOPES}.`, read.status);
     if (read.status >= 300) return fail(`InstaBox answered ${read.status}: ${read.text}`, read.status);
-    const snaps = await this.ib(token, 'GET', '/v1/snapshots');
+    const snaps = await this.ib<{ snapshots?: InstaboxSnapshot[] }>(token, 'GET', '/v1/snapshots');
     if (snaps.status === 403) return fail(`The key can't read snapshots. A restricted key needs the scopes ${INSTABOX_SCOPES}.`, snaps.status);
 
     const plan = org.tier ?? 'free';
@@ -1775,8 +1780,12 @@ export class CloudSetup {
       .filter((x): x is { vcpus: number; memMiB: number } => typeof x.vcpus === 'number' && typeof x.memMiB === 'number' && INSTABOX_SIZES.some(([c, m]) => c === x.vcpus && m === x.memMiB))
       .map((x) => ({ cpus: x.vcpus, memoryMb: x.memMiB, hourUsd: instaboxHourlyRate(x.vcpus, x.memMiB) }))
       .sort((a, b) => a.cpus - b.cpus);
+    // What setup would use with the form left empty, so the form can show it.
+    const found = newestBoxSnapshot(snaps.json?.snapshots ?? []);
+    const snapshot = found ? { id: found.id, name: found.name ?? found.id, ...(typeof found.defaultSpec?.vcpus === 'number' && typeof found.defaultSpec.memMiB === 'number' ? { cpus: found.defaultSpec.vcpus, memoryMb: found.defaultSpec.memMiB } : {}) } : undefined;
+    const importImage = snapshot ? undefined : (await this.services().catch(() => [])).find((x) => x.provider === 'fly' && OCI_PINNED.test(x.image))?.image;
     this.deps.log.info('cloud instabox connection test ok', { last4, plan });
-    return { ok: true, provider: 'instabox', last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), warnings, ...(org.name ? { workspace: org.name } : {}), plan, alwaysOn, ...(sizes.length ? { sizes } : {}) };
+    return { ok: true, provider: 'instabox', last4, ...(balanceUsd !== undefined ? { balanceUsd } : {}), warnings, ...(org.name ? { workspace: org.name } : {}), plan, alwaysOn, ...(sizes.length ? { sizes } : {}), ...(snapshot ? { snapshot } : {}), ...(importImage ? { importImage } : {}) };
   }
 
   private checkInstaboxParams(p: SetupParams): SetupParams & { name: string } {
@@ -1900,9 +1909,7 @@ export class CloudSetup {
       snap = await this.findSnapshot(token, ref);
       if (!snap) throw new Error(`There's no snapshot ${ref} in this key's workspace. See them with: instabox snapshot ls`);
     } else if (!fresh) {
-      snap = (await this.listSnapshots(token))
-        .filter((x) => x.status === 'ready' && typeof x.name === 'string' && (x.name === INSTABOX_SNAPSHOT_PREFIX || x.name.startsWith(`${INSTABOX_SNAPSHOT_PREFIX}-`)))
-        .sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '') || 0)[0];
+      snap = newestBoxSnapshot(await this.listSnapshots(token));
     }
     snap ??= await this.importSnapshot(token, p.sourceImage, s);
     if (snap.status === 'pending') throw new Error(`The snapshot ${snap.name ?? snap.id} is still being saved. Try again in a minute.`);
@@ -2215,6 +2222,13 @@ export class CloudSetup {
     this.lastInstaboxCost = instaboxCost(accountKey || 'default', machines, this.deps.now(), got?.org?.usage, got?.org?.tier);
     return { ...this.lastInstaboxCost };
   }
+}
+
+/** The newest ready snapshot named as an import of the box image names one (threadbear-runner, threadbear-runner-...). */
+function newestBoxSnapshot(all: InstaboxSnapshot[]): InstaboxSnapshot | undefined {
+  return all
+    .filter((x) => x.status === 'ready' && typeof x.name === 'string' && (x.name === INSTABOX_SNAPSHOT_PREFIX || x.name.startsWith(`${INSTABOX_SNAPSHOT_PREFIX}-`)))
+    .sort((a, b) => Date.parse(b.createdAt ?? '') - Date.parse(a.createdAt ?? '') || 0)[0];
 }
 
 /** flyctl, gh and git, run with a time limit, their output kept in memory. The env given is added to this one's. */

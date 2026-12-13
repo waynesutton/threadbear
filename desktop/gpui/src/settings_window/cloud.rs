@@ -1433,8 +1433,30 @@ impl CloudSheet {
                 match res {
                     Ok(v) => {
                         let ok = v["ok"].as_bool().unwrap_or(false);
-                        if ok && prov == Provider::Instabox {
-                            this.test_message = Some((true, rules::instabox_test_line(&v)));
+                        if ok && prov == Provider::Instabox && !rules::instabox_plan_ok(&v) {
+                            // Said here, in red, before Add: setup would only stop at its plan step.
+                            this.test_message = Some((false, rules::instabox_plan_line(&v)));
+                        } else if ok && prov == Provider::Instabox {
+                            // Fill in what setup would pick anyway, so it can be seen and nothing is typed.
+                            let fill = rules::instabox_fill(&v);
+                            let empty = this.snapshot.read(cx).value().trim().is_empty()
+                                && this.source_image.read(cx).value().trim().is_empty();
+                            let mut msg = rules::instabox_test_line(&v);
+                            if empty {
+                                if let Some(id) = fill.snapshot {
+                                    this.snapshot
+                                        .update(cx, |i, cx| i.set_value(id, window, cx));
+                                } else if let Some(img) = fill.import_image {
+                                    this.source_image
+                                        .update(cx, |i, cx| i.set_value(img, window, cx));
+                                }
+                                // The snapshot's own size: an imported one starts at no other.
+                                this.size = 0;
+                                if let Some(note) = fill.note {
+                                    msg.push_str(&format!(" · {note}"));
+                                }
+                            }
+                            this.test_message = Some((true, msg));
                         } else if ok {
                             let (msg, images) = rules::prime_test_line(&v);
                             if this.prime_image.read(cx).value().trim().is_empty() {
@@ -1710,8 +1732,10 @@ impl CloudSheet {
                         .child(prov.summary()),
                 )
                 // Prices change: say when this one was read, and link the source.
+                // Wraps: in a narrow card the link ran over the next card's text.
                 .child(
                     h_flex()
+                        .flex_wrap()
                         .gap(px(4.))
                         .text_size(px(11.))
                         .text_color(secondary)

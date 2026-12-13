@@ -105,6 +105,9 @@ test('an InstaBox key is tested before anything is saved: workspace, plan, sizes
   ]);
   assert.equal(h.env.size, 0, 'nothing saved by a test');
   assert.equal(JSON.stringify(res).includes(h.ib.token), false);
+  // What setup would pick with the form left empty, for the form to fill in.
+  assert.deepEqual(res.snapshot, { id: SNAPSHOT, name: 'threadbear-runner', cpus: 2, memoryMb: 4096 });
+  assert.equal(res.importImage, undefined);
 
   await assert.rejects(h.cloud.testConnection({ provider: 'instabox', token: 'nope' }), /doesn't look like an InstaBox API key/);
   const wrong = await h.cloud.testConnection({ provider: 'instabox', token: `ibk_${'w'.repeat(52)}` });
@@ -195,6 +198,10 @@ test('a snapshot locks its size: another size is refused with what to do, and a 
 test('with no snapshot it imports the Fly runner\'s own image through the instabox CLI, key in the environment only', async () => {
   const h = harness({ snapshots: [] });
   h.services.push({ serviceId: 'flysvc', name: 'Cloud (Fly)', provider: 'fly', image: FLY_IMAGE, box: { cpus: 1, memoryMb: 2048 }, running: 0, asleep: 0 });
+  // The key test names the image setup would import, for the form to show.
+  const tested = await h.cloud.testConnection({ provider: 'instabox', token: h.ib.token });
+  assert.equal(tested.snapshot, undefined);
+  assert.equal(tested.importImage, FLY_IMAGE);
   const job = await h.run(() => h.cloud.setup({ provider: 'instabox', token: h.ib.token }));
   assert.equal(job.error, undefined, job.error ?? "");
   const imp = h.execs.find((e) => e.cmd === 'instabox' && e.args[1] === 'import')!;
