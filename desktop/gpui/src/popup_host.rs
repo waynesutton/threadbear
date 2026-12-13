@@ -693,6 +693,10 @@ fn close_inner(cx: &mut App) {
     }
 }
 
+/// The tallest a floating menu grows before its lines scroll.
+#[cfg(target_os = "macos")]
+const MENU_MAX_HEIGHT: f32 = 420.;
+
 /// Opens a dropdown menu anchored to `anchor` (in `owner`'s viewport coordinates)
 /// inside the reusable floating popup window. When `toggle` is true, clicking
 /// the same `tag` while open (or right after a click-outside dismissed it)
@@ -747,7 +751,11 @@ pub(crate) fn open_menu(
         let active_tag = tag.clone();
         let placed = host_window.update(cx, |_, popup_window, cx| {
             let build = build.take()?;
-            let menu = PopupMenu::build(popup_window, cx, build);
+            // Tall enough for most menus whole, short enough to fit above or
+            // below the trigger on a laptop screen; a longer one scrolls.
+            let menu = PopupMenu::build(popup_window, cx, move |menu, window, cx| {
+                build(menu, window, cx).max_h_if_unset(gpui_kit::px(MENU_MAX_HEIGHT))
+            });
             menu.focus_handle(cx).focus(popup_window, cx);
             host_view.update(cx, |host, cx| {
                 let dismissed = cx.subscribe(&menu, move |_, _, _: &DismissEvent, cx| {

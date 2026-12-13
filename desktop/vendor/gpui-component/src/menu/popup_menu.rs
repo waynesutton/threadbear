@@ -386,6 +386,9 @@ pub struct PopupMenu {
     _subscriptions: Vec<Subscription>,
 }
 
+/// More lines than this and a menu scrolls inside its max height.
+const LONG_MENU_ITEMS: usize = 12;
+
 impl PopupMenu {
     pub(crate) fn new(cx: &mut App) -> Self {
         Self {
@@ -541,6 +544,16 @@ impl PopupMenu {
     /// Set max height of the popup menu, default is half of the window height
     pub fn max_h(mut self, height: impl Into<Pixels>) -> Self {
         self.max_height = Some(height.into());
+        self
+    }
+
+    /// A max height for a menu whose caller set none. The floating popup
+    /// window uses it: the default is half the window, and there the window
+    /// is the menu's own panel.
+    pub fn max_h_if_unset(mut self, height: impl Into<Pixels>) -> Self {
+        if self.max_height.is_none() {
+            self.max_height = Some(height.into());
+        }
         self
     }
 
@@ -1624,6 +1637,10 @@ impl Render for PopupMenu {
 
         let view = cx.entity().clone();
         let items_count = self.menu_items.len();
+        // A long menu scrolls whether or not its caller asked: a pool's model
+        // list (every OpenCode model) ran off the bottom of the screen with
+        // no way to reach the rest, 12 Dec 2026. Short ones are untouched.
+        let scrollable = self.scrollable || items_count > LONG_MENU_ITEMS;
 
         let max_height = self.max_height.unwrap_or_else(|| {
             let window_half_height = window.window_bounds().get_bounds().size.height * 0.5;
@@ -1682,7 +1699,7 @@ impl Render for PopupMenu {
                     .p(mac_look::PADDING)
                     .when_some(self.min_width, |this, min_width| this.min_w(min_width))
                     .max_w(max_width)
-                    .when(self.scrollable, |this| {
+                    .when(scrollable, |this| {
                         this.max_h(max_height)
                             .overflow_y_scroll()
                             .track_scroll(&self.scroll_handle)
@@ -1720,7 +1737,7 @@ impl Render for PopupMenu {
                         });
                     }),
             )
-            .when(self.scrollable, |this| {
+            .when(scrollable, |this| {
                 this.vertical_scrollbar(&self.scroll_handle)
             })
     }
