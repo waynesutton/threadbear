@@ -158,7 +158,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
-# The bear, green and half machine (Mike picked it, 12 Nov): the one icon every app, the site and the runner use (shared/icons).
+# This copy's brown bear (Mike's release uses a green one): the one icon every app, the site and the runner use (shared/icons).
 # Since 23 Nov it has no lettering and no tile or border of its own: the
 # picture fills the whole square and macOS rounds the corners.
 icon="$root/shared/icons/threadbear.png"

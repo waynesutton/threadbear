@@ -27,7 +27,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="Threadbear Runner"
 BUNDLE_ID="com.mikerosoft.threadbear.runner"
 ICON_SOURCE="$HERE/../../shared/icons/threadbear.png"
-# Icon version 2, the green bear (11 Dec 2026). Bump it when
+# Icon version 3, this copy's brown bear (13 Dec 2026; Mike's is the green
+# one). Bump it when
 # shared/icons/threadbear.png changes: this file's bytes are in the sources
 # hash, so the next update rebuilds the app with the new icon. The icon
 # file itself isn't hashed, as a release and the updater's copy of runner/
