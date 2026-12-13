@@ -88,7 +88,8 @@ impl Threadbear {
                 match result {
                     Ok(v) => {
                         if let Some(made) = AgentConnected::decode(&v) {
-                            let shown = this.activity_panel_showing(shell::CONNECTORS, cx);
+                            let shown =
+                                this.settings_showing(crate::settings_window::Tab::Connectors, cx);
                             let s = &mut this.connectors_panel.outside_agents;
                             if let Some(agents) = &mut s.agents {
                                 agents.keys.push(made.key.clone());
@@ -158,11 +159,7 @@ impl Threadbear {
         .detach();
     }
 
-    pub(crate) fn render_outside_agents(
-        &mut self,
-        _window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    pub(crate) fn render_outside_agents(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let agents = self
             .connectors_panel
             .outside_agents

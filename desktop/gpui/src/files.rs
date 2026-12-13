@@ -845,6 +845,7 @@ impl SidePane {
                 live,
                 lines: None,
                 back: vec![],
+                hit: None,
             },
         );
         self.begin_file_panel(HOSTED_PAGE, cx);

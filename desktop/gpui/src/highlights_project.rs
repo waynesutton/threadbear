@@ -1596,19 +1596,13 @@ impl SidePane {
                     id: thread_id.to_owned(),
                 },
             ),
-            MenuItem::action(
+        ];
+        // Hidden once the thread has a panel of its own, as in Highlights.
+        if !in_panel {
+            items.push(MenuItem::action(
                 "Open in New Tab",
                 "plus.square.on.square",
                 MenuAction::OpenThreadInTab {
-                    id: thread_id.to_owned(),
-                },
-            ),
-        ];
-        if !in_panel {
-            items.push(MenuItem::action(
-                "Open as Tab",
-                "square.stack",
-                MenuAction::OpenThreadAsTab {
                     id: thread_id.to_owned(),
                 },
             ));

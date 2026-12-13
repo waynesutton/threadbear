@@ -915,15 +915,7 @@ impl Threadbear {
     pub(crate) fn is_pane_section(panel: &str) -> bool {
         !matches!(
             panel,
-            THREADS
-                | MAIN
-                | USAGE
-                | UPDATES
-                | SETUP
-                | TERMINAL
-                | TASKS
-                | NOTES
-                | TASK_DETAIL
+            THREADS | MAIN | USAGE | UPDATES | SETUP | TERMINAL | TASKS | NOTES | TASK_DETAIL
         ) && crate::thread_panels::pinned_thread(panel).is_none()
             && crate::thread_panels::draft_tab(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
@@ -2424,6 +2416,10 @@ impl Threadbear {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one list of every menu item; this copy's items sit beside Mike's"
+    )]
     fn menu_model(&self, cx: &App) -> Vec<TopMenu> {
         let active_id = self.active_main_thread_id(cx);
         let t = active_id

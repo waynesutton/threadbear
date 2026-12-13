@@ -174,10 +174,7 @@ impl Threadbear {
         if threadbear_core::outside_agents::show_agents(
             self.connectors_panel.outside_agents.agents.as_ref(),
         ) {
-            rows.push((
-                self.render_outside_agents(cx),
-                div().into_any_element(),
-            ));
+            rows.push((self.render_outside_agents(cx), div().into_any_element()));
         }
         rows
     }

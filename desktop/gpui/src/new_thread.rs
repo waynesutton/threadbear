@@ -1613,9 +1613,7 @@ impl Threadbear {
         // The stats horizon is MAIN's new-thread page's (it reads MAIN's
         // draft's logins), not an extra draft tab's.
         let stats_open = draft_id.is_none() && self.new_thread.stats.prefs.open;
-        let stats_horizon = draft_id
-            .is_none()
-            .then(|| self.render_new_thread_stats(cx));
+        let stats_horizon = draft_id.is_none().then(|| self.render_new_thread_stats(cx));
         // Settings > General > Appearance's New thread box at Bottom: the
         // same stack held by its foot near the bottom of the pane instead,
         // so the box grows upwards as you type (Wayne, 26 Nov), above the

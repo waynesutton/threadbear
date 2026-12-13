@@ -26,7 +26,7 @@ When('I open the Live pages page', async function (this: ThreadbearWorld) {
   await this.until('the Live pages page', (d) => d.sidebar.mode === 'livepages' && Boolean(pages(d)?.loaded));
 });
 
-// As ⌘6 or its menu item would: nothing while the runner keeps no list.
+// As ⌘9 (this copy's key for it) or its menu item would: nothing while the runner keeps no list.
 When('I ask for the Live pages page', async function (this: ThreadbearWorld) {
   await this.until('the runner said whether it keeps the list', (d) => Boolean(pages(d)?.loaded));
   await this.app.do({ cmd: 'mode', mode: 'livepages' });
