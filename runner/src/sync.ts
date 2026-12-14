@@ -189,12 +189,12 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 154 in this copy's backend: Mike's 81 to 138, then this copy's own 139 to
-// 154 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 155 in this copy's backend: Mike's 81 to 138, then this copy's own 139 to
+// 155 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
-// defaults; convex/version.ts).
-export const BACKEND_API_VERSION = 154;
+// defaults, print link preview pictures; convex/version.ts).
+export const BACKEND_API_VERSION = 155;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -302,6 +302,9 @@ const PRINTS_API_VERSION = 139;
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138).
 const PRINT_NAMES_API_VERSION = 153;
+// A published print's link preview picture (og.png beside its index.html),
+// uploaded with it and served at /print/image/<slug> (this copy's: 155).
+const PRINT_OG_API_VERSION = 155;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -2901,10 +2904,16 @@ export class ConvexSync {
   }
 
   /** pages.publish: one print's page, under its link (sync:publishPrint). */
-  async publishPrint(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }): Promise<void> {
+  async publishPrint(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }, ogImage?: { bytes: Uint8Array; mediaType: string }): Promise<void> {
     const problem = this.printsProblem();
     if (problem) throw new Error(problem);
-    await this.backend('mutation', 'sync:publishPrint', { key: this.deps.key, runnerId: this.runnerId, print });
+    let og: { ogImageStorageId: string; ogImageMediaType: string } | undefined;
+    // An older backend doesn't know the fields: the print goes up without its picture.
+    if (ogImage && (this.backendApiVersion ?? 0) >= PRINT_OG_API_VERSION) {
+      const url = (await this.backend('mutation', 'sync:iconUploadUrl', { key: this.deps.key })) as string;
+      og = { ogImageStorageId: await this.upload(url, ogImage.bytes, ogImage.mediaType), ogImageMediaType: ogImage.mediaType };
+    }
+    await this.backend('mutation', 'sync:publishPrint', { key: this.deps.key, runnerId: this.runnerId, print: { ...print, ...og } });
   }
 
   /** pages.name: a short /p/<name> link for a published print, or null to clear it (sync:namePrint). */

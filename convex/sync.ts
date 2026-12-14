@@ -436,6 +436,8 @@ export async function storageInUse(ctx: QueryCtx | MutationCtx, storageId: Id<'_
   }
   // A box's save of its thread (boxes.ts boxSaved).
   if (await ctx.db.query('boxes').withIndex('by_save', (q) => q.eq('save.storageId', storageId)).first()) return true;
+  // A published print's Open Graph preview image (API 155).
+  if (await ctx.db.query('prints').withIndex('by_ogImageStorageId', (q) => q.eq('ogImageStorageId', storageId)).first()) return true;
   // Until limitsMigration has written commandFiles for commands made before
   // it, those are looked through the old way, up to a few MB: past that the
   // file counts as in use (it goes once they're over, by pruneFiles).
@@ -2792,6 +2794,8 @@ const projectChange = v.object({ ...projectDoc.fields, notes: v.optional(v.strin
 // runner, since the website draws it for anyone with the link.
 export const PRINT_HTML_MAX = 700_000;
 const PRINTS_PER_RUNNER = 200;
+const PRINT_OG_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
+
 const printArg = v.object({
   id: v.string(),
   slug: v.string(),
@@ -2801,6 +2805,8 @@ const printArg = v.object({
   summary: v.string(),
   html: v.string(),
   updatedAt: v.string(),
+  ogImageStorageId: v.optional(v.id('_storage')),
+  ogImageMediaType: v.optional(v.string()),
 });
 
 export const publishPrint = mutation({
@@ -2814,14 +2820,32 @@ export const publishPrint = mutation({
     if (!/^[A-Za-z0-9_-]{16,64}$/.test(print.slug)) throw bad('not a link a runner makes');
     if (print.html.length > PRINT_HTML_MAX) throw bad(`the print is over ${PRINT_HTML_MAX} characters`);
     if (/<script\b/i.test(print.html)) throw bad('a print with a script can not be published');
-    const doc = { runnerId, ...print, title: print.title.slice(0, 300), kind: print.kind.slice(0, 40), summary: print.summary.slice(0, 600) };
+    const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', print.id)).unique();
+    let ogImage: { ogImageStorageId: Id<'_storage'>; ogImageMediaType: string } | undefined;
+    if (print.ogImageStorageId !== undefined) {
+      const mediaType = print.ogImageMediaType ?? '';
+      if (!PRINT_OG_IMAGE_TYPES.has(mediaType)) throw bad('an OG image must be PNG, JPEG or WebP');
+      await mustMayUseStorage(ctx, caller, print.ogImageStorageId);
+      if (row?.ogImageStorageId !== print.ogImageStorageId) await mustBeUnnamed(ctx, caller, print.ogImageStorageId);
+      ogImage = { ogImageStorageId: print.ogImageStorageId, ogImageMediaType: mediaType };
+    }
+    const { ogImageStorageId: _s, ogImageMediaType: _m, ...basePrint } = print;
+    const doc = {
+      runnerId,
+      ...basePrint,
+      title: basePrint.title.slice(0, 300),
+      kind: basePrint.kind.slice(0, 40),
+      summary: basePrint.summary.slice(0, 600),
+      ...(ogImage ?? {}),
+    };
     // A link is one print's: another row with this slug refuses it.
     const sameSlug = await ctx.db.query('prints').withIndex('by_slug', (q) => q.eq('slug', print.slug)).take(2);
     if (sameSlug.some((r) => r.runnerId !== runnerId || r.id !== print.id)) throw bad('that link is taken');
-    const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', print.id)).unique();
     if (row) {
+      const oldOg = row.ogImageStorageId;
       // A new version keeps the short link its user gave it.
-      await ctx.db.replace("prints", row._id, row.name ? { ...doc, name: row.name } : doc);
+      await ctx.db.replace('prints', row._id, row.name ? { ...doc, name: row.name } : doc);
+      if (oldOg && oldOg !== ogImage?.ogImageStorageId) await freeStorage(ctx, caller, oldOg);
       return null;
     }
     const have = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId)).take(PRINTS_PER_RUNNER + 1);
@@ -2863,7 +2887,10 @@ export const unpublishPrint = mutation({
     const caller = await runnerAuth(ctx, key, 'unpublishPrint');
     await actAs(ctx, caller, runnerId);
     const row = await ctx.db.query('prints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique();
-    if (row) await ctx.db.delete('prints', row._id);
+    if (!row) return null;
+    await ctx.db.delete('prints', row._id);
+    // Its preview image goes with it, so an old link's card can't show it.
+    if (row.ogImageStorageId) await freeStorage(ctx, caller, row.ogImageStorageId);
     return null;
   },
 });

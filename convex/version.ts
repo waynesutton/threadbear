@@ -722,4 +722,8 @@
 //    `pools` and heartbeat `usagePools`. Empty maps and false `lockModels`
 //    are omitted. Older backends strip these fields and refuse explicit
 //    pool-model edits until deployed.
-export const API_VERSION = 154;
+// 155: (this copy's) published Print Open Graph cards on /p/<slug> and
+//    optional og.png / og.jpg / og.webp image stored in Convex storage
+//    (`prints.ogImageStorageId`, `ogImageMediaType`), served at
+//    /print/image/<slug>. A runner uploads a print's OG image only from 155.
+export const API_VERSION = 155;

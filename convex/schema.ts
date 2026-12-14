@@ -1349,10 +1349,14 @@ export const appSchema = defineSchema({
     updatedAt: v.string(),
     // A short link its user asked for (/p/<name>, API 142), beside the slug.
     name: v.optional(v.string()),
+    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 155).
+    ogImageStorageId: v.optional(v.id('_storage')),
+    ogImageMediaType: v.optional(v.string()),
   })
     .index('by_runner_id', ['runnerId', 'id'])
     .index('by_slug', ['slug'])
-    .index('by_name', ['name']),
+    .index('by_name', ['name'])
+    .index('by_ogImageStorageId', ['ogImageStorageId']),
 
   // One-use pairing codes (API 80, tokens.ts): what the Mac's QR code
   // carries in place of a token. Only the code's SHA-256; the phone trades

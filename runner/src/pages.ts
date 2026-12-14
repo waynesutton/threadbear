@@ -29,6 +29,12 @@ export const MAX_TITLE = 120;
 // page can't read data files; that's for a later host channel).
 const PAGE_ASSETS = new Set(['.html', '.css', '.svg', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.woff2', '.md', '.mmd']);
 export const MAX_RECIPE = 1000;
+// A published print's link preview picture, first found wins; at most
+// OG_IMAGE_MAX, well under the backend's upload cap (convex/sync.ts).
+const OG_IMAGE_FILES: [string, string][] = [['og.png', 'image/png'], ['og.jpg', 'image/jpeg'], ['og.jpeg', 'image/jpeg'], ['og.webp', 'image/webp']];
+const OG_IMAGE_MAX = 5 * 1024 * 1024;
+export type PrintOgImage = { bytes: Uint8Array; mediaType: string };
+
 // The backend's cap on a published print's HTML (convex/sync.ts PRINT_HTML_MAX).
 export const PUBLISH_HTML_MAX = 700_000;
 // A deleted page is kept this long so Restore can bring it back.
@@ -276,13 +282,34 @@ export class Pages {
   // What publishing sends: the newest version's index.html. Refused for a
   // live print (its scripts would run for anyone with the link), one over
   // the backend's size, and one that leans on files beside it.
-  publishable(id: string): { html: string } {
+  publishable(id: string): { html: string; ogImage?: PrintOgImage } {
     const p = this.live(id);
     if (p.live) throw new PageError('A live print has scripts, so it can not be published. Make a static one.');
     const html = fs.readFileSync(this.file(p.id), 'utf8');
     if (SCRIPT.test(html)) throw new PageError('This print has a script, so it can not be published.');
     if (html.length > PUBLISH_HTML_MAX) throw new PageError(`This print is ${html.length} characters; at most ${PUBLISH_HTML_MAX} can be published.`);
-    return { html };
+    const ogImage = this.ogImage(p.id, p.version);
+    return ogImage ? { html, ogImage } : { html };
+  }
+
+  // The link preview picture beside index.html (og.png, og.jpg or og.webp),
+  // which publishing sends so the link unfurls with it. Too big is skipped.
+  private ogImage(id: string, version: number): PrintOgImage | undefined {
+    const dir = this.versionDir(id, version);
+    for (const [name, mediaType] of OG_IMAGE_FILES) {
+      const file = path.join(dir, name);
+      let size: number;
+      try {
+        const st = fs.statSync(file);
+        if (!st.isFile()) continue;
+        size = st.size;
+      } catch {
+        continue;
+      }
+      if (size === 0 || size > OG_IMAGE_MAX) return undefined;
+      return { bytes: new Uint8Array(fs.readFileSync(file)), mediaType };
+    }
+    return undefined;
   }
 
   // Set aside for DELETED_KEEP_MS, then gone. Lists leave it out.
@@ -510,7 +537,7 @@ export type PageAsk = (page: PageRecord, text: string) => { threadId: string; st
 export type PagePublisher = {
   problem(): string | undefined;
   site(): string | undefined;
-  publish(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }): Promise<void>;
+  publish(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }, ogImage?: PrintOgImage): Promise<void>;
   unpublish(id: string): Promise<void>;
   /** A short link for a published print, or null to clear it (sync:namePrint, API 142). */
   name?(id: string, name: string | null): Promise<void>;
@@ -525,10 +552,10 @@ export async function publishPage(pages: Pages, pub: PagePublisher, id: string):
   const problem = pub.problem();
   if (problem) throw new PageError(problem);
   const p = pages.find(id);
-  const { html } = pages.publishable(p.id);
+  const { html, ogImage } = pages.publishable(p.id);
   const marked = pages.setPublished(p.id, true);
   try {
-    await pub.publish({ id: marked.id, slug: marked.published!.slug, title: marked.title, kind: marked.kind ?? 'page', version: marked.version, summary: marked.summary, html, updatedAt: marked.updatedAt });
+    await pub.publish({ id: marked.id, slug: marked.published!.slug, title: marked.title, kind: marked.kind ?? 'page', version: marked.version, summary: marked.summary, html, updatedAt: marked.updatedAt }, ogImage);
   } catch (e) {
     // Never marked published when nothing went up.
     if (!p.published) pages.setPublished(p.id, false);

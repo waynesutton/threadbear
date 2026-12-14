@@ -30,3 +30,12 @@ test('a bad escape in a link is no slug, not an error', () => {
   assert.equal(safeDecode('%E0%A4%A'), '');
   assert.equal(safeDecode('my%20thread'), 'my thread');
 });
+
+test('a published print card names its canonical link and its picture for X too', () => {
+  const url = new URL('https://site.example/p/lapisui?ref=x');
+  const out = withCard(PAGE, { title: 'Gallery', description: 'Pixel screens', image: 'https://site.example/print/image/lapisui' }, url, 'website');
+  assert.ok(out.includes('<link rel="canonical" href="https://site.example/p/lapisui" />'));
+  assert.ok(out.includes('<meta property="og:type" content="website" />'));
+  assert.ok(out.includes('<meta name="twitter:image" content="https://site.example/print/image/lapisui" />'));
+  assert.ok(out.includes('<meta name="twitter:card" content="summary_large_image" />'));
+});

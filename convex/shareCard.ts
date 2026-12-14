@@ -2,19 +2,23 @@
 // title and its Open Graph and Twitter card tags. Plain functions with no
 // Convex imports, so runner/test/unit/share-card.test.ts can run them.
 
-export function withCard(html: string, card: { title: string; description: string; image?: string }, url: URL, type: 'article' | 'profile' = 'article'): string {
+export function withCard(html: string, card: { title: string; description: string; image?: string }, url: URL, type: 'article' | 'profile' | 'website' = 'article'): string {
   const e = escapeHtml;
+  const canonical = url.origin + url.pathname;
+  const imageUrl = card.image ?? `${url.origin}/icon.png`;
   const tags = [
+    `<link rel="canonical" href="${e(canonical)}" />`,
     `<meta property="og:type" content="${type}" />`,
     `<meta property="og:site_name" content="Threadbear" />`,
     `<meta property="og:title" content="${e(card.title)}" />`,
-    `<meta property="og:url" content="${e(url.origin + url.pathname)}" />`,
+    `<meta property="og:url" content="${e(canonical)}" />`,
     card.description ? `<meta property="og:description" content="${e(card.description)}" />` : '',
     card.description ? `<meta name="description" content="${e(card.description)}" />` : '',
-    `<meta property="og:image" content="${e(card.image ?? `${url.origin}/icon.png`)}" />`,
+    `<meta property="og:image" content="${e(imageUrl)}" />`,
     `<meta name="twitter:card" content="${card.image ? 'summary_large_image' : 'summary'}" />`,
     `<meta name="twitter:title" content="${e(card.title)}" />`,
     card.description ? `<meta name="twitter:description" content="${e(card.description)}" />` : '',
+    `<meta name="twitter:image" content="${e(imageUrl)}" />`,
   ]
     .filter(Boolean)
     .join('\n    ');

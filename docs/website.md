@@ -174,7 +174,7 @@ add the system share sheet to Copy, and build the link from `phone:me`'s
 `site`. Built 28-29 Oct 2026 (thread ec75fe8b,
 backend APIs 7 and 8).
 
-A published Print has a page of its own too, `<site>/p/<slug>` (`web/src/print.tsx`, no sign-in): its HTML from `prints:view`, drawn in a frame with an empty `sandbox` behind the reply pages' Content-Security-Policy (`web/src/print-doc.ts`), under a one-line header with its title, kind and version. docs/protocol.md, "Prints", has the rest.
+A published Print has a page of its own too, `<site>/p/<slug>` (`web/src/print.tsx`, no sign-in): its HTML from `prints:view`, drawn in a frame with an empty `sandbox` behind the reply pages' Content-Security-Policy (`web/src/print-doc.ts`), under a one-line header with its title, kind and version. The same route fills in the page's Open Graph and Twitter card tags from the print's title and summary (`prints:preview`), with its `og.png` picture at `<site>/print/image/<slug>` (`prints:ogImageFile`, checked on every request) when it was published with one. docs/protocol.md, "Prints", has the rest.
 
 The link is `<site>/s/<slug>`, a page with no sign-in (`web/src/share.tsx`),
 read-only and live, served by `share:view` (`convex/share.ts`), the only

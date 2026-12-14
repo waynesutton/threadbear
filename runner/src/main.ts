@@ -523,7 +523,7 @@ async function main(): Promise<void> {
   const printPublisher: PagePublisher = {
     problem: () => sync.printsProblem(),
     site: () => sync.site(),
-    publish: (print) => sync.publishPrint(print),
+    publish: (print, ogImage) => sync.publishPrint(print, ogImage),
     unpublish: (id) => sync.unpublishPrint(id),
     name: (id, name) => sync.namePrint(id, name),
   };

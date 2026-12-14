@@ -394,6 +394,63 @@ http.route({
   }),
 });
 
+// A published Print's page, /p/<slug> or /p/<name>: index.html with the
+// print's title, summary and preview image in the meta tags, so its link
+// unfurls in Slack, X or iMessage as the print rather than as "Threadbear".
+http.route({
+  pathPrefix: '/p/',
+  method: 'GET',
+  handler: httpAction(async (ctx, request) => {
+    const url = new URL(request.url);
+    const slug = safeDecode(url.pathname.slice('/p/'.length).replace(/\/$/, ''));
+    const html = await indexHtml(ctx, url);
+    if (!html) return new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain' } });
+    const found = slug && !slug.includes('/') ? await ctx.runQuery(internal.prints.preview, { slug }) : null;
+    const card = found && {
+      title: found.title,
+      description: found.description,
+      image: found.hasImage ? `${url.origin}/print/image/${encodeURIComponent(slug)}` : undefined,
+    };
+    return new Response(card ? withCard(html, card, url, 'website') : html, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        // Unpublishing can happen at any time; a cached card would outlive it.
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        ...NO_FRAMES,
+      },
+    });
+  }),
+});
+
+// A published Print's preview image, /print/image/<slug>: checked against
+// the print on every request (prints:ogImageFile), so unpublishing stops it.
+http.route({
+  pathPrefix: '/print/image/',
+  method: 'GET',
+  handler: httpAction(async (ctx, request) => {
+    const gone = () => new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
+    const slug = safeDecode(new URL(request.url).pathname.slice('/print/image/'.length).replace(/\/$/, ''));
+    if (!slug || slug.includes('/')) return gone();
+    const file = await ctx.runQuery(internal.prints.ogImageFile, { slug });
+    const blob = file ? await ctx.storage.get(file.storageId) : null;
+    if (!file || !blob) return gone();
+    return new Response(blob, {
+      status: 200,
+      headers: {
+        'Content-Type': file.mediaType,
+        // Short, so crawlers don't refetch on every unfurl but unpublishing still wins soon.
+        'Cache-Control': 'public, max-age=300',
+        'X-Content-Type-Options': 'nosniff',
+        'Content-Security-Policy': "default-src 'none'; sandbox",
+        'Cross-Origin-Resource-Policy': 'cross-origin',
+        'Access-Control-Allow-Origin': '*',
+      },
+    });
+  }),
+});
+
 // The push relay asks here whether a /register that named this deployment
 // really came from it (push.ts relayInstall, relay/convex/http.ts): it posts
 // back the nonce the registration carried, which only this deployment has.

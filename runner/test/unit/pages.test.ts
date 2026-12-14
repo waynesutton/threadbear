@@ -381,6 +381,24 @@ test('publish: a link made once, new versions follow, live and scripted prints r
   assert.ok(again.page.published);
 });
 
+test('publish sends og.png beside index.html as the link preview picture, and none when it is missing', async () => {
+  const { publishPage } = await import('../../src/pages.ts');
+  const sent: { ogImage?: { bytes: Uint8Array; mediaType: string } }[] = [];
+  const pub = { problem: () => undefined, site: () => undefined, publish: async (_p: unknown, ogImage?: { bytes: Uint8Array; mediaType: string }) => void sent.push({ ogImage }), unpublish: async () => {} };
+  const store = new Pages(home());
+  const src = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-page-og-'));
+  fs.writeFileSync(path.join(src, 'index.html'), page('card'));
+  fs.writeFileSync(path.join(src, 'og.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+  const withOg = store.create({ title: 'Card', summary: '', ownerThread: 't', dir: src });
+  await publishPage(store, pub, withOg.id);
+  assert.equal(sent[0]!.ogImage?.mediaType, 'image/png');
+  assert.deepEqual([...sent[0]!.ogImage!.bytes], [0x89, 0x50, 0x4e, 0x47]);
+
+  const plain = store.create({ title: 'Plain', summary: '', ownerThread: 't', html: page('x') });
+  await publishPage(store, pub, plain.id);
+  assert.equal(sent[1]!.ogImage, undefined);
+});
+
 test('only when asked: create_print after a message that asks for no print puts a card up first', async () => {
   const { buildThreadbearTools } = await import('../../src/threadbear-mcp.ts');
   const thread = { id: 'th1', title: 'Work', cwd: home(), projects: [] };
