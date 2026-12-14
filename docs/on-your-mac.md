@@ -1014,8 +1014,8 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   a start-time check every 30 seconds.
   Only a live matching anchor permits the final group kill; separate sessions
   need their descriptor or captured ancestry. The macOS descriptor probe avoids
-  filesystem stats and has a two-second timeout (ten once cleanup has run
-  for 30 seconds). A failed probe still allows registered work to stop
+  filesystem stats and has a two-second timeout, doubling on a timeout up to
+  ten seconds (and ten once cleanup has run for 30 seconds). A failed probe still allows registered work to stop
   but prevents unlocking, until the limit below. Same-user processes that
   hide their descriptors cannot be attributed after losing their ancestry.
   Every descriptor scan must also find the reaper's own close-on-exec control

@@ -650,6 +650,9 @@ impl Threadbear {
                 .used_account(used, &provider);
             self.new_thread.save();
         }
+        // Persistent mode was for this thread only; the next one starts
+        // without it (the model, effort and mode stick in Remembered).
+        self.new_thread.prefs.remembered.persistent_for = None;
         thread.runner_id = runner.clone();
         if runner.is_some() {
             // A relayed one waits for the sidebar table's row, listed as
