@@ -3343,11 +3343,6 @@ fn completion_button(
     amber: bool,
     cx: &App,
 ) -> Stateful<Div> {
-    let look = if amber && look == ButtonLook::Suggested {
-        ButtonLook::Plain
-    } else {
-        look
-    };
     card_button(id, title, look, tip, cx)
         .relative()
         .when(amber, |button| {
