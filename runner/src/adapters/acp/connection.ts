@@ -69,9 +69,12 @@ const RATE_LIMIT = /requests? per (?:minute|hour)|tokens? per (?:minute|hour)|\b
 // An agent's words for a login that has run out of what it pays with: a
 // balance, credits, a spending cap or a usage limit (Grok 1.0.92's own
 // strings for these, and its 402; Gemini/Google quota exhaustion for
-// individual quota or subscription tier). Not a rate limit, which passes
-// by itself in seconds and the agent retries.
-const OUT_OF_USAGE = /usage balance exhausted|out of credits|run out of credits|spending[- ]limit|usage limit reached|quota limit reached|reached your (?:current )?(?:quota|usage limit)|credit limit|insufficient (?:credits|balance)|payment required|free usage limit|individual quota reached|upgrade your subscription/i;
+// individual quota or subscription tier; Cursor's Connect-style
+// "RetriableError: [resource_exhausted] Error", which says nothing else, 14
+// Dec 2026). Not a rate limit, which passes by itself in seconds and the
+// agent retries. Gemini's bare "Status: RESOURCE_EXHAUSTED" has no brackets,
+// so it still isn't counted.
+const OUT_OF_USAGE = /\[resource_exhausted\]|usage balance exhausted|out of credits|run out of credits|spending[- ]limit|usage limit reached|quota limit reached|reached your (?:current )?(?:quota|usage limit)|credit limit|insufficient (?:credits|balance)|payment required|free usage limit|individual quota reached|upgrade your subscription/i;
 
 // Maximum character length of a zero-tool assistant reply that can be treated
 // as a harness-synthesized usage-limit refusal (Antigravity sends

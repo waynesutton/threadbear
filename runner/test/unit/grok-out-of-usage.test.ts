@@ -167,6 +167,11 @@ test('out of usage recognises Gemini and Google quota exhaustion, not temporary 
   }
 });
 
+test("out of usage recognises Cursor's bracketed resource_exhausted, unless it says it's a rate limit", () => {
+  for (const m of ['RetriableError: [resource_exhausted] Error', '[resource_exhausted] Error']) assert.equal(outOfUsage({ message: m }), true, m);
+  assert.equal(outOfUsage({ message: 'RetriableError: [resource_exhausted] rate limit exceeded, retry in 5s' }), false);
+});
+
 // ---- A turn on a login out of balance
 
 test("Grok's 402 turn fails as a usage limit, saying why, with the login's reading before the result", async () => {
