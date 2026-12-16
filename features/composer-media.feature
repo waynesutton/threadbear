@@ -9,11 +9,12 @@ Feature: Pictures from other Mac apps
   # Native file panels are outside the scripted app. On Mac, other files
   # are disabled by the panel; other platforms reject them before attaching.
   @composer.plus @manual
-  Scenario: Attach images or Markdown accepts pictures and Markdown only
+  Scenario: Attach images or Markdown accepts pictures, SVGs and Markdown only
     When I open Attach images or Markdown from the composer
     Then choosing another kind of document is disabled
     And choosing a picture can add a picture chip
     And choosing a Markdown file adds its path
+    And choosing an SVG adds its path and a picture chip
 
   # The native pasteboard driver is Mac GPUI's. Swift is frozen; Windows
   # and Linux use their own clipboard formats and the existing file specs.

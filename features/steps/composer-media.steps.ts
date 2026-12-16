@@ -29,6 +29,10 @@ Then('choosing a Markdown file adds its path', function () {
   return 'pending';
 });
 
+Then('choosing an SVG adds its path and a picture chip', function () {
+  return 'pending';
+});
+
 async function drop(world: ThreadbearWorld, kind: string, picture: string, vanish = false) {
   await world.app.do({ cmd: 'picture-input', kind, path: picture, drop: true });
   await sleep(60);

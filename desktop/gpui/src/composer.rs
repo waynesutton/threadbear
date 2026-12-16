@@ -1727,10 +1727,13 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (images, others): (Vec<_>, Vec<_>) = paths
+        let (mut images, others): (Vec<_>, Vec<_>) = paths
             .into_iter()
             .map(keep_picture)
             .partition(|p| is_picture(p));
+        // An SVG goes in twice: its path, so the agent can read and edit the
+        // source, and a picture the runner draws to a PNG, so it can see it.
+        images.extend(others.iter().filter(|p| is_svg(p)).cloned());
         if !others.is_empty() {
             self.insert_paths(target, others, window, cx);
         }
@@ -3440,6 +3443,14 @@ pub(crate) fn is_picture(path: &Path) -> bool {
     )
 }
 
+/// Whether a dropped or picked file is an SVG, which goes in both as its path
+/// (the source to edit) and as a picture (`media.import` draws a PNG preview).
+pub(crate) fn is_svg(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+}
+
 /// Whether a picked file is Markdown, which "+" takes besides pictures. It
 /// goes in as its path, as any dropped document does, for the agent to read.
 pub(crate) fn is_markdown(path: &Path) -> bool {
@@ -3455,7 +3466,8 @@ pub(crate) fn is_markdown(path: &Path) -> bool {
 /// A picture pasted as raw image data (a screenshot on the clipboard, say),
 /// saved to a file the runner can import, as ComposerTextView.takeImages does.
 /// PNG and JPEG go as they are; the runner turns TIFF and BMP into PNG
-/// (`media.import`). An SVG stays out: the runner doesn't take them.
+/// (`media.import`). Raw SVG data stays out: an SVG is attached as a file,
+/// whose path the agent needs (`is_svg`).
 pub(crate) fn save_pasted_image(image: &gpui_kit::Image) -> Option<PathBuf> {
     let ext = match image.format {
         ImageFormat::Png => "png",

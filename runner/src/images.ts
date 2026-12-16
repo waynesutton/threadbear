@@ -203,3 +203,26 @@ export async function svgToPng(src: string, out: string, px: number, timeoutMs =
   if (rsvg) return (await run(rsvg, ['-w', String(px), '-h', String(px), '--keep-aspect-ratio', '-o', out, src])) && fs.existsSync(out);
   return false;
 }
+
+// svgToPng without leaving the caller's thread, for media.ts copyImageInto,
+// which the app's paste and drop call synchronously.
+export function svgToPngSync(src: string, out: string, px: number, timeoutMs = 20_000): boolean {
+  const run = (cmd: string, args: string[]) => {
+    try {
+      execFileSync(cmd, args, { timeout: timeoutMs, stdio: 'ignore' });
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (MAC) {
+    const dir = path.dirname(out);
+    if (!run('/usr/bin/qlmanage', ['-t', '-s', String(px), '-o', dir, src])) return false;
+    const made = path.join(dir, path.basename(src) + '.png');
+    if (!fs.existsSync(made)) return false;
+    if (made !== out) fs.renameSync(made, out);
+    return true;
+  }
+  const rsvg = onPath('rsvg-convert');
+  return Boolean(rsvg) && run(rsvg!, ['-w', String(px), '-h', String(px), '--keep-aspect-ratio', '-o', out, src]) && fs.existsSync(out);
+}

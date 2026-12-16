@@ -944,6 +944,10 @@ for it, and the agent gets each picture right there in your words.
 + > Attach images or Markdown… also takes `.md` files: each
 goes in as its path, as a dropped file does, and the agent reads it from
 there.
+An SVG, dropped or chosen with +, goes in twice: as its path, so the
+agent can read and edit the source (a logo or icon on a website, say), and
+as a picture chip. The runner draws that picture to a PNG, so the agent
+sees what the SVG looks like as well.
 Let go of a file over the box's words and it goes in right there. You can
 also let go of it anywhere else over the thread: the thread's outlined while
 it'll take it, and the file goes in where the cursor is. A picture or file

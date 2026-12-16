@@ -7,7 +7,7 @@
 #include <stdbool.h>
 
 static NSArray<NSString *> *attachmentExtensions(void) {
-  return @[@"png", @"jpg", @"jpeg", @"gif", @"webp", @"heic", @"heif", @"tif", @"tiff", @"bmp"];
+  return @[@"png", @"jpg", @"jpeg", @"gif", @"webp", @"heic", @"heif", @"tif", @"tiff", @"bmp", @"svg"];
 }
 // Markdown goes in as its path, as a dropped file does (composer::is_markdown).
 static NSArray<NSString *> *markdownExtensions(void) {
@@ -35,7 +35,8 @@ void tb_composer_choose_images(void *view, void (*finished)(void *, const char *
   panel.canChooseFiles = YES;
   panel.canChooseDirectories = NO;
   panel.allowsMultipleSelection = YES;
-  // Match the image formats media.import can read; SVGs cannot be attached.
+  // Match the image formats media.import can read. An SVG goes in as its
+  // path and a PNG preview the runner draws (composer::is_svg).
   NSMutableArray<UTType *> *types = [NSMutableArray array];
   for (NSString *extension in attachmentExtensions()) {
     UTType *type = [UTType typeWithFilenameExtension:extension];
