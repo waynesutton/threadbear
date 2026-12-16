@@ -2741,6 +2741,9 @@ impl SidePane {
         let flags = self.flags.get(&thread.id).copied().unwrap_or_default();
         let mut list = v_flex().pb(px(16.));
 
+        for row in &projects {
+            list = list.child(self.project_actions(row, p, window, cx));
+        }
         for panel in tool_panels {
             list = list.child(crate::patches::tool_card(&panel, thread.id.clone(), p, cx));
         }

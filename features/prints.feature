@@ -304,3 +304,24 @@ Feature: Prints
     When I open the filtered Print row menu
     Then the Prints picked are ""
     And a Print is called "Launch notes"
+
+  @prints.menu
+  Scenario: Versions keeps unshared files separate from hosted copies
+    Given the app is connected to a runner with the demo threads
+    When I open the project page for "Threadbear"
+    Then the Versions menu for "Launch notes" lists "Version 3 (newest) | Version 2 | Version 1"
+
+  @prints.menu
+  Scenario: Versions follows a saved file's sharing status in the preview
+    Given the app is connected to a runner with the demo threads
+    When the owner runner can publish HTML
+    And I open the thread "Export last quarter's invoices as CSV"
+    Then the reply shows the Print card "Invoice totals by month" saying "Chart · v1"
+    When I click Open on the Print card
+    Then the side pane shows version 1 of "pg_invoice_totals"
+    When I choose to sync the preview
+    Then the Versions menu for "Invoice totals by month" lists "Version 1 (newest) · Private"
+    When I choose to public the preview
+    Then the Versions menu for "Invoice totals by month" lists "Version 1 (newest) · Public"
+    When I choose to private the preview
+    Then the Versions menu for "Invoice totals by month" lists "Version 1 (newest) · Private"

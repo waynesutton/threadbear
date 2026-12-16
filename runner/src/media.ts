@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import type { ImageRef } from './protocol.ts';
-import { conversionSide, convertImage, convertImageSync } from './images.ts';
+import { conversionSide, convertImage, convertImageSync, svgToPng, svgToPngSync } from './images.ts';
 import { base64Bytes, writeBase64 } from './base64-stream.ts';
 import { copyRegular, openRegular } from './fsutil.ts';
 
@@ -308,7 +308,9 @@ export function saveBase64Image(dir: string, data: string, mediaType: string, hi
 // Used by media.import (into inbox/) and when a message is sent (into the
 // thread's media/ so the transcript keeps working if inbox/ is cleaned).
 // HEIC (iPhone photos), TIFF and BMP are converted (images.ts) on the way in,
-// since the app and the models only take the common web formats.
+// since the app and the models only take the common web formats. An SVG
+// becomes a PNG preview (svgPreview); the composer sends its path alongside,
+// so the agent sees the picture and can still edit the source.
 export function copyImageInto(dir: string, src: string): ImageRef {
   const info = readImageInfo(src);
   if (!info) {
@@ -404,7 +406,7 @@ export async function importOpened(dir: string, o: OpenedImport, opts: { maxOut?
   const { bytesRead } = await fh.read(head, 0, head.length, 0);
   const first = head.subarray(0, bytesRead);
   const direct = sniffImage(first);
-  const kind = direct ? null : convertibleKind(first);
+  const kind = direct ? null : convertibleKind(first) ?? (isSvg(first) ? 'svg' : null);
   if (!direct && !kind) throw unsupported();
   await fs.promises.mkdir(dir, { recursive: true });
   const id = crypto.randomUUID();
@@ -435,7 +437,7 @@ export async function importOpened(dir: string, o: OpenedImport, opts: { maxOut?
     const file = path.join(dir, `${id}.${ext}`);
     const tmp = `${file}.tmp.${ext}`;
     try {
-      const made = await convertImage(raw, tmp, { format, ...(format === 'jpeg' ? { quality: 90 } : {}) });
+      const made = kind === 'svg' ? await svgPreview(raw, tmp) : await convertImage(raw, tmp, { format, ...(format === 'jpeg' ? { quality: 90 } : {}) });
       const converted = made ? readImageInfo(tmp) : null;
       if (!converted) throw unsupported();
       if ((await fs.promises.stat(tmp)).size > Math.min(opts.maxOut ?? MAX_IMAGE_BYTES, MAX_IMAGE_BYTES)) throw new Error(`${name} is too big once converted`);
@@ -488,7 +490,8 @@ function unreadable(src: string): string | undefined {
 
 function convertImageInto(dir: string, src: string): ImageRef {
   const unsupported = new Error(`Not a supported image: ${path.basename(src)}`);
-  const kind = convertibleKind(readHead(src));
+  const head = readHead(src, SVG_HEAD);
+  const kind = convertibleKind(head) ?? (isSvg(head) ? 'svg' : null);
   if (!kind) throw unsupported;
   fs.mkdirSync(dir, { recursive: true });
   // Photos go to JPEG: a 12 MP iPhone shot as PNG is tens of MB, and it's
@@ -498,7 +501,11 @@ function convertImageInto(dir: string, src: string): ImageRef {
   const file = path.join(dir, `${crypto.randomUUID()}.${ext}`);
   const tmp = `${file}.tmp.${ext}`;
   try {
-    convertImageSync(src, tmp, { format, ...(format === 'jpeg' ? { quality: 90 } : {}) });
+    if (kind === 'svg') {
+      if (!svgPreviewSync(src, tmp)) throw unsupported;
+    } else {
+      convertImageSync(src, tmp, { format, ...(format === 'jpeg' ? { quality: 90 } : {}) });
+    }
     fs.renameSync(tmp, file);
   } catch {
     throw unsupported;
@@ -514,13 +521,13 @@ function convertImageInto(dir: string, src: string): ImageRef {
 }
 
 // The first bytes of a regular file under the size cap, or an empty buffer.
-function readHead(file: string): Buffer {
+function readHead(file: string, bytes = 64): Buffer {
   let fd: number | null = null;
   try {
     const r = openRegular(file, MAX_IMAGE_BYTES);
     if (!r) return Buffer.alloc(0);
     fd = r.fd;
-    const buf = Buffer.alloc(Math.min(r.size, 64));
+    const buf = Buffer.alloc(Math.min(r.size, bytes));
     fs.readSync(fd, buf, 0, buf.length, 0);
     return buf;
   } catch {
@@ -670,6 +677,56 @@ function convertibleKind(buf: Buffer): 'heic' | 'tiff' | 'bmp' | null {
   if ((buf[0] === 0x49 && buf[1] === 0x49 && buf[2] === 0x2a && buf[3] === 0) || (buf[0] === 0x4d && buf[1] === 0x4d && buf[2] === 0 && buf[3] === 0x2a)) return 'tiff';
   if (buf[0] === 0x42 && buf[1] === 0x4d) return 'bmp';
   return null;
+}
+
+// How far into a file to look for <svg: past an XML declaration, a DOCTYPE
+// and the licence comments design tools put at the top.
+const SVG_HEAD = 16 * 1024;
+// The preview's longest side. Big enough that an icon's detail survives,
+// small enough to stay well inside the models' picture limits.
+const SVG_PREVIEW_PX = 1200;
+
+// An SVG by its text, not its name: optional BOM, XML declaration, comments,
+// processing instructions and DOCTYPE, then an <svg element.
+export function isSvg(buf: Buffer): boolean {
+  const text = buf.subarray(0, SVG_HEAD).toString('utf8').replace(/^\uFEFF/, '');
+  return /^\s*(?:<\?[\s\S]*?\?>\s*|<!--[\s\S]*?-->\s*|<!DOCTYPE[^>\[]*(?:\[[\s\S]*?\])?\s*>\s*)*<svg[\s>/]/i.test(text);
+}
+
+// Draws an SVG to a PNG at `out` (images.ts svgToPng: Quick Look on macOS,
+// rsvg-convert on Linux, never ImageMagick). The source is copied under a
+// .svg name first, since Quick Look picks its renderer by extension and a
+// pasted or imported file may have none.
+async function svgPreview(src: string, out: string): Promise<boolean> {
+  const work = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'tb-svg-'));
+  try {
+    const svg = path.join(work, 'source.svg');
+    await fs.promises.copyFile(src, svg);
+    const png = path.join(work, 'source.png');
+    if (!(await svgToPng(svg, png, SVG_PREVIEW_PX))) return false;
+    await fs.promises.copyFile(png, out);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await fs.promises.rm(work, { recursive: true, force: true });
+  }
+}
+
+function svgPreviewSync(src: string, out: string): boolean {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-svg-'));
+  try {
+    const svg = path.join(work, 'source.svg');
+    copyRegular(src, svg, MAX_IMAGE_BYTES);
+    const png = path.join(work, 'source.png');
+    if (!svgToPngSync(svg, png, SVG_PREVIEW_PX)) return false;
+    fs.copyFileSync(png, out);
+    return true;
+  } catch {
+    return false;
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+  }
 }
 
 function refFrom(file: string, info: ImageInfo): ImageRef {

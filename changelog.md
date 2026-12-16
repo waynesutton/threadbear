@@ -1,6 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Start a project thread, view open tasks and add a synced task at the top of Highlights.
+
 ## Added
+
+- Check and change the sharing settings of a saved HTML copy in a Print’s Versions menu.
 
 - A published Print's link now unfurls in Slack, X and iMessage with its title, summary and picture. Put an `og.png` (or `og.jpg`, `og.webp`, up to 5 MB) beside the print's `index.html` and it goes up with the print, served at `<site>/print/image/<slug>`. Unpublish takes the picture down too.
 

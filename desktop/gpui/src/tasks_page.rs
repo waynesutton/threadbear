@@ -40,9 +40,31 @@ use detail::{due_chip, priority_icon, subtask_chip};
 use keys::{favorite_icon, FAVORITES};
 
 /// A quick-added title's trailing words read as of now, on this Mac's clock.
-fn quick_fields(title: &str) -> threadbear_core::task_dates::QuickFields {
+pub(crate) fn quick_fields(title: &str) -> threadbear_core::task_dates::QuickFields {
     let now = threadbear_core::chrono::Local::now();
     threadbear_core::task_dates::quick_fields(title, now.date_naive(), now.time())
+}
+
+pub(crate) async fn task_rows(
+    client: std::sync::Arc<threadbear_client::runner::Client>,
+) -> Result<Vec<Value>, threadbear_client::runner::RpcError> {
+    let mut rows = vec![];
+    let mut after = Value::Null;
+    loop {
+        let mut args = json!({"limit": 250});
+        if !after.is_null() {
+            args["after"] = after;
+        }
+        let page = call(client.clone(), "tasks.list", args).await?;
+        if let Some(items) = page["items"].as_array() {
+            rows.extend(items.iter().cloned());
+        }
+        after = page["next"].clone();
+        if after.is_null() {
+            break;
+        }
+    }
+    Ok(rows)
 }
 
 #[derive(Clone, serde::Deserialize)]
@@ -560,7 +582,20 @@ impl Threadbear {
         self.show_tasks(window, cx);
         if let Some(page) = &self.tasks_page {
             page.update(cx, |p, cx| {
+                if p.busy || p.draft_dirty(cx) {
+                    p.error = Some("Finish your draft before switching projects.".into());
+                    cx.notify();
+                    return;
+                }
+                if p.editor_open {
+                    p.close_editor(window, cx);
+                }
+                p.opening = None;
                 p.project_filter_id = Some(id);
+                // A docked Tasks page can already be loaded when Highlights opens it.
+                if !p.loading {
+                    p.refresh(cx);
+                }
                 cx.notify();
             });
         }
@@ -587,6 +622,8 @@ impl Threadbear {
     pub(crate) fn tasks_updated(&mut self, cx: &mut Context<Self>) {
         self.due_tasks_changed(cx);
         self.task_counts.clear();
+        let side = self.side.clone();
+        cx.defer(move |cx| side.update(cx, |side, cx| side.invalidate_task_preview(cx)));
         if let Some(page) = &self.tasks_page {
             page.update(cx, |p, cx| p.refresh(cx));
         }
@@ -1435,22 +1472,7 @@ impl TasksPage {
                 let prefs = call(client.clone(), "tasks.preferences", json!({})).await?;
                 let projects = call(client.clone(), "tasks.projects", json!({})).await?;
                 let photo = call(client.clone(), "tasks.photo", json!({})).await?;
-                let mut rows = vec![];
-                let mut after = Value::Null;
-                loop {
-                    let mut args = json!({"limit": 250});
-                    if !after.is_null() {
-                        args["after"] = after;
-                    }
-                    let page = call(client.clone(), "tasks.list", args).await?;
-                    if let Some(items) = page["items"].as_array() {
-                        rows.extend(items.iter().cloned());
-                    }
-                    after = page["next"].clone();
-                    if after.is_null() {
-                        break;
-                    }
-                }
+                let rows = task_rows(client).await?;
                 Ok::<_, threadbear_client::runner::RpcError>((prefs, rows, projects, photo))
             }
             .await;
@@ -1471,7 +1493,9 @@ impl TasksPage {
                         if let Some(id) = this.project_filter_id.take() {
                             if let Some(p) = this.projects.iter().find(|p| p["id"] == id) {
                                 this.filter = json!({"runnerId":p["runnerId"],"id":p["id"]});
-                                this.project = Some(this.filter.clone());
+                                if !this.editor_open {
+                                    this.project = Some(this.filter.clone());
+                                }
                             }
                         }
                         this.rows = rows

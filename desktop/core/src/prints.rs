@@ -356,6 +356,16 @@ pub mod path {
         )
     }
 
+    /// `<root>/<id>/v<version>/index.html`, where the runner keeps each Print version.
+    pub fn file_for_version(root: &str, id: &str, version: u32) -> String {
+        Path::new(root)
+            .join(id)
+            .join(format!("v{version}"))
+            .join("index.html")
+            .to_string_lossy()
+            .into_owned()
+    }
+
     /// The same Print's new newest version, when the file shown was the
     /// newest in `before` and `after` has a newer one; None to leave it as
     /// it is. An older version opened on purpose stays put.
@@ -433,6 +443,82 @@ impl PrintLink {
                 serde_json::json!({ "pageId": page_id, "version": version, "card": card, "to": to }),
             ),
         }
+    }
+}
+
+/// Web-link visibility for a single kept Print version (`artifacts.manage`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VersionVisibility {
+    Private,
+    Public,
+}
+
+impl VersionVisibility {
+    pub fn from_wire(value: Option<&str>) -> Self {
+        match value {
+            Some("public") => Self::Public,
+            _ => Self::Private,
+        }
+    }
+
+    pub fn wire(self) -> &'static str {
+        match self {
+            Self::Private => "private",
+            Self::Public => "public",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Private => "Private",
+            Self::Public => "Public",
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Private => "lock",
+            Self::Public => "globe",
+        }
+    }
+}
+
+/// Hosted HTML artifact state for one kept Print version (`<root>/<id>/v<n>/index.html`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VersionShare {
+    pub url: Option<String>,
+    pub visibility: Option<VersionVisibility>,
+}
+
+impl VersionShare {
+    /// Decodes an `artifacts.manage` reply. Returns `None` when artifact
+    /// hosting isn't available on the connected backend.
+    pub fn from_artifact_reply(v: &Value) -> Option<Self> {
+        if v["available"] != true {
+            return None;
+        }
+        let url = v["url"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let visibility = url
+            .as_ref()
+            .map(|_| VersionVisibility::from_wire(v["visibility"].as_str()));
+        Some(Self { url, visibility })
+    }
+}
+
+/// Menu title for one entry in a Print's Versions submenu:
+/// `"Version 4 (newest) · Public"`, `"Version 2 · Private"`, or `"Version 1"`.
+pub fn version_label(version: u32, newest: u32, share: Option<&VersionShare>) -> String {
+    let base = if version == newest {
+        format!("Version {version} (newest)")
+    } else {
+        format!("Version {version}")
+    };
+    match share.and_then(|s| s.visibility) {
+        Some(vis) => format!("{base} · {}", vis.label()),
+        None => base,
     }
 }
 
@@ -602,5 +688,59 @@ mod tests {
         .call("pg_a");
         assert_eq!(method, "pages.toggleItem");
         assert_eq!(params, json!({ "pageId": "pg_a", "version": 3, "item": 2 }));
+    }
+
+    #[test]
+    fn version_share_labels_and_paths() {
+        let p = path::file_for_version("/tmp/pages", "pg_cloud", 4);
+        assert_eq!(
+            std::path::Path::new(&p),
+            std::path::Path::new("/tmp/pages/pg_cloud/v4/index.html")
+        );
+        assert_eq!(path::parse(&p), Some(("pg_cloud".into(), 4)));
+
+        assert_eq!(
+            VersionShare::from_artifact_reply(&json!({ "available": false })),
+            None
+        );
+        let unpublished = VersionShare::from_artifact_reply(&json!({
+            "available": true,
+            "url": null,
+            "visibility": null
+        }))
+        .unwrap();
+        assert_eq!(unpublished.url, None);
+        assert_eq!(unpublished.visibility, None);
+        assert_eq!(version_label(1, 4, Some(&unpublished)), "Version 1");
+        assert_eq!(
+            version_label(4, 4, Some(&unpublished)),
+            "Version 4 (newest)"
+        );
+
+        let public = VersionShare::from_artifact_reply(&json!({
+            "available": true,
+            "url": "https://x.convex.site/a/abc",
+            "visibility": "public"
+        }))
+        .unwrap();
+        assert_eq!(public.visibility, Some(VersionVisibility::Public));
+        assert_eq!(
+            version_label(4, 4, Some(&public)),
+            "Version 4 (newest) · Public"
+        );
+        assert_eq!(version_label(2, 4, Some(&public)), "Version 2 · Public");
+
+        let private = VersionShare::from_artifact_reply(&json!({
+            "available": true,
+            "url": "https://x.convex.site/a/def",
+            "visibility": "private"
+        }))
+        .unwrap();
+        assert_eq!(private.visibility, Some(VersionVisibility::Private));
+        assert_eq!(version_label(2, 4, Some(&private)), "Version 2 · Private");
+        assert_eq!(
+            version_label(4, 4, Some(&private)),
+            "Version 4 (newest) · Private"
+        );
     }
 }

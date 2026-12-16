@@ -232,11 +232,12 @@ pub(crate) fn choose_images(
 }
 
 fn image_selection(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>, String> {
-    if paths
-        .iter()
-        .any(|path| !crate::composer::is_picture(path) && !crate::composer::is_markdown(path))
-    {
-        return Err("Choose images or Markdown files to attach.".to_owned());
+    if paths.iter().any(|path| {
+        !crate::composer::is_picture(path)
+            && !crate::composer::is_svg(path)
+            && !crate::composer::is_markdown(path)
+    }) {
+        return Err("Choose images, SVGs or Markdown files to attach.".to_owned());
     }
     Ok(paths)
 }
@@ -874,7 +875,7 @@ pub extern "C" fn tb_drag_html_shows_image(
 #[cfg(test)]
 mod tests {
     #[test]
-    fn image_picker_takes_pictures_and_markdown_only() {
+    fn image_picker_takes_pictures_svgs_and_markdown_only() {
         let image = std::path::PathBuf::from("photo.HEIC");
         let notes = std::path::PathBuf::from("notes.md");
         let readme = std::path::PathBuf::from("README.Markdown");
@@ -889,7 +890,9 @@ mod tests {
         assert!(super::image_selection(vec![image, "report.pdf".into()]).is_err());
         assert!(super::image_selection(vec!["notes.md.command".into()]).is_err());
         assert!(super::image_selection(vec!["photo.png.command".into()]).is_err());
-        assert!(super::image_selection(vec!["drawing.svg".into()]).is_err());
+        // An SVG goes in as its path and a PNG preview (composer::is_svg).
+        assert!(super::image_selection(vec!["drawing.svg".into(), "Logo.SVG".into()]).is_ok());
+        assert!(super::image_selection(vec!["drawing.svg.command".into()]).is_err());
         assert!(super::image_selection(vec!["icon.ico".into()]).is_err());
     }
 

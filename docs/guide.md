@@ -981,6 +981,10 @@ for it, and the agent gets each picture right there in your words.
 + > Attach images or Markdown… also takes `.md` files: each
 goes in as its path, as a dropped file does, and the agent reads it from
 there.
+An SVG, dropped or chosen with +, goes in twice: as its path, so the
+agent can read and edit the source (a logo or icon on a website, say), and
+as a picture chip. The runner draws that picture to a PNG, so the agent
+sees what the SVG looks like as well.
 Let go of a file over the box's words and it goes in right there. You can
 also let go of it anywhere else over the thread: the thread's outlined while
 it'll take it, and the file goes in where the cursor is. A picture or file
@@ -1660,6 +1664,13 @@ last reply has things for you to do.
 
 From the top, and only when there's something to show:
 
+- For each project, **New thread** opens a draft in that project and its
+  first folder. With Tasks on, Highlights shows up to three open tasks,
+  starting with work in progress. Click a title to open it or the count to
+  see the project list. Click **Add task**, type a title and press Return.
+  You can include a due date and priority, as in “Review the signup flow
+  tomorrow p2”. If only Project tasks is on, Add task puts the title in
+  **Questions & tasks**.
 - A line or two from the librarian on where the thread is up to.
 - **Task list**: with the Clearer thread completion experiment on, the
   tasks the agent reported for your request, with how many are completed.
@@ -2017,7 +2028,7 @@ In Highlights or a project's Prints list, ⌘-click and Shift-click keep their e
 - **Edit Text…** opens a doc's Markdown or a diagram's Mermaid source to edit yourself. Save redraws it as a new version marked "edited by you". Invalid diagram source shows an error and keeps the previous version.
 - **Download…** saves the print's files in a new folder. Its `index.html` opens in any browser.
 - **Download as PDF…** saves it as a PDF on US Letter pages, in the light look, so it prints and sends cleanly. A line that lands right on a page break can be cut across two pages. For print-perfect breaks, ask the thread to "download it as a PDF", which prints it through Chrome.
-- **Versions** lists the last 10. Open one, download it, or make it the newest again; nothing in between is lost.
+- **Versions** keeps the last 10 copies. Open one, download it or make it the newest again. If a version has its own hosted HTML file, its menu shows **Public** or **Private**. You can copy its link, change who can open it or unpublish it. Each version has a separate link. Making one private leaves the other versions and the main Print link unchanged.
 - **Projects** puts it in a project or takes it out.
 - **Publish…** puts the print on your own Convex backend, after asking, and copies its link. It then opens on your phone, on the website, and for anyone you give the link to, and each new version goes up by itself. **Copy Link**, **Open on the Web** and **Unpublish** replace it once it's published. Unpublish, or Delete, takes it down and the link stops working. Only the print's one page goes up, plus an `og.png`, `og.jpg` or `og.webp` beside it (up to 5 MB) as the picture its link shows in Slack, X and iMessage, and only prints with no scripts can be published.
 - **Delete** takes it away. It waits 7 days under **Recently deleted** at the bottom of the list, where **Restore** brings it back.
