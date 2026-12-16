@@ -10,14 +10,14 @@ import type { TaskActivity } from './task-activity.ts';
 import { fitTitle, pieces, type Board, type BoardColumn, type TaskExtras } from './tasks-fork-linear.ts';
 import type { NativeTask } from './tasks.ts';
 
-export type OldColumn = { id: string; name: string; status: string; archived?: boolean };
+type OldColumn = { id: string; name: string; status: string; archived?: boolean };
 export type OldPrefs = { columns?: OldColumn[]; boardColumnOrder?: string[]; defaultView?: 'list' | 'board' };
 export type OldActivity = { id: string; kind: 'comment' | 'event'; body: string; author: { kind: 'user' | 'agent'; name: string }; createdAt: number; source?: 'linear'; externalId?: string };
 export type OldTasks = { tasks: NativeTask[]; activity: Map<string, OldActivity[]>; prefs: OldPrefs; projects: { runnerId: string; id: string; title: string }[] };
 
 type CopiedTask = Omit<ProjectTask, 'number' | 'rev'>;
-export type ExtrasRow = { taskId: string; copiedFrom: string } & Pick<TaskExtras, 'favorite' | 'remindedFor' | 'linear' | 'linearComments'> & { images?: { storageId: string; title: string }[] };
-export type CopyItem = { old: NativeTask; task: CopiedTask; activity: Omit<TaskActivity, 'taskId'>[]; extras: ExtrasRow; notes: string[] };
+type ExtrasRow = { taskId: string; copiedFrom: string } & Pick<TaskExtras, 'favorite' | 'remindedFor' | 'linear' | 'linearComments'> & { images?: { storageId: string; title: string }[] };
+type CopyItem = { old: NativeTask; task: CopiedTask; activity: Omit<TaskActivity, 'taskId'>[]; extras: ExtrasRow; notes: string[] };
 export type CopyPlan = { board: Pick<Board, 'columns' | 'order'>; items: CopyItem[] };
 
 // The old built-in columns on the new board, and where a column of each old
@@ -196,7 +196,7 @@ const sorted = (v: unknown): unknown => (Array.isArray(v) ? v.map(sorted) : v &&
 const same = (a: unknown, b: unknown) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 
 // Every planned task against what's stored, field by field.
-export function checkCopy(items: CopyItem[], store: Pick<ProjectTaskStore, 'get'>, extras: TaskExtras[]): string[] {
+function checkCopy(items: CopyItem[], store: Pick<ProjectTaskStore, 'get'>, extras: TaskExtras[]): string[] {
   const problems: string[] = [];
   const by = new Map(extras.map((x) => [x.taskId, x]));
   for (const x of items) {

@@ -11,7 +11,7 @@ import type { ProjectTask, ProjectTaskStore, TaskEdit, TaskState } from './proje
 import { TASK_LINKS_MAX, TASK_TEXT_MAX, TASK_TITLE_MAX } from './project-task-limits.ts';
 import type { NativeTask, TaskPriority } from './tasks.ts';
 
-export type Linear = NonNullable<NativeTask['linear']> & {
+type Linear = NonNullable<NativeTask['linear']> & {
   missing?: boolean;
   last?: { title: string; priority: number; dueDate: string | null; statusType: string };
   uploads?: { storageId: string; assetUrl: string }[];
@@ -77,7 +77,7 @@ const cleanDue = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d :
 const closed = (t: ProjectTask) => t.state === 'done' || t.state === 'dropped';
 
 // A project task as linear-tasks.ts reads one.
-export function asNative(t: ProjectTask, x?: TaskExtras): NativeTask {
+function asNative(t: ProjectTask, x?: TaskExtras): NativeTask {
   const due = dueParts(t.due);
   return {
     id: t.id,
@@ -103,7 +103,7 @@ export function asNative(t: ProjectTask, x?: TaskExtras): NativeTask {
 }
 
 // Where a Linear status puts a task on the board.
-export function placeOf(statusType: string, columns: BoardColumn[], current?: ProjectTask): { state: TaskState; list: string | null } {
+function placeOf(statusType: string, columns: BoardColumn[], current?: ProjectTask): { state: TaskState; list: string | null } {
   if (statusType === 'completed') return { state: 'done', list: null };
   if (statusType === 'canceled') return { state: 'dropped', list: null };
   if (statusType === 'started') return current?.state === 'doing' ? { state: 'doing', list: current.list ?? null } : { state: 'doing', list: columns.find((c) => !c.archived && c.state === 'doing')?.list ?? null };

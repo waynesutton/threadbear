@@ -16,6 +16,8 @@ import { dueParts, fitTitle, pieces, type Board, type TaskExtras } from '../../s
 const modules: Record<string, Record<string, unknown>> = { tasks: load('tasks'), taskExtras: load('taskExtras'), tasksWeb: load('tasksWeb'), sync: load('sync') };
 const { sha256 } = load('lib');
 
+type Report = { dryRun: boolean; tasks: number; copied: number; skipped: number; problems: string[]; columns: Record<string, number> };
+
 async function setup() {
   process.env.RUNNER_KEY = 'task-owner';
   delete process.env.RUNNER_KEY_NEXT;
@@ -32,7 +34,7 @@ async function setup() {
   const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 160, post }) as never, runnerId: () => 'mac', enabled: () => true, changed: () => changed++ };
   const fork = new TasksFork(deps);
   const old = (name: string, args: Record<string, unknown> = {}) => post('', `tasks:${name}`, { auth: { key: 'task-owner' }, ...args });
-  const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<any>>;
+  const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<Report>>;
   return { ...b, post, store, fork, deps, old, m, clock, home };
 }
 
