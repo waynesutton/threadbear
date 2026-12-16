@@ -950,6 +950,11 @@ fn step(
             crate::highlights::automation(app, cmd, window, cx)
         }
         "viewer" => {
+            if cmd["zoom"].as_bool() == Some(true) {
+                // Hidden windows don't tick frames on macOS, so force a draw
+                // before reading bounds populated by ZoomPicture's canvas.
+                window.render_frame(cx);
+            }
             let side = app.read(cx).side.clone();
             crate::viewer::viewer_command(&side, cmd, cx)
         }
