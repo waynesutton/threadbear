@@ -189,12 +189,13 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 158 in this copy's backend: Mike's 81 to 141, then this copy's own 142 to
-// 158 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 159 in this copy's backend: Mike's 81 to 141, then this copy's own 142 to
+// 159 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
-// defaults, print link preview pictures; convex/version.ts).
-export const BACKEND_API_VERSION = 158;
+// defaults, print link preview pictures, one Tasks' extras and board;
+// convex/version.ts).
+export const BACKEND_API_VERSION = 159;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools

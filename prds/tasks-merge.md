@@ -1,6 +1,8 @@
 # One Tasks: Wayne's features on Mike's Tasks
 
-Status: plan, waiting on Wayne. Nothing is built yet.
+Status: approved 16 Dec. Wayne picked option A (his eight columns over Mike's tasks), cut all the proposed cuts, and Paused becomes Mike's Waiting. Stage 1 is the backend: `convex/taskExtras.ts`, `convex/taskForkFields.ts`, API 159.
+
+Also keep: Highlights shows a project's tasks and lets you add one (thread aff4bb34, upstream issue #182). That moves to Mike's rows in stage 7, with the old Tasks.
 
 ## Context
 
@@ -45,11 +47,11 @@ Live status from threads stays Mike's: a task whose thread needs you or is runni
 
 ### Column editing and drag order
 
-- Columns are stored in your existing `taskPreferences` row (it's fork-only already): id, name, state, list, archived, order. The defaults are the table above.
+- Columns are stored in a new fork table, `taskBoard`: id, name, state, list, archived, plus the column order and default view. The defaults are the table above. It's apart from `taskPreferences` so the old tables can be deleted later.
 - **Rename** changes the name only. Tasks keep their list value.
 - **Add a column** picks a state and gets a new list value.
 - **Delete** moves its tasks to Building (or to Done if the column was a done one), as today, then archives the column. Building can't be deleted.
-- **Column order, section order, project order and default view** stay in `taskPreferences`.
+- **Column order and default view** are in `taskBoard` too.
 - **Card order** uses Mike's `order` field, through `tasks.update`. Dragging a card across columns sets state, list and order in one update.
 
 ## Where each of your features goes
@@ -114,7 +116,7 @@ Kept: everything else in the feature table above.
 
 Each lands with `tb land` and its specs. Your old Tasks keeps working until stage 7.
 
-1. **Turn on Mike's Tasks for you** beside the old one. Add `taskExtras` and the column preferences. A new experiment `tasksMerged` (on for you) gates every fork addition.
+1. **Turn on Mike's Tasks for you** beside the old one. Add `taskExtras` and the `taskBoard` table for columns (its own table, not `taskPreferences`, so the old tables can go later). A new experiment `tasksMerged` (on for you) gates every fork addition.
 2. **Columns** on Mike's Board and List: your eight, rename, add, delete, order, drag cards across columns.
 3. **Extras**: due time, reminders, favorites, shortcuts, photos, Send to thread, quick-add row.
 4. **Linear** repointed at Mike's rows.

@@ -6,6 +6,7 @@
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
 import { taskActivityFields, taskFields, taskPreferenceFields } from './taskFields';
+import { taskBoardFields, taskExtrasFields } from './taskForkFields';
 import { machineTimers } from '@convex-dev/state-machines';
 import { commandStateV } from './commandStates';
 import { moveStateV } from './moveStates';
@@ -358,6 +359,9 @@ export const appSchema = defineSchema({
   // A task's comments and the events the backend writes on changes (API 104).
   taskActivity: defineTable(taskActivityFields).index('by_task', ['taskId', 'createdAt']).index('by_external', ['externalId']),
   taskPreferences: defineTable({ name: v.string(), ...taskPreferenceFields }).index('by_name', ['name']),
+  // fork: tasks. Wayne's additions on Mike's project tasks (convex/taskExtras.ts).
+  taskExtras: defineTable(taskExtrasFields).index('by_task', ['runnerId', 'taskId']).index('by_copied', ['copiedFrom']),
+  taskBoard: defineTable(taskBoardFields).index('by_name', ['name']),
   // One current version of each uploaded HTML artifact (API 109, file storage +
   // private/public visibility since API 110, optional component tables since API 121).
   // Legacy rows keep inline `html` and default to public; new rows store bytes in `_storage`.

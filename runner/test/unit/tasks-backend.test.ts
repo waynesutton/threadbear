@@ -571,3 +571,59 @@ test('the project picker lists unarchived projects, however many archived ones c
   await add('live', false);
   assert.deepEqual(await b.run('projects'), [{ runnerId: 'mac', id: 'live', title: 'live' }]);
 });
+
+// fork: tasks. The one Tasks board over Mike's project tasks (prds/tasks-merge.md).
+const extras = load('taskExtras');
+const board = load('taskForkFields');
+test('every task lands in exactly one board column, and moving sets state and list', () => {
+  const cols = board.defaultBoardColumns;
+  assert.equal(board.columnOf({ state: 'todo' }, cols), 'building');
+  assert.equal(board.columnOf({ state: 'todo', list: 'Backlog' }, cols), 'backlog');
+  assert.equal(board.columnOf({ state: 'todo', list: 'up next' }, cols), 'on-deck');
+  assert.equal(board.columnOf({ state: 'doing' }, cols), 'shaping');
+  assert.equal(board.columnOf({ state: 'doing', list: 'Observing' }, cols), 'observing');
+  assert.equal(board.columnOf({ state: 'waiting' }, cols), 'paused');
+  assert.equal(board.columnOf({ state: 'dropped' }, cols), 'canceled');
+  assert.equal(board.columnOf({ state: 'todo', list: 'Someday' }, cols), 'building');
+  const archived = cols.map((c: { id: string }) => (c.id === 'observing' ? { ...c, archived: true } : c));
+  assert.equal(board.columnOf({ state: 'doing', list: 'Observing' }, archived), 'shaping');
+  assert.deepEqual(board.placeIn(cols.find((c: { id: string }) => c.id === 'building')), { state: 'todo', list: null });
+  assert.deepEqual(board.placeIn(cols.find((c: { id: string }) => c.id === 'paused')), { state: 'waiting', list: 'Paused' });
+});
+test('board columns keep Building and never hold the same tasks twice', () => {
+  const cols = board.defaultBoardColumns;
+  assert.equal(board.columnsProblem(cols), undefined);
+  assert.match(board.columnsProblem(cols.filter((c: { id: string }) => c.id !== 'building')), /Building/);
+  assert.match(board.columnsProblem([...cols, { id: 'dup', name: 'Dup', state: 'todo', list: 'backlog' }]), /same tasks/);
+  assert.equal(board.columnsProblem([...cols, { id: 'dup', name: 'Dup', state: 'todo', list: 'backlog', archived: true }]), undefined);
+  assert.equal(board.deleteTarget(cols, 'observing'), 'building');
+  assert.equal(board.deleteTarget([...cols, { id: 'shipped', name: 'Shipped', state: 'done', list: 'Shipped' }], 'shipped'), 'done');
+  assert.deepEqual(board.boardOrder(['done', 'nope', 'done'], cols).slice(0, 2), ['done', 'backlog']);
+});
+test('board starts with the eight columns and refuses a board without Building', async () => {
+  const b = await setup();
+  const run = (name: string, args: Record<string, unknown> = {}) => call(b.ctx, extras[name], { auth: { key: 'task-owner' }, ...args });
+  const first = await run('board');
+  assert.deepEqual(first.columns.map((c: { name: string }) => c.name), ['Backlog', 'On Deck', 'Shaping', 'Building', 'Observing', 'Done', 'Paused', 'Canceled']);
+  assert.equal(first.defaultView, 'board');
+  const renamed = first.columns.map((c: { id: string }) => (c.id === 'on-deck' ? { ...c, name: ' Next up ' } : c));
+  await run('setBoard', { columns: renamed, order: ['building'] });
+  const saved = await run('board');
+  assert.equal(saved.columns.find((c: { id: string }) => c.id === 'on-deck').name, 'Next up');
+  assert.equal(saved.order[0], 'building');
+  assert.equal(await outcome(run('setBoard', { columns: renamed.filter((c: { id: string }) => c.id !== 'building') })), 'badArgs');
+  assert.equal(await outcome(run('board', { auth: { key: 'bad' } })), 'auth');
+});
+test('task extras keep favorites per runner and claim each reminder once', async () => {
+  const b = await setup();
+  const run = (name: string, args: Record<string, unknown> = {}) => call(b.ctx, extras[name], { auth: { key: 'task-owner' }, ...args });
+  await run('setFavorite', { runnerId: 'mac', taskId: 't1', favorite: true });
+  await run('setFavorite', { runnerId: 'other', taskId: 't1', favorite: false });
+  assert.deepEqual(await run('list', { runnerId: 'mac' }), [{ taskId: 't1', favorite: true }]);
+  assert.equal(await run('claimReminder', { runnerId: 'mac', taskId: 't1', due: '2026-12-18T15:00' }), true);
+  assert.equal(await run('claimReminder', { runnerId: 'mac', taskId: 't1', due: '2026-12-18T15:00' }), false);
+  assert.equal(await run('claimReminder', { runnerId: 'mac', taskId: 't1', due: '2026-12-18T16:00' }), true);
+  const [row] = await run('list', { runnerId: 'mac' });
+  assert.equal(row.favorite, true);
+  assert.equal(row.remindedFor, '2026-12-18T16:00');
+});

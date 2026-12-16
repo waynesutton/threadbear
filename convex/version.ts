@@ -733,4 +733,9 @@
 //    optional og.png / og.jpg / og.webp image stored in Convex storage
 //    (`prints.ogImageStorageId`, `ogImageMediaType`), served at
 //    /print/image/<slug>. A runner uploads a print's OG image only from 158.
-export const API_VERSION = 158;
+// 159: (this copy's) one Tasks on Mike's project tasks (prds/tasks-merge.md).
+//    taskExtras:list, setFavorite and claimReminder keep a task's favorite
+//    and reminder claim by (runnerId, taskId); taskExtras:board and setBoard
+//    keep the board's columns, each a state plus an optional list. A runner
+//    uses them only from 159.
+export const API_VERSION = 159;

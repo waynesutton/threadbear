@@ -248,3 +248,9 @@ and Mac Notes. Its parts are `convex/tasks.ts`, `taskFields.ts`, the
 default; the current column and thread-launch controls need API 147. Remove its route/navigation/protocol wiring with
 those files to omit it. It uses the configured backend and no owner-specific
 service or account. Deploy the additive backend before shipping clients.
+
+The `tasksMerged` experiment is moving these Tasks onto Mike's project tasks
+(prds/tasks-merge.md). Its parts are `convex/taskExtras.ts` and
+`convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 159),
+and every call it adds to Mike's task files is marked `// fork: tasks`, so a
+release bring-in can find them with one search.
