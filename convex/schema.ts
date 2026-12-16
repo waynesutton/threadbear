@@ -72,7 +72,9 @@ export const lastPickerPrefs = v.object({
 // A project's task or open question (docs/protocol/projects.md, "Tasks",
 // API 122). The runner that owns the project writes them; phones read them.
 const taskOwner = v.union(v.object({ kind: v.literal('you') }), v.object({ kind: v.literal('agent') }), v.object({ kind: v.literal('person'), name: v.string() }));
-export const taskActivityFields = {
+// Mike's Tasks workspace history (API 141). Its own name: this copy's Tasks
+// already has a `taskActivity` table (convex/taskFields.ts).
+export const projectTaskActivityFields = {
   id: v.string(),
   taskId: v.string(),
   kind: v.union(v.literal('created'), v.literal('updated'), v.literal('comment')),
@@ -81,7 +83,7 @@ export const taskActivityFields = {
   createdAt: v.string(),
   threadId: v.optional(v.string()),
 };
-export const taskActivityItem = v.object(taskActivityFields);
+export const taskActivityItem = v.object(projectTaskActivityFields);
 export const taskActivityPage = v.object({ items: v.array(taskActivityItem), before: v.optional(v.string()) });
 export const projectTaskFields = {
   unlinkedThreadIds: v.optional(v.array(v.string())),
@@ -1679,7 +1681,7 @@ export const appSchema = defineSchema({
   // Stable opt-in for live queries. They should not read the whole task
   // list again every time the runner sends its heartbeat.
   taskWorkspaces: defineTable({ runnerId: v.string() }).index('by_runnerId', ['runnerId']),
-  taskActivity: defineTable({ runnerId: v.string(), ...taskActivityFields })
+  projectTaskActivity: defineTable({ runnerId: v.string(), ...projectTaskActivityFields })
     .index('by_runner_id_task', ['runnerId', 'id', 'taskId'])
     .index('by_runner_task', ['runnerId', 'taskId'])
     .index('by_runner_thread', ['runnerId', 'threadId']),

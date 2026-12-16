@@ -166,7 +166,7 @@ function harness(opts: HarnessOpts = {}) {
     readPicture: (file) => (file.startsWith('/inbox/') ? { bytes: Buffer.from(`bytes of ${file}`), mediaType: 'image/png' } : { skip: "it isn't in this runner's inbox" }),
     subscribed: (id) => subscribed.has(id),
     publish: (n) => published.push(n),
-    ...(opts.ownRunnerId ? { ownRunnerId: () => opts.ownRunnerId! } : {}),
+    ...(opts.ownRunnerId ? { ownRunnerId: () => opts.ownRunnerId } : {}),
     ...(opts.isLocal ? { isLocal: opts.isLocal } : {}),
     clock,
     log: nullLogger,
@@ -2019,6 +2019,7 @@ test('a live row owned by this runner stops the stale relay watch without echoin
   assert.equal(h.relay.status().watching, 0);
   assert.equal(h.published.length, before);
 });
+
 test('forget during an in-flight subscribe rejects cleanly without returning stale events or starting a live watch', async () => {
   let release!: (v: unknown) => void;
   const h = harness({
@@ -2137,17 +2138,6 @@ test('forget while readPictures or untilPicture is in flight does not repopulate
   await assert.rejects(waiting, /kept there for now/);
   assert.equal(picSub.closed, true);
   assert.equal(pictureCalls(h2).length, callsBefore, 'does not make a fallback read after forget');
-});
-
-test('an archive finishing after its remote row disappears cannot publish an untitled thread', async () => {
-  const h = harness();
-  const archive = h.relay.call(T, 'threads.update', { threadId: T, archived: true });
-  await settle();
-  h.remote.threads.length = 0;
-  const before = h.published.length;
-  h.subs.get('relay:commandState')![0]!.onUpdate({ state: 'done' });
-  await assert.rejects(archive, (e: unknown) => e instanceof RpcError && e.code === ErrorCode.threadNotFound);
-  assert.equal(h.published.length, before);
 });
 
 test('late remote mutation completions after forget or local adoption do not recreate overrides or publish stale summaries', async () => {

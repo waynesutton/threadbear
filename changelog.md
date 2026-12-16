@@ -5,6 +5,11 @@
 ### Added
 
 - Start a project thread, view open tasks and add a synced task at the top of Highlights.
+- Mike's 16 Dec release is in. His new Tasks experiment (off by default) shows as Workspace on the left bar and at /work on the website, so your Tasks keeps its button, ⌘7 and /tasks.
+
+### Fixed
+
+- Mike's Tasks and your Tasks share request names; each now reaches its own store, and your task history no longer goes to Mike's.
 
 ## Added
 

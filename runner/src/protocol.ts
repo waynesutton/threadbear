@@ -209,9 +209,9 @@ export type Pool = {
   folders?: string[]; // ~ allowed; a new thread under one starts here
   icon?: string; // an SF Symbol name Mike picked ("leaf"); the app has a fallback
   builtIn?: boolean; // from the code default, not runner.json
-  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 156)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 156)
-  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 156)
+  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 157)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 157)
+  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 157)
 };
 
 // Set on a pool thread while every login in its pool is out of room; it

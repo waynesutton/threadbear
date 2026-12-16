@@ -1325,9 +1325,7 @@ impl Composer {
         let draft_id = self.draft_id.clone();
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app, cx| {
-                app.send_new_thread_for(
-                    draft_id, text, images, stored, fast, send_once, window, cx,
-                )
+                app.send_new_thread_for(draft_id, text, images, stored, fast, send_once, window, cx)
             });
         }
     }

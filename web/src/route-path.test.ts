@@ -18,6 +18,7 @@ test('each page from its address', () => {
   assert.deepEqual(parsePath('/projects/laptop000001/p_1'), { page: 'projects', runnerId: 'laptop000001', id: 'p_1' });
   assert.deepEqual(parsePath('/projects/p_1'), { page: 'projects', id: 'p_1' });
   assert.deepEqual(parsePath('/tasks'), { page: 'tasks' });
+  assert.deepEqual(parsePath('/work'), { page: 'work' });
   assert.deepEqual(parsePath('/usage'), { page: 'usage' });
 });
 

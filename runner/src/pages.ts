@@ -539,7 +539,7 @@ export type PagePublisher = {
   site(): string | undefined;
   publish(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }, ogImage?: PrintOgImage): Promise<void>;
   unpublish(id: string): Promise<void>;
-  /** A short link for a published print, or null to clear it (sync:namePrint, API 155). */
+  /** A short link for a published print, or null to clear it (sync:namePrint, API 156). */
   name?(id: string, name: string | null): Promise<void>;
 };
 

@@ -3154,7 +3154,7 @@ test('Runner + ACP mid-turn follow-up: Part 1 end_turn is not trapped in UNREAD_
     toolsFor: (threadId) =>
       buildThreadbearTools(runnerRef!, threadId, Date.now, undefined, undefined, undefined, {
         provider: 'codex',
-        oneReply: () => true,
+        oneReply: () => true, plainCardNote: false,
       }),
   });
   const startAcp = acp.start.bind(acp);
@@ -3179,7 +3179,7 @@ test('Runner + ACP mid-turn follow-up: Part 1 end_turn is not trapped in UNREAD_
     const part2Payload = {
       headline: 'Part 2 follow-up ready',
       needs: 'you',
-      asks: [{ question: 'Push the branch to GitHub?' }],
+      asks: [{ question: 'Push the branch to GitHub?', options: [{ label: 'Push', does: 'Push it to GitHub' }, { label: 'Not yet', does: 'Leave it here for now' }] }],
     };
     const { thread } = h.runner.create({
       text: `gated_end_turn mid-turn-p1 ${JSON.stringify(part1Payload)}`,
@@ -3289,7 +3289,7 @@ test('Runner + ACP: generic Internal error after accepted end_turn and reply pre
     toolsFor: (threadId) =>
       buildThreadbearTools(runnerRef!, threadId, Date.now, undefined, undefined, undefined, {
         provider: 'codex',
-        oneReply: () => true,
+        oneReply: () => true, plainCardNote: false,
       }),
   });
   const startAcp = acp.start.bind(acp);
@@ -3312,7 +3312,7 @@ test('Runner + ACP: generic Internal error after accepted end_turn and reply pre
     // 1. Accepted end_turn + written reply + bare -32603 Internal error -> completes with card intact.
     const { thread } = h.runner.create({
       text: `end_turn_then_rpc_error ${JSON.stringify({
-        endTurn: { headline: 'Landed fix and ready to push', needs: 'you', asks: [{ question: 'Push main to GitHub?' }] },
+        endTurn: { headline: 'Landed fix and ready to push', needs: 'you', asks: [{ question: 'Push main to GitHub?', options: [{ label: 'Push', does: 'Push it to GitHub' }, { label: 'Not yet', does: 'Leave it here for now' }] }] },
         reply: 'All checks passed and landed.',
         error: { code: -32603, message: 'Internal error' },
       })}`,

@@ -1402,7 +1402,10 @@ async function dispatch(client, method, p) {
     if (process.env.TB_MOCK_TASKS === 'demo' && !mockTasksSeeded) { mockTasksSeeded = true; seedMockTasks(); }
     return { items: [...mockTasks.values()].filter(t => !t.deleted), next: null, ...proj };
   }
-  const isProjectTaskCall = (method === 'tasks.list' || method === 'tasks.create') && typeof p?.projectId === 'string'
+  // As runner/src/main.ts: this copy's Tasks names its own id on create and
+  // activity, Mike's Tasks workspace never does.
+  const isProjectTaskCall = method === 'tasks.list' && typeof p?.projectId === 'string'
+    || ((method === 'tasks.create' || method === 'tasks.activity') && typeof p?.id !== 'string')
     || (method === 'tasks.update' && typeof p?.taskId === 'string');
   if (method.startsWith('tasks.') && !isProjectTaskCall) {
     if (!process.env.TB_MOCK_TASKS) throw new Error('Tasks is off');

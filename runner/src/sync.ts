@@ -189,12 +189,12 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 157 in this copy's backend: Mike's 81 to 140, then this copy's own 141 to
-// 157 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 158 in this copy's backend: Mike's 81 to 141, then this copy's own 142 to
+// 158 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures; convex/version.ts).
-export const BACKEND_API_VERSION = 157;
+export const BACKEND_API_VERSION = 158;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -204,21 +204,20 @@ export const BACKEND_API_VERSION = 157;
 const ARTIFACT_PREVIEW_API_VERSION = 140;
 const SPEND_LIMIT_API_VERSION = 139;
 // API 141: task capture, membership and activity history.
-export const BACKEND_API_VERSION = 141;
 export const TASK_WORKSPACE_API_VERSION = 141;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 156: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 157: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 156;
+const POOL_MODEL_DEFAULTS_API_VERSION = 157;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 154;
+const CLOUD_REPOS_API_VERSION = 155;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
-// his took 135 and 136, then 142 when his took 137, then 143 when his took 138).
-export const COMPLETION_API_VERSION = 145;
+// his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141).
+export const COMPLETION_API_VERSION = 146;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -292,8 +291,8 @@ const HELD_NOTES = 200;
 // took 127 (5 Dec), then 130 when his took 128 (6 Dec), then 131 when his
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
-// (13 Dec), then 140 when his took 138 (14 Dec).
-export const WEBHOOKS_API_VERSION = 142;
+// (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec).
+export const WEBHOOKS_API_VERSION = 143;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -303,15 +302,15 @@ export const WEBHOOKS_API_VERSION = 142;
 // then 128 when his took 127 (5 Dec), then 129 when his took 128 (6 Dec),
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
-// 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec).
-const PRINTS_API_VERSION = 141;
+// 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec).
+const PRINTS_API_VERSION = 142;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
-// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138).
-const PRINT_NAMES_API_VERSION = 155;
+// took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141).
+const PRINT_NAMES_API_VERSION = 156;
 // A published print's link preview picture (og.png beside its index.html),
-// uploaded with it and served at /print/image/<slug> (this copy's: 157).
-const PRINT_OG_API_VERSION = 157;
+// uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141).
+const PRINT_OG_API_VERSION = 158;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -3462,7 +3461,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 154).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 155).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }

@@ -153,7 +153,7 @@ function Shell({ token, route }: { token: string; route: ReturnType<typeof useRo
   const id = route.page === 'scheduled' || route.page === 'projects' || route.page === 'runners' || route.page === 'usage' ? route.id : undefined;
   const [width, setWidth] = useSidebarWidth();
   const shell = useRef<HTMLDivElement>(null);
-  if (route.page === 'tasks') {
+  if (route.page === 'work') {
     return (
       <div className="app-frame">
         <AccessRequestBanners token={token} />

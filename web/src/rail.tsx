@@ -68,10 +68,10 @@ export function Rail({ token, route }: { token: string; route: Route }) {
         <span className="word">Threads</span>
         {waiting ? <b>{waiting}</b> : null}
       </a>
-      {runners?.some((r) => r.taskWorkspace) ? view('tasks', 'Tasks', <Icon.CircleCheck />) : null}
+      {runners?.some((r) => r.taskWorkspace) ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
       {view('scheduled', 'Scheduled', <Icon.Clock />, active)}
       {view('projects', 'Projects', <Icon.Stack />)}
-      {(account?.apiVersion ?? 0) >= 143 && view('tasks', 'Tasks', <Icon.Checklist />)}
+      {(account?.apiVersion ?? 0) >= 144 && view('tasks', 'Tasks', <Icon.Checklist />)}
       <span className="grow" />
       {runnersShown(runners ?? [], now).map((r) => (
         <a

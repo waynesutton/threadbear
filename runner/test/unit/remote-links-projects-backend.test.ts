@@ -379,5 +379,5 @@ test('Task history keeps older changes across batches and rejects a mismatched t
   await s.ctx.db.patch(usage._id, { taskActivityBytes: 16 * 1024 * 1024 });
   assert.equal((await put([item], 11))[0].full, true);
   assert.equal(s.rows('projectTasks')[0].rev, 11);
-  assert.equal(s.rows('taskActivity').length, 220);
+  assert.equal(s.rows('projectTaskActivity').length, 220);
 });

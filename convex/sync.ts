@@ -5699,9 +5699,9 @@ export async function purgeRunnerRows(ctx: MutationCtx, runnerId: string): Promi
     await deleteIfUnused(ctx, icon.storageId);
     if (spent()) return false;
   }
-  for await (const item of ctx.db.query('taskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId))) {
+  for await (const item of ctx.db.query('projectTaskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId))) {
     read(item);
-    await ctx.db.delete('taskActivity', item._id);
+    await ctx.db.delete('projectTaskActivity', item._id);
     if (spent()) return false;
   }
   // Its projects' tasks (API 122, Daybreak 231), and their counts once
@@ -5735,7 +5735,7 @@ export async function purgeRunnerRows(ctx: MutationCtx, runnerId: string): Promi
 // by hand, dry run unless told otherwise. It says which rows and how many,
 // never what was in them. Nothing changes for a runner: what it remembers
 // sending is unaffected, so it re-sends nothing. The owner key's only.
-const SCRUB_TABLES = ['messages', 'threads', 'threadIndex', 'projects', 'schedules', 'accounts', 'commands', 'replyImages', 'shareImages', 'pools', 'runners', 'tokens', 'runnerKeys', 'runnerStats', 'projectIcons', 'projectHeads', 'projectNotes', 'eventBodies', 'projectTasks', 'taskActivity'] as const;
+const SCRUB_TABLES = ['messages', 'threads', 'threadIndex', 'projects', 'schedules', 'accounts', 'commands', 'replyImages', 'shareImages', 'pools', 'runners', 'tokens', 'runnerKeys', 'runnerStats', 'projectIcons', 'projectHeads', 'projectNotes', 'eventBodies', 'projectTasks', 'projectTaskActivity'] as const;
 
 function sameOr<T extends Record<string, any>>(doc: T, next: T): T {
   return Object.keys({ ...doc, ...next }).every((k) => doc[k] === next[k]) ? doc : next;
@@ -5892,8 +5892,8 @@ export async function listTaskActivity(ctx: QueryCtx, runnerId: string, taskId?:
   if (!!taskId === !!threadId || (before !== undefined && !Number.isFinite(Number(before)))) throw new ConvexError({ kind: 'badArgs', message: 'Choose one task or thread.' });
   const end = before === undefined ? Number.MAX_VALUE : Number(before);
   const query = taskId
-    ? ctx.db.query('taskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId).eq('taskId', taskId).lt('_creationTime', end))
-    : ctx.db.query('taskActivity').withIndex('by_runner_thread', (q) => q.eq('runnerId', runnerId).eq('threadId', threadId).lt('_creationTime', end));
+    ? ctx.db.query('projectTaskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId).eq('taskId', taskId).lt('_creationTime', end))
+    : ctx.db.query('projectTaskActivity').withIndex('by_runner_thread', (q) => q.eq('runnerId', runnerId).eq('threadId', threadId).lt('_creationTime', end));
   const rows = await query.order('desc').take(201);
   const items = rows.slice(0, 200).reverse().map(({ _id, _creationTime, runnerId: _runnerId, ...item }) => item);
   return { items, ...(rows.length > 200 ? { before: String(rows[199]!._creationTime) } : {}) };
@@ -5925,7 +5925,7 @@ async function appendTaskActivity(ctx: MutationCtx, runnerId: string, items: Tas
   if (!items.length) return true;
   const fresh = new Map<string, TaskActivity>();
   for (const item of items) {
-    const found = await ctx.db.query('taskActivity').withIndex('by_runner_id_task', (q) => q.eq('runnerId', runnerId).eq('id', item.id).eq('taskId', item.taskId)).first();
+    const found = await ctx.db.query('projectTaskActivity').withIndex('by_runner_id_task', (q) => q.eq('runnerId', runnerId).eq('id', item.id).eq('taskId', item.taskId)).first();
     if (!found) fresh.set(item.id, { ...item, body: clean(item.body) });
   }
   if (!owner && fresh.size) {
@@ -5934,14 +5934,14 @@ async function appendTaskActivity(ctx: MutationCtx, runnerId: string, items: Tas
     if (!storage || taskActivityBytes > 16 * 1024 * 1024) return false;
     await ctx.db.patch('runnerStorage', storage._id, { taskActivityBytes });
   }
-  for (const item of fresh.values()) await ctx.db.insert('taskActivity', { runnerId, ...item });
+  for (const item of fresh.values()) await ctx.db.insert('projectTaskActivity', { runnerId, ...item });
   return true;
 }
 
 export async function recordPhoneActivity(ctx: MutationCtx, runnerId: string, taskId: string, kind: TaskActivity['kind'], body: string) {
   const item: TaskActivity = { id: crypto.randomUUID(), taskId, kind, body: clean(body.trim()), by: 'you', createdAt: new Date().toISOString() };
   checkTaskActivity(taskId, [item]);
-  await ctx.db.insert('taskActivity', { runnerId, ...item });
+  await ctx.db.insert('projectTaskActivity', { runnerId, ...item });
   return item;
 }
 

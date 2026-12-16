@@ -14,7 +14,7 @@ Then('the thread has {int} task control(s) named {string}', async function (this
 Then('the activity bar has no Tasks button', async function (this: ThreadbearWorld) {
   await this.until('the activity bar without Tasks', (d) => {
     const activity = d.rails?.activity ?? [];
-    return activity.length > 0 && !activity.some((button) => button.title === 'Tasks');
+    return activity.length > 0 && !activity.some((button) => button.title === 'Workspace');
   });
 });
 

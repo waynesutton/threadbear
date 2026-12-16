@@ -626,6 +626,10 @@ impl Threadbear {
     }
 
     /// The views at the top of the bar, the one on show lit.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one button per view, Mike's and this copy's, in bar order"
+    )]
     fn activity_views(&mut self, names: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let inbox_count = self.inbox_count(cx);
         let mut views = vec![];
@@ -633,7 +637,7 @@ impl Threadbear {
         // The view on show; its button's square slides to it from the last.
         let lit_id: SharedString = match mode {
             SidebarMode::Inbox => "rail-threads",
-            SidebarMode::Tasks => "rail-tasks",
+            SidebarMode::Tasks => "rail-task-workspace",
             SidebarMode::Scheduled => "rail-scheduled",
             SidebarMode::Projects => "rail-projects",
             SidebarMode::Librarian => "rail-librarian",
@@ -669,10 +673,12 @@ impl Threadbear {
             cx,
         ));
         if self.task_workspace_on() {
+            // Mike's Tasks workspace is "Workspace" here: this copy's own
+            // Tasks (⌘7) already has the "Tasks" button and the rail-tasks id.
             let mut button = view_button(
-                "rail-tasks",
+                "rail-task-workspace",
                 "checklist",
-                "Tasks",
+                "Workspace",
                 mode == SidebarMode::Tasks,
             );
             button.dot = self.has_unread_tasks();
@@ -1221,7 +1227,7 @@ impl Threadbear {
             json!({ "title": "Threads", "badge": self.inbox_count(cx), "active": mode == SidebarMode::Inbox }),
         ];
         if self.task_workspace_on() {
-            activity.push(json!({"title":"Tasks","active":mode==SidebarMode::Tasks,"dot":self.has_unread_tasks()}));
+            activity.push(json!({"title":"Workspace","active":mode==SidebarMode::Tasks,"dot":self.has_unread_tasks()}));
         }
         if self.schedules_supported {
             activity.push(json!({ "title": "Scheduled", "badge": self.scheduled.active_count(), "active": mode == SidebarMode::Scheduled }));

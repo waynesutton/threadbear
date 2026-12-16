@@ -584,7 +584,7 @@ impl Voice {
                 window
                     .update(cx, |_, window, cx| {
                         app.update(cx, |app, cx| {
-                            app.send_new_thread(text, Vec::new(), String::new(), window, cx)
+                            app.send_new_thread(text, Vec::new(), String::new(), None, window, cx)
                         })
                     })
                     .ok();

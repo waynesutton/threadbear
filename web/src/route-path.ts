@@ -1,7 +1,8 @@
 // Which page an address is (route.ts). Apart from the browser, so a test
 // can run it.
 
-export type RailView = 'tasks' | 'scheduled' | 'projects' | 'runners' | 'usage';
+// 'work' is Mike's Tasks workspace; 'tasks' stays this copy's own Tasks.
+export type RailView = 'tasks' | 'work' | 'scheduled' | 'projects' | 'runners' | 'usage';
 // A project's page names its runner too (/projects/<runnerId>/<id>): a
 // project id is only its runner's own, and another runner can use the same
 // one (Daybreak finding 141). An address with the id alone, from before,
@@ -46,7 +47,7 @@ export function parsePath(pathname: string): Route {
     const id = decode(p[2]);
     return runnerId === undefined || id === undefined ? { page: 'list' } : { page: 'projects', runnerId, id };
   }
-  const v = pathname.match(/^\/(tasks|scheduled|projects|runners|usage)(?:\/([^/]+))?\/?$/);
+  const v = pathname.match(/^\/(tasks|work|scheduled|projects|runners|usage)(?:\/([^/]+))?\/?$/);
   if (v) {
     if (!v[2]) return { page: v[1] as RailView };
     const id = decode(v[2]);

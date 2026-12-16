@@ -13,7 +13,7 @@ Tasks opens on work grouped by status. Save an idea for later with Shift-Command
 
 ## Lives in
 
-The project task store and task-activity.ts in runner/src, the task tools and librarian, the desktop Tasks view, thread and drawer, the iPhone and web task lists and the Convex projectTasks and taskActivity tables. See docs/protocol/task-workspace.md. Also enables Project tasks.
+The project task store and task-activity.ts in runner/src, the task tools and librarian, the desktop Tasks view, thread and drawer, the iPhone and web task lists and the Convex projectTasks and projectTaskActivity tables (projectTaskActivity in this copy, whose own Tasks has taskActivity). See docs/protocol/task-workspace.md. Also enables Project tasks.
 
 ## Taking it out
 

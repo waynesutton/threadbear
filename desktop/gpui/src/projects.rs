@@ -1478,7 +1478,14 @@ impl Threadbear {
                     .project(&editing.project)
                     .map(|p| p.title.as_str())
                     .unwrap_or(&editing.project);
-                self.show_error(format!("Finish editing {} in {} first. Your draft is still there.", editing.field.title(), title), cx);
+                self.show_error(
+                    format!(
+                        "Finish editing {} in {} first. Your draft is still there.",
+                        editing.field.title(),
+                        title
+                    ),
+                    cx,
+                );
                 return;
             }
         }

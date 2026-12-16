@@ -407,6 +407,7 @@ impl MenuRow {
             separator: false,
             trailing: None,
             shortcut: None,
+            detail: None,
         }
     }
     pub(crate) fn submenu(

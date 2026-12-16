@@ -4,9 +4,9 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace @task-ready
   Scenario: Confirmed work can be dismissed without changing the task
-    Then the activity bar's "Tasks" button has the accent dot
-    When I click "Tasks" in the activity bar
-    Then the activity bar's "Tasks" button has no accent dot
+    Then the activity bar's "Workspace" button has the accent dot
+    When I click "Workspace" in the activity bar
+    Then the activity bar's "Workspace" button has no accent dot
     And the thread has 1 task control named "Open the linked thread for task #8"
     When I press the control "Dismiss this suggestion for task #8"
     Then the thread has 0 task controls named "Open the linked thread for task #8"
@@ -21,9 +21,9 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: The Tasks rail opens on all work grouped by status
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     Then the sidebar shows the "tasks" view
-    And the activity bar's "Tasks" button is lit
+    And the activity bar's "Workspace" button is lit
     And the thread has 1 task control named "Open task Pick a sidebar layout for tasks"
     When I press the control "Show Needs you in Tasks"
     Then the thread has 1 task control named "Open task Pick a sidebar layout for tasks"
@@ -35,7 +35,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: A new task can be saved, planned and drafted without sending anything
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "New task from anywhere"
     And I type "Try out the new mailbox" where the cursor is
     And I press Return
@@ -61,7 +61,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: A mistaken thread link can be removed
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "Show Backlog in Tasks"
     And I press the control "Open task Compare SQLite and plain files"
     Then the thread has 1 task control named "Unlink Compare SQLite and plain files for the runner from this task"
@@ -71,7 +71,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: One tagged task appears in two projects and once in All tasks
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "New task from anywhere"
     And I type "Decide on an offline format" where the cursor is
     And I press the control "Choose projects for this task"
@@ -92,7 +92,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: Order and narrow the list of projects without changing the selected task view
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "Sort projects in Tasks"
     And I choose "Name" in the menu
     Then the project "Photo sync" appears before "Threadbear" in the Tasks sidebar
@@ -112,6 +112,6 @@ Feature: Tasks across projects
     When I press the control "Save to Backlog without starting a thread"
     Then the card in the composer says "Done"
     And the task "Turn on the lint rule that sorts imports" is todo with 0 linked threads
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "Show Backlog in Tasks"
     Then the thread has 1 task control named "Open task Turn on the lint rule that sorts imports"

@@ -89,8 +89,6 @@ pub(crate) struct NewThreadState {
     /// `threads.create` while the box still has those settings.
     pub(crate) warm_asked: Option<Value>,
     pub(crate) warm: Option<(Value, String)>,
-    /// The whole pane in unzoomed points, even when the chart is closed.
-    pub(crate) pane_width: f32,
     /// Which draft tab opened the "Runs on" popup menu (None for MAIN's draft).
     pub(crate) runner_menu_draft: Option<String>,
     /// The whole pane in unzoomed points, even when the chart is closed.
@@ -1527,6 +1525,10 @@ impl Threadbear {
         self.render_new_page_for(None, window, cx)
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "Mike's scrolling page plus this copy's draft tabs and Bottom placement in one layout"
+    )]
     pub(crate) fn render_new_page_for(
         &mut self,
         draft_id: Option<&str>,
@@ -1644,27 +1646,30 @@ impl Threadbear {
             .when_some(
                 self.new_thread.task.clone().filter(|_| draft_id.is_none()),
                 |s, (_, title)| {
-                s.child(
-                    crate::highlights::tipped(
-                        div()
-                            .id("draft-task-link")
-                            .rounded(px(6.))
-                            .bg(style::chip_fill(cx))
-                            .px(px(8.))
-                            .py(px(5.))
-                            .cursor_pointer()
-                            .text_size(px(size::LABEL))
-                            .child(format!("Task · {title}   ×")),
-                        "Remove this task from the draft",
+                    s.child(
+                        crate::highlights::tipped(
+                            div()
+                                .id("draft-task-link")
+                                .rounded(px(6.))
+                                .bg(style::chip_fill(cx))
+                                .px(px(8.))
+                                .py(px(5.))
+                                .cursor_pointer()
+                                .text_size(px(size::LABEL))
+                                .child(format!("Task · {title}   ×")),
+                            "Remove this task from the draft",
+                        )
+                        .on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                if !this.new_thread.creating {
+                                    this.new_thread.task = None;
+                                    cx.notify();
+                                }
+                            },
+                        )),
                     )
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        if !this.new_thread.creating {
-                            this.new_thread.task = None;
-                            cx.notify();
-                        }
-                    })),
-                )
-            })
+                },
+            )
             .when_some(project, |s, project| {
                 s.child(self.render_project_chip(draft_id, project, cx))
             })
@@ -1742,7 +1747,13 @@ impl Threadbear {
                     .pt(px(top_padding + rise))
                     .opacity(opacity)
                     .child(heading.pb(px(heading_gap)).line_height(px(heading_line)))
-                    .child(div().relative().w_full().child(composer).children(box_marker))
+                    .child(
+                        div()
+                            .relative()
+                            .w_full()
+                            .child(composer)
+                            .children(box_marker),
+                    )
                     .child(notes),
             )
             .child(if bottom {
@@ -1756,56 +1767,56 @@ impl Threadbear {
             &page_scroll,
             SharedString::from(format!("new-thread-bar{id_suffix}")),
         )
-            .size_full()
-            .child(
-                canvas(
-                    move |bounds, window, cx| {
-                        // Read the caret after the textarea has laid out and
-                        // scrolled its own text. At high zoom even the box
-                        // itself can be taller than the page.
-                        if let Some((layout, scroll)) = reveal.and_then(|(input, scroll)| {
-                            Some((input.read(cx).prepaint_caret_geometry()?, scroll))
-                        }) {
-                            let caret = layout.cursor_bounds();
-                            let input = layout.input_bounds();
-                            let (top, bottom) = if input.size.height <= bounds.size.height {
-                                (input.top(), input.bottom())
-                            } else {
-                                // The field may itself have been scrolled away
-                                // from the caret. Keep the page on the field.
-                                let y = (caret.top() + layout.scroll_offset().y).clamp(
-                                    input.top(),
-                                    (input.bottom() - caret.size.height).max(input.top()),
-                                );
-                                (y, y + caret.size.height)
-                            };
-                            let dy = (bounds.top() - top).max(px(0.))
-                                + (bounds.bottom() - bottom).min(px(0.));
-                            if dy != px(0.) {
-                                scroll.set_offset(scroll.offset() + point(px(0.), dy));
-                                window.request_animation_frame();
-                            }
+        .size_full()
+        .child(
+            canvas(
+                move |bounds, window, cx| {
+                    // Read the caret after the textarea has laid out and
+                    // scrolled its own text. At high zoom even the box
+                    // itself can be taller than the page.
+                    if let Some((layout, scroll)) = reveal.and_then(|(input, scroll)| {
+                        Some((input.read(cx).prepaint_caret_geometry()?, scroll))
+                    }) {
+                        let caret = layout.cursor_bounds();
+                        let input = layout.input_bounds();
+                        let (top, bottom) = if input.size.height <= bounds.size.height {
+                            (input.top(), input.bottom())
+                        } else {
+                            // The field may itself have been scrolled away
+                            // from the caret. Keep the page on the field.
+                            let y = (caret.top() + layout.scroll_offset().y).clamp(
+                                input.top(),
+                                (input.bottom() - caret.size.height).max(input.top()),
+                            );
+                            (y, y + caret.size.height)
+                        };
+                        let dy = (bounds.top() - top).max(px(0.))
+                            + (bounds.bottom() - bottom).min(px(0.));
+                        if dy != px(0.) {
+                            scroll.set_offset(scroll.offset() + point(px(0.), dy));
+                            window.request_animation_frame();
                         }
-                        let next = f32::from(bounds.size.width) / style::zoom_scale();
-                        // MAIN's page keeps the width; an extra draft tab
-                        // beside it in a split would fight it every frame.
-                        if main_page && (next - width).abs() > 0.5 {
-                            // Invalidate after prepaint, even with Reduce Motion.
-                            window.defer(cx, move |_, cx| {
-                                app.update(cx, |t, cx| {
-                                    t.new_thread.pane_width = next;
-                                    cx.notify();
-                                })
-                                .ok();
-                            });
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0(),
+                    }
+                    let next = f32::from(bounds.size.width) / style::zoom_scale();
+                    // MAIN's page keeps the width; an extra draft tab
+                    // beside it in a split would fight it every frame.
+                    if main_page && (next - width).abs() > 0.5 {
+                        // Invalidate after prepaint, even with Reduce Motion.
+                        window.defer(cx, move |_, cx| {
+                            app.update(cx, |t, cx| {
+                                t.new_thread.pane_width = next;
+                                cx.notify();
+                            })
+                            .ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
             )
-            .into_any_element()
+            .absolute()
+            .inset_0(),
+        )
+        .into_any_element()
     }
 
     /// `NewThreadProjectChip`: "In builder-skills" with an x to start it
@@ -2039,9 +2050,11 @@ impl Threadbear {
                             .min_w_0()
                             .when(!compact, |row| row.flex_wrap())
                             .gap(px(if compact { 6. } else { 7. }))
-                            .children(group.cards.into_iter().map(|room| {
-                                self.render_room_card(draft_id, room, id.clone(), cx)
-                            }))
+                            .children(
+                                group.cards.into_iter().map(|room| {
+                                    self.render_room_card(draft_id, room, id.clone(), cx)
+                                }),
+                            )
                             .when(!hidden.is_empty(), |row| {
                                 row.child(Self::render_more_logins(
                                     draft_owned.clone(),

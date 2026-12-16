@@ -2217,8 +2217,12 @@ async function main(): Promise<void> {
         return proj;
       }
     },
+    // This copy's Tasks always names its own task id on create and activity;
+    // Mike's Tasks workspace never does (it may name no project at all).
     'tasks.create': (p: Record<string, unknown>) =>
-      typeof p.projectId === 'string' ? projTaskMethods['tasks.create']!(p) : nativeTaskMethods['tasks.create']!(p),
+      typeof p.id === 'string' ? nativeTaskMethods['tasks.create']!(p) : projTaskMethods['tasks.create']!(p),
+    'tasks.activity': (p: Record<string, unknown>) =>
+      typeof p.id === 'string' ? nativeTaskMethods['tasks.activity']!(p) : projTaskMethods['tasks.activity']!(p),
     'tasks.update': (p: Record<string, unknown>) =>
       typeof p.taskId === 'string' ? projTaskMethods['tasks.update']!(p) : nativeTaskMethods['tasks.update']!(p),
   };
