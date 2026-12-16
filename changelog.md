@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Use the project page’s compact New Thread button in Highlights.
+
 ### Added
 
 - Start a project thread, view open tasks and add a synced task at the top of Highlights.

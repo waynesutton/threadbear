@@ -2169,29 +2169,16 @@ impl SidePane {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(title.clone()),
                     )
-                    .child(
-                        tipped(
-                            div()
-                                .id(SharedString::from(format!("hl-new-{pid}")))
-                                .flex_none()
-                                .rounded(px(6.))
-                                .px(px(9.))
-                                .py(px(5.))
-                                .bg(style::control_accent(cx))
-                                .text_color(style::on_accent_text(cx))
-                                .cursor_pointer()
-                                .hover(|s| s.opacity(0.85))
-                                .child("+ New thread"),
-                            format!("New thread in {title}"),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _: &ClickEvent, _, cx| {
-                                if let Some(app) = this.app.upgrade() {
-                                    app.update(cx, |app, cx| app.new_thread_in_project(&start, cx));
-                                }
-                            },
-                        )),
-                    ),
+                    .child(crate::project_page::new_thread_button(
+                        SharedString::from(format!("hl-new-{pid}")),
+                        format!("New thread in {title}"),
+                        cx,
+                        cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if let Some(app) = this.app.upgrade() {
+                                app.update(cx, |app, cx| app.new_thread_in_project(&start, cx));
+                            }
+                        }),
+                    )),
             );
         let Some(app) = self.app.upgrade() else {
             return block.into_any_element();

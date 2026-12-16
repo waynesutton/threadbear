@@ -1664,7 +1664,7 @@ last reply has things for you to do.
 
 From the top, and only when there's something to show:
 
-- For each project, **New thread** opens a draft in that project and its
+- For each project, **New Thread** opens a draft in that project and its
   first folder. With Tasks on, Highlights shows up to three open tasks,
   starting with work in progress. Click a title to open it or the count to
   see the project list. Click **Add task**, type a title and press Return.
