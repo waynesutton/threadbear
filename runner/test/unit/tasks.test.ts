@@ -264,7 +264,7 @@ test('board and extras RPCs supply their own key and runner, and keep only known
     enabled: () => on,
     changed: () => changed++,
   });
-  await m['tasks.setBoard']!({ columns: [{ id: 'building', name: 'Building', state: 'todo', auth: 'x' }], order: ['building'], auth: { key: 'injected' } });
+  await m['tasks.setBoard']!({ columns: [{ id: 'building', name: 'Building', state: 'todo', list: null, auth: 'x' }], order: ['building'], auth: { key: 'injected' } });
   assert.deepEqual(calls[0], ['mutation', 'taskExtras:setBoard', { auth: { key: 'private' }, columns: [{ id: 'building', name: 'Building', state: 'todo' }], order: ['building'] }]);
   await m['tasks.favorite']!({ taskId: 't1', favorite: true, runnerId: 'other' });
   assert.deepEqual(calls[1], ['mutation', 'taskExtras:setFavorite', { auth: { key: 'private' }, runnerId: 'mac', taskId: 't1', favorite: true }]);

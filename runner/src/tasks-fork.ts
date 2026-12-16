@@ -31,7 +31,7 @@ function columns(v: unknown): Record<string, unknown>[] | undefined {
   if (!Array.isArray(v)) throw new Error('columns must be a list.');
   return v.map((c: Record<string, unknown>) => {
     if (!c || typeof c.id !== 'string' || typeof c.name !== 'string' || !STATES.includes(c.state as string)) throw new Error('Each column needs an id, a name and a state.');
-    if (c.list !== undefined && typeof c.list !== 'string') throw new Error('A column list is text.');
+    if (c.list !== undefined && c.list !== null && typeof c.list !== 'string') throw new Error('A column list is text.');
     return { id: c.id, name: c.name, state: c.state, ...(typeof c.list === 'string' && c.list ? { list: c.list } : {}), ...(c.archived === true ? { archived: true } : {}) };
   });
 }
