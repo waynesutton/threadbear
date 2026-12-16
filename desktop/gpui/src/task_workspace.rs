@@ -404,7 +404,7 @@ impl Threadbear {
             .join(" + ")
     }
 
-    fn render_workspace_task(
+    pub(crate) fn render_workspace_task(
         &self,
         task: &ProjectTask,
         status: Status,
@@ -633,6 +633,12 @@ impl Threadbear {
                     .text_color(style::secondary_text(cx))
                     .child("No tasks here yet"),
             );
+        } else if let Some(columns) = (view != View::Changes)
+            .then(|| self.render_fork_columns(&tasks, board, cx))
+            .flatten()
+        {
+            // fork: tasks. The saved board columns instead of the groups below.
+            rows = rows.child(columns);
         } else if view == View::Changes {
             rows = rows.child(
                 div()

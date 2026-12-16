@@ -193,6 +193,7 @@ mod svg_worker;
 mod swift_import;
 mod swipe_nav;
 mod task_activity;
+mod task_columns; // fork: tasks
 mod task_pills;
 mod task_ready;
 mod task_receipts;

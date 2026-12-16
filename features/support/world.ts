@@ -216,6 +216,9 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // legacy coordinator task board that projectTasks replaces).
   if (pickle.tags.some((t) => t.name === '@task-workspace')) process.env.TB_MOCK_TASK_WORKSPACE = '1';
   else delete process.env.TB_MOCK_TASK_WORKSPACE;
+  // fork: tasks. One Tasks' board columns (runner/src/tasks-fork.ts).
+  if (pickle.tags.some((t) => t.name === '@tasks-merged')) process.env.TB_MOCK_TASKS_MERGED = '1';
+  else delete process.env.TB_MOCK_TASKS_MERGED;
   if (pickle.tags.some((t) => t.name === '@task-ready')) process.env.TB_MOCK_TASK_READY = '1';
   else delete process.env.TB_MOCK_TASK_READY;
   const hasTasks = pickle.tags.some((t) => t.name === '@projects.tasks');

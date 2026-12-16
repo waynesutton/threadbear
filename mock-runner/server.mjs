@@ -1433,7 +1433,10 @@ async function dispatch(client, method, p) {
     return { items: [...mockTasks.values()].filter(t => !t.deleted), next: null, ...proj };
   }
   // fork: tasks. One Tasks' board and extras (runner/src/tasks-fork.ts).
-  if (['tasks.board', 'tasks.setBoard', 'tasks.extras', 'tasks.favorite'].includes(method)) return mockTaskFork(method, p ?? {});
+  if (['tasks.board', 'tasks.setBoard', 'tasks.extras', 'tasks.favorite'].includes(method)) {
+    if (process.env.TB_MOCK_TASKS_MERGED !== '1') throw rpcError(-32000, 'Turn on One Tasks in Settings > Experiments.');
+    return mockTaskFork(method, p ?? {});
+  }
   // As runner/src/main.ts: this copy's Tasks names its own id on create and
   // activity, Mike's Tasks workspace never does.
   const isProjectTaskCall = method === 'tasks.list' && typeof p?.projectId === 'string'

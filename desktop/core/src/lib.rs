@@ -107,6 +107,7 @@ pub mod spelling;
 pub mod starred_models;
 pub mod starting_moves;
 pub mod swift_import;
+pub mod task_board; // fork: tasks
 pub mod task_dates;
 pub mod task_mentions;
 pub mod task_order;

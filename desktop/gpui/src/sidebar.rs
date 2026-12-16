@@ -534,6 +534,8 @@ pub(crate) enum MenuAction {
     BearColor(threadbear_core::bears::ThreadBear, Option<String>),
     /// A project task inspector menu action (project_tasks.rs).
     ProjectTask(crate::project_tasks::TaskMenuAction),
+    // fork: tasks. A board column's menu (task_columns.rs).
+    TaskColumn(crate::task_columns::ColumnAction),
     /// Runs on: where the new thread starts, its default, and a folder on
     /// the chosen runner (new_thread.rs).
     Runner(Option<String>),
@@ -1700,6 +1702,8 @@ impl Threadbear {
             MenuAction::ProjectTask(action) => {
                 return self.run_project_task_menu(action, window, cx)
             }
+            // fork: tasks
+            MenuAction::TaskColumn(action) => return self.run_column_action(action, window, cx),
             _ => {}
         }
         let Some(id) = thread else { return };
@@ -1807,7 +1811,8 @@ impl Threadbear {
             | MenuAction::BearColor(..)
             | MenuAction::Print(_)
             | MenuAction::Bears(_)
-            | MenuAction::ProjectTask(_) => {}
+            | MenuAction::ProjectTask(_)
+            | MenuAction::TaskColumn(_) => {}
         }
         cx.notify();
     }

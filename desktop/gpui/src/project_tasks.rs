@@ -118,6 +118,8 @@ pub(crate) struct TasksState {
     pub(crate) on: bool,
     pub(crate) workspace: bool,
     pub(crate) page: crate::task_workspace::Workspace,
+    /// fork: tasks. The board's columns and task extras (task_columns.rs).
+    pub(crate) fork: crate::task_columns::ForkTasks,
     // Secondary project views never duplicate the authoritative storage groups.
     memberships: std::cell::OnceCell<HashMap<String, Vec<ProjectTask>>>,
     pub(crate) by_project: HashMap<String, Vec<ProjectTask>>,
@@ -278,6 +280,10 @@ impl Threadbear {
                             &updated,
                             &optimistic,
                         );
+                        // fork: tasks
+                        if this.tasks.workspace {
+                            this.load_task_fork(cx);
+                        }
                     }
                     Err(_) => {
                         if updated.is_empty() {
