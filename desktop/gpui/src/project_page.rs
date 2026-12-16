@@ -635,7 +635,7 @@ impl Threadbear {
             .gap(px(14.))
             .child(self.render_page_icon(project, cx))
             .child(v_flex().flex_1().min_w_0().gap(px(4.)).child(title_box).child(byline))
-            .child(large_push_button("project-new-thread", "square.and.pencil", "New Thread", "Start a thread in this project, in its folder, with its goals from the first message", cx, cx.listener(move |this, _: &ClickEvent, _, cx| this.new_thread_in_project(&id, cx))))
+            .child(new_thread_button("project-new-thread", "Start a thread in this project, in its folder, with its goals from the first message", cx, cx.listener(move |this, _: &ClickEvent, _, cx| this.new_thread_in_project(&id, cx))))
             .into_any_element()
     }
 
@@ -1507,13 +1507,10 @@ pub(crate) fn small_push_button(
     .into_any_element()
 }
 
-/// A large push button with a symbol (`.controlSize(.large)`), as New Thread
-/// is: a capsule 28 tall.
-fn large_push_button(
-    id: &'static str,
-    symbol: &'static str,
-    label: &'static str,
-    tip: &'static str,
+/// Shared by the project header and each project in Highlights.
+pub(crate) fn new_thread_button(
+    id: impl Into<ElementId>,
+    tip: impl Into<SharedString>,
     cx: &App,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
@@ -1537,8 +1534,12 @@ fn large_push_button(
             .bg(hsla(0., 0., ink, 0.08))
             .active(move |s| s.bg(hsla(0., 0., ink, 0.16)))
             .on_click(on_click)
-            .child(icons::symbol(symbol).with_size(px(13.)).text_color(color))
-            .child(label),
+            .child(
+                icons::symbol("square.and.pencil")
+                    .with_size(px(13.))
+                    .text_color(color),
+            )
+            .child("New Thread"),
         tip,
     )
     .into_any_element()

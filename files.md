@@ -5,6 +5,7 @@
 ## Project actions in Highlights
 
 - `desktop/gpui/src/highlights.rs` places project actions above the thread summary.
+- `desktop/gpui/src/project_page.rs` shares the New Thread button with Highlights.
 - `desktop/gpui/src/highlights_project.rs` renders project drafts, open tasks and quick entry.
 - `desktop/gpui/src/tasks_page.rs` shares the paginated task reader and quick-add parser.
 - `features/highlights.feature`, `features/tasks.feature` and `features/steps/highlights.steps.ts` cover both actions.
