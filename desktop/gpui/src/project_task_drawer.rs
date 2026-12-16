@@ -491,6 +491,8 @@ impl Threadbear {
                     this.discuss_project_task(&discuss_pid, &discuss_task, window, cx);
                 })),
             )
+            // fork: tasks
+            .children(self.render_drawer_star(&task, cx))
             .child(div().flex_1())
             .when(!closed, |bar| {
                 bar.child(
@@ -729,46 +731,52 @@ impl Threadbear {
                 el.child(prop_row("Projects", self.render_task_memberships(task, cx)))
                     .child(prop_row("Tags", self.render_task_tags(task, window, cx)))
             })
-            .child(prop_row(
-                "List",
-                h_flex()
-                    .gap(px(6.))
-                    .child(self.render_prop_list(task, cx))
-                    .when(
-                        self.task_workspace_on()
-                            && task.state == State::Todo
-                            && task.list.as_deref() != Some("Up next")
-                            && !task.is_question(),
-                        |el| {
-                            let selected = task.clone();
-                            el.child(
-                                crate::highlights::tipped(
-                                    div()
-                                        .id("task-plan-next")
-                                        .rounded(px(5.))
-                                        .px(px(6.))
-                                        .py(px(3.))
-                                        .cursor_pointer()
-                                        .bg(style::chip_fill(cx))
-                                        .text_color(style::link_text(cx))
-                                        .text_size(px(style::size::DETAIL))
-                                        .child("Up next"),
-                                    "Move to Up next without starting a thread",
+            // fork: tasks. A board column says both the state and the list.
+            .when_some(self.render_prop_column(task, cx), |el, column| {
+                el.child(prop_row("Column", column))
+            })
+            .when(self.tasks.fork.board.is_none(), |el| {
+                el.child(prop_row(
+                    "List",
+                    h_flex()
+                        .gap(px(6.))
+                        .child(self.render_prop_list(task, cx))
+                        .when(
+                            self.task_workspace_on()
+                                && task.state == State::Todo
+                                && task.list.as_deref() != Some("Up next")
+                                && !task.is_question(),
+                            |el| {
+                                let selected = task.clone();
+                                el.child(
+                                    crate::highlights::tipped(
+                                        div()
+                                            .id("task-plan-next")
+                                            .rounded(px(5.))
+                                            .px(px(6.))
+                                            .py(px(3.))
+                                            .cursor_pointer()
+                                            .bg(style::chip_fill(cx))
+                                            .text_color(style::link_text(cx))
+                                            .text_size(px(style::size::DETAIL))
+                                            .child("Up next"),
+                                        "Move to Up next without starting a thread",
+                                    )
+                                    .on_click(cx.listener(
+                                        move |this, _: &ClickEvent, _, cx| {
+                                            this.set_task_list(
+                                                &selected,
+                                                Some("Up next".to_owned()),
+                                                cx,
+                                            )
+                                        },
+                                    )),
                                 )
-                                .on_click(cx.listener(
-                                    move |this, _: &ClickEvent, _, cx| {
-                                        this.set_task_list(
-                                            &selected,
-                                            Some("Up next".to_owned()),
-                                            cx,
-                                        )
-                                    },
-                                )),
-                            )
-                        },
-                    )
-                    .into_any_element(),
-            ))
+                            },
+                        )
+                        .into_any_element(),
+                ))
+            })
             .child(prop_row("Type", self.render_prop_type(task, cx)))
             .child(prop_row(
                 "Status",
@@ -779,6 +787,13 @@ impl Threadbear {
             .child(prop_row("Threads", self.render_prop_threads(task, cx)))
             .child(prop_row("Due date", self.render_prop_due(task, cx)))
             .child(prop_row("Links", self.render_prop_links(task, cx)))
+            // fork: tasks
+            .when_some(self.render_prop_photos(task, cx), |el, photos| {
+                el.child(prop_row("Photos", photos))
+            })
+            .when_some(self.render_prop_linear(task, cx), |el, linear| {
+                el.child(prop_row("Linear", linear))
+            })
             .into_any_element()
     }
 
@@ -1356,6 +1371,10 @@ impl Threadbear {
     }
 
     fn render_prop_due(&self, task: &ProjectTask, cx: &mut Context<Self>) -> AnyElement {
+        // fork: tasks
+        if let Some(due) = self.render_fork_due(task, cx) {
+            return due;
+        }
         let faint = style::faint_text(cx);
         let hover = style::hover_fill(cx);
         if let Some((_, input, _)) = self

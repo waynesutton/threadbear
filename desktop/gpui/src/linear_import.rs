@@ -7,8 +7,7 @@
 //
 // Like the send sheet, it's handed what it needs and only calls back into
 // the Tasks page from its own handlers.
-use crate::linear_send::linear_mark;
-use crate::tasks_page::TasksPage;
+use crate::linear_send::{linear_mark, LinearHost};
 use crate::tips::Tip as _;
 use crate::{
     call, icons,
@@ -31,7 +30,7 @@ const MAX_PICKS: usize = 25;
 
 pub(crate) fn open(
     client: Arc<Client>,
-    page: WeakEntity<TasksPage>,
+    page: LinearHost,
     projects: Vec<(String, Value)>,
     project: Value,
     window: &mut Window,
@@ -52,7 +51,7 @@ pub(crate) fn open(
 
 pub(crate) struct LinearImport {
     client: Arc<Client>,
-    page: WeakEntity<TasksPage>,
+    page: LinearHost,
     query: Entity<InputState>,
     teams: Vec<(String, String)>,
     team: Option<String>,
@@ -80,7 +79,7 @@ pub(crate) struct LinearImport {
 impl LinearImport {
     fn new(
         client: Arc<Client>,
-        page: WeakEntity<TasksPage>,
+        page: LinearHost,
         tb_projects: Vec<(String, Value)>,
         tb_project: Value,
         window: &mut Window,
@@ -129,8 +128,9 @@ impl LinearImport {
 
     fn load_teams(&mut self, cx: &mut Context<Self>) {
         let client = self.client.clone();
+        let args = self.page.args(json!({}));
         cx.spawn(async move |this, cx| {
-            let result = call(client, "linear.options", json!({})).await;
+            let result = call(client, "linear.options", args).await;
             this.update(cx, |this, cx| {
                 if let Ok(v) = result {
                     this.teams = v["teams"]
@@ -168,8 +168,9 @@ impl LinearImport {
         self.search(false, cx);
         let Some(team) = team else { return };
         let (client, ask) = (self.client.clone(), self.project_asks);
+        let args = self.page.args(json!({"teamId": team}));
         cx.spawn(async move |this, cx| {
-            let result = call(client, "linear.projects", json!({"teamId": team})).await;
+            let result = call(client, "linear.projects", args).await;
             this.update(cx, |this, cx| {
                 if this.project_asks != ask {
                     return;
@@ -207,7 +208,9 @@ impl LinearImport {
 
     /// linear.search with the filters; `more` asks for the next page.
     fn search(&mut self, more: bool, cx: &mut Context<Self>) {
-        let mut args = json!({"assignedToMe": self.assigned, "openOnly": self.open_only});
+        let mut args = self
+            .page
+            .args(json!({"assignedToMe": self.assigned, "openOnly": self.open_only}));
         let query = self.query.read(cx).value().trim().to_string();
         if !query.is_empty() {
             args["query"] = json!(query);
@@ -274,7 +277,7 @@ impl LinearImport {
         } else {
             Value::Null
         };
-        let args = json!({"issues": self.picked, "project": project, "sync": self.sync, "includeSubIssues": self.sub_issues});
+        let args = self.page.args(json!({"issues": self.picked, "project": project, "sync": self.sync, "includeSubIssues": self.sub_issues}));
         self.adding = true;
         self.error = None;
         cx.notify();
@@ -288,7 +291,7 @@ impl LinearImport {
                         let created = v["created"].as_array().map_or(0, |a| a.len());
                         let skipped = v["skipped"].as_array().map_or(0, |a| a.len());
                         let note = result_note(created, skipped);
-                        this.page.update(cx, |p, cx| p.linear_note(note, cx)).ok();
+                        this.page.note(note, cx);
                         window.close_dialog(cx);
                     }
                     Err(e) => this.error = Some(e.message),

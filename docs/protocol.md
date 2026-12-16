@@ -182,7 +182,10 @@ experiment and backend API 160, else it fails with a message saying which.
 - `tasks.board {}` returns `{columns, order, defaultView, copied}`. `copied` is
   true once the old Tasks were copied in: from then on this is the one Tasks,
   clients open it wherever they opened the old page, and the old page's
-  reminders, Linear sync and agent tools stop. A column is
+  reminders, Linear sync and agent tools stop. `tasks.list` with no arguments
+  says `copied: true` too, so the app knows before the board loads, and the old
+  Tasks' paged `tasks.list`, `tasks.projectCount` and `tasks.create` answer
+  from project tasks. A column is
   `{id, name, state, list?, archived?}`: a task is in the active column whose
   state and list (case-insensitive) match its own, else a column of its
   state with no list, else the first of its state, else `building`. The
@@ -200,7 +203,7 @@ experiment and backend API 160, else it fails with a message saying which.
 - `tasks.photoAdd {taskId, path | base64, name?}` checks a picture (PNG, JPEG,
   WebP or GIF) and puts it on the task, 20 at most. `tasks.photoRemove
   {taskId, storageId}` takes one off.
-- `tasks.settings {}` returns `{reminders?, linear?}`, and `tasks.setSettings`
+- `tasks.settings {}` returns `{runnerId, reminders?, linear?}`, and `tasks.setSettings`
   saves either, in the same shape as `tasks.native.setPreferences`.
 - The `linear.*` RPCs work on project tasks: a `taskId` starting `t_` says
   which, and a call without one passes `merged: true` (or omits it once

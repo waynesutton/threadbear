@@ -50,7 +50,7 @@ pub(super) fn priority_icon(priority: Option<&str>, size: f32, cx: &App) -> Icon
         .text_color(style::secondary_label(cx))
 }
 
-pub(super) fn today() -> NaiveDate {
+pub(crate) fn today() -> NaiveDate {
     Local::now().date_naive()
 }
 
@@ -624,16 +624,7 @@ impl TasksPage {
                 let staged = path.clone();
                 let image = cx
                     .background_executor()
-                    .spawn(async move {
-                        let read = threadbear_core::local_files::read(
-                            &json!({"path":path,"maxBytes":10*1024*1024}),
-                        )
-                        .map_err(|e| format!("Could not read that picture: {e}"))?;
-                        if read["truncated"] == true {
-                            return Err("Choose a picture under 10 MB.".to_string());
-                        }
-                        Ok(read["data"].clone())
-                    })
+                    .spawn(async move { crate::task_sheets::picture_base64(&path) })
                     .await;
                 // A pasted picture's private copy is only needed until it's read.
                 crate::composer::unstage(&staged);
@@ -665,33 +656,7 @@ impl TasksPage {
     /// Paste into the description: pictures (a screenshot, files copied in
     /// Finder) attach to the task; words paste as words.
     fn paste_pictures(&mut self, cx: &mut Context<Self>) -> bool {
-        let mut pictures: Vec<std::path::PathBuf> =
-            crate::composer_media::read(false).unwrap_or_default();
-        if pictures.is_empty() {
-            if let Some(item) = cx.read_from_clipboard() {
-                let (mut images, mut has_text) = (Vec::new(), false);
-                for entry in item.entries() {
-                    match entry {
-                        ClipboardEntry::ExternalPaths(p) => {
-                            pictures.extend(p.paths().iter().cloned())
-                        }
-                        ClipboardEntry::Image(image) => images.push(image.clone()),
-                        ClipboardEntry::String(_) => has_text = true,
-                    }
-                }
-                // Rich text from a browser carries an image flavour too: it stays text.
-                if pictures.is_empty() && !has_text {
-                    pictures = images
-                        .iter()
-                        .filter_map(crate::composer::save_pasted_image)
-                        .collect();
-                }
-            }
-        }
-        let pictures: Vec<_> = pictures
-            .into_iter()
-            .filter(|p| crate::composer::is_picture(p))
-            .collect();
+        let pictures = crate::task_sheets::copied_pictures(cx);
         if pictures.is_empty() {
             return false;
         }

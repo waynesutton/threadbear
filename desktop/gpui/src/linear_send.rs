@@ -8,6 +8,7 @@
 //
 // It's handed everything it needs from the Tasks page, and only calls back
 // into the page from its own handlers, never while the page is updating.
+use crate::app::Threadbear;
 use crate::tasks_page::TasksPage;
 use crate::tips::Tip as _;
 use crate::{
@@ -38,10 +39,38 @@ pub(crate) fn linear_mark(size: f32, color: Hsla) -> Icon {
         .text_color(color)
 }
 
+/// Where a Linear sheet was opened: the old Tasks page, or One Tasks on
+/// Mike's rows (fork: tasks, prds/tasks-merge.md).
+#[derive(Clone)]
+pub(crate) enum LinearHost {
+    Old(WeakEntity<TasksPage>),
+    One(WeakEntity<Threadbear>),
+}
+impl LinearHost {
+    /// A linear.* call without a task id has to say which Tasks it's for.
+    pub(crate) fn args(&self, mut args: Value) -> Value {
+        if matches!(self, Self::One(_)) {
+            args["merged"] = json!(true);
+        }
+        args
+    }
+    pub(crate) fn note(&self, text: String, cx: &mut App) {
+        match self {
+            Self::Old(page) => page.update(cx, |p, cx| p.linear_note(text, cx)).ok(),
+            Self::One(app) => app
+                .update(cx, |app, cx| {
+                    app.flash_done(&text, cx);
+                    app.load_task_fork(cx);
+                })
+                .ok(),
+        };
+    }
+}
+
 /// What the Tasks page hands the sheet.
 pub(crate) struct SendRequest {
     pub client: Arc<Client>,
-    pub page: WeakEntity<TasksPage>,
+    pub page: LinearHost,
     pub task_id: String,
     pub title: String,
     /// The task's Threadbear project, as prefs.linear.defaults keys it ("runnerId/id" or "none").
@@ -73,7 +102,7 @@ struct Team {
 
 pub(crate) struct LinearSend {
     client: Arc<Client>,
-    page: WeakEntity<TasksPage>,
+    page: LinearHost,
     task_id: String,
     first_title: String,
     project_key: String,
@@ -140,8 +169,9 @@ impl LinearSend {
 
     fn load(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let client = self.client.clone();
+        let args = self.page.args(json!({}));
         cx.spawn_in(window, async move |this, cx| {
-            let result = call(client, "linear.options", json!({})).await;
+            let result = call(client, "linear.options", args).await;
             this.update(cx, |this, cx| {
                 match result {
                     Ok(v) => {
@@ -259,8 +289,9 @@ impl LinearSend {
         let ask = self.project_asks;
         cx.notify();
         let client = self.client.clone();
+        let args = self.page.args(json!({"teamId": team}));
         cx.spawn(async move |this, cx| {
-            let result = call(client, "linear.projects", json!({"teamId": team})).await;
+            let result = call(client, "linear.projects", args).await;
             this.update(cx, |this, cx| {
                 if this.project_asks != ask {
                     return;
@@ -352,11 +383,25 @@ impl LinearSend {
                             this.project.clone(),
                             this.sync,
                         );
-                        page.update(cx, |p, cx| {
-                            p.save_linear_default(&key, &team, project.as_deref(), cx);
-                            p.linear_sent(&task, team_name, sync, cx);
-                        })
-                        .ok();
+                        match page {
+                            LinearHost::Old(page) => page
+                                .update(cx, |p, cx| {
+                                    p.save_linear_default(&key, &team, project.as_deref(), cx);
+                                    p.linear_sent(&task, team_name, sync, cx);
+                                })
+                                .ok(),
+                            LinearHost::One(app) => app
+                                .update(cx, |app, cx| {
+                                    app.save_task_linear_default(
+                                        &key,
+                                        &team,
+                                        project.as_deref(),
+                                        cx,
+                                    );
+                                    app.task_linear_sent(&task, team_name, sync, cx);
+                                })
+                                .ok(),
+                        };
                         window.close_dialog(cx);
                     }
                     Err(e) => this.error = Some(e.message),

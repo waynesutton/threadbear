@@ -4,10 +4,10 @@
 // their own names so his releases never collide with them.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { ProjectTaskStore } from './project-tasks-store.ts';
+import type { ProjectTask, ProjectTaskStore } from './project-tasks-store.ts';
 import type { DueTask } from './task-reminders.ts';
 import { planCopy, reportOf, runCopy, type OldActivity, type OldPrefs, type OldTasks } from './tasks-copy.ts';
-import { dueParts, mergedLinear, type Board, type TaskExtras } from './tasks-fork-linear.ts';
+import { asNative, dueParts, fitTitle, mergedLinear, type Board, type TaskExtras } from './tasks-fork-linear.ts';
 import { imageBytes, imageFile, type NativeTask, type TaskSource } from './tasks.ts';
 
 const TASK_EXTRAS_API = 160;
@@ -147,6 +147,31 @@ export class TasksFork {
     });
   }
 
+  // The old Tasks' calls that other parts of the apps still make (Scheduled's
+  // due tasks, Highlights' project tasks, a project's count), answered from
+  // project tasks once this is the one Tasks. Same shapes as tasks.ts gives.
+  oldShape(): Record<string, (p: Record<string, unknown>) => unknown> {
+    const { store } = this.deps;
+    const memberships = (t: ProjectTask) => t.projectIds ?? (t.projectId === 'unfiled' ? [] : [t.projectId]);
+    const rows = () => store.list().map((t) => ({ ...asNative(t), project: memberships(t)[0] ? { runnerId: this.runnerId(), id: memberships(t)[0]! } : null }));
+    return {
+      'tasks.list': () => ({ items: rows(), next: null }),
+      'tasks.projectCount': (p) => {
+        const id = typeof p.project === 'string' ? p.project : (p.project as { id?: string } | undefined)?.id;
+        return { count: store.list().filter((t) => id && memberships(t).includes(id)).length, more: false };
+      },
+      'tasks.create': (p) => {
+        const id = (p.project as { id?: string } | null | undefined)?.id;
+        const title = String(p.title ?? '').trim();
+        const fit = fitTitle(title);
+        const due = typeof p.dueDate === 'string' ? (typeof p.dueTime === 'string' ? `${p.dueDate}T${p.dueTime}` : p.dueDate) : null;
+        const priority = p.priority === 'normal' ? 'medium' : ((p.priority as ProjectTask['priority']) ?? null);
+        const details = [...(fit.cut ? [title] : []), ...(typeof p.notes === 'string' && p.notes.trim() ? [p.notes] : [])].join('\n\n');
+        return asNative(store.create({ projectId: id && this.deps.projectExists(id) ? id : 'unfiled', title: fit.title, state: 'todo', list: null, due, priority, details: details || null, by: 'you' }));
+      },
+    };
+  }
+
   private async old(): Promise<OldTasks> {
     const s = this.source();
     const ask = (name: string, args: Record<string, unknown> = {}) => s.post('query', `tasks:${name}`, { auth: { key: s.key }, ...args });
@@ -226,7 +251,7 @@ export class TasksFork {
       // Reminder settings, and where Linear sends start (the old Tasks' own row).
       'tasks.settings': async () => {
         const { reminders, linear } = await this.preferences();
-        return { ...(reminders ? { reminders } : {}), ...(linear ? { linear } : {}) };
+        return { runnerId: this.runnerId(), ...(reminders ? { reminders } : {}), ...(linear ? { linear } : {}) };
       },
       'tasks.setSettings': async (p) => {
         const s = this.source();

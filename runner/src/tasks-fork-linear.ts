@@ -76,8 +76,8 @@ const fromLinearPriority = (n: number): ProjectTask['priority'] | null => (n ===
 const cleanDue = (d: string | null) => (d && /^\d{4}-\d{2}-\d{2}$/.test(d) ? d : null);
 const closed = (t: ProjectTask) => t.state === 'done' || t.state === 'dropped';
 
-// A project task as linear-tasks.ts reads one.
-function asNative(t: ProjectTask, x?: TaskExtras): NativeTask {
+// A project task in the old Tasks' shape, as linear-tasks.ts reads one.
+export function asNative(t: ProjectTask, x?: TaskExtras): NativeTask {
   const due = dueParts(t.due);
   return {
     id: t.id,

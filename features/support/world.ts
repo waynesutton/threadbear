@@ -230,6 +230,8 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   else process.env.TB_REDUCE_MOTION = startingReduceMotion;
   if (pickle.tags.some((t) => t.name === '@tasks-merged')) process.env.TB_MOCK_TASKS_MERGED = '1';
   else delete process.env.TB_MOCK_TASKS_MERGED;
+  if (pickle.tags.some((t) => t.name === '@tasks-copied')) process.env.TB_MOCK_TASKS_COPIED = '1';
+  else delete process.env.TB_MOCK_TASKS_COPIED;
   if (pickle.tags.some((t) => t.name === '@task-ready')) process.env.TB_MOCK_TASK_READY = '1';
   else delete process.env.TB_MOCK_TASK_READY;
   const hasTasks = pickle.tags.some((t) => t.name === '@projects.tasks');

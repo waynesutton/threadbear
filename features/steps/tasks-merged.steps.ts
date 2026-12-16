@@ -1,5 +1,6 @@
 // fork: tasks. One Tasks' board columns (features/tasks-merged.feature).
 import { Then, When } from '@cucumber/cucumber';
+import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
 type Label = { label: string };
@@ -17,4 +18,42 @@ Then('the board\'s first columns are {string}', async function (this: Threadbear
 
 When('I pick {string} from the open menu', async function (this: ThreadbearWorld, item: string) {
   await this.app.do({ cmd: 'menu-popover', click: item });
+});
+
+type SavedTask = { due?: string; list?: string };
+async function savedTask(world: ThreadbearWorld, title: string): Promise<SavedTask | undefined> {
+  const response = await world.app.do({ cmd: 'mock', method: 'taskByTitle', params: { title } });
+  return (JSON.parse(okValue(response)) as { task?: SavedTask }).task;
+}
+function tomorrow(): string {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+
+Then('the task {string} is due tomorrow', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" due tomorrow`, async () => (await savedTask(this, title))?.due === tomorrow());
+});
+
+Then(/^the task "([^"]+)" is due tomorrow at (\d\d:\d\d)$/, async function (this: ThreadbearWorld, title: string, time: string) {
+  await this.until(`"${title}" due tomorrow at ${time}`, async () => (await savedTask(this, title))?.due === `${tomorrow()}T${time}`);
+});
+
+Then('the saved task {string} has no due date', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" with no due date`, async () => {
+    const task = await savedTask(this, title);
+    return task !== undefined && task.due === undefined;
+  });
+});
+
+Then('the task {string} is in no list', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" in no list`, async () => {
+    const task = await savedTask(this, title);
+    return task !== undefined && task.list === undefined;
+  });
+});
+
+When('I press C on the Tasks page', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'menu-key', key: 'c' });
 });

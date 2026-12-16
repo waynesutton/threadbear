@@ -1403,10 +1403,30 @@ const mockBoardDefaults = [
   { id: 'canceled', name: 'Canceled', state: 'dropped' },
 ];
 let mockBoard = { columns: mockBoardDefaults, order: mockBoardDefaults.map((c) => c.id), defaultView: 'board' };
-const mockFavorites = new Map();
-function mockTaskFork(method, p) {
+const mockExtras = new Map();
+const mockExtra = (id) => mockExtras.get(id) ?? mockExtras.set(id, { taskId: id }).get(id);
+let mockTaskSettings = { reminders: { mac: true, channel: 'none', to: '', lead: 0 }, linear: { syncEvery: '1h', defaults: [] } };
+const mockCopied = () => process.env.TB_MOCK_TASKS_COPIED === '1';
+// Linear for One Tasks: one workspace, and any key links.
+function mockTaskLinear(method, p) {
+  const saved = () => { broadcast('tasks.updated', {}); return { ok: true }; };
   switch (method) {
-    case 'tasks.board': return mockBoard;
+    case 'linear.status': return { ready: true };
+    case 'linear.link': {
+      const identifier = String(p.issue).split('/').pop().toUpperCase();
+      mockExtra(p.taskId).linear = { state: 'linked', requestId: 'mock', teamId: 'T', teamName: 'Marketing', identifier, url: `https://linear.app/x/issue/${identifier}`, status: 'In Progress', sync: p.sync === true, syncedAt: Date.now() };
+      saved();
+      return { identifier };
+    }
+    case 'linear.setSync': mockExtra(p.taskId).linear.sync = p.sync; return saved();
+    case 'linear.unlink': delete mockExtra(p.taskId).linear; return saved();
+    case 'linear.refresh': return { changed: [] };
+  }
+  throw rpcError(-32601, `No ${method} in the mock runner.`);
+}
+async function mockTaskFork(method, p) {
+  switch (method) {
+    case 'tasks.board': return { ...mockBoard, copied: mockCopied() };
     case 'tasks.setBoard': {
       const columns = p.columns ?? mockBoard.columns;
       if (!columns.some((c) => c.id === 'building' && !c.archived && c.state === 'todo' && !c.list)) throw rpcError(-32000, 'Keep the Building column: new tasks go there');
@@ -1416,8 +1436,20 @@ function mockTaskFork(method, p) {
       broadcast('tasks.updated', {});
       return { ok: true };
     }
-    case 'tasks.extras': return [...mockFavorites].map(([taskId, favorite]) => ({ taskId, favorite }));
-    case 'tasks.favorite': mockFavorites.set(p.taskId, p.favorite); broadcast('tasks.updated', {}); return { ok: true };
+    case 'tasks.extras': return [...mockExtras.values()];
+    case 'tasks.favorite': mockExtra(p.taskId).favorite = p.favorite; broadcast('tasks.updated', {}); return { ok: true };
+    case 'tasks.settings': return { runnerId: 'mock', ...mockTaskSettings };
+    case 'tasks.setSettings': mockTaskSettings = { ...mockTaskSettings, ...p }; broadcast('tasks.updated', {}); return { ok: true };
+    case 'tasks.photoAdd': {
+      await mockTaskServer();
+      mockTaskImages += 1;
+      mockTaskImageBytes.set(String(mockTaskImages), Buffer.from(p.base64, 'base64'));
+      const x = mockExtra(p.taskId);
+      x.images = [...(x.images ?? []), { storageId: `photo-${mockTaskImages}`, title: p.name ?? 'Photo', url: `http://127.0.0.1:${mockTaskPhotoServer.address().port}/image?n=${mockTaskImages}` }];
+      broadcast('tasks.updated', {});
+      return { ok: true };
+    }
+    case 'tasks.photoRemove': { const x = mockExtra(p.taskId); x.images = (x.images ?? []).filter((i) => i.storageId !== p.storageId); broadcast('tasks.updated', {}); return { ok: true }; }
   }
 }
 
@@ -1428,12 +1460,14 @@ async function dispatch(client, method, p) {
   if (method === 'tasks.list' && p?.projectId === undefined && p?.all === undefined
     && p?.limit === undefined && p?.after === undefined && p?.status === undefined) {
     const proj = taskRequest(method, p ?? {});
+    if (mockCopied()) return { ...proj, copied: true };
     if (!process.env.TB_MOCK_TASKS) return proj;
     if (process.env.TB_MOCK_TASKS === 'demo' && !mockTasksSeeded) { mockTasksSeeded = true; seedMockTasks(); }
     return { items: [...mockTasks.values()].filter(t => !t.deleted), next: null, ...proj };
   }
   // fork: tasks. One Tasks' board and extras (runner/src/tasks-fork.ts).
-  if (['tasks.board', 'tasks.setBoard', 'tasks.extras', 'tasks.favorite'].includes(method)) {
+  if (method.startsWith('linear.') && process.env.TB_MOCK_TASKS_MERGED === '1') return mockTaskLinear(method, p ?? {});
+  if (['tasks.board', 'tasks.setBoard', 'tasks.extras', 'tasks.favorite', 'tasks.settings', 'tasks.setSettings', 'tasks.photoAdd', 'tasks.photoRemove'].includes(method)) {
     if (process.env.TB_MOCK_TASKS_MERGED !== '1') throw rpcError(-32000, 'Turn on One Tasks in Settings > Experiments.');
     return mockTaskFork(method, p ?? {});
   }

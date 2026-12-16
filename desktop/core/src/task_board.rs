@@ -2,9 +2,11 @@
 //! (prds/tasks-merge.md). A column is a task state plus an optional list
 //! name; the rules match `convex/taskForkFields.ts` (`columnOf`, `placeIn`).
 
+use chrono::{DateTime, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use serde::Deserialize;
 
 use crate::project_tasks::State;
+use crate::task_dates::{self, Due};
 
 pub const BOARD_HOME: &str = "building";
 
@@ -35,6 +37,67 @@ pub struct Board {
     pub order: Vec<String>,
     #[serde(default)]
     pub default_view: BoardView,
+    /// The old Tasks were copied in: this is the one Tasks.
+    #[serde(default)]
+    pub copied: bool,
+}
+
+/// A project task's due date and its time, when it has one, on this Mac's
+/// clock. One with a zone (an agent's) is turned into local time.
+pub fn due_parts(due: &str) -> Option<(NaiveDate, Option<NaiveTime>)> {
+    if let Ok(at) = DateTime::parse_from_rfc3339(due) {
+        let at = at.with_timezone(&Local);
+        return Some((at.date_naive(), Some(at.time())));
+    }
+    let day = task_dates::parse(due.get(..10)?)?;
+    match due.get(10..) {
+        None | Some("") => Some((day, None)),
+        Some(rest) => {
+            let time = task_dates::parse_time(rest.strip_prefix('T')?.get(..5)?)?;
+            Some((day, Some(time)))
+        }
+    }
+}
+
+/// A day and time as a project task's `due` keeps them.
+pub fn due_value(day: NaiveDate, time: Option<NaiveTime>) -> String {
+    match time {
+        Some(t) => format!("{}T{}", task_dates::format(day), task_dates::format_time(t)),
+        None => task_dates::format(day),
+    }
+}
+
+/// Overdue, today or later; today with its time already gone is overdue.
+pub fn due_when(day: NaiveDate, time: Option<NaiveTime>, now: NaiveDateTime) -> Due {
+    if day == now.date() && time.is_some_and(|t| t <= now.time()) {
+        return Due::Overdue;
+    }
+    task_dates::due_state(day, now.date())
+}
+
+/// "Today 3:00 PM", "Dec 18".
+pub fn due_label(
+    day: NaiveDate,
+    time: Option<NaiveTime>,
+    today: NaiveDate,
+    twenty_four: bool,
+) -> String {
+    let label = task_dates::chip_label(day, today);
+    match time {
+        Some(t) => format!("{label} {}", task_dates::time_label(t, twenty_four)),
+        None => label,
+    }
+}
+
+/// Where a card dropped before another goes, between it and the one above,
+/// until the runner answers with the order it chose.
+pub fn order_before(orders: &[f64], before: f64) -> f64 {
+    orders
+        .iter()
+        .copied()
+        .filter(|o| *o < before)
+        .max_by(f64::total_cmp)
+        .map_or(before - 1., |above| (above + before) / 2.)
 }
 
 fn list_key(list: Option<&str>) -> String {
@@ -106,6 +169,28 @@ impl BoardColumn {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_due_date_reads_with_or_without_a_time() {
+        let (day, time) = due_parts("2026-12-18T15:00").unwrap();
+        assert_eq!(due_value(day, time), "2026-12-18T15:00");
+        assert_eq!(due_label(day, time, day, false), "Today 3:00 PM");
+        assert_eq!(due_parts("2026-12-18").unwrap().1, None);
+        assert_eq!(due_parts("2026-12-18T15:00:30").unwrap().1, time);
+        assert!(due_parts("2026-12-18T15:00:00.000Z").unwrap().1.is_some());
+        assert!(due_parts("soon").is_none());
+        assert!(due_parts("2026-12-18 noon").is_none());
+        let at = |t: &str| day.and_time(task_dates::parse_time(t).unwrap());
+        assert_eq!(due_when(day, time, at("14:59")), Due::Today);
+        assert_eq!(due_when(day, time, at("15:00")), Due::Overdue);
+        assert_eq!(due_when(day, None, at("23:00")), Due::Today);
+    }
+
+    #[test]
+    fn a_dropped_card_sits_between_its_neighbours() {
+        assert_eq!(order_before(&[1., 2., 4.], 4.), 3.);
+        assert_eq!(order_before(&[1., 2.], 1.), 0.);
+    }
 
     fn defaults() -> Board {
         serde_json::from_value(serde_json::json!({

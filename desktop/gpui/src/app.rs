@@ -1614,6 +1614,10 @@ impl Threadbear {
                         self.receive_project_tasks(&params, cx);
                     } else {
                         self.tasks_updated(cx);
+                        // fork: tasks. The board, a star, a photo or Linear.
+                        if self.task_workspace_on() {
+                            self.load_task_fork(cx);
+                        }
                     }
                 }
                 "projects.updated" => {
@@ -1648,6 +1652,10 @@ impl Threadbear {
                     // Linear connected or not changes what Tasks offers (linear.status).
                     if let Some(page) = &self.tasks_page {
                         page.update(cx, |p, cx| p.load_linear_status(cx));
+                    }
+                    // fork: tasks
+                    if self.task_workspace_on() {
+                        self.load_task_fork(cx);
                     }
                 }
                 "tasks.due" => {

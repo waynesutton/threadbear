@@ -198,6 +198,9 @@ mod task_pills;
 mod task_ready;
 mod task_receipts;
 mod task_workspace;
+// fork: tasks
+mod task_fork;
+mod task_sheets;
 mod tasks_page;
 mod terminal;
 mod terminal_element;

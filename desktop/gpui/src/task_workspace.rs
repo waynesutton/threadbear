@@ -21,11 +21,27 @@ enum Filter {
     Next,
     Backlog,
     Unfiled,
+    // fork: tasks. Starred ones; the star is kept beside the task.
+    Favorites,
     Project(String),
     Tag(String),
 }
 
 impl Workspace {
+    // fork: tasks. What One Tasks asks of the page (task_fork.rs).
+    pub(crate) fn start_on_board(&mut self, board: bool) {
+        self.view = if board { View::Board } else { View::List };
+    }
+    pub(crate) fn show_project(&mut self, id: String) {
+        self.filter = Filter::Project(id);
+    }
+    pub(crate) fn shown_project(&self) -> Option<&str> {
+        match &self.filter {
+            Filter::Project(id) => Some(id),
+            _ => None,
+        }
+    }
+
     pub(crate) fn matches(&self, task: &ProjectTask, status: Status) -> bool {
         self.filter.matches(task, status)
     }
@@ -34,7 +50,7 @@ impl Workspace {
 impl Filter {
     fn matches(&self, task: &ProjectTask, status: Status) -> bool {
         match self {
-            Self::All => true,
+            Self::All | Self::Favorites => true,
             Self::NeedsYou => status == Status::NeedsYou,
             Self::Next => task.workspace_group(status) == "Up next",
             Self::Backlog => task.workspace_group(status) == "Backlog",
@@ -51,6 +67,7 @@ impl Filter {
             Self::Next => "Up next",
             Self::Backlog => "Backlog",
             Self::Unfiled => "No project",
+            Self::Favorites => "Favorites",
             Self::Project(id) => app.project(id).map_or(id.as_str(), |p| &p.title),
             Self::Tag(tag) => tag,
         }
@@ -361,6 +378,11 @@ impl Threadbear {
             .child(row(Filter::Next, "arrow.right.circle"))
             .child(row(Filter::Backlog, "tray"))
             .child(row(Filter::Unfiled, "square"))
+            // fork: tasks
+            .when(self.tasks.fork.board.is_some(), |el| {
+                let starred = tasks.iter().filter(|(t, _)| self.is_favorite_task(&t.id));
+                el.child(counted_row(Filter::Favorites, "star", starred.count()))
+            })
             .child(project_heading);
         if !self.tasks.page.projects_folded {
             for (id, total) in projects {
@@ -484,7 +506,9 @@ impl Threadbear {
                             .text_size(px(style::size::DETAIL))
                             .text_color(style::secondary_text(cx))
                             .child(secondary.join(" · ")),
-                    ),
+                    )
+                    // fork: tasks
+                    .children(self.render_card_extras(task, cx)),
             );
         if !task.thread_ids.is_empty() {
             line = line.child(
@@ -535,6 +559,8 @@ impl Threadbear {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(self.tasks.page.filter.label(self)),
             )
+            // fork: tasks
+            .children(self.render_fork_header(cx))
             .child(
                 tipped(
                     div()
@@ -586,6 +612,10 @@ impl Threadbear {
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.tasks.page.view = mode;
+                    // fork: tasks
+                    if mode != View::Changes {
+                        this.remember_task_view(mode == View::Board, cx);
+                    }
                     cx.notify();
                 })),
             );
@@ -601,6 +631,13 @@ impl Threadbear {
         if !self.task_workspace_on() {
             return div().into_any_element();
         }
+        // fork: tasks
+        let fork_focus = self.prepare_task_fork(window, cx);
+        let undo = self
+            .tasks
+            .last_undo
+            .clone()
+            .filter(|_| fork_focus.is_some());
         let view = self.tasks.page.view;
         let header = self.render_workspace_header(cx);
         let app = cx.weak_entity();
@@ -618,6 +655,11 @@ impl Threadbear {
             .flatten()
             .map(|t| (t, self.task_status(t)))
             .filter(|(t, s)| self.tasks.page.matches(t, *s) && !self.is_ready_task(t))
+            // fork: tasks
+            .filter(|(t, _)| {
+                self.task_search_shows(t, cx)
+                    && (self.tasks.page.filter != Filter::Favorites || self.is_favorite_task(&t.id))
+            })
             .collect::<Vec<_>>();
         tasks.sort_by(|(a, _), (b, _)| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
         let board = view == View::Board;
@@ -727,8 +769,22 @@ impl Threadbear {
         v_flex()
             .size_full()
             .bg(cx.theme().background)
+            // fork: tasks. The page takes the keys (task_fork.rs).
+            .when_some(fork_focus, |el, focus| {
+                el.track_focus(&focus).on_key_down(cx.listener(
+                    |this, ev: &KeyDownEvent, window, cx| this.handle_fork_task_key(ev, window, cx),
+                ))
+            })
             .child(header)
             .child(div().px(px(16.)).pt(px(12.)).child(quick))
+            .when_some(undo, |el, undo| {
+                el.child(
+                    div()
+                        .px(px(16.))
+                        .pt(px(8.))
+                        .child(self.render_page_task_undo(&undo, cx)),
+                )
+            })
             .child(
                 div()
                     .id("workspace-list")
@@ -867,7 +923,38 @@ struct TaskCapture {
     choosing: bool,
 }
 
+/// fork: tasks. A quick-added line as `tasks.create` takes it.
+fn quick_params(params: &mut serde_json::Value, text: &str) {
+    let quick = crate::tasks_page::quick_fields(text);
+    let title = suggestion_title(&quick.title);
+    if title != quick.title {
+        params["details"] = json!(quick.title);
+    }
+    params["title"] = json!(title);
+    params["state"] = json!("todo");
+    params["list"] = serde_json::Value::Null;
+    if let Some(priority) = quick.priority {
+        params["priority"] = json!(if priority == "normal" {
+            "medium"
+        } else {
+            priority
+        });
+    }
+    if let Some(day) = quick.due {
+        params["due"] = json!(threadbear_core::task_board::due_value(day, quick.time));
+    }
+}
+
 impl TaskCapture {
+    /// fork: tasks. Where the page's own field adds, with One Tasks on.
+    fn home_column(&self, cx: &App) -> Option<String> {
+        let app = self.app.upgrade().filter(|_| !self.modal)?;
+        let board = app.read(cx).tasks.fork.board.as_ref()?;
+        board
+            .column(threadbear_core::task_board::BOARD_HOME)
+            .map(|c| c.name.clone())
+    }
+
     fn new(
         app: WeakEntity<Threadbear>,
         modal: bool,
@@ -930,6 +1017,12 @@ impl TaskCapture {
         if let Some(details) = &self.details {
             params["details"] = json!(details);
         }
+        // fork: tasks. The page's own field adds to Building, and reads a
+        // day, time and priority typed at the end, as the old Tasks did.
+        let home = self.home_column(cx);
+        if home.is_some() {
+            quick_params(&mut params, &title);
+        }
         let going = crate::call_action(app.read(cx).client.clone(), "tasks.create", params);
         self.saving = true;
         self.error = None;
@@ -946,7 +1039,8 @@ impl TaskCapture {
                                 serde_json::from_value::<ProjectTask>(value["task"].clone())
                             {
                                 app.replace_task_if_newer(task.clone());
-                                if !this.modal {
+                                // fork: tasks. Stays put, for the next one.
+                                if !this.modal && home.is_none() {
                                     app.tasks.page.collapsed.remove("Backlog");
                                     if !app.tasks.page.filter.matches(&task, app.task_status(&task))
                                     {
@@ -955,7 +1049,8 @@ impl TaskCapture {
                                     app.open_workspace_task(&task.id, window, cx);
                                 }
                             }
-                            app.flash_done("Saved to Backlog", cx);
+                            let column = home.as_deref().unwrap_or("Backlog");
+                            app.flash_done(&format!("Saved to {column}"), cx);
                             cx.notify();
                         });
                         // A second dialog can open above this one during the save.
@@ -986,10 +1081,12 @@ impl TaskCapture {
 impl Render for TaskCapture {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = style::hover_fill(cx);
+        // fork: tasks
+        let column = self.home_column(cx).unwrap_or_else(|| "Backlog".into());
         let mut content = v_flex().w_full().gap(px(10.));
         let title = tipped_as(
             div().id("task-capture-title").min_w_0().flex_1(),
-            "Type a task and press Return to save to Backlog",
+            format!("Type a task and press Return to save to {column}"),
             Role::GenericContainer,
         )
         .child(Input::new(&self.input).disabled(self.saving));
@@ -1065,7 +1162,7 @@ impl Render for TaskCapture {
                         } else {
                             "Save ↵"
                         }),
-                    "Save to Backlog without starting a thread",
+                    format!("Save to {column} without starting a thread"),
                 )
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx))),
             ),
@@ -1133,6 +1230,16 @@ fn suggestion_title(text: &str) -> String {
 }
 
 impl Threadbear {
+    /// fork: tasks. C: the page's own field.
+    pub(crate) fn focus_quick_task(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(quick) = self.tasks.page.quick.clone() else {
+            return;
+        };
+        let input = quick.read(cx).input.clone();
+        input.update(cx, |s, cx| s.focus(window, cx));
+        crate::web_panels::keyboard_to_app(window);
+    }
+
     pub(crate) fn capture_follow_up(
         &mut self,
         thread_id: &str,

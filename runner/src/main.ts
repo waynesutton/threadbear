@@ -2224,7 +2224,12 @@ async function main(): Promise<void> {
     subscribe: (slug, onUpdate, onError) => sync.subscribeArtifactData(slug, onUpdate, onError),
     changed: (file) => runner.publish({ method: 'artifacts.dataChanged', params: { path: file } }),
   });
-  const nativeTaskMethods = taskMethods(nativeTasks);
+  const nativeTaskMethods: Record<string, (p: Record<string, unknown>) => unknown> = { ...taskMethods(nativeTasks) };
+  // fork: tasks. After the copy, the old calls answer from project tasks.
+  for (const [name, answer] of Object.entries(fork.oldShape())) {
+    const before = nativeTaskMethods[name]!;
+    nativeTaskMethods[name] = (p) => (fork.isPrimary() ? answer(p) : before(p));
+  }
   const projTaskMethods = projectTaskMethods(taskStore);
   const combinedTaskMethods: Record<string, (p: Record<string, unknown>) => unknown> = {
     ...nativeTaskMethods,
@@ -2237,9 +2242,9 @@ async function main(): Promise<void> {
       const proj = (await projTaskMethods['tasks.list']!(p)) as Record<string, unknown>;
       try {
         const native = (await nativeTaskMethods['tasks.list']!(p)) as Record<string, unknown>;
-        return { ...native, ...proj };
+        return { ...native, ...proj, ...(fork.isPrimary() ? { copied: true } : {}) };
       } catch {
-        return proj;
+        return fork.isPrimary() ? { ...proj, copied: true } : proj;
       }
     },
     // This copy's Tasks always names its own task id on create and activity;

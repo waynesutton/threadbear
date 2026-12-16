@@ -943,7 +943,7 @@ impl Threadbear {
         }
         // Tasks beside the thread while the experiment's on (tasks_page.rs).
         if panel == TASKS {
-            return self.experiment_on("tasks");
+            return self.experiment_on("tasks") && !self.one_tasks();
         }
         // Notes beside the thread while Show Notes is on (notes_page.rs).
         if panel == NOTES {
@@ -2270,7 +2270,7 @@ impl Threadbear {
             }
             let shortcut = command
                 .shortcut()
-                .filter(|c| c.experiment().is_none_or(|e| self.experiment_on(e)));
+                .filter(|c| c.experiment().is_none_or(|e| self.key_experiment_on(e)));
             if let Some(key) = shortcut.and_then(|c| self.shortcuts.key(c)) {
                 desired.insert(key.chord(macos), *command);
             }
@@ -2619,7 +2619,8 @@ impl Threadbear {
                     item("Show Librarian", Command::ShowLibrarian).enabled(self.projects_supported),
                     item("Show Skills", Command::ShowSkills).enabled(self.skills_shown()),
                     item("Show Notes", Command::ShowNotes).enabled(self.notes_shown()),
-                    item("Show Tasks", Command::ShowTasks).enabled(self.experiment_on("tasks")),
+                    item("Show Tasks", Command::ShowTasks)
+                        .enabled(self.experiment_on("tasks") || self.one_tasks()),
                     item("Show Recipes", Command::ShowRecipes),
                     item("Show Live Pages", Command::ShowLivePages),
                     Separator,

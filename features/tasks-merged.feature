@@ -36,3 +36,57 @@ Feature: One Tasks board with my columns
     When I click "Workspace" in the activity bar
     And I press the control "Show task columns"
     Then the thread has 0 task controls named "Edit the Backlog column"
+
+  @projects.tasks @task-workspace @tasks-merged
+  Scenario: A starred task shows in Favorites and comes off again
+    When I click "Workspace" in the activity bar
+    Then the thread has 1 task control named "Open task Compare SQLite and plain files"
+    When I press the control "Open task Compare SQLite and plain files"
+    And I press the control "Add to Favorites"
+    And I press the control "Show Favorites in Tasks"
+    Then the thread has 1 task control named "Open task Compare SQLite and plain files"
+    And the thread has 0 task controls named "Open task Make uploads resume after a crash"
+    When I press the control "Remove from Favorites"
+    Then the thread has 0 task controls named "Open task Compare SQLite and plain files"
+
+  @projects.tasks @task-workspace @tasks-merged
+  Scenario: A due date gets a time from its menu, and comes off
+    When I click "Workspace" in the activity bar
+    Then the thread has 1 task control named "Open task Compare SQLite and plain files"
+    When I press the control "Open task Compare SQLite and plain files"
+    And I press the control "Set or clear the due date. With a time, it reminds you."
+    And I pick "Tomorrow" from the open menu
+    Then the task "Compare SQLite and plain files" is due tomorrow
+    When I press the control "Set or clear the due date. With a time, it reminds you."
+    And I pick "Remove due date" from the open menu
+    Then the saved task "Compare SQLite and plain files" has no due date
+
+  @projects.tasks @task-workspace @tasks-merged
+  Scenario: The page's own field adds to Building with the day and time typed
+    When I click "Workspace" in the activity bar
+    And I press the control "Show task columns"
+    And I press C on the Tasks page
+    And I type "Call the bank tomorrow 3pm" where the cursor is
+    And I press Return
+    Then the task "Call the bank" is due tomorrow at 15:00
+    And the task "Call the bank" is in no list
+
+  @projects.tasks @task-workspace @tasks-merged
+  Scenario: A task links to a Linear issue and lets go of it
+    When I click "Workspace" in the activity bar
+    Then the thread has 1 task control named "Open task Compare SQLite and plain files"
+    When I press the control "Open task Compare SQLite and plain files"
+    And I press the control "Follow an issue that’s already in Linear"
+    And I type "MKT-9" where the cursor is
+    And I press the control "Link"
+    Then the thread has 1 task control named "Open MKT-9 in Linear"
+
+  @projects.tasks @task-workspace @tasks-merged @tasks-copied
+  Scenario: Once my old tasks are copied in, there's one Tasks and ⌘7 opens it
+    Then the activity bar has a "Tasks" button
+    And the activity bar has no "Workspace" button
+    When I press ⌘7
+    Then the activity bar's "Tasks" button is lit
+    And the board's first columns are "Backlog, On Deck"
+    When I press ⌘7
+    Then the sidebar shows the "inbox" view

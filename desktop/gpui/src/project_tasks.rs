@@ -269,6 +269,8 @@ impl Threadbear {
                         let on = value["on"].as_bool() == Some(true);
                         this.tasks.on = on || !updated.is_empty();
                         this.tasks.workspace = on && value["workspace"] == true;
+                        // fork: tasks
+                        this.set_tasks_copied(value["copied"] == true, cx);
                         this.tasks.generation += 1;
                         let mut by_project: HashMap<String, Vec<ProjectTask>> = HashMap::new();
                         for t in decode_list(&value["tasks"]) {
@@ -283,6 +285,7 @@ impl Threadbear {
                         // fork: tasks
                         if this.tasks.workspace {
                             this.load_task_fork(cx);
+                            this.open_waiting_task(cx);
                         }
                     }
                     Err(_) => {
@@ -2184,7 +2187,11 @@ impl Threadbear {
         })
     }
 
-    fn render_page_task_undo(&self, undo: &TaskUndo, cx: &mut Context<Self>) -> AnyElement {
+    pub(crate) fn render_page_task_undo(
+        &self,
+        undo: &TaskUndo,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let link = style::link_text(cx);
         let faint = style::faint_text(cx);
         let hover = style::hover_fill(cx);

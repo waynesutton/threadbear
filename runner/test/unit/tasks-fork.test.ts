@@ -238,3 +238,17 @@ test('photos are checked, kept on the task, and only a browser signed in can rea
   const none: TaskExtras[] = await b.fork.extras();
   assert.deepEqual(none, []);
 });
+
+test('once copied, the old list, count and create answer from project tasks', async () => {
+  const b = await setup();
+  const old = b.fork.oldShape();
+  const made = old['tasks.create']!({ id: 'mine', title: `Call Sam ${'x'.repeat(90)}`, notes: '', project: { runnerId: 'mac', id: 'p1' }, priority: 'normal', dueDate: '2026-12-20', dueTime: '09:30' }) as { id: string };
+  const t = b.store.get(made.id)!;
+  assert.deepEqual([t.projectId, t.priority, t.due, t.title.length], ['p1', 'medium', '2026-12-20T09:30', 80]);
+  assert.ok(t.details!.startsWith('Call Sam'));
+  b.store.create({ projectId: 'unfiled', title: 'Loose', by: 'you' });
+  const { items } = old['tasks.list']!({ limit: 250 }) as { items: { title: string; dueDate: string | null; project: unknown }[] };
+  assert.deepEqual(items.find((i) => i.title === 'Loose')!.project, null);
+  assert.deepEqual(items.find((i) => i.dueDate)!.project, { runnerId: 'mac', id: 'p1' });
+  assert.deepEqual(old['tasks.projectCount']!({ project: 'p1' }), { count: 1, more: false });
+});

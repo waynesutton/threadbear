@@ -767,7 +767,7 @@ impl Threadbear {
             .collect();
         ids.dedup();
         ids.into_iter()
-            .filter(|id| self.experiment_on(id))
+            .filter(|id| self.key_experiment_on(id))
             .collect()
     }
 

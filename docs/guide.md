@@ -1920,6 +1920,28 @@ With a connected runner, open the checklist in the iPhone Inbox or **Tasks**
 on the signed-in website. With an internet connection you can save a task
 or comment there even while the Mac sleeps.
 
+With the One Tasks experiment on as well, the page groups tasks by your own
+columns in place of the status groups: Backlog, On Deck, Shaping, Building,
+Observing, Done, Paused and Canceled to begin with. The **···** beside a
+column's name renames, moves, adds or deletes it. Drag a card to another
+column or up and down in its own, or right-click it for its menu.
+
+- The field at the top adds to Building. Type a day, a time or a priority at
+  the end (“Call the bank tomorrow 3pm p2”) and it fills them in.
+- A due date can have a time, and you get a notification when it comes due.
+  The settings button at the top of the page turns these off.
+- The star keeps a task in **Favorites** on the left. **Photos** in an open
+  task adds pictures.
+- **Send to Linear** makes an issue from a task, and **Link an issue** follows
+  one you have. Their title, notes, status and priority can stay in step.
+  The settings say how often Linear is checked.
+- Keys work on the task under the pointer, or the open one: S column,
+  P priority, ⇧D due date, ⌥F favorite, ⇧R rename, ⌃⇧I description and
+  ⌘⌫ drops it. C adds a task, / searches and Escape closes.
+
+Tasks from the older Tasks page are copied in once. After that there's one
+**Tasks**, on ⌘7, and the old page is hidden.
+
 ## Projects
 <!-- slug: projects -->
 

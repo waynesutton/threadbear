@@ -12,19 +12,22 @@ use gpui_kit::component::{h_flex, v_flex, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::{json, Map, Value};
-use std::collections::HashSet;
+use std::collections::HashMap;
 use threadbear_core::project_tasks::{ProjectTask, Status};
-use threadbear_core::task_board::{Board, BoardColumn, BOARD_HOME};
+use threadbear_core::task_board::{order_before, Board, BoardColumn, BoardView, BOARD_HOME};
 
 #[derive(Default)]
 pub(crate) struct ForkTasks {
     /// The saved columns. None while the experiment is off or the runner
     /// can't answer, and then Mike's own groups show.
     pub(crate) board: Option<Board>,
-    pub(crate) favorites: HashSet<String>,
+    /// The old Tasks were copied in (`tasks.list` says so too).
+    pub(crate) copied: bool,
+    pub(crate) extras: HashMap<String, crate::task_fork::Extra>,
+    pub(crate) page: crate::task_fork::ForkPage,
     renaming: Option<(String, Entity<InputState>, Subscription)>,
     saving_board: bool,
-    generation: u64,
+    pub(crate) generation: u64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -34,6 +37,12 @@ pub(crate) enum ColumnAction {
     MoveRight(String),
     Delete(String),
     Add,
+    /// Something a card's menu does to one task (task_fork.rs).
+    Card {
+        project_id: String,
+        task_id: String,
+        action: crate::task_fork::CardAction,
+    },
 }
 
 #[derive(Clone)]
@@ -64,27 +73,75 @@ impl Threadbear {
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
             let board = crate::call(client.clone(), "tasks.board", json!({})).await;
-            let extras = match board {
-                Ok(_) => crate::call(client, "tasks.extras", json!({})).await.ok(),
-                Err(_) => None,
-            };
+            let (mut extras, mut settings, mut linear) = (None, None, None);
+            if board.is_ok() {
+                extras = crate::call(client.clone(), "tasks.extras", json!({}))
+                    .await
+                    .ok();
+                settings = crate::call(client.clone(), "tasks.settings", json!({}))
+                    .await
+                    .ok();
+                let merged = json!({"merged": true});
+                linear = crate::call(client, "linear.status", merged).await.ok();
+            }
             this.update(cx, |this, cx| {
                 if this.tasks.fork.generation != generation {
                     return;
                 }
-                this.tasks.fork.board = board.ok().and_then(|v| serde_json::from_value(v).ok());
-                this.tasks.fork.favorites = extras
-                    .and_then(|v| v.as_array().cloned())
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|e| e["favorite"] == true)
-                    .filter_map(|e| e["taskId"].as_str().map(str::to_owned))
-                    .collect();
+                this.receive_task_board(board.ok(), cx);
+                if let Some(Value::Array(list)) = extras {
+                    this.tasks.fork.extras = list
+                        .into_iter()
+                        .filter_map(|e| serde_json::from_value(e).ok())
+                        .map(|x: crate::task_fork::Extra| (x.task_id.clone(), x))
+                        .collect();
+                }
+                if let Some(settings) = settings {
+                    this.tasks.fork.page.settings = settings;
+                }
+                this.tasks.fork.page.linear_ready =
+                    linear.is_some_and(|v| v["ready"].as_bool() == Some(true));
                 cx.notify();
             })
             .ok();
         })
         .detach();
+    }
+
+    /// The board as saved. Once this is the one Tasks, a board that can't be
+    /// read (offline) stays as it was rather than turning into other groups.
+    fn receive_task_board(&mut self, value: Option<Value>, cx: &mut Context<Self>) {
+        let board = value.and_then(|v| serde_json::from_value::<Board>(v).ok());
+        let Some(board) = board else {
+            if !self.tasks.fork.copied {
+                self.tasks.fork.board = None;
+            }
+            return;
+        };
+        if self.tasks.fork.board.is_none() {
+            self.tasks
+                .page
+                .start_on_board(board.default_view == BoardView::Board);
+        }
+        self.set_tasks_copied(board.copied, cx);
+        if !self.tasks.fork.saving_board {
+            self.tasks.fork.board = Some(board);
+        }
+    }
+
+    /// The copy was made (or undone): ⌘7 and the bar follow, and the old
+    /// page's panel goes.
+    pub(crate) fn set_tasks_copied(&mut self, copied: bool, cx: &mut Context<Self>) {
+        if self.tasks.fork.copied == copied {
+            return;
+        }
+        self.tasks.fork.copied = copied;
+        if copied {
+            self.close_tasks_panel(cx);
+        }
+        self.tasks_updated(cx);
+        self.apply_shortcuts(cx);
+        self.sync_menus(cx);
     }
 
     /// The List or Board grouped by the saved columns, or None to keep
@@ -145,10 +202,11 @@ impl Threadbear {
         let ordered = board.ordered();
         let last = ordered.len().saturating_sub(1);
         for (i, column) in ordered.into_iter().enumerate() {
-            let in_column: Vec<&(&ProjectTask, Status)> = tasks
+            let mut in_column: Vec<&(&ProjectTask, Status)> = tasks
                 .iter()
                 .filter(|(t, _)| board.column_of(t.state, t.list.as_deref()) == column.id)
                 .collect();
+            in_column.sort_by(|(a, _), (b, _)| a.order.total_cmp(&b.order).then(a.id.cmp(&b.id)));
             if !board_view && in_column.is_empty() {
                 continue;
             }
@@ -173,6 +231,8 @@ impl Threadbear {
                     title: task.title.clone(),
                 };
                 let before = (task.project_id.clone(), task.id.clone());
+                let hover_id = task.id.clone();
+                let menu_task = (*task).clone();
                 let col = column.clone();
                 section = section.child(
                     div()
@@ -193,14 +253,20 @@ impl Threadbear {
                                 )
                             }
                         }))
-                        .when(self.tasks.fork.favorites.contains(&task.id), |el| {
-                            el.child(
-                                div()
-                                    .text_color(style::accent(cx))
-                                    .text_size(px(style::size::DETAIL))
-                                    .child("★ Favorite"),
-                            )
-                        })
+                        .on_hover(cx.listener(move |this, over: &bool, _, _| {
+                            let hovered = &mut this.tasks.fork.page.hovered;
+                            if *over {
+                                *hovered = Some(hover_id.clone());
+                            } else if hovered.as_deref() == Some(hover_id.as_str()) {
+                                *hovered = None;
+                            }
+                        }))
+                        .on_mouse_down(
+                            MouseButton::Right,
+                            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                                this.open_card_menu(&menu_task, ev.position, window, cx)
+                            }),
+                        )
                         .child(self.render_workspace_task(task, *status, cx)),
                 );
             }
@@ -322,7 +388,7 @@ impl Threadbear {
 
     /// Drops a task into a column: its state and list change in one update,
     /// shown at once and put back if the runner refuses.
-    fn move_task_to_column(
+    pub(crate) fn move_task_to_column(
         &mut self,
         project_id: &str,
         task_id: &str,
@@ -339,6 +405,22 @@ impl Threadbear {
         if let Value::Object(place) = column.placement() {
             fields.extend(place);
         }
+        // Where it'll sit, until the runner says: above the card it's dropped on.
+        let order = before.and_then(|(pid, id)| {
+            let at = self.task_for(pid, id)?.order;
+            let board = self.tasks.fork.board.as_ref()?;
+            let others: Vec<f64> = self
+                .tasks
+                .by_project
+                .values()
+                .flatten()
+                .filter(|t| {
+                    t.id != task_id && board.column_of(t.state, t.list.as_deref()) == column.id
+                })
+                .map(|t| t.order)
+                .collect();
+            Some(order_before(&others, at))
+        });
         if let Some((_, before_id)) = before {
             fields.insert("beforeId".into(), json!(before_id));
         }
@@ -347,6 +429,9 @@ impl Threadbear {
             move |t| {
                 t.state = state;
                 t.list = list;
+                if let Some(order) = order {
+                    t.order = order;
+                }
             },
             fields,
             cx,
@@ -359,6 +444,14 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let ColumnAction::Card {
+            project_id,
+            task_id,
+            action,
+        } = action
+        {
+            return self.run_card_action(&project_id, &task_id, action, window, cx);
+        }
         let Some(board) = self.tasks.fork.board.clone() else {
             return;
         };
@@ -449,6 +542,7 @@ impl Threadbear {
                     }
                 });
             }
+            ColumnAction::Card { .. } => {}
             ColumnAction::Add => {
                 let n = board.columns.len() + 1;
                 let id = format!("column-{n}-{}", chrono_free_stamp());
@@ -466,6 +560,16 @@ impl Threadbear {
                 self.run_column_action(ColumnAction::Rename(id), window, cx);
             }
         }
+    }
+
+    /// The view picked, for the next time Tasks opens, here or on the web.
+    pub(crate) fn remember_task_view(&mut self, board: bool, cx: &mut Context<Self>) {
+        let view = if board {
+            BoardView::Board
+        } else {
+            BoardView::List
+        };
+        self.edit_board(cx, |b| b.default_view = view);
     }
 
     /// Changes the board at once and saves it; a refusal puts it back.
@@ -491,7 +595,7 @@ impl Threadbear {
         let going = crate::call_action(
             self.client.clone(),
             "tasks.setBoard",
-            json!({ "columns": columns, "order": after.order }),
+            json!({ "columns": columns, "order": after.order, "defaultView": if after.default_view == BoardView::Board { "board" } else { "list" } }),
         );
         cx.spawn(async move |this, cx| {
             let result = going.await;

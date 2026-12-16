@@ -35,9 +35,10 @@ actions!(tasks_page, [CloseTasks, FocusTaskSearch]);
 mod detail;
 #[path = "task_keys.rs"]
 mod keys;
-pub(crate) use detail::fetch_picture;
 use detail::{due_chip, priority_icon, subtask_chip};
-use keys::{favorite_icon, FAVORITES};
+pub(crate) use detail::{fetch_picture, today};
+use keys::FAVORITES;
+pub(crate) use keys::{favorite_icon, task_key, TaskKey};
 
 /// A quick-added title's trailing words read as of now, on this Mac's clock.
 pub(crate) fn quick_fields(title: &str) -> threadbear_core::task_dates::QuickFields {
@@ -132,7 +133,7 @@ pub(crate) struct LinearLink {
     pub missing: bool,
 }
 impl LinearLink {
-    fn linked(&self) -> bool {
+    pub(crate) fn linked(&self) -> bool {
         self.state == "linked" && self.identifier.is_some()
     }
 }
@@ -323,6 +324,10 @@ impl Threadbear {
         cx.notify();
     }
     pub(crate) fn toggle_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // fork: tasks. Once the old tasks are copied in, ⌘7 is One Tasks.
+        if self.one_tasks() {
+            return self.toggle_one_tasks(window, cx);
+        }
         if !self.experiment_on("tasks") {
             return;
         }
@@ -335,6 +340,9 @@ impl Threadbear {
     /// Tasks brought up wherever it lives, never hidden (a project's tasks,
     /// one task's page, Scheduled's Open Tasks).
     pub(crate) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.one_tasks() {
+            return self.show_one_tasks(window, cx);
+        }
         if self.experiment_on("tasks") {
             self.show_tasks_panel(window, cx);
         }
@@ -576,6 +584,10 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.one_tasks() {
+            self.tasks.page.show_project(id);
+            return self.show_one_tasks(window, cx);
+        }
         self.close_tasks(cx);
         // A project's tasks start on its list, not the task open last time.
         self.tasks_last.1 = None;
@@ -604,6 +616,9 @@ impl Threadbear {
     /// Tasks opens over the main panel with the sidebar left as it is, and
     /// the task opens once its rows are in.
     pub(crate) fn open_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.one_tasks() || id.starts_with("t_") {
+            return self.open_one_task(id, window, cx);
+        }
         self.show_tasks(window, cx);
         let Some(page) = self.tasks_page.clone() else {
             self.show_error(
@@ -1759,111 +1774,26 @@ impl TasksPage {
     /// if you want one. A task with a time reminds you when it comes (the
     /// runner's task-reminders.ts, as set in the sliders popover).
     fn pick_due_date(&mut self, row: &TaskRow, window: &mut Window, cx: &mut Context<Self>) {
-        use gpui_kit::component::calendar::{Calendar, CalendarState};
-        use gpui_kit::component::time_field::{
-            HourCycle, TimeField, TimeFieldState, TimePrecision,
-        };
         use threadbear_core::task_dates;
-        style::refresh_system_clock();
-        let start = row
-            .due_date
-            .as_deref()
-            .and_then(task_dates::parse)
-            .unwrap_or_else(detail::today);
         let had_time = row.due_time.as_deref().and_then(task_dates::parse_time);
-        let calendar = cx.new(|cx| {
-            let mut state = CalendarState::new(window, cx);
-            state.set_date(start, window, cx);
-            state
-        });
-        let time = cx.new(|cx| {
-            let cycle = if style::uses_24_hour_clock() {
-                HourCycle::H23
-            } else {
-                HourCycle::H12
-            };
-            let mut state = TimeFieldState::new(window, cx)
-                .precision(TimePrecision::Minute)
-                .hour_cycle(cycle);
-            state.set_time(
-                had_time.unwrap_or_else(|| {
-                    threadbear_core::chrono::NaiveTime::from_hms_opt(9, 0, 0).unwrap_or_default()
-                }),
-                window,
-                cx,
-            );
-            state
-        });
-        let timed = Rc::new(std::cell::Cell::new(had_time.is_some()));
-        let (page, id, title) = (cx.entity().downgrade(), row.id.clone(), row.title.clone());
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (page, id, calendar, time, timed) = (
-                page.clone(),
-                id.clone(),
-                calendar.clone(),
-                time.clone(),
-                timed.clone(),
-            );
-            let toggle = timed.clone();
-            dialog
-                .title(format!("Due date for {title}"))
-                .width(px(360.))
-                .child(
-                    v_flex()
-                        .items_center()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .id("task-due-day")
-                                .tip("Day it's due")
-                                .child(Calendar::new(&calendar)),
-                        )
-                        .child(
-                            h_flex()
-                                .gap(px(10.))
-                                .items_center()
-                                .child(
-                                    Checkbox::new("task-due-timed")
-                                        .label("At a time")
-                                        .checked(timed.get())
-                                        .tooltip(
-                                            "Remind me when it's due, as set in Tasks' sliders",
-                                        )
-                                        .on_click(move |on: &bool, window, _| {
-                                            toggle.set(*on);
-                                            window.refresh();
-                                        }),
-                                )
-                                .child(
-                                    div()
-                                        .id("task-due-time")
-                                        .w(px(125.))
-                                        .tip("Time it's due")
-                                        .when(!timed.get(), |d| d.opacity(0.4))
-                                        .child(TimeField::new(&time)),
-                                ),
-                        ),
-                )
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text("Set due date")
-                        .show_cancel(true),
-                )
-                .on_ok(move |_, _, cx| {
-                    let Some(day) = calendar.read(cx).date().start() else {
-                        return false;
-                    };
-                    let mut patch = json!({"dueDate": task_dates::format(day)});
-                    // Only sent when there's a time, or one to clear: a backend before 88 refuses the field.
-                    if timed.get() {
-                        patch["dueTime"] = json!(task_dates::format_time(time.read(cx).time()));
-                    } else if had_time.is_some() {
-                        patch["dueTime"] = Value::Null;
-                    }
-                    page.update(cx, |p, cx| p.patch(&id, patch, None, cx)).ok();
-                    true
-                })
-        });
+        let (page, id) = (cx.entity().downgrade(), row.id.clone());
+        crate::task_sheets::pick_due(
+            &row.title,
+            row.due_date.as_deref().and_then(task_dates::parse),
+            had_time,
+            move |day, time, cx| {
+                let mut patch = json!({"dueDate": task_dates::format(day)});
+                // Only sent when there's a time, or one to clear: a backend before 88 refuses the field.
+                if let Some(time) = time {
+                    patch["dueTime"] = json!(task_dates::format_time(time));
+                } else if had_time.is_some() {
+                    patch["dueTime"] = Value::Null;
+                }
+                page.update(cx, |p, cx| p.patch(&id, patch, None, cx)).ok();
+            },
+            window,
+            cx,
+        );
     }
     fn delete(&mut self, id: &str, cx: &mut Context<Self>) {
         let before = self.rows.clone();
@@ -4676,7 +4606,7 @@ fn linear_items(mut menu: PopupMenu, page: &WeakEntity<TasksPage>, t: &TaskRow) 
 }
 
 /// "Synced 3 min ago", from the task's linear.syncedAt.
-fn synced_words(at: Option<f64>, now: i64) -> String {
+pub(crate) fn synced_words(at: Option<f64>, now: i64) -> String {
     let Some(at) = at else {
         return "Not synced yet".into();
     };
@@ -4886,58 +4816,16 @@ impl TasksPage {
         if !self.linear_ready {
             return;
         }
-        let field =
-            cx.new(|cx| InputState::new(window, cx).placeholder("ENG-123 or a Linear link"));
-        let sync = Rc::new(std::cell::Cell::new(true));
-        let (page, typed, id, title) = (
-            cx.entity().downgrade(),
-            field.clone(),
-            row.id.clone(),
-            row.title.clone(),
+        let (page, id) = (cx.entity().downgrade(), row.id.clone());
+        crate::task_sheets::link_linear(
+            &row.title,
+            move |issue, sync, cx| {
+                page.update(cx, |p, cx| p.link_linear(&id, issue, sync, cx))
+                    .ok();
+            },
+            window,
+            cx,
         );
-        window.open_alert_dialog(cx, move |dialog, _, _| {
-            let (page, field, id, sync) = (page.clone(), typed.clone(), id.clone(), sync.clone());
-            let toggle = sync.clone();
-            dialog
-                .title(format!("Link {title} to a Linear issue"))
-                .width(px(400.))
-                .child(
-                    v_flex()
-                        .gap(px(10.))
-                        .child(
-                            div()
-                                .id("linear-link-issue")
-                                .tip("The issue's key, like ENG-123, or its link")
-                                .child(Input::new(&typed)),
-                        )
-                        .child(
-                            Checkbox::new("linear-link-sync")
-                                .label("Keep in sync with Linear")
-                                .checked(sync.get())
-                                .tooltip("Its status and comments follow the issue")
-                                .on_click(move |on: &bool, window, _| {
-                                    toggle.set(*on);
-                                    window.refresh();
-                                }),
-                        ),
-                )
-                .button_props(
-                    DialogButtonProps::default()
-                        .ok_text("Link")
-                        .show_cancel(true),
-                )
-                .on_ok(move |_, _, cx| {
-                    let issue = field.read(cx).value().trim().to_string();
-                    if issue.is_empty() {
-                        return false;
-                    }
-                    page.update(cx, |p, cx| p.link_linear(&id, issue, sync.get(), cx))
-                        .ok();
-                    true
-                })
-        });
-        field.update(cx, |f, cx| f.focus(window, cx));
-        crate::web_panels::keyboard_to_app(window);
     }
     /// Send to Linear… (and Retry): the send sheet, handed what it needs so
     /// it never reads this page while the page is being updated.
@@ -4953,7 +4841,7 @@ impl TasksPage {
             .collect();
         let request = crate::linear_send::SendRequest {
             client: self.client.clone(),
-            page: cx.entity().downgrade(),
+            page: crate::linear_send::LinearHost::Old(cx.entity().downgrade()),
             task_id: row.id.clone(),
             title: row.title.clone(),
             project_key: project_key(&row.project),
@@ -4977,7 +4865,7 @@ impl TasksPage {
         };
         crate::linear_import::open(
             self.client.clone(),
-            cx.entity().downgrade(),
+            crate::linear_send::LinearHost::Old(cx.entity().downgrade()),
             self.project_choices(),
             project,
             window,

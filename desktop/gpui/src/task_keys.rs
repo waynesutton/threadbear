@@ -14,7 +14,7 @@ use threadbear_core::task_dates;
 
 /// What a key does on the list or board, as Linear's keys for an issue.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum TaskKey {
+pub(crate) enum TaskKey {
     /// C
     NewTask,
     /// S
@@ -37,7 +37,7 @@ pub(super) enum TaskKey {
     Search,
 }
 
-pub(super) fn task_key(key: &str, m: &Modifiers) -> Option<TaskKey> {
+pub(crate) fn task_key(key: &str, m: &Modifiers) -> Option<TaskKey> {
     if m.function {
         return None;
     }
@@ -693,7 +693,7 @@ impl TasksPage {
 /// The group name a row or card has under Favorites.
 pub(super) const FAVORITES: &str = "favorites";
 
-pub(super) fn favorite_icon(on: bool, size: f32, cx: &App) -> Icon {
+pub(crate) fn favorite_icon(on: bool, size: f32, cx: &App) -> Icon {
     if on {
         icons::symbol("star.fill")
             .with_size(px(size))
