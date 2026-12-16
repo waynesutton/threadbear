@@ -64,7 +64,7 @@ When('the thread saves version {int} of {string}', async function (this: Threadb
 // Prints on a project's page, in Highlights and on the rail, and the GPUI
 // app's `print` command for a Print's menu, sheets and side pane (prints.rs).
 type PrintRow = { id: string; title: string; detail: string };
-type PrintsDump = { list: PrintRow[]; projectPage?: string[] | null; sheet?: { error?: string | null; loaded?: boolean } | null };
+type PrintsDump = { versionMenu?: Record<string, string[]>; list: PrintRow[]; projectPage?: string[] | null; sheet?: { error?: string | null; loaded?: boolean } | null };
 type Loose = { prints?: PrintsDump | null; panels?: { pane?: { sections?: { title: string; rows: { title: string; detail?: string }[] }[] } }; rails?: { right?: { title: string; badge?: number }[] } };
 const loose = (d: unknown) => d as Loose;
 
@@ -245,4 +245,12 @@ Then('Settings says long tasks get progress Prints', async function (this: Threa
 
 Then('Settings says long tasks start without a progress Print', async function (this: ThreadbearWorld) {
   await this.until('Progress prints for long tasks off', (d) => progress(d) === false);
+});
+
+Then('the Versions menu for {string} lists {string}', async function (this: ThreadbearWorld, title: string, expected: string) {
+  await this.until('the saved versions in order', (d) => {
+    const prints = loose(d).prints;
+    const id = prints?.list.find((p) => p.title === title)?.id;
+    return id && prints?.versionMenu?.[id]?.join(' | ') === expected;
+  });
 });

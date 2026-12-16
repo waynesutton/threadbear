@@ -1214,6 +1214,12 @@ impl SidePane {
                 }
                 let load_counts = page.data.has_tables;
                 let reload_rows = page.data.showing;
+                let print_share = result
+                    .as_ref()
+                    .ok()
+                    .and_then(threadbear_core::prints::VersionShare::from_artifact_reply);
+                let share_known = result.is_ok();
+                let real_path = page.real.clone();
                 page.publication = match result {
                     Ok(answer) if answer["available"] == true => {
                         let url = answer["url"].as_str().map(str::to_owned);
@@ -1239,6 +1245,21 @@ impl SidePane {
                         copied: false,
                     },
                 };
+                if share_known {
+                    let app = this.app.clone();
+                    let refresh_siblings = matches!(action, PublishAction::Sync);
+                    cx.defer(move |cx| {
+                        app.update(cx, |app, cx| {
+                            app.record_print_version_share(
+                                &real_path,
+                                print_share,
+                                refresh_siblings,
+                                cx,
+                            );
+                        })
+                        .ok();
+                    });
+                }
                 if load_counts {
                     this.load_page_tables(&panel_id, opened, reload_rows, cx);
                 }
@@ -1247,6 +1268,38 @@ impl SidePane {
             .ok();
         })
         .detach();
+    }
+
+    /// Updates the hosted publication bar on any open HTML preview panel
+    /// showing `real`, e.g. after visibility changed from a Print's Versions menu.
+    pub(crate) fn apply_publication_for_path(
+        &mut self,
+        real: &str,
+        share: Option<threadbear_core::prints::VersionShare>,
+        cx: &mut Context<Self>,
+    ) {
+        let mut changed = false;
+        for open in self.files.open.values_mut() {
+            if let FileBody::Page(page) = &mut open.body {
+                if page.real == real {
+                    page.publication = Publication::Ready {
+                        url: share.as_ref().and_then(|s| s.url.clone()),
+                        visibility: match share.as_ref().and_then(|s| s.visibility) {
+                            Some(threadbear_core::prints::VersionVisibility::Public) => {
+                                Visibility::Public
+                            }
+                            _ => Visibility::Private,
+                        },
+                        error: None,
+                        copied: false,
+                    };
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            cx.notify();
+        }
     }
 
     fn artifact_visibility_menu(

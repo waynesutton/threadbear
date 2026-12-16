@@ -59,6 +59,15 @@ pub(crate) struct PrintsState {
     pub(crate) anchor: Option<String>,
     /// The picked Prints a Delete is asking about.
     pub(crate) asking_delete: Option<Vec<String>>,
+    /// Hosted HTML artifact status for each kept Print version `(page_id, version)`,
+    /// learned from `artifacts.manage` status checks and side-pane updates.
+    pub(crate) version_shares: HashMap<(String, u32), core::VersionShare>,
+    /// Prints whose kept versions' artifact statuses have been queried at least once.
+    pub(crate) version_shares_loaded: HashSet<String>,
+    /// Prints with an in-flight background version-share refresh.
+    pub(crate) version_shares_pending: HashSet<String>,
+    /// Monotonic counter so rapid menu clicks only open the latest requested menu.
+    pub(crate) menu_nonce: u64,
 }
 
 /// What a Print's menu line does.
@@ -66,6 +75,8 @@ pub(crate) struct PrintsState {
 pub(crate) enum PrintAction {
     /// In the side pane beside the thread, where it follows new versions.
     OpenHere(String),
+    /// A specific version in the side pane beside the thread.
+    OpenVersionHere(String, u32),
     /// In a window of its own, at a version (the newest by default).
     OpenWindow(String, Option<u32>),
     Reveal(String),
@@ -76,6 +87,14 @@ pub(crate) enum PrintAction {
     DownloadPdf(String, Option<u32>),
     /// That version becomes the newest.
     MakeNewest(String, u32),
+    /// Set or publish a specific kept version's hosted web visibility (`artifacts.manage`).
+    SetVersionVisibility(String, u32, core::VersionVisibility),
+    /// Take a specific kept version's hosted web copy down (`artifacts.manage`).
+    UnpublishVersion(String, u32),
+    /// Copy a specific kept version's hosted web link.
+    CopyVersionLink(String, u32),
+    /// Open a specific kept version's hosted web link in the browser.
+    OpenVersionOnWeb(String, u32),
     /// Into the project, or out of it.
     ToggleProject(String, String),
     Publish(String),
@@ -311,6 +330,115 @@ impl Threadbear {
 
     // ---- The menu ----
 
+    fn print_version_rows(&self, page: &Page, here: bool) -> Vec<MenuRow> {
+        let id = page.id.clone();
+        let act = MenuAction::Print;
+        page.kept_versions()
+            .into_iter()
+            .map(|v| {
+                let share = self.prints.version_shares.get(&(id.clone(), v));
+                let title = core::version_label(v, page.version, share);
+                let icon = share
+                    .and_then(|s| s.visibility)
+                    .map(|vis| vis.symbol())
+                    .unwrap_or("doc");
+                let mut items = vec![MenuRow::item(
+                    "Open",
+                    "macwindow",
+                    act(PrintAction::OpenWindow(id.clone(), Some(v))),
+                )];
+                if here {
+                    items.push(MenuRow::item(
+                        "Open Beside the Thread",
+                        "sidebar.right",
+                        act(PrintAction::OpenVersionHere(id.clone(), v)),
+                    ));
+                }
+                if v != page.version {
+                    items.push(MenuRow::item(
+                        "Make This the Newest",
+                        "arrow.uturn.backward",
+                        act(PrintAction::MakeNewest(id.clone(), v)),
+                    ));
+                }
+                if let Some(vis) = share.and_then(|s| s.visibility) {
+                    items.push(MenuRow::separator());
+                    match vis {
+                        core::VersionVisibility::Public => {
+                            items.push(MenuRow::item(
+                                "Make Private",
+                                "lock",
+                                act(PrintAction::SetVersionVisibility(
+                                    id.clone(),
+                                    v,
+                                    core::VersionVisibility::Private,
+                                )),
+                            ));
+                        }
+                        core::VersionVisibility::Private => {
+                            items.push(MenuRow::item(
+                                "Make Public",
+                                "globe",
+                                act(PrintAction::SetVersionVisibility(
+                                    id.clone(),
+                                    v,
+                                    core::VersionVisibility::Public,
+                                )),
+                            ));
+                        }
+                    }
+                    items.push(MenuRow::item(
+                        "Copy Link",
+                        "link",
+                        act(PrintAction::CopyVersionLink(id.clone(), v)),
+                    ));
+                    items.push(MenuRow::item(
+                        "Open on the Web",
+                        "safari",
+                        act(PrintAction::OpenVersionOnWeb(id.clone(), v)),
+                    ));
+                    items.push(MenuRow::item(
+                        "Unpublish",
+                        "eye.slash",
+                        act(PrintAction::UnpublishVersion(id.clone(), v)),
+                    ));
+                } else if share.is_some() && !page.live {
+                    items.push(MenuRow::separator());
+                    items.push(MenuRow::item(
+                        "Publish as Public",
+                        "globe",
+                        act(PrintAction::SetVersionVisibility(
+                            id.clone(),
+                            v,
+                            core::VersionVisibility::Public,
+                        )),
+                    ));
+                    items.push(MenuRow::item(
+                        "Publish as Private",
+                        "lock",
+                        act(PrintAction::SetVersionVisibility(
+                            id.clone(),
+                            v,
+                            core::VersionVisibility::Private,
+                        )),
+                    ));
+                }
+                items.push(MenuRow::separator());
+                items.push(MenuRow::item(
+                    "Download…",
+                    "arrow.down.circle",
+                    act(PrintAction::Download(id.clone(), Some(v))),
+                ));
+                items.push(MenuRow::item(
+                    "Download as PDF…",
+                    "doc.richtext",
+                    act(PrintAction::DownloadPdf(id.clone(), Some(v))),
+                ));
+                MenuRow::submenu(title, icon, items)
+            })
+            .collect()
+    }
+
     /// The same lines on a project page's row, a reply's card, a Highlights
     /// row and the rail's list (`PageMenu`); `here` puts Open Beside the
     /// Thread first, where there's a thread to be beside.
@@ -363,46 +491,7 @@ impl Threadbear {
             "doc.richtext",
             act(PrintAction::DownloadPdf(id.clone(), None)),
         ));
-        let versions = page
-            .kept_versions()
-            .into_iter()
-            .map(|v| {
-                if v == page.version {
-                    MenuRow::item(
-                        format!("Open Version {v} (newest)"),
-                        "macwindow",
-                        act(PrintAction::OpenWindow(id.clone(), Some(v))),
-                    )
-                } else {
-                    MenuRow::submenu(
-                        format!("Version {v}"),
-                        "doc",
-                        vec![
-                            MenuRow::item(
-                                "Open",
-                                "macwindow",
-                                act(PrintAction::OpenWindow(id.clone(), Some(v))),
-                            ),
-                            MenuRow::item(
-                                "Make This the Newest",
-                                "arrow.uturn.backward",
-                                act(PrintAction::MakeNewest(id.clone(), v)),
-                            ),
-                            MenuRow::item(
-                                "Download…",
-                                "arrow.down.circle",
-                                act(PrintAction::Download(id.clone(), Some(v))),
-                            ),
-                            MenuRow::item(
-                                "Download as PDF…",
-                                "doc.richtext",
-                                act(PrintAction::DownloadPdf(id.clone(), Some(v))),
-                            ),
-                        ],
-                    )
-                }
-            })
-            .collect();
+        let versions = self.print_version_rows(page, here);
         rows.push(MenuRow::submenu(
             "Versions",
             "clock.arrow.circlepath",
@@ -471,8 +560,49 @@ impl Threadbear {
         let Some(page) = self.print(id).cloned() else {
             return;
         };
-        let rows = self.print_menu_rows(&page, here);
-        self.open_menu(None, rows, position, false, window, cx);
+        self.prints.menu_nonce = self.prints.menu_nonce.wrapping_add(1);
+        if self.prints.version_shares_loaded.contains(id) {
+            let rows = self.print_menu_rows(&page, here);
+            self.open_menu(None, rows, position, false, window, cx);
+            self.refresh_print_version_shares(id, cx);
+            return;
+        }
+        // First time opening this Print's menu: query kept versions' hosted
+        // visibility in parallel (bounded at 450 ms so offline runners never stall).
+        let nonce = self.prints.menu_nonce;
+        let handle = window.window_handle();
+        let page_id = page.id.clone();
+        let targets = self.print_version_paths(&page);
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let fetch = Self::fetch_version_shares(client, targets);
+            let timeout = cx
+                .background_executor()
+                .timer(std::time::Duration::from_millis(450));
+            futures::pin_mut!(fetch, timeout);
+            let results = match futures::future::select(fetch, timeout).await {
+                futures::future::Either::Left((res, _)) => Some(res),
+                futures::future::Either::Right(_) => None,
+            };
+            cx.update_window(handle, |_, window, cx| {
+                this.update(cx, |this, cx| {
+                    if let Some(results) = results {
+                        this.apply_print_version_shares(&page_id, results);
+                    }
+                    if this.prints.menu_nonce != nonce {
+                        return;
+                    }
+                    let Some(page) = this.print(&page_id).cloned() else {
+                        return;
+                    };
+                    let rows = this.print_menu_rows(&page, here);
+                    this.open_menu(None, rows, position, false, window, cx);
+                })
+                .ok();
+            })
+            .ok();
+        })
+        .detach();
     }
 
     pub(crate) fn run_print_action(
@@ -483,6 +613,9 @@ impl Threadbear {
     ) {
         match action {
             PrintAction::OpenHere(id) => self.open_print_here(&id, window, cx),
+            PrintAction::OpenVersionHere(id, version) => {
+                self.open_print_version_here(&id, version, window, cx)
+            }
             PrintAction::OpenWindow(id, version) => self.open_print_window(&id, version, cx),
             PrintAction::Reveal(id) => self.reveal_print(&id, cx),
             PrintAction::Refresh(id) => self.refresh_print(&id, cx),
@@ -504,6 +637,33 @@ impl Threadbear {
                         }
                     },
                 );
+            }
+            PrintAction::SetVersionVisibility(id, version, visibility) => {
+                self.set_print_version_visibility(&id, version, Some(visibility), cx);
+            }
+            PrintAction::UnpublishVersion(id, version) => {
+                self.set_print_version_visibility(&id, version, None, cx);
+            }
+            PrintAction::CopyVersionLink(id, version) => {
+                if let Some(link) = self
+                    .prints
+                    .version_shares
+                    .get(&(id, version))
+                    .and_then(|s| s.url.clone())
+                {
+                    cx.write_to_clipboard(ClipboardItem::new_string(link));
+                    self.flash_done(&format!("Version {version} link copied"), cx);
+                }
+            }
+            PrintAction::OpenVersionOnWeb(id, version) => {
+                if let Some(link) = self
+                    .prints
+                    .version_shares
+                    .get(&(id, version))
+                    .and_then(|s| s.url.clone())
+                {
+                    crate::open_gate::open_web(&link, cx);
+                }
             }
             PrintAction::ToggleProject(id, project) => {
                 let adding = !self.print(&id).is_some_and(|p| p.is_in(&project));
@@ -609,38 +769,236 @@ impl Threadbear {
     pub(crate) fn open_print_here(
         &mut self,
         id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_print_here_at(id, None, window, cx);
+    }
+
+    pub(crate) fn open_print_version_here(
+        &mut self,
+        id: &str,
+        version: u32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_print_here_at(id, Some(version), window, cx);
+    }
+
+    fn open_print_here_at(
+        &mut self,
+        id: &str,
+        version: Option<u32>,
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(thread) = self.pane_thread(cx).filter(|t| !t.is_remote()) else {
-            return self.open_print_window(id, None, cx);
+            return self.open_print_window(id, version, cx);
         };
-        let title = self.print(id).map(|p| p.title.clone());
+        let title = self.print(id).map(|p| match version {
+            Some(v) if v != p.version => format!("{} (v{v})", p.title),
+            _ => p.title.clone(),
+        });
+        let mut params = json!({ "pageId": id });
+        if let Some(v) = version {
+            params["version"] = json!(v);
+        }
+        let page_id = id.to_owned();
+        self.print_call(id, None, "pages.get", params, cx, move |this, v, cx| {
+            let Some(file) = v["file"].as_str().map(str::to_owned) else {
+                return;
+            };
+            this.note_prints_root(&file);
+            this.refresh_print_version_shares(&page_id, cx);
+            let title = title.or_else(|| v["page"]["title"].as_str().map(str::to_owned));
+            // Once this update is over: the pane reads the app to know its
+            // thread, which GPUI refuses while the app is being updated.
+            let (side, app) = (this.side.clone(), cx.entity());
+            cx.defer(move |cx| {
+                let section = side.update(cx, |side, cx| {
+                    side.preview_path(&file, title, &thread, cx);
+                    side.section_for(&thread)
+                });
+                app.update(cx, |this, cx| {
+                    if !this.dock.read(cx).controller.is_showing(&section) {
+                        this.show_pane(&section, cx);
+                    }
+                });
+            });
+        });
+    }
+
+    /// Root folder where the runner keeps versioned Print HTML files.
+    fn prints_root(&self) -> String {
+        self.prints.root.clone().unwrap_or_else(|| {
+            threadbear_client::config::RunnerConfig::from_env()
+                .home
+                .join("pages")
+                .to_string_lossy()
+                .into_owned()
+        })
+    }
+
+    /// Canonical path to `<prints_root>/<id>/v<version>/index.html`, matching
+    /// what `files.rs` hashes for `artifacts.manage`.
+    fn print_version_real_path(&self, id: &str, version: u32) -> String {
+        let candidate = core::path::file_for_version(&self.prints_root(), id, version);
+        std::fs::canonicalize(&candidate)
+            .map(|p| p.to_string_lossy().into_owned())
+            .unwrap_or(candidate)
+    }
+
+    fn print_version_paths(&self, page: &Page) -> Vec<(u32, String)> {
+        page.kept_versions()
+            .into_iter()
+            .filter_map(|v| {
+                let path = self.print_version_real_path(&page.id, v);
+                std::path::Path::new(&path).is_file().then_some((v, path))
+            })
+            .collect()
+    }
+
+    async fn fetch_version_shares(
+        client: Arc<Client>,
+        targets: Vec<(u32, String)>,
+    ) -> Vec<(u32, Option<core::VersionShare>)> {
+        let futures = targets.into_iter().map(|(v, path)| {
+            let client = client.clone();
+            async move {
+                let reply = call(
+                    client,
+                    "artifacts.manage",
+                    json!({ "action": "status", "path": path }),
+                )
+                .await
+                .ok();
+                let share = reply
+                    .as_ref()
+                    .and_then(core::VersionShare::from_artifact_reply);
+                (v, share)
+            }
+        });
+        futures::future::join_all(futures).await
+    }
+
+    fn apply_print_version_shares(
+        &mut self,
+        id: &str,
+        results: Vec<(u32, Option<core::VersionShare>)>,
+    ) {
+        self.prints.version_shares_loaded.insert(id.to_owned());
+        for (v, share) in results {
+            match share {
+                Some(s) => {
+                    self.prints.version_shares.insert((id.to_owned(), v), s);
+                }
+                None => {
+                    self.prints.version_shares.remove(&(id.to_owned(), v));
+                }
+            }
+        }
+    }
+
+    /// Keeps `version_shares` in sync whenever a side-pane HTML preview updates
+    /// its hosted publication state (`files.rs`).
+    pub(crate) fn record_print_version_share(
+        &mut self,
+        path: &str,
+        share: Option<core::VersionShare>,
+        refresh_siblings: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((id, version)) = core::path::parse(path) else {
+            return;
+        };
+        self.note_prints_root(path);
+        match share {
+            Some(s) => {
+                self.prints.version_shares.insert((id.clone(), version), s);
+            }
+            None => {
+                self.prints.version_shares.remove(&(id.clone(), version));
+            }
+        }
+        if refresh_siblings {
+            self.refresh_print_version_shares(&id, cx);
+        }
+        cx.notify();
+    }
+
+    /// Refreshes the hosted visibility status of every kept version of `id` in
+    /// the background so the Versions menu opens immediately with accurate labels.
+    pub(crate) fn refresh_print_version_shares(&mut self, id: &str, cx: &mut Context<Self>) {
+        let Some(page) = self.print(id).cloned() else {
+            return;
+        };
+        if !self.prints.version_shares_pending.insert(page.id.clone()) {
+            return;
+        }
+        let page_id = page.id.clone();
+        let targets = self.print_version_paths(&page);
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let results = Self::fetch_version_shares(client, targets).await;
+            this.update(cx, |this, cx| {
+                this.prints.version_shares_pending.remove(&page_id);
+                this.apply_print_version_shares(&page_id, results);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// Change only the hosted file the menu identified. A stale menu must
+    /// never replace a different link that was created while it was open.
+    fn set_print_version_visibility(
+        &mut self,
+        id: &str,
+        version: u32,
+        visibility: Option<core::VersionVisibility>,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(current) = self.prints.version_shares.get(&(id.to_owned(), version)) else {
+            self.show_error("Reopen Versions to check the current link.".into(), cx);
+            return;
+        };
+        let path = self.print_version_real_path(id, version);
+        let params = match (visibility, current.url.as_ref()) {
+            (Some(vis), expected) => json!({
+                "action": if expected.is_some() { "setVisibility" } else { "sync" },
+                "path": path, "visibility": vis.wire(), "expected": expected,
+            }),
+            (None, Some(expected)) => json!({"action":"unpublish","path":path,"expected":expected}),
+            (None, None) => return,
+        };
+        let page_id = id.to_owned();
         self.print_call(
             id,
-            None,
-            "pages.get",
-            json!({ "pageId": id }),
+            Some(format!("Updating sharing for version {version}")),
+            "artifacts.manage",
+            params,
             cx,
-            move |this, v, cx| {
-                let Some(file) = v["file"].as_str().map(str::to_owned) else {
-                    return;
-                };
-                this.note_prints_root(&file);
-                let title = title.or_else(|| v["page"]["title"].as_str().map(str::to_owned));
-                // Once this update is over: the pane reads the app to know its
-                // thread, which GPUI refuses while the app is being updated.
-                let (side, app) = (this.side.clone(), cx.entity());
+            move |this, answer, cx| {
+                let share = core::VersionShare::from_artifact_reply(&answer);
+                let confirmed = share.as_ref().is_some_and(|s| s.visibility == visibility);
+                this.apply_print_version_shares(&page_id, vec![(version, share.clone())]);
+                if !confirmed {
+                    this.show_error(
+                        "The web copy changed or is unavailable. Reopen Versions and try again."
+                            .into(),
+                        cx,
+                    );
+                } else if let Some(vis) = visibility {
+                    this.flash_done(&format!("Version {version} is now {}", vis.label()), cx);
+                } else {
+                    this.flash_done(&format!("Version {version} unpublished"), cx);
+                }
+                let side = this.side.clone();
                 cx.defer(move |cx| {
-                    let section = side.update(cx, |side, cx| {
-                        side.preview_path(&file, title, &thread, cx);
-                        side.section_for(&thread)
-                    });
-                    app.update(cx, |this, cx| {
-                        if !this.dock.read(cx).controller.is_showing(&section) {
-                            this.show_pane(&section, cx);
-                        }
-                    });
+                    side.update(cx, |side, cx| {
+                        side.apply_publication_for_path(&path, share, cx)
+                    })
                 });
             },
         );
@@ -1597,6 +1955,7 @@ pub(crate) fn dump(app: &Threadbear, cx: &App) -> Value {
         .collect();
     let now = now_ms();
     json!({
+        "versionMenu": app.prints.list.iter().map(|p| (p.id.clone(), app.print_version_rows(p, true).into_iter().map(|r| r.title).collect::<Vec<_>>())).collect::<HashMap<_,_>>(),
         "list": core::rows::all(&app.prints.list).iter().map(|p| json!({ "id": p.id, "title": p.title, "detail": p.row_detail(now), "projects": core::rows::projects(p, &titles), "version": p.version, "busy": app.print_busy(&p.id) })).collect::<Vec<_>>(),
         "deleted": app.prints.deleted.iter().map(|p| p.title.clone()).collect::<Vec<_>>(),
         // What the open project's page draws in its Prints section.

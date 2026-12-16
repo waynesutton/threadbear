@@ -8,6 +8,8 @@
 
 ## Added
 
+- Check and change the sharing settings of a saved HTML copy in a Print’s Versions menu.
+
 - A published Print's link now unfurls in Slack, X and iMessage with its title, summary and picture. Put an `og.png` (or `og.jpg`, `og.webp`, up to 5 MB) beside the print's `index.html` and it goes up with the print, served at `<site>/print/image/<slug>`. Unpublish takes the picture down too.
 
 - Adding an InstaBox cloud runner fills the form in for you. After Test connection, Snapshot takes the box image snapshot found in your workspace, or with none, Image to import takes your Fly runner's box image, and Machine size goes to Same as the snapshot. A workspace on the Free plan is named in red under Test connection, with what to do, before you press Add.

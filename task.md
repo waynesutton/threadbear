@@ -26,6 +26,10 @@ Status and gap list: prds/prints-status.md
 
 - [ ] Land verified Settings review fixes when the Mac is quiet, then verify the installed update.
 
+## Completed Print updates
+
+- [x] 2026-12-16 00:33 UTC. Add web sharing controls to saved Print versions.
+
 ## Completed
 
 - [x] 2026-12-16 00:21 UTC. Add project drafts and task controls to Highlights. Verify 43 desktop scenarios with the mock runner.

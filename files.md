@@ -15,6 +15,13 @@
 - `runner/src/relay.ts` checks whether a remote thread still exists before publishing its summary.
 - `desktop/gpui/src/sidebar.rs` refreshes both thread lists after an update reports a missing thread.
 
+## Print version sharing
+
+- `desktop/core/src/prints.rs` reads the sharing status and formats version labels.
+- `desktop/gpui/src/prints.rs` and `files.rs` keep the Versions menu and HTML preview in sync.
+- `features/prints.feature` and `features/steps/prints.steps.ts` check the saved versions.
+- `prds/print-version-visibility.md` describes sharing by version.
+
 ## Notes dock panel
 
 - `desktop/gpui/src/notes_page.rs` manages the editor and its dock location.
