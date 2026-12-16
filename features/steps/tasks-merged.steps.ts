@@ -57,3 +57,18 @@ Then('the task {string} is in no list', async function (this: ThreadbearWorld, t
 When('I press C on the Tasks page', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'menu-key', key: 'c' });
 });
+
+When('I press ⌘7', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'menu-key', modifiers: ['cmd'], key: '7' });
+});
+
+When('I open a new tab in the main panel', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'menu-key', modifiers: ['cmd'], key: 't' });
+});
+
+Then('the main thread panel is showing', async function (this: ThreadbearWorld) {
+  await this.until('main thread panel active', (d) => {
+    const dump = d as { homePage?: unknown; newThread?: unknown; transcript?: { rows?: unknown[] } };
+    return dump.homePage == null && dump.newThread == null && (dump.transcript?.rows?.length ?? 0) > 0;
+  });
+});
