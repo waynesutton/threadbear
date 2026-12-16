@@ -1375,3 +1375,63 @@ a.lab-review-head:hover { color: var(--muted); }
   .task-labels { margin-left: 40px; max-width: calc(100% - 42px); }
   .workspace .task-owner { display: none; }
 }
+
+/* fork: tasks — combined Tasks website board, list and drawer (no gradients) */
+.tasks-fork-main { display: flex; flex-direction: column; min-width: 0; }
+.tasks-fork-views { display: inline-flex; gap: 4px; }
+.tasks-fork-views button { display: inline-flex; align-items: center; gap: 5px; }
+.tasks-fork-views svg, .tasks-fork-head button svg { width: 14px; height: 14px; }
+.tasks-fork-add-col { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--card-bg); }
+.tasks-fork-quick { margin: 14px 0 10px; }
+.tasks-fork-needs-you { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 4px 0 12px; padding: 8px 10px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--card-bg); }
+.tasks-fork-strip-label { font-size: 12px; font-weight: 600; color: var(--text); }
+.tasks-fork-strip-items { display: flex; flex-wrap: wrap; gap: 6px; }
+.tasks-fork-pill { font-size: 12px; padding: 3px 8px !important; }
+.tasks-fork-board { display: flex; align-items: flex-start; gap: 12px; overflow-x: auto; padding: 6px 2px 18px; flex: 1; min-height: 0; }
+.tasks-fork-col { flex: 0 0 272px; display: flex; flex-direction: column; max-height: 100%; border: 1px solid var(--line); border-radius: 10px; background: var(--card-bg); padding: 10px; }
+.tasks-fork-col.drop-over { border-color: var(--accent); }
+.tasks-fork-col-head { display: flex; align-items: center; gap: 6px; margin-bottom: 10px; cursor: grab; }
+.tasks-fork-col-name { font-weight: 600; font-size: 13px; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasks-fork-rename { display: flex; align-items: center; gap: 6px; width: 100%; }
+.tasks-fork-rename input { flex: 1; min-width: 0; }
+.tasks-fork-cards { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 36px; }
+.tasks-fork-card { border: 1px solid var(--line); border-radius: 8px; background: var(--raised); padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; cursor: grab; }
+.tasks-fork-card.chosen { border-color: var(--accent); background: var(--accent-soft); }
+.tasks-fork-card.drop-before { border-top: 2px solid var(--accent); }
+.tasks-fork-card.done .tasks-fork-card-title { text-decoration: line-through; color: var(--muted); }
+.tasks-fork-card-top { display: flex; align-items: flex-start; gap: 6px; }
+.tasks-fork-card-title { flex: 1; min-width: 0; text-align: left; background: transparent !important; border: 0 !important; padding: 0 !important; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; }
+.tasks-fork-star { background: transparent !important; border: 0 !important; padding: 2px !important; color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; }
+.tasks-fork-star svg { width: 14px; height: 14px; }
+.tasks-fork-star.on { color: var(--accent); }
+.tasks-fork-card-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; font-size: 11px; }
+.tasks-fork-card-sub { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasks-fork-badge { font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--card-bg); color: var(--muted); text-decoration: none; }
+.tasks-fork-badge.needs { border-color: var(--accent); color: var(--link); background: var(--accent-soft); }
+.tasks-fork-badge.running { border-color: var(--line-strong); color: var(--text); }
+.tasks-fork-badge.overdue, .tasks-fork-badge.prio-urgent { border-color: var(--danger, #c43); color: var(--danger, #c43); }
+.tasks-fork-badge.prio-high { color: var(--text); border-color: var(--line-strong); }
+.tasks-fork-empty { font-size: 12px; margin: 6px 2px; }
+.tasks-fork-row { display: flex; align-items: center; gap: 8px; padding: 4px 6px; }
+.tasks-fork-row.done .task-title { text-decoration: line-through; color: var(--muted); }
+.tasks-fork-row .task-body { flex: 1; min-width: 0; }
+.tasks-fork-drawer-title { width: 100%; font-size: 17px !important; font-weight: 600; margin: 10px 0 12px; }
+.tasks-fork-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tasks-fork-fields label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.tasks-fork-fields select, .tasks-fork-fields input { max-width: none; width: 100%; }
+.tasks-fork-due-time { display: flex; gap: 6px; align-items: center; }
+.tasks-fork-details { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.tasks-fork-details textarea { width: 100%; resize: vertical; }
+.tasks-fork-details button { align-self: flex-end; }
+.tasks-fork-links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; font-size: 13px; }
+.tasks-fork-photos { margin: 12px 0; }
+.tasks-fork-photos-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 12px; color: var(--muted); }
+.tasks-fork-photos-head button { display: inline-flex; align-items: center; gap: 5px; }
+.tasks-fork-photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.tasks-fork-photo { position: relative; border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: var(--card-bg); aspect-ratio: 1; }
+.tasks-fork-photo-btn { width: 100%; height: 100%; padding: 0 !important; border: 0 !important; background: transparent !important; cursor: pointer; }
+.tasks-fork-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.tasks-fork-photo-rm { position: absolute; top: 3px; right: 3px; padding: 2px !important; border-radius: 5px !important; }
+.tasks-fork-lightbox { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; padding: 24px; cursor: zoom-out; }
+.tasks-fork-lightbox img { max-width: 92vw; max-height: 92vh; border-radius: 8px; }
+

@@ -15,6 +15,7 @@ import { darkOnly } from './theme';
 import { signOut } from './token';
 import { day } from './format';
 import { isOnline, runnersShown, runnerState } from './view-logic';
+import { useTasksMerged } from './tasks-fork/page'; // fork: tasks
 import * as Icon from './icons';
 
 // Where Threads goes back to: the thread last open, so a trip to Scheduled and
@@ -27,6 +28,7 @@ export function Rail({ token, route }: { token: string; route: Route }) {
   // The small rows, not phone:schedules: this is on screen all the time.
   const wakes = useLiveQuery(api.phone.wakes, { token });
   const runners = useLiveQuery(api.phone.runners, { token });
+  const merged = useTasksMerged(token); // fork: tasks
   const now = Date.now();
   if (route.page === 'thread') lastThread = route.threadId;
   const waiting = build(inbox ?? [], now, wakesOf(wakes ?? []), 'needsYou').inbox.length;
@@ -68,10 +70,10 @@ export function Rail({ token, route }: { token: string; route: Route }) {
         <span className="word">Threads</span>
         {waiting ? <b>{waiting}</b> : null}
       </a>
-      {runners?.some((r) => r.taskWorkspace) ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
+      {runners?.some((r) => r.taskWorkspace) && !(merged.copied && merged.supported) ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
       {view('scheduled', 'Scheduled', <Icon.Clock />, active)}
       {view('projects', 'Projects', <Icon.Stack />)}
-      {(account?.apiVersion ?? 0) >= 144 && view('tasks', 'Tasks', <Icon.Checklist />)}
+      {((account?.apiVersion ?? 0) >= 144 || (merged.copied && merged.supported && merged.hasWorkspace)) && view('tasks', 'Tasks', <Icon.Checklist />)}
       <span className="grow" />
       {runnersShown(runners ?? [], now).map((r) => (
         <a

@@ -1940,7 +1940,10 @@ column or up and down in its own, or right-click it for its menu.
   ⌘⌫ drops it. C adds a task, / searches and Escape closes.
 
 Tasks from the older Tasks page are copied in once. After that there's one
-**Tasks**, on ⌘7, and the old page is hidden.
+**Tasks**, on ⌘7, and the old page is hidden. On the signed-in website,
+`/tasks` shows the same columns and edits (title, description, columns, drag
+order, due date and time, priority, favorites and photos) even while the Mac
+sleeps, and `/work` redirects to `/tasks`.
 
 ## Projects
 <!-- slug: projects -->
