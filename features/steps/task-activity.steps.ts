@@ -2,8 +2,6 @@ import { Then, When } from '@cucumber/cucumber';
 import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
-type Label = { label: string };
-
 When('I comment {string} in the task drawer', async function (this: ThreadbearWorld, text: string) {
   await this.until('the comment box at the bottom of the task', async () => {
     await this.app.do({ cmd: 'project', scrollTaskToEnd: true });
