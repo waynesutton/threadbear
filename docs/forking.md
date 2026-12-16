@@ -251,6 +251,7 @@ service or account. Deploy the additive backend before shipping clients.
 
 The `tasksMerged` experiment is moving these Tasks onto Mike's project tasks
 (prds/tasks-merge.md). Its parts are `convex/taskExtras.ts` and
-`convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 159),
-and every call it adds to Mike's task files is marked `// fork: tasks`, so a
+`convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 160),
+`convex/tasksWeb.ts`, `runner/src/tasks-fork.ts`, `tasks-fork-linear.ts` and
+`tasks-copy.ts`, and every call it adds to Mike's task files is marked `// fork: tasks`, so a
 release bring-in can find them with one search.

@@ -753,7 +753,8 @@ export const projectThreads = query({
 // open ones, and closed ones from the last 30 days, as the Mac shows them.
 const TASKS_CLOSED_SHOWN_MS = 30 * 24 * 3600_000;
 const PROJECT_TASKS_MAX = 500;
-async function hasTaskWorkspace(ctx: QueryCtx, runnerId: string) {
+// fork: tasks (exported for tasksWeb.ts)
+export async function hasTaskWorkspace(ctx: QueryCtx, runnerId: string) {
   return !!(await ctx.db.query('taskWorkspaces').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).unique());
 }
 
@@ -935,7 +936,8 @@ export const DEVICE_LIMITS = {
 
 type WindowLimit = { readonly max: number; readonly windowMs: number };
 type CountedLimit = { key: string; max: number; windowMs: number };
-function limitKeys(name: string, tokenId: Id<'tokens'> | null, spec: { signIn?: readonly WindowLimit[]; everyone: readonly WindowLimit[] }): CountedLimit[] {
+// fork: tasks (exported for tasksWeb.ts)
+export function limitKeys(name: string, tokenId: Id<'tokens'> | null, spec: { signIn?: readonly WindowLimit[]; everyone: readonly WindowLimit[] }): CountedLimit[] {
   return [
     ...(tokenId ? (spec.signIn ?? []).map((l) => ({ key: `${name}:signIn:${l.windowMs}:${tokenId}`, max: l.max, windowMs: l.windowMs })) : []),
     ...spec.everyone.map((l) => ({ key: `${name}:everyone:${l.windowMs}`, max: l.max, windowMs: l.windowMs })),
@@ -946,11 +948,13 @@ const taskAddLimits = (tokenId: Id<'tokens'>) => limitKeys('task', tokenId, TASK
 // Throws `rateLimited` ("<what> for now. Try again in N minutes.") past any of
 // these limits; reads only their counters. countLimits counts one, once the
 // thing has been done, in the same transaction.
-async function withinLimits(ctx: MutationCtx, limits: CountedLimit[], what: string): Promise<void> {
+// fork: tasks (exported for tasksWeb.ts)
+export async function withinLimits(ctx: MutationCtx, limits: CountedLimit[], what: string): Promise<void> {
   const room = await ctx.runMutation(components.artifactData.lib.checkWrite, { limits });
   if (!room.ok) throw new ConvexError({ kind: 'rateLimited', message: `${what} for now. Try again in ${waitText(room.retryAfterMs)}.` });
 }
-async function countLimits(ctx: MutationCtx, limits: CountedLimit[]): Promise<void> {
+// fork: tasks (exported for tasksWeb.ts)
+export async function countLimits(ctx: MutationCtx, limits: CountedLimit[]): Promise<void> {
   await ctx.runMutation(components.artifactData.lib.countWrite, { limits });
 }
 

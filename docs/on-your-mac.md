@@ -1893,6 +1893,14 @@ through your connectors to the address or channel you typed; that thread's id
 is kept in `task-reminders.json` in the runner's data folder. Nothing is
 sent anywhere else, and with Also send off, no agent runs.
 
+With the `tasksMerged` experiment on (`runner/src/tasks-fork.ts`), the old
+tasks are copied into project tasks only when you ask, after a dry run. Once
+that's done, the same reminders and the same Linear check work on project
+tasks instead, and the old ones stop. `tasks-fork.json` in the runner's data
+folder remembers the copy was made, and `task-linear-sweep.json` when Linear
+was last checked. Photos added to a task go to your Convex deployment's file
+storage.
+
 The publishing runner also keeps `<home>/release-builds-requested.json`, the last 32
 release tags and whether their Mac builds are pending or requested on GitHub's `main`. A failed dispatch
 retries at the next hourly release check. This file contains tag names only.

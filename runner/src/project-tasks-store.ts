@@ -121,6 +121,9 @@ export type ProjectTaskDeps = {
   // The link to Convex, when the backend keeps tasks (Sync.tasksSource).
   source: () => TasksSource | undefined;
   projectExists: (projectId: string) => boolean;
+  // fork: tasks. One Tasks' board puts a task you add at the top of its
+  // column, where you can see it; agents' still go to the end, in order.
+  yoursOnTop?: () => boolean;
 };
 
 // What putProjectTasks answers for each task. `full`: this runner key has
@@ -374,6 +377,8 @@ export class ProjectTaskStore {
       if (parent?.projectIds) task.projectIds = [...parent.projectIds];
     }
     if (isClosed(task)) task.closedAt = now;
+    // fork: tasks
+    if (p.by === 'you' && !p.parentId && this.deps.yoursOnTop?.()) task.order = Math.min(1, ...[...this.items.values()].map((t) => t.order)) - 1;
     this.checkParent(task, p.parentId ?? undefined);
     this.check(task);
     this.checkRoom([task]);
@@ -446,6 +451,32 @@ export class ProjectTaskStore {
     }
     this.changed([task.projectId, old.projectId]);
     return task;
+  }
+
+  // fork: tasks. Tasks copied in from the old Tasks as they were, with their
+  // own times and history (tasks-copy.ts). Parents come before their
+  // sub-tasks. All are checked before any is kept, and saved once.
+  importCopied(copies: { task: Omit<ProjectTask, 'number' | 'rev'>; activity: Omit<TaskActivity, 'taskId'>[] }[]): void {
+    this.writable();
+    if (!this.workspace()) throw bad('Tasks workspace is off.');
+    if (this.items.size + copies.length > MAX_TASKS_PER_RUNNER) throw bad(`This runner can keep ${MAX_TASKS_PER_RUNNER} tasks.`);
+    const highest = new Map<string, number>();
+    for (const t of this.items.values()) highest.set(t.projectId, Math.max(highest.get(t.projectId) ?? 0, t.number));
+    const tasks = copies.map(({ task }): ProjectTask => {
+      if (this.items.has(task.id)) throw bad(`Task ${task.id} is already here.`);
+      if (task.projectId !== 'unfiled' && !this.deps.projectExists(task.projectId)) throw bad(`No project ${task.projectId}.`);
+      const number = (highest.get(task.projectId) ?? 0) + 1;
+      highest.set(task.projectId, number);
+      return { ...task, number, rev: 1 };
+    });
+    for (const t of tasks) this.check(t);
+    this.checkRoom(tasks);
+    tasks.forEach((t, i) => {
+      this.items.set(t.id, t);
+      this.pending.set(t.id, undefined);
+      for (const item of copies[i]!.activity) this.queueActivity({ ...item, taskId: t.id });
+    });
+    this.changed(tasks.map((t) => t.projectId));
   }
 
   // ------------------------------------------------------------- Convex
@@ -712,6 +743,13 @@ export class ProjectTaskStore {
       .sort((a, b) => a.order - b.order);
     if (!beforeId) return (siblings.at(-1)?.order ?? 0) + 1;
     const i = siblings.findIndex((t) => t.id === beforeId);
+    // fork: tasks. One board shows every project's tasks, so a card can be
+    // dropped before one of another project's: placed among them all.
+    if (i < 0 && this.deps.yoursOnTop?.()) {
+      const all = [...this.items.values()].filter((t) => t.id !== task.id).sort((a, b) => a.order - b.order);
+      const at = all.findIndex((t) => t.id === beforeId);
+      if (at >= 0) return ((all[at - 1]?.order ?? all[at]!.order - 1) + all[at]!.order) / 2;
+    }
     if (i < 0) throw bad(`No task ${beforeId} beside this one.`);
     const prev = i > 0 ? siblings[i - 1].order : siblings[i].order - 1;
     return (prev + siblings[i].order) / 2;

@@ -3,6 +3,7 @@
 // name; renaming one never rewrites a task. Kept apart from Mike's files so
 // his releases come in without touching this.
 import { v } from 'convex/values';
+import { taskLinear } from './taskFields';
 
 export const boardStates = ['todo', 'doing', 'waiting', 'done', 'dropped'] as const;
 export type BoardState = (typeof boardStates)[number];
@@ -116,6 +117,10 @@ export const taskExtrasFields = {
   // Old Tasks id this task was copied from (the one-time copy), so a rerun
   // skips it.
   copiedFrom: v.optional(v.string()),
+  // API 160: the task's Linear issue, in the old Tasks' shape, and the Linear
+  // comments already copied here, so a sync never copies one twice.
+  linear: v.optional(taskLinear),
+  linearComments: v.optional(v.array(v.string())),
   updatedAt: v.number(),
 };
 export const taskBoardFields = {
@@ -123,6 +128,9 @@ export const taskBoardFields = {
   columns: v.array(boardColumn),
   order: v.optional(v.array(v.string())),
   defaultView: v.optional(v.union(v.literal('list'), v.literal('board'))),
+  // API 160: when the old Tasks were copied in. From then on this board is
+  // the one Tasks, and the old page is put away.
+  copiedAt: v.optional(v.number()),
   updatedAt: v.number(),
 };
 

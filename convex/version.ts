@@ -738,4 +738,7 @@
 //    and reminder claim by (runnerId, taskId); taskExtras:board and setBoard
 //    keep the board's columns, each a state plus an optional list. A runner
 //    uses them only from 159.
-export const API_VERSION = 159;
+// 160: (this copy's) one Tasks, the rest of it: photos, the Linear link and
+//    the copy from the old Tasks (taskExtras.ts), and full editing on the
+//    website while the Mac sleeps (tasksWeb.ts).
+export const API_VERSION = 160;

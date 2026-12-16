@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tasks, relatedFor } from '../../src/tasks.ts';
-import { taskForkMethods } from '../../src/tasks-fork.ts';
+import { TasksFork } from '../../src/tasks-fork.ts';
 test('Tasks bridge supplies its own credentials and preserves retry ids', async () => {
   const calls: unknown[] = [];
   let changed = 0;
@@ -257,20 +257,24 @@ test('board and extras RPCs supply their own key and runner, and keep only known
   const calls: unknown[][] = [];
   let changed = 0;
   let on = true;
-  let apiVersion = 159;
-  const m = taskForkMethods({
+  let apiVersion = 160;
+  const home = mkdtempSync(join(tmpdir(), 'tasks-fork-'));
+  const m = new TasksFork({
+    home,
+    store: {} as never,
+    projectExists: () => true,
     source: () => ({ key: 'private', apiVersion, post: async (...a: unknown[]) => { calls.push(a); return 'ok'; } }) as never,
     runnerId: () => 'mac',
     enabled: () => on,
     changed: () => changed++,
-  });
+  }).methods();
   await m['tasks.setBoard']!({ columns: [{ id: 'building', name: 'Building', state: 'todo', list: null, auth: 'x' }], order: ['building'], auth: { key: 'injected' } });
   assert.deepEqual(calls[0], ['mutation', 'taskExtras:setBoard', { auth: { key: 'private' }, columns: [{ id: 'building', name: 'Building', state: 'todo' }], order: ['building'] }]);
   await m['tasks.favorite']!({ taskId: 't1', favorite: true, runnerId: 'other' });
   assert.deepEqual(calls[1], ['mutation', 'taskExtras:setFavorite', { auth: { key: 'private' }, runnerId: 'mac', taskId: 't1', favorite: true }]);
   assert.equal(changed, 2);
   await assert.rejects(async () => m['tasks.setBoard']!({ columns: [{ id: 'x', name: 'X', state: 'later' }] }), /state/);
-  apiVersion = 158;
+  apiVersion = 159;
   await assert.rejects(async () => m['tasks.board']!({}), /Update the Threadbear backend/);
   on = false;
   await assert.rejects(async () => m['tasks.extras']!({}), /One Tasks/);

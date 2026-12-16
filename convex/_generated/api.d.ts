@@ -72,6 +72,7 @@ import type * as taskFields from "../taskFields.js";
 import type * as taskForkFields from "../taskForkFields.js";
 import type * as tasks from "../tasks.js";
 import type * as tasksLinear from "../tasksLinear.js";
+import type * as tasksWeb from "../tasksWeb.js";
 import type * as tokens from "../tokens.js";
 import type * as uploads from "../uploads.js";
 import type * as version from "../version.js";
@@ -152,6 +153,7 @@ declare const fullApi: ApiFromModules<{
   taskForkFields: typeof taskForkFields;
   tasks: typeof tasks;
   tasksLinear: typeof tasksLinear;
+  tasksWeb: typeof tasksWeb;
   tokens: typeof tokens;
   uploads: typeof uploads;
   version: typeof version;

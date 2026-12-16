@@ -35,7 +35,7 @@ It was all this one file once. Work made on that comes across by itself in `tb l
 
 | File | Sections |
 | --- | --- |
-| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 159, tasksMerged experiment), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
+| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 160, tasksMerged experiment), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
 | [connection.md](protocol/connection.md) | Auth, Requests (app to runner), Warm start, Models and effort across providers, Notifications (runner to app) |
 | [types.md](protocol/types.md) | Types |
 | [events.md](protocol/events.md) | Events, Design reviews, Marks: the canvas, Reviews on the phone, Reply buttons |
@@ -172,14 +172,17 @@ timestamps. Project references include both runner and project identity.
 The four agent tools are `list_tasks`, `create_task`, `update_task` and
 `delete_task` (with `undo:true` to restore).
 
-### One Tasks board and extras (API 159, tasksMerged experiment)
+### One Tasks board and extras (API 160, tasksMerged experiment)
 
 This copy's Tasks moving onto project tasks (prds/tasks-merge.md). Tasks
 themselves are project tasks (docs/protocol/task-workspace.md); these RPCs add
 the board and what project tasks don't carry. Each needs the `tasksMerged`
-experiment and backend API 159, else it fails with a message saying which.
+experiment and backend API 160, else it fails with a message saying which.
 
-- `tasks.board {}` returns `{columns, order, defaultView}`. A column is
+- `tasks.board {}` returns `{columns, order, defaultView, copied}`. `copied` is
+  true once the old Tasks were copied in: from then on this is the one Tasks,
+  clients open it wherever they opened the old page, and the old page's
+  reminders, Linear sync and agent tools stop. A column is
   `{id, name, state, list?, archived?}`: a task is in the active column whose
   state and list (case-insensitive) match its own, else a column of its
   state with no list, else the first of its state, else `building`. The
@@ -191,9 +194,28 @@ experiment and backend API 159, else it fails with a message saying which.
 - `tasks.setBoard {columns?, order?, defaultView?}` saves them. Refused: no
   active `building` column (todo, no list), two active columns with the same
   state and list, over 20 columns, names over 40 characters.
-- `tasks.extras {}` returns `{taskId, favorite?, remindedFor?, images?,
+- `tasks.extras {}` returns `{taskId, favorite?, remindedFor?, images?, linear?,
   copiedFrom?}[]` for this runner's tasks. `tasks.favorite {taskId,
-  favorite}` sets one. Both send `tasks.updated` after a write.
+  favorite}` sets one. Every write here sends `tasks.updated`.
+- `tasks.photoAdd {taskId, path | base64, name?}` checks a picture (PNG, JPEG,
+  WebP or GIF) and puts it on the task, 20 at most. `tasks.photoRemove
+  {taskId, storageId}` takes one off.
+- `tasks.settings {}` returns `{reminders?, linear?}`, and `tasks.setSettings`
+  saves either, in the same shape as `tasks.native.setPreferences`.
+- The `linear.*` RPCs work on project tasks: a `taskId` starting `t_` says
+  which, and a call without one passes `merged: true` (or omits it once
+  `copied`). Only status, priority, due date and comments follow Linear.
+- `tasks.copy {}` says what copying the old Tasks would do and writes nothing;
+  `{run: true}` copies, checks each one against the old task, and sets
+  `copied` only when nothing is missing. A copied task's id comes from the old
+  one's, so a second run adds only what's new and never overwrites an edit.
+  The old tables are never written.
+
+The website edits a task with the Convex mutation `tasksWeb:update {token,
+runnerId, taskId, rev, title?, details?, state?, list?, due?, priority?,
+order?}`, which works while the Mac sleeps: `{rev}`, or null when the task
+changed since that `rev`. Null clears `details`, `list`, `due` and `priority`.
+It reads the board and extras with `taskExtras:board` and `taskExtras:list`.
 
 ### Tasks columns and thread launch (API 103)
 

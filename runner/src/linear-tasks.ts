@@ -622,21 +622,22 @@ export class LinearTasks {
   }
 }
 
-// The linear.* RPCs the apps call.
-export function linearMethods(l: LinearTasks): Record<string, (p: Record<string, unknown>) => unknown> {
+// The linear.* RPCs the apps call. `of` says whose tasks a call is about:
+// the old Tasks' or, with one Tasks, Mike's (tasks-fork-linear.ts).
+export function linearMethods(of: (p: Record<string, unknown>) => LinearTasks): Record<string, (p: Record<string, unknown>) => unknown> {
   return {
-    'linear.status': () => l.status(),
-    'linear.options': (p) => l.options(p as { refresh?: boolean }),
-    'linear.projects': (p) => l.projects(p),
-    'linear.preview': (p) => l.preview(p),
-    'linear.send': (p) => l.send(p),
-    'linear.refresh': (p) => l.refresh(p),
-    'linear.search': (p) => l.search(p),
-    'linear.import': (p) => l.import(p),
-    'linear.link': (p) => l.link(p),
-    'linear.sync': () => l.sweep(true),
-    'linear.setSync': (p) => l.setSync(p),
-    'linear.unlink': (p) => l.unlink(p),
+    'linear.status': (p) => of(p).status(),
+    'linear.options': (p) => of(p).options(p as { refresh?: boolean }),
+    'linear.projects': (p) => of(p).projects(p),
+    'linear.preview': (p) => of(p).preview(p),
+    'linear.send': (p) => of(p).send(p),
+    'linear.refresh': (p) => of(p).refresh(p),
+    'linear.search': (p) => of(p).search(p),
+    'linear.import': (p) => of(p).import(p),
+    'linear.link': (p) => of(p).link(p),
+    'linear.sync': (p) => of(p).sweep(true),
+    'linear.setSync': (p) => of(p).setSync(p),
+    'linear.unlink': (p) => of(p).unlink(p),
   };
 }
 

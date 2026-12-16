@@ -84,14 +84,14 @@ const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const IMAGE_LIMIT = 10 * 1024 * 1024;
 const invalidImage = () => new Error('Choose a PNG, JPEG, WebP or GIF under 10 MB.');
 // Bytes from a picker, checked as an image before anything is uploaded.
-function imageBytes(base64: unknown): { bytes: Buffer; mediaType: string } {
+export function imageBytes(base64: unknown): { bytes: Buffer; mediaType: string } {
   if (typeof base64 !== 'string' || base64.length > Math.ceil(IMAGE_LIMIT / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) throw invalidImage();
   const bytes = Buffer.from(base64, 'base64');
   const image = sniffImage(bytes);
   if (!image || bytes.length > IMAGE_LIMIT || !IMAGE_TYPES.includes(image.mediaType)) throw invalidImage();
   return { bytes, mediaType: image.mediaType };
 }
-function imageFile(file: unknown): { bytes: Uint8Array; mediaType: string } {
+export function imageFile(file: unknown): { bytes: Uint8Array; mediaType: string } {
   if (typeof file !== 'string') throw new Error('Choose a photo on this Mac.');
   const image = readReplyImage(file);
   if ('skip' in image || image.bytes.byteLength > IMAGE_LIMIT || !IMAGE_TYPES.includes(image.mediaType)) throw invalidImage();
