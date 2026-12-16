@@ -145,9 +145,8 @@ pub(crate) struct Editing {
     pub(crate) input: Entity<TextareaState>,
     pub(crate) baseline: String,
     pub(crate) saving: bool,
-    /// Its project's page is back after another was shown: the box takes
-    /// the cursor again when it's next drawn, as leaving the page moved it
-    /// to the shell (app.rs's focus-lost fallback).
+    /// Back on this project with the draft kept: the next frame puts the
+    /// caret back in it, so typing and ⌘Return reach it again.
     pub(crate) refocus: bool,
     _events: Subscription,
 }
@@ -178,6 +177,14 @@ impl Threadbear {
     /// was merged or deleted has nothing to show, so it closes.
     pub(crate) fn receive_projects(&mut self, value: &Value, cx: &mut Context<Self>) {
         self.projects.list = Project::list(value);
+        if self
+            .projects
+            .editing
+            .as_ref()
+            .is_some_and(|e| self.project(&e.project).is_none())
+        {
+            self.projects.editing = None;
+        }
         if let Some(open) = &self.projects.open {
             if !self.projects.list.iter().any(|p| &p.id == open) {
                 self.projects.open = None;
@@ -407,10 +414,8 @@ impl Threadbear {
         }
         let prev = self.projects.open.clone();
         if prev.as_deref() != Some(id) {
+            self.refocus_kept_draft(id);
             self.refresh_task_board(id, cx);
-            if let Some(editing) = self.projects.editing.as_mut().filter(|e| e.project == id) {
-                editing.refocus = true;
-            }
             if self.project_tasks_on() {
                 if let Some(old_id) = prev {
                     self.projects.expanded.remove(&old_id);
@@ -442,7 +447,7 @@ impl Threadbear {
         }
         let prev = self.projects.open.clone();
         if prev.as_deref() != Some(id) {
-            self.projects.editing = None;
+            self.refocus_kept_draft(id);
             self.refresh_task_board(id, cx);
             if self.project_tasks_on() {
                 if let Some(old_id) = prev {
@@ -1473,7 +1478,7 @@ impl Threadbear {
                     .project(&editing.project)
                     .map(|p| p.title.as_str())
                     .unwrap_or(&editing.project);
-                self.show_error(format!("Finish editing {} in {} before opening another editor. Your draft is still there.", editing.field.title(), title), cx);
+                self.show_error(format!("Finish editing {} in {} first. Your draft is still there.", editing.field.title(), title), cx);
                 return;
             }
         }
@@ -1511,6 +1516,30 @@ impl Threadbear {
             _events: events,
         });
         cx.notify();
+    }
+
+    /// Opening the project whose goals, state or notes are still being
+    /// edited (kept across a visit elsewhere) asks for the box's focus back.
+    fn refocus_kept_draft(&mut self, id: &str) {
+        if let Some(edit) = self.projects.editing.as_mut().filter(|e| e.project == id) {
+            edit.refocus = true;
+        }
+    }
+
+    /// The focus `refocus_kept_draft` asked for, given once its project is open.
+    pub(crate) fn take_draft_refocus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let open = self.projects.open.clone();
+        let Some(edit) = self
+            .projects
+            .editing
+            .as_mut()
+            .filter(|e| e.refocus && open.as_deref() == Some(e.project.as_str()))
+        else {
+            return;
+        };
+        edit.refocus = false;
+        edit.input.clone().update(cx, |s, cx| s.focus(window, cx));
+        crate::web_panels::keyboard_to_app(window);
     }
 
     /// Save or Cancel. A save that changes nothing sends nothing.
@@ -1812,6 +1841,13 @@ pub(crate) fn automation(
     };
     match cmd["cmd"].as_str().unwrap_or("") {
         "project" => {
+            if cmd["scrollTaskToEnd"].as_bool() == Some(true) {
+                app.update(cx, |t, cx| {
+                    t.tasks.drawer_scroll.scroll_to_bottom();
+                    cx.notify();
+                });
+                return Ok(json!("ok"));
+            }
             // `scrollBy`: the open page scrolled down that many points, as a
             // wheel would, for a spec to reach what's below a small screen's fold.
             if let Some(by) = cmd["scrollBy"].as_f64() {

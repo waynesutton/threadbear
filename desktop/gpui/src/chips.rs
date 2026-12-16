@@ -499,9 +499,13 @@ impl ThreadPane {
                     let width = text_width(&text, size::BODY, window);
                     return line.child(div().flex_none().w(width).child(rendered));
                 }
+                // A word wider than the entire bubble already has a line to itself.
+                // Give selectable text the bubble limit so GPUI wraps it without
+                // splitting a link or a grapheme across separate text elements.
                 line.child(
                     div()
                         .flex_none()
+                        .max_w(max)
                         .child(this.bubble_words(id, text, row_id, cx)),
                 )
             };

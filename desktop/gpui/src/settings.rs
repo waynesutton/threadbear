@@ -57,6 +57,8 @@ pub struct Saved {
     pub collapsed_schedule_sections: Option<Vec<String>>,
     /// `inboxOrder`: `InboxOrder`'s raw value.
     pub inbox_order: Option<String>,
+    pub task_project_sort: Option<crate::task_workspace::ProjectSort>,
+    pub task_project_filter: Option<crate::task_workspace::ProjectFilter>,
     /// `inboxGroup`: `InboxGroup`'s name. None groups nothing.
     pub inbox_group: Option<String>,
     /// `expandedInboxGroups`: the Inbox's groups opened up, by group
@@ -149,6 +151,8 @@ pub struct Saved {
     /// `tourSeen`: the first-run tour was done or skipped, so it doesn't come
     /// up by itself again (tour.rs). Brought across from the Swift app's.
     pub tour_seen: Option<bool>,
+    /// Newest release whose invitation was opened or dismissed on this desktop.
+    pub last_release_tour: Option<String>,
     /// `setupHidden`: Finish setting up's Hide this list (setup_panel.rs).
     pub setup_hidden: Option<bool>,
     /// The pages' one-card intros seen, by name ("projects"): the Swift app's
@@ -220,10 +224,6 @@ pub struct Saved {
     /// `looks_once`): once, apart from the rest, which had already come
     /// across on most Macs before this app had looks.
     pub swift_look_import: Option<String>,
-    /// `sendLaterArrow`: Settings > Appearance > Message box's Show the Send
-    /// later arrow. None is shown; right-clicking Send offers the same menu
-    /// either way (Mike, 5 Dec).
-    pub send_later_arrow: Option<bool>,
     /// Threads/projects/home scopes that currently have the Terminal panel
     /// open, so switching threads hides Terminal where it wasn't opened and
     /// restores it when returning to threads where it was.
@@ -231,6 +231,9 @@ pub struct Saved {
     /// Remembered height share of the Terminal dock panel when reopened under
     /// the main panel (0.15..=0.75, default 0.32).
     pub terminal_height_fraction: Option<f64>,
+    /// The corner chevron uses no row space. The retired sendLaterArrow
+    /// preference was for the separate button beside Send.
+    pub send_menu_arrow: Option<bool>,
     /// `newThreadStats`: the new-thread page's collapsible bottom Floating
     /// Active Horizon settings (open, view, metric, breakdown, range, period).
     pub new_thread_stats: Option<threadbear_core::new_thread_stats::NewThreadStatsPrefs>,
@@ -471,8 +474,8 @@ impl Settings {
         self.saved.turn_modes_enabled.unwrap_or(true)
     }
 
-    pub fn shows_send_later_arrow(&self) -> bool {
-        self.saved.send_later_arrow.unwrap_or(true)
+    pub fn shows_send_menu_arrow(&self) -> bool {
+        self.saved.send_menu_arrow.unwrap_or(true)
     }
 
     pub fn asks_before_quitting(&self) -> bool {
@@ -500,6 +503,7 @@ mod tests {
         let path = temp_file("roundtrip");
         let mut s = Settings::load_from(path.clone());
         assert_eq!(s.saved, Saved::default(), "no file yet");
+        s.saved.last_release_tour = Some("release/2026-12-14".into());
         s.set_zoom_percent(125);
         s.set_inbox_order(InboxOrder::Newest);
         s.set_project_sections(&["p_tb".to_string()]);
@@ -520,6 +524,10 @@ mod tests {
         });
         s.save();
         let read = Settings::load_from(path);
+        assert_eq!(
+            read.saved.last_release_tour.as_deref(),
+            Some("release/2026-12-14")
+        );
         assert_eq!(read.zoom_percent(), 125);
         assert_eq!(read.inbox_order(), InboxOrder::Newest);
         assert_eq!(read.project_sections(), vec!["p_tb"]);

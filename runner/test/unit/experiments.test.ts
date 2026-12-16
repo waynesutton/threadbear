@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { EXPERIMENTS, EXPERIMENTS_DIR, experimentOn, experimentsOn, parseExperiment } from '../../src/experiments.ts';
+import { EXPERIMENTS, EXPERIMENTS_DIR, experimentOn, experimentsOn, helloExperiments, parseExperiment, STANDARD_NOW } from '../../src/experiments.ts';
 import { tmpDir } from '../helpers/tmp.ts';
 
 test('experiments: each has a unique id, a landing date, a title and the schedule that asks about it', () => {
@@ -34,12 +34,22 @@ test("experiments: runner.json's switch wins over the default, read afresh each 
 
 test("experiments: hello's list is the ones on, for experiments that live in the app", () => {
   const home = tmpDir();
-  assert.deepEqual(experimentsOn(home), EXPERIMENTS.filter((x) => x.on).map((x) => x.id));
+  assert.deepEqual(experimentsOn(home), [...EXPERIMENTS.filter((x) => x.on).map((x) => x.id), ...STANDARD_NOW]);
   fs.writeFileSync(path.join(home, 'runner.json'), JSON.stringify({ experiments: { voiceMode: true, labReview: false, notOne: true } }));
   const on = experimentsOn(home);
   assert.ok(on.includes('voiceMode'), 'Voice mode, which the Mac app checks');
   assert.ok(!on.includes('labReview'));
   assert.ok(!on.includes('notOne'), 'only experiments that have a file');
+});
+
+test("experiments: hello lists the ones on here, then the ones made standard, for apps that still check them", () => {
+  const home = tmpDir();
+  const list = [{ ...EXPERIMENTS[0]!, id: 'tryMe', on: false }];
+  assert.deepEqual(helloExperiments(home, list), [...STANDARD_NOW]);
+  assert.ok(STANDARD_NOW.includes('askBox'), 'an app from before 15 Dec 2026 offers sentence search only with it listed');
+  fs.writeFileSync(path.join(home, 'runner.json'), JSON.stringify({ experiments: { tryMe: true } }));
+  assert.deepEqual(helloExperiments(home, list), ['tryMe', ...STANDARD_NOW]);
+  for (const id of STANDARD_NOW) assert.ok(!EXPERIMENTS.some((x) => x.id === id), `${id} is standard, so it has no experiment file`);
 });
 
 test('experiments: every experimentOn in the runner names an experiment that has a file', () => {

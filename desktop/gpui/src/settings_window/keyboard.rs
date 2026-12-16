@@ -231,13 +231,15 @@ impl SettingsWindow {
         problem
     }
 
-    /// A command whose experiment is off isn't listed (`ShortcutCommand::experiment`).
+    /// A command whose experiment is off isn't listed (`ShortcutCommand::experiment`),
+    /// nor New Task while the task workspace is off.
     fn listed(&self, command: ShortcutCommand, cx: &App) -> bool {
-        command.experiment().is_none_or(|e| {
-            self.app
-                .upgrade()
-                .is_some_and(|a| a.read(cx).experiment_on(e))
-        })
+        let app = self.app.upgrade();
+        command
+            .experiment()
+            .is_none_or(|e| app.as_ref().is_some_and(|a| a.read(cx).experiment_on(e)))
+            && (command != ShortcutCommand::NewTask
+                || app.is_some_and(|a| a.read(cx).task_workspace_on()))
     }
 
     /// The whole page (`KeyboardSettings`): the search at the top, the

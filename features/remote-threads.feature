@@ -325,8 +325,9 @@ Feature: Other runners' threads
     Then the "runner" menu has a row "[x] This Mac *"
 
   @sidebar.row.remote @remote-threads
-  Scenario: Archive reconciles a stale row after its runner loses the thread
+  Scenario: A remote thread that vanishes during Archive stays out of the sidebar
     When I open the thread "Tidy the media drive"
-    And the runner drops its thread without notifying the sidebar
+    And the remote runner will lose the open thread on the next update
     And I archive the open thread
-    Then "Tidy the media drive" disappears from all sidebar sections
+    Then the error bar says "Thread not found"
+    And the sidebar doesn't list "Tidy the media drive"

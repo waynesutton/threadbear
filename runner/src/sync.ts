@@ -203,6 +203,9 @@ export const BACKEND_API_VERSION = 157;
 // API 140: read one hosted page into the desktop viewer.
 const ARTIFACT_PREVIEW_API_VERSION = 140;
 const SPEND_LIMIT_API_VERSION = 139;
+// API 141: task capture, membership and activity history.
+export const BACKEND_API_VERSION = 141;
+export const TASK_WORKSPACE_API_VERSION = 141;
 export const ARTIFACT_LIST_API_VERSION = 137;
 // API 156: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
@@ -1050,6 +1053,7 @@ export type SyncDeps = {
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
+  taskWorkspace?: () => boolean;
   // This Mac's own screen (screen.ts), for the heartbeat; undefined where
   // there can't be one.
   screen?: () => ScreenInfo | undefined;
@@ -5836,6 +5840,7 @@ export class ConvexSync {
         : {}),
       ...(this.deps.config.icon && (this.backendApiVersion ?? 0) >= RUNNER_ICON_API_VERSION ? { icon: this.deps.config.icon } : {}),
       ...(this.stats?.pressure && (this.backendApiVersion ?? 0) >= RUNNER_STATS_API_VERSION ? { pressure: this.stats.pressure } : {}),
+      ...((this.backendApiVersion ?? 0) >= TASK_WORKSPACE_API_VERSION && this.deps.taskWorkspace?.() ? {taskWorkspace:true} : {}),
       ...this.screenField(),
       ...followProblem,
       ...updateFailed,

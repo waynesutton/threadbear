@@ -1258,7 +1258,12 @@ impl ThreadPane {
             let card_summary_changed = self.summary.is_archived() != t.is_archived()
                 || self.summary.waiting_on_work() != t.waiting_on_work()
                 || self.summary.waiting_on != t.waiting_on
-                || self.summary.is_coordinator() != t.is_coordinator();
+                || self.summary.hides_done_archive() != t.hides_done_archive();
+            let watch_changed = self.summary.event_watch.as_ref().map(|w| &w.id)
+                != t.event_watch.as_ref().map(|w| &w.id);
+            if watch_changed {
+                self.rows.watch = Default::default();
+            }
             self.summary = t.clone();
             if self.load.is_shown() {
                 self.mark_seen();
@@ -1268,6 +1273,21 @@ impl ThreadPane {
                 // finishing) or none (a turn starting): AppModel+Connection.
                 let change = self.feed.set_loose_ends(self.summary.loose_ends_check());
                 self.apply(change, cx);
+                if watch_changed {
+                    // A note may arrive before the summary that replaces it.
+                    // Restore the history when the rich watch goes away.
+                    let rows = self.feed.model().rows();
+                    let first = rows
+                        .iter()
+                        .rposition(|r| {
+                            matches!(&r.content, RowContent::User(_) | RowContent::Assistant(_))
+                        })
+                        .map_or(0, |i| i + 1);
+                    if first < rows.len() {
+                        self.scroller
+                            .update(cx, |s, cx| s.remeasure_items(first..rows.len(), cx));
+                    }
+                }
                 if card_summary_changed {
                     self.remeasure_open_asks_row(cx);
                     self.sync_asks_card_offscreen(cx);
@@ -1436,9 +1456,12 @@ impl ThreadPane {
 
     pub(crate) fn send(&mut self, text: String, answers: Option<Value>, cx: &mut Context<Self>) {
         self.send_message(
-            text,
-            Vec::new(),
-            answers.unwrap_or(Value::Null),
+            crate::composer::OutgoingMessage {
+                text,
+                images: Vec::new(),
+                answers: answers.unwrap_or(Value::Null),
+                send_once: None,
+            },
             None,
             WeakEntity::new_invalid(),
             cx,
@@ -1493,31 +1516,31 @@ impl ThreadPane {
     /// restarting. Sends when it's back."). `draft` is what to give back.
     pub(crate) fn send_message(
         &mut self,
-        text: String,
-        images: Vec<ImageRef>,
-        answers: Value,
+        message: crate::composer::OutgoingMessage,
         draft: Option<crate::composer::RestoreDraft>,
         composer: WeakEntity<Composer>,
         cx: &mut Context<Self>,
     ) {
-        self.send_message_with_fast(text, images, answers, draft, composer, false, cx);
+        self.send_message_with_fast(message, draft, composer, false, cx);
     }
 
-    /// Sends a message, optionally routing the turn through the read-only Fast lane (`fast: true`).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "baselined when the lint came in with Mike's 21 Nov 2026 release"
-    )]
+    /// Sends a message, optionally routing the turn through the read-only
+    /// Fast lane (`fast: true`, the fork's bolt button). Mike's one-off
+    /// Send fast once is `send_once`, a different thing.
     pub(crate) fn send_message_with_fast(
         &mut self,
-        text: String,
-        images: Vec<ImageRef>,
-        answers: Value,
+        message: crate::composer::OutgoingMessage,
         draft: Option<crate::composer::RestoreDraft>,
         composer: WeakEntity<Composer>,
         fast: bool,
         cx: &mut Context<Self>,
     ) {
+        let crate::composer::OutgoingMessage {
+            text,
+            images,
+            answers,
+            send_once,
+        } = message;
         // Sending moves on from whatever went wrong before; a send that
         // fails says so again.
         self.error = None;
@@ -1586,6 +1609,9 @@ impl ThreadPane {
         // runner refuses it rather than passing it to any other (Daybreak 113).
         let mut params =
             json!({ "threadId": thread_id, "text": text, "runnerId": self.summary.runner_id });
+        if let Some(choice) = send_once {
+            choice.apply_to(&mut params);
+        }
         if !images.is_empty() {
             params["images"] = json!(images
                 .iter()
@@ -2848,6 +2874,7 @@ impl ThreadPane {
 
 impl Render for ThreadPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.sync_task_receipts(window, cx);
         // The first frame drawn with its rows, for the read's timings: once
         // this frame is on screen.
         // Its read done, not only rows showing: a reload under rows already
@@ -3008,6 +3035,12 @@ impl Render for ThreadPane {
                     }
                 }
             })
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+                if event.keystroke.key == "escape" && this.rows.watch.dismiss_popup() {
+                    cx.stop_propagation();
+                    cx.notify();
+                }
+            }))
             .child(crate::selection_bar::watch(cx.weak_entity()))
             // Whether the left button's down, so asking which link is under
             // the pointer never lands in a click (reply_links.rs).
@@ -3052,6 +3085,9 @@ impl Render for ThreadPane {
                     entering,
                 )),
             })
+            .children(self.render_task_suggestion(cx))
+            .children(self.render_watch_fallback(cx))
+            .children(self.render_watch_popup(cx))
             // A sub-agent can't be written to: it takes its brief from the
             // agent that started it.
             // Dropping from the new-thread page, when it was started there.

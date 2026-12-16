@@ -37,7 +37,14 @@ fn tipped<E: ParentElement + StatefulInteractiveElement>(
     let shown = text.clone();
     element
         .tooltip(move |window, cx| {
-            if MENU_UP.with(|m| m.get() != 0) {
+            // A right-click menu takes the keys, even while the pointer
+            // still rests on the control that opened it.
+            if any_menu_up()
+                || window
+                    .context_stack()
+                    .iter()
+                    .any(|c| c.contains("PopupMenu"))
+            {
                 return cx.new(|_| NoTip).into();
             }
             // The pointer stopped on it to find out what it is.

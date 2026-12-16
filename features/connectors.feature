@@ -73,3 +73,12 @@ Feature: Settings › Connectors
     Then the app's log says "agents.list failed: Outside agents temporarily unavailable"
     And the outside-agent refresh leaves no error banner
     And Settings › Connectors lists "Grok Bot: Read only, reads threads it started"
+
+  @connectors.panel
+  Scenario: Shared tools sit alongside the existing gateway
+    When I open Settings on "connectors"
+    Then Settings › Connectors lists "Shared connections"
+    And Settings › Connectors lists "Gmail · Personal"
+    And Settings › Connectors lists "Gmail · Personal · Same account in Codex [Apply]"
+    And Settings › Connectors lists "List labels"
+    And Settings › Connectors lists "Notion: Signed in"

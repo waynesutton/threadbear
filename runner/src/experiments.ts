@@ -95,9 +95,22 @@ export function experimentOn(home: string, id: ExperimentId, list: readonly Expe
   return list.find((x) => x.id === id)?.on ?? false;
 }
 
-// The ids of every experiment that's on for this runner, for hello's
-// `experiments`: the Mac app reads it for experiments that live in the
-// app (Voice mode), so one switch in runner.json still turns them on.
+// Experiments made standard whose apps from before still check hello's
+// `experiments` for them: listed as on for everyone, so updating the runner
+// before the app doesn't take the feature away. Take one out once those
+// apps have updated (a few days).
+export const STANDARD_NOW: readonly ExperimentId[] = [
+  'askBox', // 15 Dec 2026: sentence search in ⌘K
+];
+
+// hello's `experiments`: the ones on here, then the ones made standard.
+export function helloExperiments(home: string, list: readonly Experiment[] = EXPERIMENTS): ExperimentId[] {
+  return [...list.filter((x) => experimentOn(home, x.id, list)).map((x) => x.id), ...STANDARD_NOW];
+}
+
+// This copy's name for the same list (runner.ts hello): the Mac app reads it
+// for experiments that live in the app (Voice mode), so one switch in
+// runner.json still turns them on.
 export function experimentsOn(home: string): string[] {
-  return EXPERIMENTS.filter((x) => experimentOn(home, x.id)).map((x) => x.id);
+  return helloExperiments(home);
 }

@@ -31,12 +31,11 @@ use threadbear_core::reducer::ImageRef;
 
 /// Below this pane width the pool list and chart controls each get one row.
 pub(crate) const FULL_PAGE_WIDTH: f32 = 900.;
+
 /// With the New thread box at Bottom: the room under the page's stack (the
-/// box, then the note and room cards), so the cards clear the window's edge.
+/// box, then the note and room cards), above the stats horizon, which since
+/// Mike's 16 Dec page is in the page's flow, so no lift is needed for it.
 const BOTTOM_GAP: f32 = 32.;
-/// How far the bottom-placed box rises while the stats horizon is open: the
-/// horizon's KPIs, 116 pt chart and controls row with their padding.
-const STATS_OPEN_LIFT: f32 = 232.;
 
 /// What git said of a folder, for a cloud runner's box to clone it: its
 /// top and origin (None: not a repo, or none), and for one that isn't a
@@ -59,10 +58,16 @@ pub(crate) struct DraftTabState {
     pub(crate) focus_pending: bool,
     pub(crate) warm_asked: Option<Value>,
     pub(crate) warm: Option<(Value, String)>,
+    /// The tab's own page scroll and caret reveal, as MAIN's draft has them
+    /// in `NewThreadState`.
+    pub(crate) page_scroll: ScrollHandle,
+    pub(crate) reveal_caret: bool,
 }
 
 /// Everything about the new thread being written; the app holds one.
 pub(crate) struct NewThreadState {
+    /// Linked only once a staged task draft is successfully sent.
+    pub(crate) task: Option<(String, String)>,
     /// The page's message box, made the first time the page shows.
     pub(crate) composer: Option<Entity<Composer>>,
     pub(crate) picks: NewThreadPicks,
@@ -88,6 +93,11 @@ pub(crate) struct NewThreadState {
     pub(crate) pane_width: f32,
     /// Which draft tab opened the "Runs on" popup menu (None for MAIN's draft).
     pub(crate) runner_menu_draft: Option<String>,
+    /// The whole pane in unzoomed points, even when the chart is closed.
+    pub(crate) pane_width: f32,
+    pub(crate) page_scroll: ScrollHandle,
+    /// Reveal on focus or edit, leaving manual page scrolling alone in between.
+    pub(crate) reveal_caret: bool,
     /// The collapsible bottom Floating Active Horizon (new_thread_stats.rs).
     pub(crate) stats: crate::new_thread_stats::NewThreadStatsState,
 }
@@ -96,6 +106,7 @@ impl NewThreadState {
     pub(crate) fn new(saved_stats: Option<NewThreadStatsPrefs>) -> Self {
         NewThreadState {
             composer: None,
+            task: None,
             picks: NewThreadPicks::default(),
             prefs: prefs::load(),
             creating: false,
@@ -107,6 +118,8 @@ impl NewThreadState {
             warm: None,
             runner_menu_draft: None,
             pane_width: style::MAX_CONTENT_WIDTH,
+            page_scroll: ScrollHandle::new(),
+            reveal_caret: false,
             stats: crate::new_thread_stats::NewThreadStatsState::new(saved_stats),
         }
     }
@@ -417,13 +430,16 @@ impl Threadbear {
         text: String,
         images: Vec<ImageRef>,
         stored: String,
+        send_once: Option<crate::composer_send::SendOnce>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.send_new_thread_for(None, text, images, stored, false, window, cx);
+        self.send_new_thread_for(None, text, images, stored, false, send_once, window, cx);
     }
 
-    /// Starts a new thread, optionally routing its first turn through the Fast lane (`fast: true`).
+    /// Starts a new thread, optionally routing its first turn through the
+    /// fork's read-only Fast lane (`fast: true`). `send_once` is Mike's
+    /// one-off Send fast once or Persistent mode, a different thing.
     #[allow(
         clippy::too_many_arguments,
         reason = "mirrors send_new_thread with the target draft tab id"
@@ -435,6 +451,7 @@ impl Threadbear {
         images: Vec<ImageRef>,
         stored: String,
         fast: bool,
+        send_once: Option<crate::composer_send::SendOnce>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -484,6 +501,9 @@ impl Threadbear {
         let mut params = self.with_draft_for(did, &logins, |d| {
             d.create_params(&text, image_json, !logins_known)
         });
+        if let Some(choice) = send_once {
+            choice.apply_to(&mut params);
+        }
         if let Some(runner) = &runner {
             params["runnerId"] = json!(runner);
         }
@@ -633,6 +653,9 @@ impl Threadbear {
             cx.notify();
             return;
         };
+        if let Some((id, _)) = self.new_thread.task.take() {
+            self.link_sent_task(id, &thread.id, cx);
+        }
         // Only what was sent goes; the box was locked meanwhile.
         let composer = match did {
             Some(id) => self.draft_composer(id),
@@ -661,9 +684,9 @@ impl Threadbear {
                 .used_account(used, &provider);
             self.new_thread.save();
         }
-        // Persistent mode was for this thread only; the next one starts
-        // without it (the model, effort and mode stick in Remembered).
-        self.new_thread.prefs.remembered.persistent_for = None;
+        // Persistent mode is a one-turn option on the outgoing message now
+        // (Mike's 16 Dec Send menu), so nothing of it is left to clear. MAIN's
+        // picks go back to the defaults below; an extra draft tab's go with it.
         thread.runner_id = runner.clone();
         if runner.is_some() {
             // A relayed one waits for the sidebar table's row, listed as
@@ -761,6 +784,11 @@ impl Threadbear {
 
     /// A chip's change to the draft (`AppModel.newThread*` setters), from the
     /// same params a thread's chip would send to `threads.update`.
+    /// MAIN's draft's `change_new_draft_for`, the name Mike's code calls.
+    pub(crate) fn change_new_draft(&mut self, params: &Value, cx: &mut Context<Self>) {
+        self.change_new_draft_for(None, params, cx);
+    }
+
     pub(crate) fn change_new_draft_for(
         &mut self,
         draft_id: Option<&str>,
@@ -781,7 +809,9 @@ impl Threadbear {
             self.draft_picks_mut(draft_id).cwd = Some(cwd.to_owned());
         }
         if let Some(account) = params["accountId"].as_str() {
-            let source = params["pinSource"]
+            // The pool it was pinned from, so the room cards keep it (Mike's
+            // 16 Dec `pin_source`).
+            let pin_source = params["pinSource"]
                 .as_str()
                 .map(str::to_owned)
                 .or_else(|| self.with_draft_for(draft_id, &logins, |d| d.pool_id()))
@@ -791,7 +821,7 @@ impl Threadbear {
                 picks.model = None;
                 picks.effort = None;
             }
-            picks.pin_source = source;
+            picks.pin_source = pin_source;
             picks.account = Some(account.to_owned());
             picks.pool = None;
             picks.provider = None;
@@ -1485,12 +1515,10 @@ impl Threadbear {
     // ---- Drawing ----
 
     /// The page: the box about 40% of the way down, the heading above it and
-    /// the note under it (ComposerPlacement), or, with Appearance's New thread
-    /// box at Bottom, the same stack near the bottom. One layout for any window: the
-    /// box's top is placed rather than its middle, so it grows downwards as
-    /// Mike types instead of creeping up the pane. Unlike ComposerPlacement
-    /// it doesn't measure the heading and note to stop them being cut off in a
-    /// very short window; the window's minimum height keeps them on screen.
+    /// the note under it (ComposerPlacement). The box grows down from its
+    /// usual position until the cards reach the chart; then the space above
+    /// the heading gives way first. With Appearance's New thread box at
+    /// Bottom, the same stack sits at the foot of the page instead.
     pub(crate) fn render_new_page(
         &mut self,
         window: &mut Window,
@@ -1518,6 +1546,10 @@ impl Threadbear {
             None => std::mem::take(&mut self.new_thread.focus_pending),
         };
         if focus_pending {
+            match draft_id.and_then(|id| self.thread_panels.drafts.get_mut(id)) {
+                Some(d) => d.reveal_caret = true,
+                None => self.new_thread.reveal_caret = true,
+            }
             // After the frame: focusing is for the next render, not this one.
             let target = composer.clone();
             window.defer(cx, move |window, cx| {
@@ -1608,6 +1640,31 @@ impl Threadbear {
             .items_center()
             .gap(px(14.))
             .mt(px(-2.))
+            // The staged task is MAIN's draft's, not an extra draft tab's.
+            .when_some(
+                self.new_thread.task.clone().filter(|_| draft_id.is_none()),
+                |s, (_, title)| {
+                s.child(
+                    crate::highlights::tipped(
+                        div()
+                            .id("draft-task-link")
+                            .rounded(px(6.))
+                            .bg(style::chip_fill(cx))
+                            .px(px(8.))
+                            .py(px(5.))
+                            .cursor_pointer()
+                            .text_size(px(size::LABEL))
+                            .child(format!("Task · {title}   ×")),
+                        "Remove this task from the draft",
+                    )
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        if !this.new_thread.creating {
+                            this.new_thread.task = None;
+                            cx.notify();
+                        }
+                    })),
+                )
+            })
             .when_some(project, |s, project| {
                 s.child(self.render_project_chip(draft_id, project, cx))
             })
@@ -1618,12 +1675,11 @@ impl Threadbear {
             .when(!pool_groups.is_empty(), |s| {
                 s.child(self.render_pool_room_groups(draft_id, pool_groups, cx))
             });
-        // The composer's place: the box's top at 40% of the pane, less half
-        // an empty box (ComposerPlacementMath.composerTop), lifted to 30%
-        // while the bottom stats horizon is open so pools keep clear. The
-        // heading sits 18 pt above the box and the note 2 pt below the box's
-        // frame. Coming up: a quick fade from a few points below
-        // (open_motion.rs). The box takes typing from the first frame.
+        // The composer's place: the box's top at 40% of the pane, less 56
+        // points (ComposerPlacementMath.composerTop), lifted to 30% while the
+        // stats horizon is open so pools keep clear. Coming up: a quick fade
+        // from a few points below (open_motion.rs), on MAIN's page only. The
+        // box takes typing from the first frame.
         let (opacity, rise) = if draft_id.is_none() {
             self.opening
                 .page(cx.reduce_motion(), window)
@@ -1636,52 +1692,104 @@ impl Threadbear {
         // draft's logins), not an extra draft tab's.
         let stats_open = draft_id.is_none() && self.new_thread.stats.prefs.open;
         let stats_horizon = draft_id.is_none().then(|| self.render_new_thread_stats(cx));
+        let composer_top = if stats_open { 0.30 } else { 0.40 };
         // Settings > General > Appearance's New thread box at Bottom: the
-        // same stack held by its foot near the bottom of the pane instead,
-        // so the box grows upwards as you type (Wayne, 26 Nov), above the
-        // stats horizon while that's open.
+        // same stack at the foot of the page instead, just above the stats
+        // horizon, so the box grows upwards as you type (Wayne, 26 Nov).
         let bottom = self.settings.new_thread_box_bottom();
-        let stack = v_flex().absolute().left_0().right_0();
-        let stack = if bottom {
-            let lift = if stats_open { STATS_OPEN_LIFT } else { 0. };
-            stack.bottom(px(BOTTOM_GAP + lift - rise))
-        } else {
-            let composer_top = if stats_open { 0.30 } else { 0.40 };
-            stack.top(relative(composer_top)).mt(px(-56. + rise))
-        };
+        let main_page = draft_id.is_none();
         let app = cx.entity().downgrade();
         let width = self.new_thread.pane_width;
-        div()
+        // Keep the old box position (30% or 40% minus 56 points) when
+        // there's room. The heading stays in flow so it can wrap at high zoom.
+        let top_padding = 12.;
+        let heading_line = 30.;
+        let heading_gap = 18.;
+        let offset = 56. + top_padding + heading_line + heading_gap;
+        // An extra draft tab scrolls and reveals its caret on its own.
+        let (page_scroll, reveal_caret) =
+            match draft_id.and_then(|id| self.thread_panels.drafts.get_mut(id)) {
+                Some(d) => (d.page_scroll.clone(), std::mem::take(&mut d.reveal_caret)),
+                None => (
+                    self.new_thread.page_scroll.clone(),
+                    std::mem::take(&mut self.new_thread.reveal_caret),
+                ),
+            };
+        let reveal = reveal_caret.then(|| (composer.read(cx).input.clone(), page_scroll.clone()));
+        let page = v_flex()
+            .id(SharedString::from(format!("new-thread-page{id_suffix}")))
             .relative()
-            .size_full()
-            .overflow_hidden()
-            .child(
-                stack
-                    .opacity(opacity)
-                    .child(
+            .overflow_x_hidden()
+            .overflow_y_scroll()
+            .restrict_scroll_to_axis()
+            .map(|page| {
+                if bottom {
+                    page.child(div().flex_1().min_h(px(16.)))
+                } else {
+                    page.child(
                         div()
-                            .relative()
-                            .w_full()
-                            .child(
-                                div()
-                                    .absolute()
-                                    .left_0()
-                                    .right_0()
-                                    .bottom_full()
-                                    .pb(px(18.))
-                                    .child(heading),
-                            )
-                            .child(composer)
-                            .children(box_marker),
+                            .h(relative(composer_top))
+                            .min_h(px(offset))
+                            .mb(px(-offset))
+                            .flex_shrink(1.),
                     )
+                }
+            })
+            .child(
+                v_flex()
+                    .w_full()
+                    .flex_none()
+                    .pt(px(top_padding + rise))
+                    .opacity(opacity)
+                    .child(heading.pb(px(heading_gap)).line_height(px(heading_line)))
+                    .child(div().relative().w_full().child(composer).children(box_marker))
                     .child(notes),
             )
-            .children(stats_horizon)
+            .child(if bottom {
+                div().flex_none().h(px(BOTTOM_GAP))
+            } else {
+                div().flex_1().min_h(px(16.))
+            })
+            .children(stats_horizon);
+        crate::highlights::with_scroll_bar(
+            page,
+            &page_scroll,
+            SharedString::from(format!("new-thread-bar{id_suffix}")),
+        )
+            .size_full()
             .child(
                 canvas(
                     move |bounds, window, cx| {
+                        // Read the caret after the textarea has laid out and
+                        // scrolled its own text. At high zoom even the box
+                        // itself can be taller than the page.
+                        if let Some((layout, scroll)) = reveal.and_then(|(input, scroll)| {
+                            Some((input.read(cx).prepaint_caret_geometry()?, scroll))
+                        }) {
+                            let caret = layout.cursor_bounds();
+                            let input = layout.input_bounds();
+                            let (top, bottom) = if input.size.height <= bounds.size.height {
+                                (input.top(), input.bottom())
+                            } else {
+                                // The field may itself have been scrolled away
+                                // from the caret. Keep the page on the field.
+                                let y = (caret.top() + layout.scroll_offset().y).clamp(
+                                    input.top(),
+                                    (input.bottom() - caret.size.height).max(input.top()),
+                                );
+                                (y, y + caret.size.height)
+                            };
+                            let dy = (bounds.top() - top).max(px(0.))
+                                + (bounds.bottom() - bottom).min(px(0.));
+                            if dy != px(0.) {
+                                scroll.set_offset(scroll.offset() + point(px(0.), dy));
+                                window.request_animation_frame();
+                            }
+                        }
                         let next = f32::from(bounds.size.width) / style::zoom_scale();
-                        if (next - width).abs() > 0.5 {
+                        // MAIN's page keeps the width; an extra draft tab
+                        // beside it in a split would fight it every frame.
+                        if main_page && (next - width).abs() > 0.5 {
                             // Invalidate after prepaint, even with Reduce Motion.
                             window.defer(cx, move |_, cx| {
                                 app.update(cx, |t, cx| {
@@ -1803,10 +1911,10 @@ impl Threadbear {
         let compact = self.new_thread.is_compact();
         let show_labels = groups.iter().any(|g| !g.title.is_empty());
         let inset = if compact { 16. } else { 24. };
+        let draft_owned = draft_id.map(str::to_owned);
         let mut menu = None;
         if compact && groups.len() > 1 {
             // A pin clears the pool, so find the row that contains the login.
-            let draft = draft_id.map(str::to_owned);
             let source = self.draft_picks(draft_id).pin_source.as_deref();
             let index = groups
                 .iter()
@@ -1828,6 +1936,7 @@ impl Threadbear {
                 .collect();
             let group = groups.remove(index);
             let app = cx.entity().downgrade();
+            let menu_draft = draft_owned.clone();
             menu = Some(
                 crate::highlights::tipped_as(
                     div().id("new-thread-pool"),
@@ -1847,8 +1956,7 @@ impl Threadbear {
                     move |mut menu, _, _, _| {
                         menu = menu.scrollable(true).max_h(px(360.));
                         for (id, title, active) in &choices {
-                            let (app, id) = (app.clone(), id.clone());
-                            let draft = draft.clone();
+                            let (app, id, draft) = (app.clone(), id.clone(), menu_draft.clone());
                             menu = menu.item(
                                 PopupMenuItem::new(title.clone()).checked(*active).on_click(
                                     move |_, _, cx| {
@@ -1878,6 +1986,8 @@ impl Threadbear {
         let secondary = style::secondary_text(cx);
         let faint = style::faint_text(cx);
         v_flex()
+            .id("new-thread-room-groups")
+            .test_support()
             .w_full()
             .max_w(px(style::MAX_CONTENT_WIDTH))
             .px(px(inset))
@@ -1929,26 +2039,28 @@ impl Threadbear {
                             .min_w_0()
                             .when(!compact, |row| row.flex_wrap())
                             .gap(px(if compact { 6. } else { 7. }))
-                            .children(
-                                group.cards.into_iter().map(|room| {
-                                    self.render_room_card(draft_id, room, id.clone(), cx)
-                                }),
-                            )
+                            .children(group.cards.into_iter().map(|room| {
+                                self.render_room_card(draft_id, room, id.clone(), cx)
+                            }))
                             .when(!hidden.is_empty(), |row| {
-                                row.child(Self::render_more_logins(draft_id, id, hidden, cx))
+                                row.child(Self::render_more_logins(
+                                    draft_owned.clone(),
+                                    id,
+                                    hidden,
+                                    cx,
+                                ))
                             }),
                     )
             }))
     }
 
     fn render_more_logins(
-        draft_id: Option<&str>,
+        draft_id: Option<String>,
         source: String,
         hidden: Vec<RoomCard>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let app = cx.entity().downgrade();
-        let draft = draft_id.map(str::to_owned);
         crate::popup_host::dropdown_button(
             "more-logins",
             Button::new("more-logins-btn")
@@ -1961,8 +2073,12 @@ impl Threadbear {
             move |mut menu, _, _, _| {
                 menu = menu.scrollable(true).max_h(px(360.));
                 for card in &hidden {
-                    let draft = draft.clone();
-                    let (app, id, source) = (app.clone(), card.id.clone(), source.clone());
+                    let (app, id, source, draft) = (
+                        app.clone(),
+                        card.id.clone(),
+                        source.clone(),
+                        draft_id.clone(),
+                    );
                     menu = menu.item(
                         PopupMenuItem::new(format!("{} · {}", card.label, card.line))
                             .icon(icons::provider_mark(&card.provider))
@@ -1979,6 +2095,8 @@ impl Threadbear {
         )
     }
 
+    /// Pins the draft to that login, like the picker's "Pin to a login",
+    /// remembering the pool it was picked from (`pin_source`).
     fn pin_room_card(
         &mut self,
         draft_id: Option<&str>,
@@ -2215,7 +2333,7 @@ pub(crate) fn automation(
                     t.new_thread.picks.cwd = Some(cwd.to_owned());
                 }
                 if let Some(account) = cmd["account"].as_str() {
-                    t.change_new_draft_for(None, &json!({"accountId": account}), cx);
+                    t.change_new_draft(&json!({"accountId": account}), cx);
                 }
                 // A pool picked for the draft (null: back to the folder's or
                 // the last one), and which of a mixed pool's providers. Both

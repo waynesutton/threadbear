@@ -196,6 +196,13 @@ pub(crate) struct SavedBox {
     history: InputHistory,
 }
 
+pub(crate) struct OutgoingMessage {
+    pub text: String,
+    pub images: Vec<ImageRef>,
+    pub answers: Value,
+    pub send_once: Option<crate::composer_send::SendOnce>,
+}
+
 /// What a refused send gives back: the words and pictures, and the picks that
 /// went with them (AppModel.restoreDraft and the `failed` closure in `send`).
 #[derive(Clone)]
@@ -322,14 +329,34 @@ impl Composer {
                         let draft_id = this.draft_id.clone();
                         app.update(cx, |app, cx| {
                             app.drafts_changed(cx);
+                            // Typing can resume with the box still focused after
+                            // scrolling down to the activity chart.
+                            if this.thread_id.is_none() {
+                                app.new_thread.reveal_caret = true;
+                                cx.notify();
+                            }
                             // A new thread's CLI, started again if the box's
                             // settings changed since the page opened (warm start).
                             if new_thread {
                                 app.warm_new_thread_unarmed_for(draft_id.as_deref(), cx);
+                            } else if this.thread_id.is_none()
+                                && !app.new_thread.creating
+                                && app.new_thread.task.take().is_some()
+                            {
+                                // An empty draft no longer belongs to the task it was staged from.
+                                cx.notify();
                             }
                         });
                     }
                     cx.notify();
+                }
+                InputEvent::Focus if this.thread_id.is_none() => {
+                    if let Some(app) = this.app.upgrade() {
+                        app.update(cx, |app, cx| {
+                            app.new_thread.reveal_caret = true;
+                            cx.notify();
+                        });
+                    }
                 }
                 // Leaving the box marks the word it was in, as NSTextView does.
                 InputEvent::Blur => this.refresh_spelling_marks(false, false, cx),
@@ -892,7 +919,7 @@ impl Composer {
     }
 
     /// Whether there's anything to send (ComposerView.canSend).
-    fn can_send(&self, cx: &App) -> bool {
+    pub(crate) fn can_send(&self, cx: &App) -> bool {
         !self.loading_pictures(cx)
             && self.has_send_content(cx)
             && self.cloud_block().is_none()
@@ -1033,7 +1060,7 @@ impl Composer {
     /// at the end of the transcript until the runner has it; it comes back
     /// if the runner doesn't take it.
     pub(crate) fn send(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.send_with_fast(None, window, cx);
+        self.send_with(None, None, window, cx);
     }
 
     /// Send using either the current Fast lane toggle (`None`) or an explicit
@@ -1041,6 +1068,29 @@ impl Composer {
     fn send_with_fast(
         &mut self,
         fast_override: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.send_with(fast_override, None, window, cx);
+    }
+
+    /// Mike's Send menu: Send fast once or Persistent mode, for this message
+    /// only (composer_send.rs).
+    pub(crate) fn send_with_option(
+        &mut self,
+        send_once: Option<crate::composer_send::SendOnce>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.send_with(None, send_once, window, cx);
+    }
+
+    /// The fork's Fast lane (`fast_override`, the bolt beside Send) and
+    /// Mike's one-turn `send_once` both go with the message.
+    fn send_with(
+        &mut self,
+        fast_override: Option<bool>,
+        send_once: Option<crate::composer_send::SendOnce>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1067,7 +1117,7 @@ impl Composer {
             return;
         }
         if self.thread_id.is_none() {
-            return self.send_new_thread_with_fast(fast, window, cx);
+            return self.send_new_thread_with_fast(fast, send_once, window, cx);
         }
         if self.editing.is_some() {
             return self.send_edit(cx);
@@ -1163,9 +1213,12 @@ impl Composer {
         let is_command = text.trim_start().starts_with('/');
         pane.update(cx, |p, cx| {
             p.send_message_with_fast(
-                text,
-                images_to_send,
-                answers,
+                OutgoingMessage {
+                    text,
+                    images: images_to_send,
+                    answers,
+                    send_once,
+                },
                 Some(restore),
                 composer,
                 fast,
@@ -1255,6 +1308,7 @@ impl Composer {
     fn send_new_thread_with_fast(
         &mut self,
         fast: bool,
+        send_once: Option<crate::composer_send::SendOnce>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -1271,7 +1325,9 @@ impl Composer {
         let draft_id = self.draft_id.clone();
         if let Some(app) = self.app.upgrade() {
             app.update(cx, |app, cx| {
-                app.send_new_thread_for(draft_id, text, images, stored, fast, window, cx)
+                app.send_new_thread_for(
+                    draft_id, text, images, stored, fast, send_once, window, cx,
+                )
             });
         }
     }
@@ -2647,6 +2703,8 @@ impl Composer {
             "Fast web search (Return)".into()
         } else if running {
             "Send (into this turn)".into()
+        } else if self.schedules_from_send(cx) || !self.send_choices(cx).is_empty() {
+            "Send (Return). Right-click for more options".into()
         } else {
             "Send (Return)".into()
         };
@@ -3051,7 +3109,9 @@ impl Render for Composer {
         let locked = creating || moving.is_some();
         let send_button = self.render_send_button(running, creating, cx);
         // Right-click it to send the message later (composer_send.rs).
-        let send_button = self.with_send_menu(send_button, cx);
+        let show_corner =
+            !creating && !self.loading_pictures(cx) && (!running || self.can_send(cx));
+        let send_button = self.with_send_menu(send_button, show_corner, cx);
         // Fast lane icon-only bolt directly to the left of Send (fast_lane.rs).
         // Not while the new thread's folder can't start on its cloud runner.
         let send_button = if fast_available && self.cloud_block().is_none() {

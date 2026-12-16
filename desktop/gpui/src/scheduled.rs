@@ -3,7 +3,7 @@
 // sidebar under Active, Paused and Done headings that fold like the inbox's,
 // soonest first in each, and the page beside it (the bear winding its alarm
 // clock, what schedules are, what's next and the numbers). Clicking a row
-// opens the editor (schedule_editor.rs); its target opens the thread.
+// opens the log with scheduleRunLog on, otherwise the editor. Its target opens the thread.
 //
 // Every click shows at once: Pause and Delete change the list before the
 // runner hears and go back if it says no, and Run now, which has nothing to
@@ -38,11 +38,17 @@ use threadbear_core::highlights::Schedule;
 use threadbear_core::schedules::{self as rules, ScheduleSection};
 use threadbear_core::task_dates::{self, Due, DueTask};
 
+mod watches;
+pub(crate) use watches::render_watch_sources;
+
 /// The Scheduled view's own state; the app holds one (`Threadbear::scheduled`).
 pub(crate) struct ScheduledState {
+    pub(crate) detail: Option<crate::schedule_detail::ScheduleDetail>,
+    pub(crate) history_request: u64,
     /// The runner's list (`schedules.list`, then `schedules.updated`), in its
     /// order: soonest first.
     pub(crate) list: Vec<Schedule>,
+    pub(crate) watch_thread: Option<String>,
     /// The headings folded away, by `ScheduleSection`'s key, saved as
     /// `collapsedScheduleSections`.
     pub(crate) folded: HashSet<&'static str>,
@@ -69,14 +75,17 @@ impl ScheduledState {
             Some(saved) => ScheduleSection::ALL
                 .into_iter()
                 .map(ScheduleSection::key)
-                .chain([DUE_KEY])
+                .chain([DUE_KEY, "watching"])
                 .filter(|k| saved.iter().any(|s| s == k))
                 .collect(),
             // Done starts folded (`storedCollapsedScheduleSections`).
             None => HashSet::from(["done"]),
         };
         ScheduledState {
+            detail: None,
+            history_request: 0,
             list: Vec::new(),
+            watch_thread: None,
             folded,
             hovered: None,
             busy: HashSet::new(),
@@ -179,8 +188,9 @@ impl Threadbear {
     }
 
     /// The whole list, from `schedules.list` or `schedules.updated`.
-    pub(crate) fn set_schedules(&mut self, value: &Value) {
+    pub(crate) fn set_schedules(&mut self, value: &Value, cx: &mut Context<Self>) {
         self.scheduled.list = Schedule::list(value);
+        self.refresh_schedule_detail(cx);
         let live: HashSet<String> = self.scheduled.list.iter().map(|s| s.id.clone()).collect();
         if self
             .scheduled
@@ -536,6 +546,9 @@ impl Threadbear {
         let groups = ScheduleSection::group(&self.scheduled.list);
         let due = self.shown_due_tasks().to_vec();
         let mut list = v_flex().px(px(OUTER_INSET)).pt(px(4.)).pb(px(32.));
+        let watches = self.render_event_watch_list(&p, cx);
+        let has_watches = watches.is_some();
+        list = list.children(watches);
         let mut due_drawn = false;
         for (section, rows) in &groups {
             // Tasks due go after what's coming up, ahead of the paused and done.
@@ -572,7 +585,7 @@ impl Threadbear {
         if !due_drawn {
             list = list.child(self.render_due_tasks(&due, &p, cx));
         }
-        if self.scheduled.list.is_empty() && due.is_empty() {
+        if !has_watches && self.scheduled.list.is_empty() && due.is_empty() {
             list = list.child(
                 div()
                     .pl(px(LEADING))
@@ -967,7 +980,10 @@ impl Threadbear {
         // What it sends, which the row doesn't show. Click to edit it.
         let tip: String = schedule.text.chars().take(300).collect();
         let (hover_id, menu_id, edit_id) = (id.clone(), id.clone(), id.clone());
-        let hover_bg = p.hover;
+        let selected = self.shows_home
+            && self.experiment_on("scheduleRunLog")
+            && self.scheduled.detail.as_ref().is_some_and(|d| d.id == id);
+        let hover_bg = if selected { p.selected } else { p.hover };
         v_flex()
             .id(ElementId::Name(format!("schedule-{id}").into()))
             .test_support()
@@ -982,7 +998,7 @@ impl Threadbear {
             .pl(px(LEADING))
             .pr(px(TRAILING))
             .rounded(px(CORNER))
-            .when(show_actions, |s| s.bg(hover_bg))
+            .when(show_actions || selected, |s| s.bg(hover_bg))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 if *hovered {
                     this.scheduled.hovered = Some(hover_id.clone());
@@ -992,7 +1008,11 @@ impl Threadbear {
                 cx.notify();
             }))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                this.edit_schedule(&edit_id, window, cx)
+                if this.experiment_on("scheduleRunLog") {
+                    this.show_schedule_log(&edit_id, cx);
+                } else {
+                    this.edit_schedule(&edit_id, window, cx)
+                }
             }))
             .on_mouse_down(
                 MouseButton::Right,
@@ -1150,6 +1170,15 @@ impl Threadbear {
     /// `ScheduledHome`: what clicking Scheduled in the activity bar shows in
     /// the main panel, beside the sidebar's list.
     pub(crate) fn render_scheduled_home(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        if let Some(detail) = self.render_event_watch_detail(cx) {
+            return detail;
+        }
+        self.scheduled.watch_thread = None;
+        if self.experiment_on("scheduleRunLog") {
+            if let Some(detail) = self.render_schedule_detail(cx) {
+                return detail;
+            }
+        }
         let now = now_ms();
         let local = Local::now();
         let next = rules::next(&self.scheduled.list);
@@ -1384,7 +1413,7 @@ impl Threadbear {
     pub(crate) fn scheduled_dump(&self) -> Value {
         let now = now_ms();
         let groups = ScheduleSection::group(&self.scheduled.list);
-        let sections: Vec<Value> = ScheduleSection::ALL
+        let mut sections: Vec<Value> = ScheduleSection::ALL
             .into_iter()
             .map(|section| {
                 let rows = groups.iter().find(|(s, _)| *s == section).map(|(_, rows)| rows.as_slice()).unwrap_or(&[]);
@@ -1414,6 +1443,15 @@ impl Threadbear {
                 json!({ "name": section.title(), "collapsed": self.scheduled.folded.contains(section.key()), "threads": threads })
             })
             .collect();
+        let watches = rules::list_event_watches(self.threads.values().map(AsRef::as_ref));
+        if !watches.is_empty() {
+            let rows: Vec<Value> = watches.into_iter().map(|(thread, watch)| json!({
+                "id": thread.id, "title": watch.title, "status": "watching",
+                "needsYou": false, "unread": false, "hovered": false,
+                "place": watch.sources.iter().map(|s| s.name()).collect::<Vec<_>>().join(", "),
+            })).collect();
+            sections.insert(0, json!({ "name": "Watching", "collapsed": self.scheduled.folded.contains("watching"), "threads": rows }));
+        }
         let today = Local::now().date_naive();
         let due: Vec<Value> = self.shown_due_tasks().iter().map(|t| json!({ "id": t.id, "title": t.title, "due": task_dates::format(t.due), "label": task_dates::chip_label(t.due, today), "status": t.status })).collect();
         json!({ "sections": sections, "count": self.scheduled.active_count(), "dueTasks": { "collapsed": self.scheduled.folded.contains(DUE_KEY), "tasks": due } })
@@ -1422,6 +1460,9 @@ impl Threadbear {
     /// The page in the main panel, for the dump (`homePage`).
     #[cfg(feature = "automation")]
     pub(crate) fn scheduled_home_dump(&self) -> Value {
+        if let Some(detail) = self.schedule_detail_dump() {
+            return detail;
+        }
         let local = Local::now();
         let next = rules::next(&self.scheduled.list);
         let status = next.map_or_else(
@@ -1461,12 +1502,10 @@ pub(crate) fn automation(
             let key = ScheduleSection::ALL
                 .into_iter()
                 .map(ScheduleSection::key)
-                .chain([DUE_KEY])
+                .chain([DUE_KEY, "watching"])
                 .find(|k| *k == raw)
                 .ok_or_else(|| {
-                    format!(
-                        "scheduleSection must be one of active, paused, done, tasks, not {raw:?}"
-                    )
+                    format!("scheduleSection must be one of watching, active, paused, done, tasks, not {raw:?}")
                 })?;
             app.update(cx, |t, cx| {
                 if name == "expand" {

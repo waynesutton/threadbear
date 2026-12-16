@@ -164,6 +164,7 @@ export const ERROR_CLASSES: ReadonlySet<string> = new Set([
   'ConvexAdminError', 'CronError', 'ForeignPeer', 'GaveUp', 'HeldLocal', 'KeysBusy', 'ModelListsPending', 'NoSwitches', 'Refused', 'RewindRefusedError',
   'RpcClientError', 'RpcError', 'RunnerJsonError', 'RunnerNotProvedError', 'SessionNetworkError', 'SessionNotFoundError', 'SessionUsageLimitError',
   'SetupError', 'SpawnRefused', 'SpecialFile', 'StaleProcess', 'TooBig', 'TregDown', 'Unknown', 'UnresolvedPeer', 'Waiting',
+  'ApprovalTooLargeError', 'ArgError', 'BlockedRequestError', 'GoogleApiError', 'GoogleTokenError', 'NeedsSetupError', 'NeedsSignInError', 'UploadError',
   // Wayne's: Linear tasks, Prints and the approvals API.
   'LinearError', 'NoApprovalsApi', 'PageError',
 ]);
