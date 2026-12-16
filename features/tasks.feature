@@ -382,3 +382,9 @@ Feature: Tasks
     Then Tasks is closed in the main panel
     And the main thread panel is showing
     And the open thread is "Morning brief"
+
+  @highlights.projects
+  Scenario: Add a synced task in Highlights and open the project list
+    When I open the thread "Pick a colour for the new Share button"
+    And I add "Check the colour contrast" in Highlights for "Walkies"
+    Then Tasks contains "Check the colour contrast"

@@ -189,3 +189,37 @@ When('I click the project brief item {string}', async function (this: Threadbear
     await new Promise((resolve) => setTimeout(resolve, 120));
   }
 });
+
+async function waitForAction(world: ThreadbearWorld, label: string) {
+  const deadline = Date.now() + 12000;
+  while (Date.now() < deadline) {
+    const labels = JSON.parse(await world.app.do({ cmd: 'labels' })) as { label: string }[];
+    if (labels.some((item) => item.label === label)) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error(`Missing Highlights action: ${label}`);
+}
+
+When('I start a thread from Highlights in {string}', async function (this: ThreadbearWorld, project: string) {
+  await waitForAction(this, `New thread in ${project}`);
+  await this.app.do({ cmd: 'click', tip: `New thread in ${project}` });
+});
+
+async function addFromHighlights(this: ThreadbearWorld, title: string, project: string) {
+  await waitForAction(this, `Add task to ${project}`);
+  await this.app.do({ cmd: 'click', tip: `Add task to ${project}` });
+  await this.app.do({ cmd: 'type', here: true, text: title });
+  await this.app.do({ cmd: 'return' });
+}
+
+When('I enter the project task {string} in Highlights for {string}', addFromHighlights);
+
+Then('Highlights for {string} lists the project task {string}', async function (this: ThreadbearWorld, project: string, title: string) {
+  await this.until(`project task ${title}`, (d) => section(d, project)?.questions?.some((q) => q.title === title));
+});
+
+When('I add {string} in Highlights for {string}', async function (this: ThreadbearWorld, title: string, project: string) {
+  await addFromHighlights.call(this, title, project);
+  await waitForAction(this, `Open task: ${title}`);
+  await this.app.do({ cmd: 'click', tip: `View all tasks in ${project}` });
+});

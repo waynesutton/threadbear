@@ -1623,6 +1623,13 @@ last reply has things for you to do.
 
 From the top, and only when there's something to show:
 
+- For each project, **New thread** opens a draft in that project and its
+  first folder. With Tasks on, Highlights shows up to three open tasks,
+  starting with work in progress. Click a title to open it or the count to
+  see the project list. Click **Add task**, type a title and press Return.
+  You can include a due date and priority, as in “Review the signup flow
+  tomorrow p2”. If only Project tasks is on, Add task puts the title in
+  **Questions & tasks**.
 - A line or two from the librarian on where the thread is up to.
 - **Task list**: with the Clearer thread completion experiment on, the
   tasks the agent reported for your request, with how many are completed.

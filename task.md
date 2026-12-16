@@ -28,6 +28,8 @@ Status and gap list: prds/prints-status.md
 
 ## Completed
 
+- [x] 2026-12-16 00:21 UTC. Add project drafts and task controls to Highlights. Verify 43 desktop scenarios with the mock runner.
+
 - [x] 2026-12-09 08:08 UTC. Check for background commands before timing out a quiet Cursor turn.
 
 - 2026-12-06 09:49 UTC. Handle remote rows that disappear during a sidebar update.

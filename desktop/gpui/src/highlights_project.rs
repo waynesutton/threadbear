@@ -32,6 +32,10 @@ use threadbear_core::sidebar as side;
 /// Ephemeral per-thread expansion state for inline project briefs.
 #[derive(Default)]
 pub(crate) struct ProjectBriefUi {
+    synced: SyncedPreview,
+    drafts: HashMap<String, (Entity<InputState>, Subscription)>,
+    adding: HashSet<String>,
+    saving: HashSet<String>,
     /// Secondary projects (`index > 0`) that the user expanded on this thread.
     pub(crate) expanded_secondary: HashSet<String>,
     /// Projects whose long State prose has been expanded via "More".
@@ -54,6 +58,7 @@ impl ProjectBriefUi {
         self.all_threads.clear();
         self.expanded_task = None;
         self.answer_inputs.clear();
+        self.adding.clear();
     }
 }
 
@@ -1941,4 +1946,403 @@ pub(crate) fn project_why_command(
         "ok {}",
         serde_json::to_string(&words).unwrap_or_default()
     ))
+}
+
+// Share one paginated read across every project and thread in this pane.
+#[derive(Default)]
+struct SyncedPreview {
+    generation: u64,
+    loading: bool,
+    rows: Option<Result<PreviewGroups, String>>,
+}
+
+type PreviewGroups = HashMap<String, Vec<(String, String)>>;
+
+fn open_by_project(mut rows: Vec<Value>) -> PreviewGroups {
+    rows.sort_by(|a, b| {
+        let key = |v: &Value| {
+            (
+                v["status"] != "doing",
+                std::cmp::Reverse(v["createdAt"].as_f64().unwrap_or_default() as i64),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    let mut groups = HashMap::<String, Vec<_>>::new();
+    for row in rows {
+        if row["status"] == "done" {
+            continue;
+        }
+        if let (Some(pid), Some(id), Some(title)) = (
+            row["project"]["id"].as_str(),
+            row["id"].as_str(),
+            row["title"].as_str(),
+        ) {
+            groups
+                .entry(pid.into())
+                .or_default()
+                .push((id.into(), title.into()));
+        }
+    }
+    groups
+}
+
+impl SidePane {
+    pub(crate) fn invalidate_task_preview(&mut self, cx: &mut Context<Self>) {
+        let preview = &mut self.project_briefs.synced;
+        preview.generation += 1;
+        preview.rows = None;
+        cx.notify();
+    }
+
+    fn load_task_preview(&mut self, cx: &mut Context<Self>) {
+        let preview = &mut self.project_briefs.synced;
+        if preview.loading || preview.rows.is_some() {
+            return;
+        }
+        preview.loading = true;
+        let generation = preview.generation;
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let rows = crate::tasks_page::task_rows(client)
+                .await
+                .map(open_by_project)
+                .map_err(|e| e.message);
+            this.update(cx, |this, cx| {
+                let preview = &mut this.project_briefs.synced;
+                preview.loading = false;
+                if preview.generation == generation {
+                    preview.rows = Some(rows);
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn task_input(
+        &mut self,
+        pid: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some((input, _)) = self.project_briefs.drafts.get(pid) {
+            return input.clone();
+        }
+        let input =
+            cx.new(|cx| InputState::new(window, cx).placeholder("Task title, then press Return"));
+        let id = pid.to_owned();
+        let sub = cx.subscribe_in(&input, window, move |this, input, event, window, cx| {
+            if matches!(event, InputEvent::PressEnter { .. }) {
+                this.save_highlight_task(id.clone(), input.clone(), window, cx);
+            }
+        });
+        self.project_briefs
+            .drafts
+            .insert(pid.into(), (input.clone(), sub));
+        input
+    }
+
+    fn save_highlight_task(
+        &mut self,
+        pid: String,
+        input: Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let text = input.read(cx).value().to_string();
+        if text.trim().is_empty() || !self.project_briefs.saving.insert(pid.clone()) {
+            return;
+        }
+        let synced = self
+            .app
+            .upgrade()
+            .is_some_and(|app| app.read(cx).experiment_on("tasks"));
+        let quick = crate::tasks_page::quick_fields(text.trim());
+        let mut args = json!({"id":threadbear_core::notes::new_id(),"project":pid,"title":quick.title,"notes":"","status":"todo","columnId":"todo","position":-(crate::now_ms() as f64)});
+        if let Some(priority) = quick.priority {
+            args["priority"] = json!(priority);
+        }
+        if let Some(date) = quick.due {
+            args["dueDate"] = json!(threadbear_core::task_dates::format(date));
+        }
+        if let Some(time) = quick.time {
+            args["dueTime"] = json!(threadbear_core::task_dates::format_time(time));
+        }
+        let client = self.client.clone();
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = async {
+                if !synced {
+                    return call(
+                        client,
+                        "tasks.create",
+                        json!({"projectId":pid,"title":text.trim()}),
+                    )
+                    .await
+                    .map_err(|e| e.message);
+                }
+                let projects = call(client.clone(), "tasks.projects", json!({}))
+                    .await
+                    .map_err(|e| e.message)?;
+                let mut matches = projects
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|p| p["id"] == pid);
+                let project = matches
+                    .next()
+                    .ok_or("Project unavailable. Check Tasks and try again.")?;
+                if matches.next().is_some() {
+                    return Err(
+                        "Multiple runners have this project. Choose it in Tasks.".to_string()
+                    );
+                }
+                args["project"] = json!({"runnerId":project["runnerId"],"id":pid});
+                call(client, "tasks.create", args)
+                    .await
+                    .map_err(|e| e.message)
+            }
+            .await;
+            this.update_in(cx, |this, window, cx| {
+                this.project_briefs.saving.remove(&pid);
+                match result {
+                    Ok(_) => {
+                        if input.read(cx).value().as_ref() == text.as_str() {
+                            input.update(cx, |s, cx| s.set_value("", window, cx));
+                        }
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app, cx| {
+                                if synced {
+                                    app.tasks_updated(cx)
+                                } else {
+                                    app.load_project_tasks(cx)
+                                }
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(app) = this.app.upgrade() {
+                            app.update(cx, |app, cx| {
+                                app.show_error(format!("Couldn't add task: {e}"), cx)
+                            });
+                        }
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn project_actions(
+        &mut self,
+        row: &ProjectRow,
+        p: Palette,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let pid = &row.project.id;
+        let title = &row.project.title;
+        let start = pid.clone();
+        let mut block = v_flex()
+            .mx(px(12.))
+            .pt(px(10.))
+            .pb(px(6.))
+            .gap(px(5.))
+            .border_b_1()
+            .border_color(p.hairline)
+            .text_size(px(style::size::LABEL))
+            .text_color(p.fg)
+            .child(
+                h_flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(project_icon(&row.project, cx))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(title.clone()),
+                    )
+                    .child(
+                        tipped(
+                            div()
+                                .id(SharedString::from(format!("hl-new-{pid}")))
+                                .flex_none()
+                                .rounded(px(6.))
+                                .px(px(9.))
+                                .py(px(5.))
+                                .bg(style::control_accent(cx))
+                                .text_color(style::on_accent_text(cx))
+                                .cursor_pointer()
+                                .hover(|s| s.opacity(0.85))
+                                .child("+ New thread"),
+                            format!("New thread in {title}"),
+                        )
+                        .on_click(cx.listener(
+                            move |this, _: &ClickEvent, _, cx| {
+                                if let Some(app) = this.app.upgrade() {
+                                    app.update(cx, |app, cx| app.new_thread_in_project(&start, cx));
+                                }
+                            },
+                        )),
+                    ),
+            );
+        let Some(app) = self.app.upgrade() else {
+            return block.into_any_element();
+        };
+        let synced = app.read(cx).experiment_on("tasks");
+        if synced {
+            self.load_task_preview(cx);
+        } else if !app.read(cx).project_tasks_on() {
+            return block.into_any_element();
+        }
+        let open = pid.clone();
+        let add = pid.clone();
+        let adding = self.project_briefs.adding.contains(pid);
+        let (label, tasks) = if !synced {
+            let count = app
+                .read(cx)
+                .tasks_for(pid)
+                .iter()
+                .filter(|task| !task.state.closed())
+                .count();
+            (format!("Project tasks · {count} open"), &[][..])
+        } else {
+            match &self.project_briefs.synced.rows {
+                Some(Ok(groups)) => {
+                    let rows = groups.get(pid).map(Vec::as_slice).unwrap_or_default();
+                    (
+                        if rows.is_empty() {
+                            "No open tasks".into()
+                        } else {
+                            format!("Tasks · {} open", rows.len())
+                        },
+                        rows,
+                    )
+                }
+                Some(Err(_)) => ("Retry loading tasks".into(), &[][..]),
+                None => ("Loading tasks…".into(), &[][..]),
+            }
+        };
+        block = block.child(
+            h_flex()
+                .items_center()
+                .justify_between()
+                .child(
+                    tipped(
+                        div()
+                            .id(SharedString::from(format!("hl-tasks-{pid}")))
+                            .py(px(3.))
+                            .cursor_pointer()
+                            .text_color(p.secondary)
+                            .hover(move |s| s.text_color(p.accent))
+                            .child(label),
+                        format!("View all tasks in {title}"),
+                    )
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            if !synced {
+                                if let Some(app) = this.app.upgrade() {
+                                    app.update(cx, |app, cx| app.open_project_page(&open, cx));
+                                }
+                            } else if matches!(this.project_briefs.synced.rows, Some(Err(_))) {
+                                this.invalidate_task_preview(cx);
+                            } else if let Some(app) = this.app.upgrade() {
+                                app.update(cx, |app, cx| {
+                                    app.open_project_tasks(open.clone(), window, cx)
+                                });
+                            }
+                        },
+                    )),
+                )
+                .child(
+                    tipped(
+                        div()
+                            .id(SharedString::from(format!("hl-add-{pid}")))
+                            .cursor_pointer()
+                            .px(px(6.))
+                            .py(px(3.))
+                            .rounded(px(4.))
+                            .text_color(p.accent)
+                            .hover(move |s| s.bg(p.hover))
+                            .child(if self.project_briefs.saving.contains(pid) {
+                                "Saving…"
+                            } else if adding {
+                                "Close"
+                            } else {
+                                "+ Add task"
+                            }),
+                        format!("Add task to {title}"),
+                    )
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            if !this.project_briefs.adding.remove(&add) {
+                                this.project_briefs.adding.insert(add.clone());
+                                this.task_input(&add, window, cx)
+                                    .update(cx, |s, cx| s.focus(window, cx));
+                            }
+                            cx.notify();
+                        },
+                    )),
+                ),
+        );
+        for (id, name) in tasks.iter().take(3) {
+            let task = id.clone();
+            block = block.child(
+                tipped(
+                    div()
+                        .id(SharedString::from(format!("hl-task-{id}")))
+                        .truncate()
+                        .rounded(px(4.))
+                        .px(px(5.))
+                        .py(px(3.))
+                        .cursor_pointer()
+                        .hover(move |s| s.bg(p.hover))
+                        .child(name.clone()),
+                    format!("Open task: {name}"),
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    if let Some(app) = this.app.upgrade() {
+                        app.update(cx, |app, cx| app.open_task(task.clone(), window, cx));
+                    }
+                })),
+            );
+        }
+        if adding {
+            block = block.child(Input::new(&self.task_input(pid, window, cx)).small());
+        }
+        block.into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::open_by_project;
+    use serde_json::json;
+    #[test]
+    fn open_tasks_are_grouped_by_project_and_doing_comes_first() {
+        let groups = open_by_project(vec![
+            json!({"id":"1","title":"old","project":{"id":"a"},"status":"todo","createdAt":2}),
+            json!({"id":"2","title":"started","project":{"id":"a"},"status":"doing","createdAt":1}),
+            json!({"id":"3","title":"finished","project":{"id":"a"},"status":"done"}),
+            json!({"id":"4","title":"new","project":{"id":"a"},"status":"todo","createdAt":3}),
+            json!({"id":"5","title":"elsewhere","project":{"id":"b"},"status":"todo"}),
+            json!({"id":"6","title":"unassigned","project":null,"status":"todo"}),
+        ]);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(
+            groups["a"]
+                .iter()
+                .map(|(_, title)| title.as_str())
+                .collect::<Vec<_>>(),
+            ["started", "new", "old"]
+        );
+        assert_eq!(groups["b"].len(), 1);
+    }
 }

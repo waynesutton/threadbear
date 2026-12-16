@@ -160,3 +160,15 @@ Feature: Highlights, what a thread has made and shared
     And the agent reports a completed request with two tasks
     Then Highlights has no heading "Task list"
 
+
+  @highlights.projects
+  Scenario: New thread in Highlights carries the project into the draft
+    When I open the thread "Pick a colour for the new Share button"
+    And I start a thread from Highlights in "Walkies"
+    Then the new-thread page names the project "In Walkies"
+
+  @highlights.projects
+  Scenario: With only Project tasks on, a new task appears in the project brief
+    When I open the thread "Pick a colour for the new Share button"
+    And I enter the project task "Review the mobile layout" in Highlights for "Walkies"
+    Then Highlights for "Walkies" lists the project task "Review the mobile layout"
