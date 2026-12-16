@@ -781,7 +781,9 @@ impl Threadbear {
             self.draft_picks_mut(draft_id).cwd = Some(cwd.to_owned());
         }
         if let Some(account) = params["accountId"].as_str() {
-            let source = params["pinSource"].as_str().map(str::to_owned)
+            let source = params["pinSource"]
+                .as_str()
+                .map(str::to_owned)
                 .or_else(|| self.with_draft_for(draft_id, &logins, |d| d.pool_id()))
                 .or_else(|| self.draft_picks(draft_id).pin_source.clone());
             let picks = self.draft_picks_mut(draft_id);
@@ -1851,7 +1853,11 @@ impl Threadbear {
                                 PopupMenuItem::new(title.clone()).checked(*active).on_click(
                                     move |_, _, cx| {
                                         app.update(cx, |t, cx| {
-                                            t.change_new_draft_for(draft.as_deref(), &json!({"poolId": id}), cx)
+                                            t.change_new_draft_for(
+                                                draft.as_deref(),
+                                                &json!({"poolId": id}),
+                                                cx,
+                                            )
                                         })
                                         .ok();
                                     },
@@ -1924,10 +1930,9 @@ impl Threadbear {
                             .when(!compact, |row| row.flex_wrap())
                             .gap(px(if compact { 6. } else { 7. }))
                             .children(
-                                group
-                                    .cards
-                                    .into_iter()
-                                    .map(|room| self.render_room_card(draft_id, room, id.clone(), cx)),
+                                group.cards.into_iter().map(|room| {
+                                    self.render_room_card(draft_id, room, id.clone(), cx)
+                                }),
                             )
                             .when(!hidden.is_empty(), |row| {
                                 row.child(Self::render_more_logins(draft_id, id, hidden, cx))
@@ -1962,8 +1967,10 @@ impl Threadbear {
                         PopupMenuItem::new(format!("{} · {}", card.label, card.line))
                             .icon(icons::provider_mark(&card.provider))
                             .on_click(move |_, _, cx| {
-                                app.update(cx, |t, cx| t.pin_room_card(draft.as_deref(), &id, &source, cx))
-                                    .ok();
+                                app.update(cx, |t, cx| {
+                                    t.pin_room_card(draft.as_deref(), &id, &source, cx)
+                                })
+                                .ok();
                             }),
                     );
                 }
@@ -1972,7 +1979,13 @@ impl Threadbear {
         )
     }
 
-    fn pin_room_card(&mut self, draft_id: Option<&str>, id: &str, source: &str, cx: &mut Context<Self>) {
+    fn pin_room_card(
+        &mut self,
+        draft_id: Option<&str>,
+        id: &str,
+        source: &str,
+        cx: &mut Context<Self>,
+    ) {
         let picks = self.draft_picks_mut(draft_id);
         picks.pin_source = Some(source.to_owned());
         picks.pool = None;

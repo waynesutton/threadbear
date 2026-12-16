@@ -98,7 +98,7 @@ export class SharedPools {
       throw new Error('Backup choices need backend API 111. Update the backend before changing them.');
     }
     if (pools.some(hasModelDefaults) && !this.backend.modelDefaults) {
-      throw new Error('Pool model defaults need backend API 154. Update the backend before changing them.');
+      throw new Error('Pool model defaults need backend API 156. Update the backend before changing them.');
     }
     const accounts = this.deps.accounts();
     const local = this.deps.localPools();
