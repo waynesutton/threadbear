@@ -390,10 +390,9 @@ impl Threadbear {
                     },
                 );
                 // Selected, so typing replaces the old name.
-                input.update(cx, |s, cx| {
-                    s.focus(window, cx);
-                    s.select_all(window, cx);
-                });
+                input.update(cx, |s, cx| s.select_all(window, cx));
+                input.update(cx, |s, cx| s.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
                 self.tasks.fork.renaming = Some((id, input, sub));
                 cx.notify();
             }
