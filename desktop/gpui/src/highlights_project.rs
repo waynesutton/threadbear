@@ -2286,6 +2286,7 @@ impl SidePane {
                                 this.project_briefs.adding.insert(add.clone());
                                 this.task_input(&add, window, cx)
                                     .update(cx, |s, cx| s.focus(window, cx));
+                                crate::web_panels::keyboard_to_app(window);
                             }
                             cx.notify();
                         },
