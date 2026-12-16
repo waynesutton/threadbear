@@ -10,9 +10,7 @@ use crate::shell::SidebarMode;
 use crate::sidebar::{MenuAction, MenuRow};
 use crate::style::{self, px};
 use crate::task_columns::ColumnAction;
-use crate::tasks_page::{
-    favorite_icon, fetch_picture, synced_words, task_key, LinearLink, TaskKey,
-};
+use crate::task_keys::{favorite_icon, task_key, TaskKey};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState};
@@ -24,10 +22,97 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
-use threadbear_core::chrono::{Local, NaiveTime};
+use threadbear_core::chrono::{Local, NaiveDate, NaiveTime};
 use threadbear_core::project_tasks::{Priority, ProjectTask};
 use threadbear_core::task_board::{due_label, due_parts, due_value, due_when};
 use threadbear_core::task_dates::{self, Due};
+
+/// Today's local date.
+pub(crate) fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
+/// Parses trailing date, time and priority tokens out of a quick-add title.
+pub(crate) fn quick_fields(title: &str) -> threadbear_core::task_dates::QuickFields {
+    threadbear_core::task_dates::quick_fields(title, today(), Local::now().time())
+}
+
+/// A picture from storage, off the UI thread, held to 10 MB.
+pub(crate) async fn fetch_picture(url: String) -> Result<Arc<Image>, String> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut response = agent.get(&url).call().map_err(|e| e.to_string())?;
+    let bytes = response
+        .body_mut()
+        .with_config()
+        .limit(10 * 1024 * 1024)
+        .read_to_vec()
+        .map_err(|e| e.to_string())?;
+    let format = crate::viewer::format_of("", &bytes).ok_or("Unsupported picture format")?;
+    Ok(Arc::new(Image::from_bytes(format, bytes)))
+}
+
+/// "Synced 3 min ago", from a task's linear.syncedAt.
+pub(crate) fn synced_words(at: Option<f64>, now: i64) -> String {
+    let Some(at) = at else {
+        return "Not synced yet".into();
+    };
+    let mins = ((now - at as i64) / 60_000).max(0);
+    let plural = |n: i64| if n == 1 { "" } else { "s" };
+    match mins {
+        0 => "Synced just now".into(),
+        1..60 => format!("Synced {mins} min ago"),
+        60..1440 => format!("Synced {} hour{} ago", mins / 60, plural(mins / 60)),
+        _ => format!("Synced {} day{} ago", mins / 1440, plural(mins / 1440)),
+    }
+}
+
+/// A task's Linear issue, as stored in taskExtras.linear.
+#[derive(Clone, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", default)]
+pub(crate) struct LinearLink {
+    pub state: String,
+    pub request_id: String,
+    pub claimed_at: Option<f64>,
+    pub team_id: String,
+    pub team_name: String,
+    pub project_id: Option<String>,
+    pub project_name: Option<String>,
+    pub issue_id: Option<String>,
+    pub identifier: Option<String>,
+    pub url: Option<String>,
+    pub status: Option<String>,
+    pub status_type: Option<String>,
+    pub sync: bool,
+    pub issue_updated_at: Option<String>,
+    pub synced_at: Option<f64>,
+    pub error: Option<String>,
+    pub waiting_url: Option<String>,
+    pub missing: bool,
+}
+
+impl LinearLink {
+    pub(crate) fn linked(&self) -> bool {
+        self.state == "linked" && self.identifier.is_some()
+    }
+}
+
+/// A highlight's way back from a task: its URL, or the thread that has it.
+pub(crate) fn link_to_highlight(
+    item: &threadbear_core::highlights::Highlight,
+    thread: &threadbear_core::inbox::ThreadSummary,
+) -> Value {
+    match &item.url {
+        Some(url) if !url.starts_with("file://") => {
+            json!({"kind": "link", "title": item.title, "url": url, "threadId": thread.id})
+        }
+        _ => {
+            json!({"kind": "thread", "title": thread.title, "threadId": thread.id})
+        }
+    }
+}
 
 /// What a task has beyond Mike's fields (`tasks.extras`).
 #[derive(Clone, Default, Deserialize)]
@@ -114,7 +199,95 @@ fn chip(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
 impl Threadbear {
     /// The old Tasks were copied in, so this is the only Tasks (⌘7).
     pub(crate) fn one_tasks(&self) -> bool {
-        self.tasks.workspace && self.tasks.fork.copied
+        self.tasks.workspace
+    }
+
+    pub(crate) fn show_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_workspace_on() {
+            self.show_one_tasks(window, cx);
+        }
+    }
+
+    pub(crate) fn toggle_tasks(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.task_workspace_on() {
+            self.toggle_one_tasks(window, cx);
+        }
+    }
+
+    pub(crate) fn open_project_tasks(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.task_workspace_on() {
+            self.tasks.page.show_project(id);
+            self.show_one_tasks(window, cx);
+        } else {
+            self.open_project_page(&id, cx);
+        }
+    }
+
+    pub(crate) fn open_task(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_one_task(id, window, cx);
+    }
+
+    /// Switches the main panel back to the thread view (Inbox) rather than
+    /// falling back to a previous sidebar section.
+    pub(crate) fn return_main_to_thread_view(&mut self, cx: &mut Context<Self>) {
+        self.mode = crate::shell::SidebarMode::Inbox;
+        self.shows_home = false;
+        self.projects.open = None;
+        self.archive.open = None;
+        self.close_settings(cx);
+        self.close_notes(cx);
+        self.close_skills(cx);
+        self.notify_threads_panel(cx);
+        self.sync_menus(cx);
+        cx.notify();
+    }
+
+    /// Highlights' Add to Tasks: creates a project task linked to the thread/URL.
+    pub(crate) fn add_task_from(&mut self, title: String, link: Value, cx: &mut Context<Self>) {
+        if !self.task_workspace_on() && !self.project_tasks_on() {
+            self.show_error(
+                "Tasks is off. Turn on Tasks in Settings, General, Experiments.".into(),
+                cx,
+            );
+            return;
+        }
+        let thread_id = link["threadId"].as_str().map(String::from);
+        let project_id = thread_id
+            .as_deref()
+            .and_then(|tid| self.threads.get(tid))
+            .and_then(|t| t.projects.as_deref()?.first().map(|p| p.id.clone()))
+            .unwrap_or_else(|| "unfiled".into());
+        let mut args = json!({
+            "projectId": project_id,
+            "title": title,
+        });
+        if let Some(tid) = thread_id {
+            args["threadIds"] = json!([tid]);
+        }
+        if let Some(url) = link["url"].as_str() {
+            args["links"] =
+                json!([{"title": link["title"].as_str().unwrap_or(&title), "url": url}]);
+        }
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let result = crate::call(client, "tasks.create", args).await;
+            this.update(cx, |this, cx| match result {
+                Ok(_) => {
+                    this.show_import_note(format!("Added to Tasks: {title}"), cx);
+                    this.load_project_tasks(cx);
+                }
+                Err(e) => {
+                    this.show_error(format!("Couldn't add {title} to Tasks: {}", e.message), cx)
+                }
+            })
+            .ok();
+        })
+        .detach();
     }
 
     /// Whether an experiment's keys work: ⌘7 stays once Tasks is the one Tasks.
@@ -396,7 +569,7 @@ fn task_priority_rows(task: &ProjectTask) -> Vec<MenuRow> {
 
 /// The quick days, which keep the task's time, its time, and any other day.
 fn task_due_rows(task: &ProjectTask) -> Vec<MenuRow> {
-    let today = crate::tasks_page::today();
+    let today = today();
     let current = task.due.as_deref().and_then(due_parts);
     let time = current.and_then(|(_, t)| t);
     let mut rows: Vec<MenuRow> = task_dates::quick_picks(today)
@@ -829,7 +1002,7 @@ impl Threadbear {
             return None;
         }
         let faint = style::faint_text(cx);
-        let today = crate::tasks_page::today();
+        let today = today();
         let label = task
             .due
             .as_deref()

@@ -925,7 +925,7 @@ struct TaskCapture {
 
 /// fork: tasks. A quick-added line as `tasks.create` takes it.
 fn quick_params(params: &mut serde_json::Value, text: &str) {
-    let quick = crate::tasks_page::quick_fields(text);
+    let quick = crate::task_fork::quick_fields(text);
     let title = suggestion_title(&quick.title);
     if title != quick.title {
         params["details"] = json!(quick.title);

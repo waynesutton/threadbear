@@ -1191,7 +1191,6 @@ impl Threadbear {
         self.boxes_hold(cx)
             || self.schedule_editor.is_some()
             || self.instructions_draft.is_some()
-            || self.tasks_have_draft(cx)
             || crate::unsent::any(cx)
     }
 
@@ -1287,9 +1286,6 @@ impl Threadbear {
         }
         if self.instructions_draft.is_some() {
             return s("your Instructions edit is saved in Settings");
-        }
-        if self.tasks_have_draft(cx) {
-            return s("your task draft is saved or discarded in Tasks");
         }
         if crate::terminal::holds_a_restart(cx) {
             return s("the Terminal's shell is back at an empty prompt");
@@ -1645,7 +1641,6 @@ impl Threadbear {
                 || self.under_way(cx)
                 || self.schedule_editor.is_some()
                 || self.instructions_draft.is_some()
-                || self.tasks_have_draft(cx)
                 || crate::unsent::any(cx))
     }
 

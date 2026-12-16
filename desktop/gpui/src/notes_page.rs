@@ -141,10 +141,10 @@ impl Threadbear {
     }
 
     fn notes_side_drop(&self, cx: &App) -> threadbear_dock::DockDrop {
-        use crate::shell::{FILES, HIGHLIGHTS, MAIN, TASKS};
+        use crate::shell::{FILES, HIGHLIGHTS, MAIN};
         let layout = self.dock.read(cx).layout();
         let main_id = layout.group_containing(MAIN).map(|g| g.id);
-        for candidate in [HIGHLIGHTS, FILES, TASKS] {
+        for candidate in [HIGHLIGHTS, FILES] {
             if let Some(group) = layout.group_containing(candidate) {
                 if Some(&group.id) != main_id.as_ref() {
                     return threadbear_dock::DockDrop::tab(group.id);
@@ -238,7 +238,6 @@ impl Threadbear {
         use crate::shell::NOTES;
         let in_layout = self.dock.read(cx).layout().contains(NOTES);
         if !in_layout && !self.notes_docked() {
-            self.close_tasks(cx);
             self.close_skills(cx);
             self.close_settings(cx);
         }
@@ -317,7 +316,6 @@ impl Threadbear {
     /// group so it stays draggable from its own Notes tab at any time.
     pub(crate) fn move_notes_to_main(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.set_notes_docked(false);
-        self.close_tasks(cx);
         self.close_skills(cx);
         self.close_settings(cx);
         let page = self.notes_page_or_new(window, cx);

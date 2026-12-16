@@ -675,10 +675,7 @@ impl Threadbear {
         );
         let mut out = v_flex().child(heading);
         if !folded {
-            let open = self
-                .tasks_page
-                .as_ref()
-                .and_then(|t| t.read(cx).open_task_id().map(String::from));
+            let open = self.active_task_detail().map(|t| t.id);
             for task in due {
                 let selected = open.as_deref() == Some(task.id.as_str());
                 out = out.child(self.render_due_task_row(task, today, selected, p, cx));

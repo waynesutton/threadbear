@@ -266,15 +266,6 @@ pub struct Threadbear {
         Entity<crate::settings_window::SettingsWindow>,
     )>,
     /// Notes over the main panel while it's up (notes_page.rs).
-    pub(crate) task_counts: std::collections::HashMap<String, Option<usize>>,
-    pub(crate) tasks_page: Option<Entity<crate::tasks_page::TasksPage>>,
-    pub(crate) tasks_draft_page: Option<Entity<crate::tasks_page::TasksPage>>,
-    /// Tasks is the active tab in the main panel's group (cached for `&self`
-    /// queries like `over_main_panel` and to detect tab `×` closes there).
-    pub(crate) tasks_in_main_front: bool,
-    /// Where Tasks was when it closed (list or board, and the open task), so
-    /// coming back lands there instead of on the default view.
-    pub(crate) tasks_last: (Option<String>, Option<String>),
     pub(crate) notes_page: Option<Entity<crate::notes_page::NotesPage>>,
     /// Notes is the active tab in the main panel's group (cached for `&self`
     /// queries like `over_main_panel` and to detect tab `×` closes there).
@@ -832,11 +823,6 @@ impl Threadbear {
             settings_window: None,
             notes_page: None,
             notes_in_main_front: false,
-            tasks_page: None,
-            tasks_draft_page: None,
-            tasks_in_main_front: false,
-            tasks_last: (None, None),
-            task_counts: std::collections::HashMap::new(),
             skills_page: None,
             skills: Default::default(),
             main_window: window.window_handle(),
@@ -1612,12 +1598,9 @@ impl Threadbear {
                 "tasks.updated" => {
                     if params["projectId"].is_string() {
                         self.receive_project_tasks(&params, cx);
-                    } else {
-                        self.tasks_updated(cx);
+                    } else if self.task_workspace_on() {
                         // fork: tasks. The board, a star, a photo or Linear.
-                        if self.task_workspace_on() {
-                            self.load_task_fork(cx);
-                        }
+                        self.load_task_fork(cx);
                     }
                 }
                 "projects.updated" => {
@@ -1627,7 +1610,6 @@ impl Threadbear {
                     self.sidebar.projects = crate::sidebar::project_briefs(&params["projects"]);
                     self.all_projects = project_list(&params["projects"]);
                     self.receive_projects(&params["projects"], cx);
-                    self.tasks_updated(cx);
                     self.side.update(cx, |side, cx| {
                         side.projects_updated(&params["projects"], cx)
                     });
@@ -1649,10 +1631,6 @@ impl Threadbear {
                 "runner.updates" => self.runner_updates_changed(&params),
                 "connectors.updated" => {
                     self.connectors_updated(&params);
-                    // Linear connected or not changes what Tasks offers (linear.status).
-                    if let Some(page) = &self.tasks_page {
-                        page.update(cx, |p, cx| p.load_linear_status(cx));
-                    }
                     // fork: tasks
                     if self.task_workspace_on() {
                         self.load_task_fork(cx);
@@ -2613,7 +2591,6 @@ impl Threadbear {
         // takes over the window.
         self.waiting_started = None;
         self.close_settings(cx);
-        self.close_tasks(cx);
         self.close_notes(cx);
         self.close_skills(cx);
         // How it comes in (open_motion.rs): taken now, so an open that goes
@@ -3223,7 +3200,6 @@ impl Threadbear {
         // after, as the literal above is as long as serde_json's macro goes.
         dump["importNote"] = json!(self.import_note);
         // Notes (notes_page.rs). `notes` above is the Swift dump's, the list's errors.
-        dump["tasksPage"] = self.tasks_dump(cx);
         dump["notesPage"] = self.notes_dump(cx);
         dump["looks"] = self.looks_dump();
         dump["skillsPage"] = self.skills_dump(cx);

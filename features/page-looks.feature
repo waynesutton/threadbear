@@ -40,11 +40,6 @@ Feature: Customize the home pages
       | scheduled |
       | projects  |
 
-    @native-tasks
-    Examples: Tasks
-      | page  |
-      | tasks |
-
   @looks.scheduled
   Scenario: The Scheduled page takes a look and keeps it when Customize goes off
     When I customize the Scheduled page without its bear or its On number

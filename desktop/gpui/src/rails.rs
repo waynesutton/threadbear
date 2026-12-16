@@ -793,18 +793,6 @@ impl Threadbear {
                 cx,
             ));
         }
-        if self.experiment_on("tasks") && !self.one_tasks() {
-            let mut button =
-                RailButton::new("rail-tasks", "checklist", "Tasks", self.tasks_showing(cx))
-                    .named("Tasks", names);
-            button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
-            button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
-            views.push(rail_button(
-                button,
-                |this, window, cx| this.run_command(shell::Command::ShowTasks, window, cx),
-                cx,
-            ));
-        }
         // Recipes (recipes.rs): how many are on, plus a blue star when any
         // recipe needs attention (e.g. updated habit wording to approve).
         {

@@ -1701,7 +1701,7 @@ impl SidePane {
             "checklist",
             MenuAction::AddToTasks {
                 title: item.title.clone(),
-                link: crate::tasks_page::link_to_highlight(item, thread),
+                link: crate::task_fork::link_to_highlight(item, thread),
             },
         ));
         items.push(MenuItem::separator());

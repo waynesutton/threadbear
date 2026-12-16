@@ -33,7 +33,6 @@ impl Threadbear {
         let Some(project) = self.open_project().cloned() else {
             return div().into_any_element();
         };
-        self.load_project_task_count(&project.id, cx);
         match self.projects.subview {
             ProjectSubView::PullRequests => return self.render_project_prs_view(&project, cx),
             ProjectSubView::Tasks(_) if self.project_tasks_on() => {
@@ -64,14 +63,18 @@ impl Threadbear {
         // The tasks experiment and the local Threads sidebar section toggle.
         let mut quick_actions = h_flex().w_full().gap(px(16.)).items_center();
         let mut has_quick_actions = false;
-        if self.experiment_on("tasks") {
+        if self.task_workspace_on() {
             has_quick_actions = true;
             let id = project.id.clone();
-            let count = self.task_counts.get(&id).copied().flatten();
+            let count = self
+                .tasks_for(&id)
+                .iter()
+                .filter(|t| !t.state.closed())
+                .count();
             quick_actions = quick_actions.child(
                 crate::highlights::tipped(
                     div().id("project-native-tasks"),
-                    "Open this project’s synced tasks",
+                    "Open this project’s tasks",
                 )
                 .px(px(10.))
                 .py(px(5.))
@@ -81,10 +84,10 @@ impl Threadbear {
                 .line_height(px(16.))
                 .text_color(style::secondary_text(cx))
                 .hover(|s| s.bg(style::sidebar_hover(cx)))
-                .child(match count {
-                    Some(0) => "Add task".into(),
-                    Some(n) => format!("Tasks {n}"),
-                    None => "Tasks".into(),
+                .child(if count == 0 {
+                    "Add task".into()
+                } else {
+                    format!("Tasks {count}")
                 })
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                     this.open_project_tasks(id.clone(), window, cx)

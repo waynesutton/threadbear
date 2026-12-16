@@ -24,7 +24,6 @@ let lastThread: string | undefined;
 
 export function Rail({ token, route }: { token: string; route: Route }) {
   const inbox = useInbox();
-  const account = useQuery(api.phone.me, { token });
   // The small rows, not phone:schedules: this is on screen all the time.
   const wakes = useLiveQuery(api.phone.wakes, { token });
   const runners = useLiveQuery(api.phone.runners, { token });
@@ -70,10 +69,10 @@ export function Rail({ token, route }: { token: string; route: Route }) {
         <span className="word">Threads</span>
         {waiting ? <b>{waiting}</b> : null}
       </a>
-      {runners?.some((r) => r.taskWorkspace) && !(merged.copied && merged.supported) ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
+      {runners?.some((r) => r.taskWorkspace) && !merged.supported ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
       {view('scheduled', 'Scheduled', <Icon.Clock />, active)}
       {view('projects', 'Projects', <Icon.Stack />)}
-      {((account?.apiVersion ?? 0) >= 144 || (merged.copied && merged.supported && merged.hasWorkspace)) && view('tasks', 'Tasks', <Icon.Checklist />)}
+      {(merged.supported && merged.hasWorkspace) && view('tasks', 'Tasks', <Icon.Checklist />)}
       <span className="grow" />
       {runnersShown(runners ?? [], now).map((r) => (
         <a

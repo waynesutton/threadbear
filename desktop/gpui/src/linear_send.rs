@@ -9,7 +9,6 @@
 // It's handed everything it needs from the Tasks page, and only calls back
 // into the page from its own handlers, never while the page is updating.
 use crate::app::Threadbear;
-use crate::tasks_page::TasksPage;
 use crate::tips::Tip as _;
 use crate::{
     call, icons,
@@ -39,31 +38,24 @@ pub(crate) fn linear_mark(size: f32, color: Hsla) -> Icon {
         .text_color(color)
 }
 
-/// Where a Linear sheet was opened: the old Tasks page, or One Tasks on
-/// Mike's rows (fork: tasks, prds/tasks-merge.md).
+/// Where a Linear sheet was opened: One Tasks on Mike's rows (fork: tasks).
 #[derive(Clone)]
 pub(crate) enum LinearHost {
-    Old(WeakEntity<TasksPage>),
     One(WeakEntity<Threadbear>),
 }
 impl LinearHost {
     /// A linear.* call without a task id has to say which Tasks it's for.
     pub(crate) fn args(&self, mut args: Value) -> Value {
-        if matches!(self, Self::One(_)) {
-            args["merged"] = json!(true);
-        }
+        args["merged"] = json!(true);
         args
     }
     pub(crate) fn note(&self, text: String, cx: &mut App) {
-        match self {
-            Self::Old(page) => page.update(cx, |p, cx| p.linear_note(text, cx)).ok(),
-            Self::One(app) => app
-                .update(cx, |app, cx| {
-                    app.flash_done(&text, cx);
-                    app.load_task_fork(cx);
-                })
-                .ok(),
-        };
+        let Self::One(app) = self;
+        app.update(cx, |app, cx| {
+            app.flash_done(&text, cx);
+            app.load_task_fork(cx);
+        })
+        .ok();
     }
 }
 
@@ -266,7 +258,7 @@ impl LinearSend {
         self.images.insert(url.clone(), None);
         let fetch = cx
             .background_executor()
-            .spawn(crate::tasks_page::fetch_picture(url.clone()));
+            .spawn(crate::task_fork::fetch_picture(url.clone()));
         cx.spawn(async move |this, cx| {
             let result = fetch.await;
             this.update(cx, |this, cx| {
@@ -383,25 +375,12 @@ impl LinearSend {
                             this.project.clone(),
                             this.sync,
                         );
-                        match page {
-                            LinearHost::Old(page) => page
-                                .update(cx, |p, cx| {
-                                    p.save_linear_default(&key, &team, project.as_deref(), cx);
-                                    p.linear_sent(&task, team_name, sync, cx);
-                                })
-                                .ok(),
-                            LinearHost::One(app) => app
-                                .update(cx, |app, cx| {
-                                    app.save_task_linear_default(
-                                        &key,
-                                        &team,
-                                        project.as_deref(),
-                                        cx,
-                                    );
-                                    app.task_linear_sent(&task, team_name, sync, cx);
-                                })
-                                .ok(),
-                        };
+                        let LinearHost::One(app) = page;
+                        app.update(cx, |app, cx| {
+                            app.save_task_linear_default(&key, &team, project.as_deref(), cx);
+                            app.task_linear_sent(&task, team_name, sync, cx);
+                        })
+                        .ok();
                         window.close_dialog(cx);
                     }
                     Err(e) => this.error = Some(e.message),

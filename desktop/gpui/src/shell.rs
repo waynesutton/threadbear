@@ -32,8 +32,6 @@ pub(crate) const PATCHES: &str = "threadbear.patches";
 pub(crate) const BROWSER: &str = crate::agent_browser::BROWSER;
 pub(crate) const USAGE: &str = "threadbear.usage";
 pub(crate) const TERMINAL: &str = "threadbear.terminal";
-/// Tasks as a dock panel, with its own draggable tab (tasks_page.rs).
-pub(crate) const TASKS: &str = "threadbear.tasks";
 /// Notes as a dock panel, with its own draggable tab (notes_page.rs).
 pub(crate) const NOTES: &str = "threadbear.notes";
 /// A project's Live pages, beside its threads (live_pages_list.rs).
@@ -388,34 +386,6 @@ impl DockContent for Panels {
         let Some(app) = self.app.upgrade() else {
             return vec![];
         };
-        // Move Tasks between the main panel's tab group and the right side panel.
-        if panel == TASKS {
-            let in_main = app.read(cx).tasks_in_main(cx);
-            let weak = self.app.clone();
-            return vec![threadbear_dock::DockMenuItem {
-                label: if in_main {
-                    "Open in Side Panel"
-                } else {
-                    "Move to Main Panel"
-                }
-                .into(),
-                icon: Some(if in_main {
-                    gpui_kit::assets::IconName::PanelRight
-                } else {
-                    gpui_kit::assets::IconName::Maximize2
-                }),
-                on_click: std::rc::Rc::new(move |window, cx| {
-                    weak.update(cx, |t, cx| {
-                        if in_main {
-                            t.move_tasks_to_side(window, cx);
-                        } else {
-                            t.move_tasks_to_main(window, cx);
-                        }
-                    })
-                    .ok();
-                }),
-            }];
-        }
         // Move Notes between the main panel's tab group and the right side panel.
         if panel == NOTES {
             let in_main = app.read(cx).notes_in_main(cx);
@@ -506,7 +476,6 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         UPDATES => "arrow.down.circle",
         SETUP => "checklist",
         TERMINAL => "terminal",
-        TASKS => "checklist",
         NOTES => "note.text",
         TASK_DETAIL => "checklist",
         HIGHLIGHTS => "pin",
@@ -855,7 +824,6 @@ impl Threadbear {
             UPDATES => "Updates".into(),
             SETUP => "Finish setting up".into(),
             TERMINAL => "Terminal".into(),
-            TASKS => "Tasks".into(),
             NOTES => "Notes".into(),
             TASK_DETAIL => self
                 .active_task_detail()
@@ -921,7 +889,7 @@ impl Threadbear {
     pub(crate) fn is_pane_section(panel: &str) -> bool {
         !matches!(
             panel,
-            THREADS | MAIN | USAGE | UPDATES | SETUP | TERMINAL | TASKS | NOTES | TASK_DETAIL
+            THREADS | MAIN | USAGE | UPDATES | SETUP | TERMINAL | NOTES | TASK_DETAIL
         ) && crate::thread_panels::pinned_thread(panel).is_none()
             && crate::thread_panels::draft_tab(panel).is_none()
             && crate::pinned_panels::pinned(panel).is_none()
@@ -940,10 +908,6 @@ impl Threadbear {
         }
         if UNDER_THREADS.contains(&panel) {
             return !self.sidebar_collapsed();
-        }
-        // Tasks beside the thread while the experiment's on (tasks_page.rs).
-        if panel == TASKS {
-            return self.experiment_on("tasks") && !self.one_tasks();
         }
         // Notes beside the thread while Show Notes is on (notes_page.rs).
         if panel == NOTES {
@@ -1244,7 +1208,6 @@ impl Threadbear {
         // A patch panel come into sight goes in ⌘K's Recent.
         self.note_panels_shown(&layout, cx);
         self.pinned_panels_layout_changed(&layout);
-        self.tasks_layout_changed(&layout, cx);
         self.notes_layout_changed(&layout, cx);
         cx.notify();
     }
@@ -1563,9 +1526,7 @@ impl Threadbear {
             Command::Zoom => window.zoom_window(),
             Command::BringAllToFront => crate::window_menu::bring_all_to_front(cx),
             Command::Close => {
-                if self.tasks_in_main_front {
-                    self.close_tasks_user(cx);
-                } else if self.notes_in_main_front {
+                if self.notes_in_main_front {
                     self.close_notes_user(cx);
                 } else if !self.close_settings(cx) && !self.close_skills(cx) {
                     crate::window_menu::close_window(window, cx);
@@ -1677,7 +1638,6 @@ impl Threadbear {
     /// main panel too (`showSchedules`); picking a thread puts the thread back.
     pub(crate) fn set_mode(&mut self, mode: SidebarMode, cx: &mut Context<Self>) {
         self.close_settings(cx);
-        self.close_tasks(cx);
         self.close_notes(cx);
         self.close_skills(cx);
         if mode == SidebarMode::Scheduled {
@@ -1784,10 +1744,7 @@ impl Threadbear {
     /// Settings, Notes or Tasks in the main panel: Back puts it away, and
     /// there's no Forward until it's gone.
     fn over_main_panel(&self) -> bool {
-        self.tasks_in_main_front
-            || self.notes_in_main_front
-            || self.settings_window.is_some()
-            || self.skills_page.is_some()
+        self.notes_in_main_front || self.settings_window.is_some() || self.skills_page.is_some()
     }
 
     pub(crate) fn can_go_back(&self) -> bool {
@@ -1799,10 +1756,6 @@ impl Threadbear {
     }
 
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.tasks_in_main_front {
-            self.close_tasks_user(cx);
-            return;
-        }
         if self.notes_in_main_front {
             self.close_notes_user(cx);
             return;
@@ -2179,10 +2132,6 @@ impl Threadbear {
             .iter()
             .any(|c| c.contains(crate::terminal::KEY_CONTEXT))
         {
-            return false;
-        }
-        // Tasks keeps its own undo (tasks_page.rs `undo`).
-        if stack.iter().any(|c| c.contains("TasksPage")) {
             return false;
         }
         let in_text = stack.iter().any(|c| c.contains("Input"));
@@ -2984,8 +2933,6 @@ impl Threadbear {
             // ghost is the empty panel: the shell's view is drawn in one place.
             TERMINAL if ghost => div().size_full().into_any_element(),
             TERMINAL => crate::terminal::panel_view(cx),
-            // Tasks as a draggable dock panel (tasks_page.rs).
-            TASKS => self.tasks_panel_view(ghost, window, cx),
             // Notes as a draggable dock panel (notes_page.rs).
             NOTES => self.notes_panel_view(ghost, window, cx),
             // A project's Live pages beside its thread (live_pages_list.rs).

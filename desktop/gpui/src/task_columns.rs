@@ -136,10 +136,6 @@ impl Threadbear {
             return;
         }
         self.tasks.fork.copied = copied;
-        if copied {
-            self.close_tasks_panel(cx);
-        }
-        self.tasks_updated(cx);
         self.apply_shortcuts(cx);
         self.sync_menus(cx);
     }

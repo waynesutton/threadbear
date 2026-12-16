@@ -32,7 +32,6 @@ use threadbear_core::sidebar as side;
 /// Ephemeral per-thread expansion state for inline project briefs.
 #[derive(Default)]
 pub(crate) struct ProjectBriefUi {
-    synced: SyncedPreview,
     drafts: HashMap<String, (Entity<InputState>, Subscription)>,
     adding: HashSet<String>,
     saving: HashSet<String>,
@@ -1948,79 +1947,26 @@ pub(crate) fn project_why_command(
     ))
 }
 
-// Share one paginated read across every project and thread in this pane.
-#[derive(Default)]
-struct SyncedPreview {
-    generation: u64,
-    loading: bool,
-    rows: Option<Result<PreviewGroups, String>>,
-}
-
-type PreviewGroups = HashMap<String, Vec<(String, String)>>;
-
-fn open_by_project(mut rows: Vec<Value>) -> PreviewGroups {
-    rows.sort_by(|a, b| {
-        let key = |v: &Value| {
+// fork: tasks. Open tasks for one project in Highlights: in-progress work
+// first, then everything else in board order.
+fn open_tasks_for_preview(tasks: &[ProjectTask]) -> Vec<(String, String)> {
+    let mut open: Vec<&ProjectTask> = tasks.iter().filter(|t| !t.state.closed()).collect();
+    open.sort_by(|a, b| {
+        let key = |t: &ProjectTask| {
             (
-                v["status"] != "doing",
-                std::cmp::Reverse(v["createdAt"].as_f64().unwrap_or_default() as i64),
+                t.state != threadbear_core::project_tasks::State::Doing,
+                t.order.to_bits(),
+                t.number,
             )
         };
         key(a).cmp(&key(b))
     });
-    let mut groups = HashMap::<String, Vec<_>>::new();
-    for row in rows {
-        if row["status"] == "done" {
-            continue;
-        }
-        if let (Some(pid), Some(id), Some(title)) = (
-            row["project"]["id"].as_str(),
-            row["id"].as_str(),
-            row["title"].as_str(),
-        ) {
-            groups
-                .entry(pid.into())
-                .or_default()
-                .push((id.into(), title.into()));
-        }
-    }
-    groups
+    open.into_iter()
+        .map(|t| (t.id.clone(), t.title.clone()))
+        .collect()
 }
 
 impl SidePane {
-    pub(crate) fn invalidate_task_preview(&mut self, cx: &mut Context<Self>) {
-        let preview = &mut self.project_briefs.synced;
-        preview.generation += 1;
-        preview.rows = None;
-        cx.notify();
-    }
-
-    fn load_task_preview(&mut self, cx: &mut Context<Self>) {
-        let preview = &mut self.project_briefs.synced;
-        if preview.loading || preview.rows.is_some() {
-            return;
-        }
-        preview.loading = true;
-        let generation = preview.generation;
-        let client = self.client.clone();
-        cx.spawn(async move |this, cx| {
-            let rows = crate::tasks_page::task_rows(client)
-                .await
-                .map(open_by_project)
-                .map_err(|e| e.message);
-            this.update(cx, |this, cx| {
-                let preview = &mut this.project_briefs.synced;
-                preview.loading = false;
-                if preview.generation == generation {
-                    preview.rows = Some(rows);
-                }
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
     fn task_input(
         &mut self,
         pid: &str,
@@ -2055,56 +2001,32 @@ impl SidePane {
         if text.trim().is_empty() || !self.project_briefs.saving.insert(pid.clone()) {
             return;
         }
-        let synced = self
-            .app
-            .upgrade()
-            .is_some_and(|app| app.read(cx).experiment_on("tasks"));
-        let quick = crate::tasks_page::quick_fields(text.trim());
-        let mut args = json!({"id":threadbear_core::notes::new_id(),"project":pid,"title":quick.title,"notes":"","status":"todo","columnId":"todo","position":-(crate::now_ms() as f64)});
+        let quick = crate::task_fork::quick_fields(text.trim());
+        let mut args = json!({
+            "projectId": pid,
+            "title": quick.title,
+        });
         if let Some(priority) = quick.priority {
-            args["priority"] = json!(priority);
+            args["priority"] = json!(if priority == "normal" {
+                "medium"
+            } else {
+                priority
+            });
         }
         if let Some(date) = quick.due {
-            args["dueDate"] = json!(threadbear_core::task_dates::format(date));
-        }
-        if let Some(time) = quick.time {
-            args["dueTime"] = json!(threadbear_core::task_dates::format_time(time));
+            let d = threadbear_core::task_dates::format(date);
+            let due = match quick.time {
+                Some(time) => format!("{d}T{}", threadbear_core::task_dates::format_time(time)),
+                None => d,
+            };
+            args["due"] = json!(due);
         }
         let client = self.client.clone();
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = async {
-                if !synced {
-                    return call(
-                        client,
-                        "tasks.create",
-                        json!({"projectId":pid,"title":text.trim()}),
-                    )
-                    .await
-                    .map_err(|e| e.message);
-                }
-                let projects = call(client.clone(), "tasks.projects", json!({}))
-                    .await
-                    .map_err(|e| e.message)?;
-                let mut matches = projects
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|p| p["id"] == pid);
-                let project = matches
-                    .next()
-                    .ok_or("Project unavailable. Check Tasks and try again.")?;
-                if matches.next().is_some() {
-                    return Err(
-                        "Multiple runners have this project. Choose it in Tasks.".to_string()
-                    );
-                }
-                args["project"] = json!({"runnerId":project["runnerId"],"id":pid});
-                call(client, "tasks.create", args)
-                    .await
-                    .map_err(|e| e.message)
-            }
-            .await;
+            let result = call(client, "tasks.create", args)
+                .await
+                .map_err(|e| e.message);
             this.update_in(cx, |this, window, cx| {
                 this.project_briefs.saving.remove(&pid);
                 match result {
@@ -2113,13 +2035,7 @@ impl SidePane {
                             input.update(cx, |s, cx| s.set_value("", window, cx));
                         }
                         if let Some(app) = this.app.upgrade() {
-                            app.update(cx, |app, cx| {
-                                if synced {
-                                    app.tasks_updated(cx)
-                                } else {
-                                    app.load_project_tasks(cx)
-                                }
-                            });
+                            app.update(cx, |app, cx| app.load_project_tasks(cx));
                         }
                     }
                     Err(e) => {
@@ -2183,39 +2099,18 @@ impl SidePane {
         let Some(app) = self.app.upgrade() else {
             return block.into_any_element();
         };
-        let synced = app.read(cx).experiment_on("tasks");
-        if synced {
-            self.load_task_preview(cx);
-        } else if !app.read(cx).project_tasks_on() {
+        let workspace_on = app.read(cx).task_workspace_on();
+        if !workspace_on && !app.read(cx).project_tasks_on() {
             return block.into_any_element();
         }
         let open = pid.clone();
         let add = pid.clone();
         let adding = self.project_briefs.adding.contains(pid);
-        let (label, tasks) = if !synced {
-            let count = app
-                .read(cx)
-                .tasks_for(pid)
-                .iter()
-                .filter(|task| !task.state.closed())
-                .count();
-            (format!("Project tasks · {count} open"), &[][..])
+        let tasks = open_tasks_for_preview(app.read(cx).tasks_for(pid));
+        let label = if tasks.is_empty() {
+            "No open tasks".into()
         } else {
-            match &self.project_briefs.synced.rows {
-                Some(Ok(groups)) => {
-                    let rows = groups.get(pid).map(Vec::as_slice).unwrap_or_default();
-                    (
-                        if rows.is_empty() {
-                            "No open tasks".into()
-                        } else {
-                            format!("Tasks · {} open", rows.len())
-                        },
-                        rows,
-                    )
-                }
-                Some(Err(_)) => ("Retry loading tasks".into(), &[][..]),
-                None => ("Loading tasks…".into(), &[][..]),
-            }
+            format!("Tasks · {} open", tasks.len())
         };
         block = block.child(
             h_flex()
@@ -2234,15 +2129,13 @@ impl SidePane {
                     )
                     .on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| {
-                            if !synced {
-                                if let Some(app) = this.app.upgrade() {
-                                    app.update(cx, |app, cx| app.open_project_page(&open, cx));
-                                }
-                            } else if matches!(this.project_briefs.synced.rows, Some(Err(_))) {
-                                this.invalidate_task_preview(cx);
-                            } else if let Some(app) = this.app.upgrade() {
+                            if let Some(app) = this.app.upgrade() {
                                 app.update(cx, |app, cx| {
-                                    app.open_project_tasks(open.clone(), window, cx)
+                                    if workspace_on {
+                                        app.open_project_tasks(open.clone(), window, cx);
+                                    } else {
+                                        app.open_project_page(&open, cx);
+                                    }
                                 });
                             }
                         },
@@ -2311,26 +2204,33 @@ impl SidePane {
 
 #[cfg(test)]
 mod preview_tests {
-    use super::open_by_project;
+    use super::open_tasks_for_preview;
     use serde_json::json;
+    use threadbear_core::project_tasks::ProjectTask;
+
+    fn task(id: &str, title: &str, state: &str, order: f64) -> ProjectTask {
+        serde_json::from_value(json!({
+            "id": id,
+            "number": 1,
+            "projectId": "p_1",
+            "title": title,
+            "state": state,
+            "order": order,
+        }))
+        .unwrap()
+    }
+
     #[test]
-    fn open_tasks_are_grouped_by_project_and_doing_comes_first() {
-        let groups = open_by_project(vec![
-            json!({"id":"1","title":"old","project":{"id":"a"},"status":"todo","createdAt":2}),
-            json!({"id":"2","title":"started","project":{"id":"a"},"status":"doing","createdAt":1}),
-            json!({"id":"3","title":"finished","project":{"id":"a"},"status":"done"}),
-            json!({"id":"4","title":"new","project":{"id":"a"},"status":"todo","createdAt":3}),
-            json!({"id":"5","title":"elsewhere","project":{"id":"b"},"status":"todo"}),
-            json!({"id":"6","title":"unassigned","project":null,"status":"todo"}),
+    fn open_tasks_put_doing_first_and_skip_closed() {
+        let rows = open_tasks_for_preview(&[
+            task("t_1", "second", "todo", 2.0),
+            task("t_2", "started", "doing", 5.0),
+            task("t_3", "finished", "done", 0.0),
+            task("t_4", "first", "todo", 1.0),
         ]);
-        assert_eq!(groups.len(), 2);
         assert_eq!(
-            groups["a"]
-                .iter()
-                .map(|(_, title)| title.as_str())
-                .collect::<Vec<_>>(),
-            ["started", "new", "old"]
+            rows.iter().map(|(_, t)| t.as_str()).collect::<Vec<_>>(),
+            ["started", "first", "second"]
         );
-        assert_eq!(groups["b"].len(), 1);
     }
 }

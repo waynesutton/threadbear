@@ -62,14 +62,13 @@ const PRIORITY_CHOICES: { value: '' | Priority; label: string }[] = [
   { value: 'low', label: 'Low' },
 ];
 
-/** Whether this account supports the combined Tasks page and has copied over. */
-export function useTasksMerged(token: string): { supported: boolean; copied: boolean; hasWorkspace: boolean } {
+/** Whether this account supports the combined Tasks page. */
+export function useTasksMerged(token: string): { supported: boolean; hasWorkspace: boolean } {
   const me = useQuery(api.phone.me, { token });
   const runners = useLiveQuery(api.phone.runners, { token });
   const supported = (me?.apiVersion ?? 0) >= TASKS_WEB_API;
   const hasWorkspace = !!runners?.some((r) => r.taskWorkspace);
-  const board = useLiveQuery(api.taskExtras.board, supported ? { auth: { token } } : 'skip');
-  return { supported, copied: !!board?.copied, hasWorkspace };
+  return { supported, hasWorkspace };
 }
 
 export function MergedTasksPage({ token, initialFilter = '' }: { token: string; initialFilter?: string }) {

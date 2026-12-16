@@ -27,7 +27,7 @@ pub(crate) fn pick_due(
     cx: &mut App,
 ) {
     style::refresh_system_clock();
-    let start = day.unwrap_or_else(crate::tasks_page::today);
+    let start = day.unwrap_or_else(crate::task_fork::today);
     let calendar = cx.new(|cx| {
         let mut state = CalendarState::new(window, cx);
         state.set_date(start, window, cx);

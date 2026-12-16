@@ -511,16 +511,6 @@ impl Threadbear {
                                 return mine;
                             }
                             let over_row = this.sidebar.gestures.pointer_on_swipe_row(window);
-                            // Let horizontal trackpad scrolls pan the Tasks
-                            // board instead of triggering Back/Forward
-                            // navigation (tasks_page.rs).
-                            if !over_row
-                                && this.swipe_nav.swipe.direction().is_none()
-                                && this.tasks_board_takes_scroll(event.position, cx)
-                            {
-                                this.cancel_page_swipe(cx);
-                                return false;
-                            }
                             let target = SwipeTarget {
                                 over_row,
                                 hscroll: gpui_kit::base::horizontal_scroll_room(window),

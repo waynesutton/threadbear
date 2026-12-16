@@ -30,7 +30,6 @@ import { Pop } from './menu';
 import { TaskWorkspace } from './task-workspace';
 import { MergedTasksPage, useTasksMerged } from './tasks-fork/page'; // fork: tasks
 import { Rail } from './rail';
-import { TasksPage } from './tasks';
 import { completionHeading, type Completion } from './completion';
 // Loaded only when it's opened: the viewer's diagrams are most of its size.
 const MachinesPage = lazy(() => import('./machines'));
@@ -158,8 +157,8 @@ function Shell({ token, route }: { token: string; route: ReturnType<typeof useRo
   const merged = useTasksMerged(token);
   const useMerged = merged.supported && merged.hasWorkspace;
   useEffect(() => {
-    if (route.page === 'work' && merged.copied && useMerged) go('/tasks');
-  }, [route.page, merged.copied, useMerged]);
+    if (route.page === 'work' && useMerged) go('/tasks');
+  }, [route.page, useMerged]);
   if (route.page === 'work') {
     return (
       <div className="app-frame">
@@ -174,19 +173,15 @@ function Shell({ token, route }: { token: string; route: ReturnType<typeof useRo
   // On a phone there's one column: a list, or what's open from it.
   const open = !!selected || !!id || route.page === 'new';
   if (route.page === 'tasks') {
-    // fork: tasks
-    if (merged.copied && useMerged) {
-      return (
-        <div className="app-frame">
-          <AccessRequestBanners token={token} />
-          <div className="shell task-shell">
-            <Rail token={token} route={route} />
-            <MergedTasksPage token={token} initialFilter={route.id ?? ''} />
-          </div>
+    return (
+      <div className="app-frame">
+        <AccessRequestBanners token={token} />
+        <div className="shell task-shell">
+          <Rail token={token} route={route} />
+          {useMerged ? <MergedTasksPage token={token} initialFilter={route.id ?? ''} /> : <TaskWorkspace token={token} />}
         </div>
-      );
-    }
-    return <div className="tasks-shell"><Rail token={token} route={route} /><main className="main"><TasksPage token={token} projectFilter={route.id ?? ''} /></main></div>;
+      </div>
+    );
   }
   return (
     <div className="app-frame">
