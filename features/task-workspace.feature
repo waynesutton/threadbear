@@ -104,7 +104,7 @@ Feature: Tasks across projects
     And I choose "All projects" in the menu
     Then the thread has 1 task control named "Show Photo sync in Tasks"
 
-  @projects.tasks @task-workspace
+  @projects.tasks @task-workspace @reduce-motion
   Scenario: Save a suggested follow-up without sending or starting it
     When I open the thread "Tidy the imports in the uploader"
     And I press the control "Save as task: Turn on the lint rule that sorts imports"
@@ -119,7 +119,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: Return on an empty title keeps New task open for typing
-    When I click "Tasks" in the activity bar
+    When I click "Workspace" in the activity bar
     And I press the control "New task from anywhere"
     And I press Return
     Then the thread has 1 task control named "Choose projects for this task"

@@ -13,6 +13,7 @@ import { webRuntimeCleanup, webRuntimeSetup } from './web-runtime.ts';
 // apart from the long-thread scenarios setting it for themselves.
 const startingFixtures = process.env.TB_MOCK_FIXTURES;
 const startingScriptedTurns = process.env.MOCK_SCRIPTED_TURNS;
+const startingReduceMotion = process.env.TB_REDUCE_MOTION;
 
 setDefaultTimeout(90_000);
 
@@ -221,6 +222,12 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   if (pickle.tags.some((t) => t.name === '@task-workspace')) process.env.TB_MOCK_TASK_WORKSPACE = '1';
   else delete process.env.TB_MOCK_TASK_WORKSPACE;
   // fork: tasks. One Tasks' board columns (runner/src/tasks-fork.ts).
+  // A dialog's fade-out runs on the frames a hidden test window gets, which
+  // macOS throttles, so one that must be gone before the next click asks for
+  // Reduce Motion (@reduce-motion) instead of waiting seconds for it.
+  if (pickle.tags.some((t) => t.name === '@reduce-motion')) process.env.TB_REDUCE_MOTION = 'on';
+  else if (startingReduceMotion === undefined) delete process.env.TB_REDUCE_MOTION;
+  else process.env.TB_REDUCE_MOTION = startingReduceMotion;
   if (pickle.tags.some((t) => t.name === '@tasks-merged')) process.env.TB_MOCK_TASKS_MERGED = '1';
   else delete process.env.TB_MOCK_TASKS_MERGED;
   if (pickle.tags.some((t) => t.name === '@task-ready')) process.env.TB_MOCK_TASK_READY = '1';
