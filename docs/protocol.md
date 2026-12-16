@@ -172,6 +172,29 @@ timestamps. Project references include both runner and project identity.
 The four agent tools are `list_tasks`, `create_task`, `update_task` and
 `delete_task` (with `undo:true` to restore).
 
+### One Tasks board and extras (API 159, tasksMerged experiment)
+
+This copy's Tasks moving onto project tasks (prds/tasks-merge.md). Tasks
+themselves are project tasks (docs/protocol/task-workspace.md); these RPCs add
+the board and what project tasks don't carry. Each needs the `tasksMerged`
+experiment and backend API 159, else it fails with a message saying which.
+
+- `tasks.board {}` returns `{columns, order, defaultView}`. A column is
+  `{id, name, state, list?, archived?}`: a task is in the active column whose
+  state and list (case-insensitive) match its own, else a column of its
+  state with no list, else the first of its state, else `building`. The
+  defaults are `backlog` (todo, Backlog), `on-deck` On Deck (todo, Up next),
+  `shaping` (doing, Shaping), `building` (todo), `observing` (doing,
+  Observing), `done`, `paused` (waiting, Paused) and `canceled` (dropped).
+  Moving a task into a column is `tasks.update {taskId, state, list}`, with
+  `list: null` for a column with none.
+- `tasks.setBoard {columns?, order?, defaultView?}` saves them. Refused: no
+  active `building` column (todo, no list), two active columns with the same
+  state and list, over 20 columns, names over 40 characters.
+- `tasks.extras {}` returns `{taskId, favorite?, remindedFor?, images?,
+  copiedFrom?}[]` for this runner's tasks. `tasks.favorite {taskId,
+  favorite}` sets one. Both send `tasks.updated` after a write.
+
 ### Tasks columns and thread launch (API 103)
 
 Tasks retain canonical `status` for old clients and completion. Optional

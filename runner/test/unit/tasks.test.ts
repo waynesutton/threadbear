@@ -4,6 +4,7 @@ import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Tasks, relatedFor } from '../../src/tasks.ts';
+import { taskForkMethods } from '../../src/tasks-fork.ts';
 test('Tasks bridge supplies its own credentials and preserves retry ids', async () => {
   const calls: unknown[] = [];
   let changed = 0;
@@ -249,4 +250,28 @@ test('Tasks bridge rejects archiving columns on a backend before API 154', async
     old.call('setPreferences', { columns: [{ id: 'todo', name: 'Building', status: 'todo' }, { id: 'paused', name: 'Paused', status: 'backlog', archived: true }] }),
     /Update the Threadbear backend to archive task columns/,
   );
+});
+
+// fork: tasks. One Tasks' board and extras RPCs (tasks-fork.ts).
+test('board and extras RPCs supply their own key and runner, and keep only known fields', async () => {
+  const calls: unknown[][] = [];
+  let changed = 0;
+  let on = true;
+  let apiVersion = 159;
+  const m = taskForkMethods({
+    source: () => ({ key: 'private', apiVersion, post: async (...a: unknown[]) => { calls.push(a); return 'ok'; } }) as never,
+    runnerId: () => 'mac',
+    enabled: () => on,
+    changed: () => changed++,
+  });
+  await m['tasks.setBoard']!({ columns: [{ id: 'building', name: 'Building', state: 'todo', auth: 'x' }], order: ['building'], auth: { key: 'injected' } });
+  assert.deepEqual(calls[0], ['mutation', 'taskExtras:setBoard', { auth: { key: 'private' }, columns: [{ id: 'building', name: 'Building', state: 'todo' }], order: ['building'] }]);
+  await m['tasks.favorite']!({ taskId: 't1', favorite: true, runnerId: 'other' });
+  assert.deepEqual(calls[1], ['mutation', 'taskExtras:setFavorite', { auth: { key: 'private' }, runnerId: 'mac', taskId: 't1', favorite: true }]);
+  assert.equal(changed, 2);
+  await assert.rejects(async () => m['tasks.setBoard']!({ columns: [{ id: 'x', name: 'X', state: 'later' }] }), /state/);
+  apiVersion = 158;
+  await assert.rejects(async () => m['tasks.board']!({}), /Update the Threadbear backend/);
+  on = false;
+  await assert.rejects(async () => m['tasks.extras']!({}), /One Tasks/);
 });

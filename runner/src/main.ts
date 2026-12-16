@@ -64,6 +64,7 @@ import { ruleProposalHost } from './rule-cards.ts';
 import { Reinstaller } from './reinstall.ts';
 import { MacScreen } from './mac-screen.ts';
 import { Tasks, relatedFor, taskMethods } from './tasks.ts';
+import { taskForkMethods } from './tasks-fork.ts'; // fork: tasks
 import { LinearTasks, linearCaller, linearHelper, linearMethods } from './linear-tasks.ts';
 import { fastLaneFromConfig } from './fast-lane.ts';
 import { DEFAULT_FAST_LANE_CHOICE, HY4_MODEL } from './fast-lane-models.ts';
@@ -2228,6 +2229,8 @@ async function main(): Promise<void> {
   };
   const methods: Record<string, (p: Record<string, unknown>) => unknown> = {
     ...combinedTaskMethods,
+    // fork: tasks. One Tasks' board and extras (prds/tasks-merge.md).
+    ...taskForkMethods({ source: () => sync.relaySource(), runnerId: () => syncRunnerId, enabled: () => experimentOn(cfg.home, 'tasksMerged'), changed: () => rpcServer?.notifyClients({ method: 'tasks.updated', params: {} }) }),
     ...linearMethods(linearTasks),
     ...profilePageMethods(publicProfile),
     ...restartMethods(restarter),

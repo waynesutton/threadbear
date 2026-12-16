@@ -1391,6 +1391,36 @@ const priorityName = { urgent: 'Urgent', high: 'High', normal: 'Normal', low: 'L
 let mockArtifacts;
 let mockAccessRequests = [];
 
+// fork: tasks. The board's columns and each task's favorite, as taskExtras.ts keeps them.
+const mockBoardDefaults = [
+  { id: 'backlog', name: 'Backlog', state: 'todo', list: 'Backlog' },
+  { id: 'on-deck', name: 'On Deck', state: 'todo', list: 'Up next' },
+  { id: 'shaping', name: 'Shaping', state: 'doing', list: 'Shaping' },
+  { id: 'building', name: 'Building', state: 'todo' },
+  { id: 'observing', name: 'Observing', state: 'doing', list: 'Observing' },
+  { id: 'done', name: 'Done', state: 'done' },
+  { id: 'paused', name: 'Paused', state: 'waiting', list: 'Paused' },
+  { id: 'canceled', name: 'Canceled', state: 'dropped' },
+];
+let mockBoard = { columns: mockBoardDefaults, order: mockBoardDefaults.map((c) => c.id), defaultView: 'board' };
+const mockFavorites = new Map();
+function mockTaskFork(method, p) {
+  switch (method) {
+    case 'tasks.board': return mockBoard;
+    case 'tasks.setBoard': {
+      const columns = p.columns ?? mockBoard.columns;
+      if (!columns.some((c) => c.id === 'building' && !c.archived && c.state === 'todo' && !c.list)) throw rpcError(-32000, 'Keep the Building column: new tasks go there');
+      const active = columns.filter((c) => !c.archived).map((c) => c.id);
+      const order = [...(p.order ?? mockBoard.order).filter((id) => active.includes(id)), ...active.filter((id) => !(p.order ?? mockBoard.order).includes(id))];
+      mockBoard = { columns, order, defaultView: p.defaultView ?? mockBoard.defaultView };
+      broadcast('tasks.updated', {});
+      return { ok: true };
+    }
+    case 'tasks.extras': return [...mockFavorites].map(([taskId, favorite]) => ({ taskId, favorite }));
+    case 'tasks.favorite': mockFavorites.set(p.taskId, p.favorite); broadcast('tasks.updated', {}); return { ok: true };
+  }
+}
+
 async function dispatch(client, method, p) {
   // A bare tasks.list (no project, no page of the synced board) is both
   // lists at once, as runner/src/main.ts answers it: the project tasks, with
@@ -1402,6 +1432,8 @@ async function dispatch(client, method, p) {
     if (process.env.TB_MOCK_TASKS === 'demo' && !mockTasksSeeded) { mockTasksSeeded = true; seedMockTasks(); }
     return { items: [...mockTasks.values()].filter(t => !t.deleted), next: null, ...proj };
   }
+  // fork: tasks. One Tasks' board and extras (runner/src/tasks-fork.ts).
+  if (['tasks.board', 'tasks.setBoard', 'tasks.extras', 'tasks.favorite'].includes(method)) return mockTaskFork(method, p ?? {});
   // As runner/src/main.ts: this copy's Tasks names its own id on create and
   // activity, Mike's Tasks workspace never does.
   const isProjectTaskCall = method === 'tasks.list' && typeof p?.projectId === 'string'
