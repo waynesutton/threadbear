@@ -120,6 +120,7 @@ type AccountUsage = {
                         // or credits paid for (Claude's isUsingOverage, Codex
                         // credits); pools take it only when no login has plan
                         // room. Kept on this runner: not synced
+  spendLimitUntil?: string // Claude spend limit, ISO time to retry this login
   notice?: string       // Token Stats' own note ("64,390 credits · 2 limit resets available")
   resets?: { available: number, nextExpiresAt?: string, readAt?: string }
                         // Codex: the usage resets it has left, from the newest
@@ -170,9 +171,9 @@ type Pool = {
   builtIn?: boolean     // from the code default, not runner.json
   backup?: Record<string, boolean> // per login id: true marks it a backup, false a main
                         // one (Grok and OpenCode logins default to backup); keep it when saving
-  defaultModels?: Partial<Record<Provider, string>> // per-provider default model override for this pool (API 154)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>> // per-provider default effort override for this pool (API 154)
-  lockModels?: boolean  // true keeps threads, schedules and failover on this pool's default models only (API 154)
+  defaultModels?: Partial<Record<Provider, string>> // per-provider default model override for this pool (API 156)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>> // per-provider default effort override for this pool (API 156)
+  lockModels?: boolean  // true keeps threads, schedules and failover on this pool's default models only (API 156)
 }
 
 type ThreadStatus =

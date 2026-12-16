@@ -109,6 +109,7 @@ export type AccountUsage = {
   // Past its plan's limits but running on extra usage or credits the user
   // paid for: a pool uses it only when no login has plan room left.
   extraRoom?: boolean;
+  spendLimitUntil?: string; // ISO time to retry this Claude login after a spend limit
   notice?: string; // Token Stats' own note
   // Codex: the usage-limit resets the login has left (docs/protocol/settings.md,
   // "Usage resets"), from its last account/rateLimits/read.
@@ -207,9 +208,9 @@ export type Pool = {
   folders?: string[]; // ~ allowed; a new thread under one starts here
   icon?: string; // an SF Symbol name Mike picked ("leaf"); the app has a fallback
   builtIn?: boolean; // from the code default, not runner.json
-  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 154)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 154)
-  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 154)
+  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 156)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 156)
+  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 156)
 };
 
 // Set on a pool thread while every login in its pool is out of room; it

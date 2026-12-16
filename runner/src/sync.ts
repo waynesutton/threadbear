@@ -189,29 +189,33 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 155 in this copy's backend: Mike's 81 to 138, then this copy's own 139 to
-// 155 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 157 in this copy's backend: Mike's 81 to 140, then this copy's own 141 to
+// 157 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures; convex/version.ts).
-export const BACKEND_API_VERSION = 155;
+export const BACKEND_API_VERSION = 157;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
 // (`by: "runner"`, `wakeReason`). relay.ts PASSED_BACK_API, RUNNER_SEND_API.
+// API 139: a Claude login's spend-limit retry time travels with its usage.
+// API 140: read one hosted page into the desktop viewer.
+const ARTIFACT_PREVIEW_API_VERSION = 140;
+const SPEND_LIMIT_API_VERSION = 139;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 154: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 156: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 154;
+const POOL_MODEL_DEFAULTS_API_VERSION = 156;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 152;
+const CLOUD_REPOS_API_VERSION = 154;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138).
-export const COMPLETION_API_VERSION = 143;
+export const COMPLETION_API_VERSION = 145;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -286,7 +290,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec).
-export const WEBHOOKS_API_VERSION = 140;
+export const WEBHOOKS_API_VERSION = 142;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -297,14 +301,14 @@ export const WEBHOOKS_API_VERSION = 140;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec).
-const PRINTS_API_VERSION = 139;
+const PRINTS_API_VERSION = 141;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138).
-const PRINT_NAMES_API_VERSION = 153;
+const PRINT_NAMES_API_VERSION = 155;
 // A published print's link preview picture (og.png beside its index.html),
-// uploaded with it and served at /print/image/<slug> (this copy's: 155).
-const PRINT_OG_API_VERSION = 155;
+// uploaded with it and served at /print/image/<slug> (this copy's: 157).
+const PRINT_OG_API_VERSION = 157;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -2020,6 +2024,7 @@ export function toAccountDoc(a: Account, apiVersion = 0) {
       source: u.source,
       ...(u.stale ? { stale: true } : {}),
       ...(u.blocked ? { blocked: true } : {}),
+      ...(u.spendLimitUntil && apiVersion >= SPEND_LIMIT_API_VERSION ? { spendLimitUntil: u.spendLimitUntil } : {}),
       ...(u.notice ? { notice: u.notice } : {}),
       ...(u.resets && apiVersion >= RESET_HINT_API_VERSION ? { resets: { available: u.resets.available, ...(u.resets.nextExpiresAt ? { nextExpiresAt: u.resets.nextExpiresAt } : {}), ...(u.resets.readAt ? { readAt: u.resets.readAt } : {}) } } : {}),
     };
@@ -2661,6 +2666,23 @@ export class ConvexSync {
     if (!this.backendHeard || (this.backendApiVersion ?? 0) < ARTIFACT_LIST_API_VERSION) return undefined;
     const rows = (await this.backend('query', 'sync:artifactsList', { key })) as HostedPage[];
     return rows.map((row) => ({ ...row, url: this.rewriteArtifactUrl(row.url) ?? row.url }));
+  }
+
+  // The app names the page. Only the owner's backend supplies a download address.
+  async fetchArtifactPreview(url: string): Promise<{ html: string }> {
+    const key = this.deps.key;
+    const slug = this.artifactSlugFromUrl(url);
+    if (!slug) throw new Error('Choose a live page link.');
+    if (this.off || !key || !this.ownerKey()) throw new Error('Connect Threadbear to its backend to open this page.');
+    if (this.backendHeard && (this.backendApiVersion ?? 0) < ARTIFACT_PREVIEW_API_VERSION) {
+      throw new Error('Update the Threadbear backend to open this page here.');
+    }
+    const page = await this.backend('query', 'sync:artifactPreview', { key, slug }) as { html: string } | { download: string } | null;
+    if (!page) throw new Error('This page is no longer on the web.');
+    if ('html' in page) return page;
+    const bytes = await (this.deps.download ?? convexDownloader())(page.download);
+    if (bytes.byteLength > 10 * 1024 * 1024) throw new Error('Live pages can be up to 10 MB.');
+    return { html: new TextDecoder('utf-8', { fatal: true }).decode(bytes) };
   }
 
   // A hosted page's own tables, for its owner's Data view in the app
@@ -3436,7 +3458,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 152).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 154).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }

@@ -1259,6 +1259,9 @@ export class RpcServer {
       // The Usage panel's Find work for it; never a thread's (rpc-gate).
       case 'accounts.findWork':
         return r.findWork(reqString(p, 'accountId'));
+      case 'accounts.refreshModels':
+        r.refreshPickerModels();
+        return {};
       // The app's, after its Sign in… and from the Usage panel's refresh
       // arrow (never a thread's: the gate refuses it). With a login named,
       // it also asks that login for its room (Runner.recheckLogin) and
