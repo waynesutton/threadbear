@@ -48,6 +48,9 @@ pub struct Saved {
     /// order. None is the default (Starred, Inbox, Running, Hibernating and
     /// Archived).
     pub section_order: Option<Vec<String>>,
+    /// fork: `railOrder`: the left bar's views in the order they were dragged
+    /// into (core's rail_order.rs). None is the order they come in.
+    pub rail_order: Option<Vec<String>>,
     /// `projectSections`: project IDs whose active (`Inbox` and `Running`)
     /// threads appear as their own section in the Threads sidebar.
     pub project_sections: Option<Vec<String>>,

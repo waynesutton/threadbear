@@ -1474,6 +1474,10 @@ thread you pick; hover over the tab to see which. That thread's button on
 the rail brings it to the front. Unpin, on the same menu, puts the
 ordinary panel back.
 
+Drag the views in the bar of icons on the left (Threads, Tasks, Scheduled
+and the rest) up or down to put them in your own order. Each keeps its ⌘ key
+wherever it sits, and Threadbear remembers the order.
+
 The View menu has the rest: Show or Hide Threads (⌃⌘S, or ⌘B in the new desktop app) for the list,
 Collapse or Expand Threads (⌘/), which folds the list away while the bar
 of icons on the left stays, gives its room to the thread, and brings it
@@ -1961,7 +1965,9 @@ With the One Tasks experiment on as well, the page groups tasks by your own
 columns in place of the status groups: Backlog, On Deck, Shaping, Building,
 Observing, Done, Paused and Canceled to begin with. The **···** beside a
 column's name renames, moves, adds or deletes it. Drag a card to another
-column or up and down in its own, or right-click it for its menu.
+column or up and down in its own, or right-click it for its menu. Swipe
+sideways over the board, or hold Shift and turn the mouse wheel, to reach the
+columns past its edge.
 
 - The field at the top adds to Building. Type a day, a time or a priority at
   the end (“Call the bank tomorrow 3pm p2”) and it fills them in.

@@ -15,9 +15,11 @@ use gpui_kit::component::{v_flex, ActiveTheme as _, Icon, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::time::Instant;
 use threadbear_core::juice;
+use threadbear_core::rail_order;
 use threadbear_core::shortcuts::ShortcutCommand;
 use threadbear_core::updates::NextVersion;
 
@@ -86,6 +88,69 @@ pub(crate) struct RailButton {
     /// square slides between them; and whether it's sliding this frame.
     pub(crate) view: bool,
     pub(crate) lit_sliding: bool,
+    /// fork: where it is in the order the views can be dragged into.
+    drag: Option<DraggedView>,
+}
+
+/// fork: a view's button on the move up or down the left bar.
+#[derive(Clone)]
+struct DraggedView {
+    key: &'static str,
+    rank: usize,
+    symbol: &'static str,
+    name: &'static str,
+}
+
+/// What follows the pointer meanwhile: the button's icon and name, lifted.
+struct ViewGhost(DraggedView);
+
+impl Render for ViewGhost {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        v_flex()
+            .w(px(NAMED_WIDTH))
+            .h(px(NAMED_HEIGHT))
+            .items_center()
+            .justify_center()
+            .gap(px(3.))
+            .rounded(px(style::RAIL_CORNER))
+            .bg(cx.theme().background)
+            .border_1()
+            .border_color(style::hairline(cx))
+            .shadow_lg()
+            .text_color(cx.theme().foreground)
+            .child(icons::symbol(self.0.symbol).with_size(px(16.)))
+            .child(
+                div()
+                    .text_size(px(10.))
+                    .line_height(px(11.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .whitespace_nowrap()
+                    .child(self.0.name),
+            )
+    }
+}
+
+/// fork: a view's button, able to be dragged to another place on the bar,
+/// with its key for putting them in order.
+fn view_slot(
+    order: &[&'static str],
+    key: &'static str,
+    mut button: RailButton,
+    on_click: impl Fn(&mut Threadbear, &mut Window, &mut Context<Threadbear>) + 'static,
+    cx: &mut Context<Threadbear>,
+) -> (usize, AnyElement) {
+    let rank = order.iter().position(|k| *k == key).unwrap_or(order.len());
+    let name = rail_order::VIEWS
+        .iter()
+        .find(|(k, _)| *k == key)
+        .map_or(key, |(_, name)| *name);
+    button.drag = Some(DraggedView {
+        key,
+        rank,
+        symbol: button.symbol,
+        name,
+    });
+    (rank, rail_button(button, on_click, cx))
 }
 
 impl RailButton {
@@ -110,6 +175,7 @@ impl RailButton {
             hint_placement: crate::key_hints::Placement::After,
             view: false,
             lit_sliding: false,
+            drag: None,
         }
     }
 
@@ -445,7 +511,22 @@ fn rail_button(
             }
             on_click(this, window, cx)
         }))
-        .when(button.view, |s| s.child(marker));
+        .when(button.view, |s| s.child(marker))
+        .when_some(button.drag, |s, view| {
+            let accent = style::accent(cx);
+            let (onto, rank) = (view.key, view.rank);
+            s.on_drag(view, |view, _, _, cx| cx.new(|_| ViewGhost(view.clone())))
+                // A line on the side it would land: above when it comes from
+                // below, under when it comes from above.
+                .drag_over::<DraggedView>(move |s, view, _, _| match view.rank.cmp(&rank) {
+                    Ordering::Greater => s.rounded_none().border_t_2().border_color(accent),
+                    Ordering::Less => s.rounded_none().border_b_2().border_color(accent),
+                    Ordering::Equal => s,
+                })
+                .on_drop(cx.listener(move |this, view: &DraggedView, _, cx| {
+                    this.drop_rail_view(view.key, onto, cx)
+                }))
+        });
     let reduce = cx.reduce_motion();
     let pop_length = if reduce {
         juice::POP_REDUCED
@@ -632,6 +713,7 @@ impl Threadbear {
     )]
     fn activity_views(&mut self, names: bool, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let inbox_count = self.inbox_count(cx);
+        let order = self.rail_order();
         let mut views = vec![];
         let mode = self.mode;
         // The view on show; its button's square slides to it from the last.
@@ -661,7 +743,9 @@ impl Threadbear {
         button.tip = self.shortcut_tip("Threads", ShortcutCommand::ShowInbox);
         button.hint = self.shortcut_display(ShortcutCommand::ShowInbox);
         button.badge = Some(inbox_count);
-        views.push(rail_button(
+        views.push(view_slot(
+            &order,
+            "threads",
             button,
             |this, window, cx| {
                 let already_inbox = this.mode == SidebarMode::Inbox && !this.shows_home;
@@ -683,7 +767,9 @@ impl Threadbear {
             button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
             button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
             button.dot = self.has_unread_tasks();
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "tasks",
                 button,
                 |this, window, cx| {
                     this.reveal_ready_tasks();
@@ -702,7 +788,9 @@ impl Threadbear {
             button.tip = self.shortcut_tip("Scheduled", ShortcutCommand::ShowScheduled);
             button.hint = self.shortcut_display(ShortcutCommand::ShowScheduled);
             button.badge = Some(self.scheduled.active_count());
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "scheduled",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowScheduled, window, cx),
                 cx,
@@ -717,7 +805,9 @@ impl Threadbear {
             );
             button.tip = self.shortcut_tip("Projects", ShortcutCommand::ShowProjects);
             button.hint = self.shortcut_display(ShortcutCommand::ShowProjects);
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "projects",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowProjects, window, cx),
                 cx,
@@ -746,7 +836,9 @@ impl Threadbear {
             // blue dot instead while a Memory Vault rule change needs your OK.
             button.badge = self.librarian.status.as_ref().map(|s| s.pending_count());
             button.dot = proposals > 0;
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "librarian",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowLibrarian, window, cx),
                 cx,
@@ -764,7 +856,9 @@ impl Threadbear {
             .named("Skills", names);
             button.tip = self.shortcut_tip("Skills", ShortcutCommand::ShowSkills);
             button.hint = self.shortcut_display(ShortcutCommand::ShowSkills);
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "skills",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowSkills, window, cx),
                 cx,
@@ -779,7 +873,9 @@ impl Threadbear {
                     .named("Notes", names);
             button.tip = self.shortcut_tip("Notes", ShortcutCommand::ShowNotes);
             button.hint = self.shortcut_display(ShortcutCommand::ShowNotes);
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "notes",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowNotes, window, cx),
                 cx,
@@ -819,7 +915,9 @@ impl Threadbear {
                 .map(|l| threadbear_core::recipes::on_count(l))
                 .filter(|n| *n > 0);
             button.star = attention > 0;
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "recipes",
                 button,
                 |this, window, cx| this.run_command(shell::Command::ShowRecipes, window, cx),
                 cx,
@@ -839,7 +937,9 @@ impl Threadbear {
             );
             button.hint = self.shortcut_display(ShortcutCommand::ShowLivePages);
             button.badge = Some(self.live_pages.pages.len()).filter(|n| *n > 0);
-            views.push(rail_button(
+            views.push(view_slot(
+                &order,
+                "livePages",
                 button,
                 |this, window, cx| {
                     this.unfold_threads(cx);
@@ -850,7 +950,25 @@ impl Threadbear {
                 cx,
             ));
         }
-        views
+        views.sort_by_key(|(rank, _)| *rank);
+        views.into_iter().map(|(_, button)| button).collect()
+    }
+
+    /// fork: the left bar's views in their owner's order.
+    fn rail_order(&self) -> Vec<&'static str> {
+        rail_order::normalize(self.settings.saved.rail_order.as_deref())
+    }
+
+    /// fork: a view's button let go on another's: it takes that place, and
+    /// keeps its key.
+    fn drop_rail_view(&mut self, dragged: &str, onto: &str, cx: &mut Context<Self>) {
+        let Some(order) = rail_order::dropped(&self.rail_order(), dragged, onto) else {
+            return;
+        };
+        self.settings.saved.rail_order = (order != rail_order::normalize(None))
+            .then(|| order.into_iter().map(str::to_owned).collect());
+        self.save_settings_soon(cx);
+        cx.notify();
     }
 
     /// Updates at the foot (activity_panels.rs), with its dot: the accent
@@ -1237,6 +1355,29 @@ impl Threadbear {
                 "badge": self.live_pages.pages.len(),
                 "active": mode == SidebarMode::LivePages,
             }));
+        }
+        // fork: in the order they're drawn, each with where it is for a drag.
+        let order = self.rail_order();
+        activity.sort_by_key(|b| {
+            let key = rail_order::VIEWS
+                .iter()
+                .find(|(_, name)| b["title"] == *name)
+                .map(|(key, _)| *key);
+            order.iter().position(|k| Some(*k) == key)
+        });
+        let ids = [
+            ("Threads", "rail-threads"),
+            ("Tasks", "rail-task-workspace"),
+            ("Scheduled", "rail-scheduled"),
+            ("Projects", "rail-projects"),
+            ("Librarian", "rail-librarian"),
+            ("Recipes", "rail-recipes"),
+        ];
+        for (title, id) in ids {
+            let at = LIT.with(|lit| lit.borrow().bounds.get(id).map(Bounds::center));
+            if let Some((at, button)) = at.zip(activity.iter_mut().find(|b| b["title"] == title)) {
+                button["at"] = json!([f32::from(at.x), f32::from(at.y)]);
+            }
         }
         // The foot's panels, with their dots: `dot` the accent, `quietDot` the grey.
         activity.push(json!({ "title": "Updates", "dot": self.updates_dot(), "quietDot": self.updates_quiet_dot(), "nextVersion": format!("{:?}", self.next_version()).to_lowercase(), "active": self.activity_panel_showing(shell::UPDATES, cx) }));

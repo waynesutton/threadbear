@@ -19,6 +19,17 @@ Feature: The rails down the window's edges
     When I click "Threads" in the activity bar
     Then the sidebar shows the "inbox" view
 
+  # fork: Wayne, 16 Dec. A button's key is its own, wherever it sits.
+  @rail.activity
+  Scenario: Dragging a button moves it on the bar, and it keeps its key
+    Then the activity bar's first buttons are "Threads, Scheduled, Projects"
+    When I drag the activity bar's "Projects" button onto "Threads"
+    Then the activity bar's first buttons are "Projects, Threads, Scheduled"
+    When I click "Scheduled" in the activity bar
+    Then the sidebar shows the "scheduled" view
+    When I drag the activity bar's "Projects" button onto "Scheduled"
+    Then the activity bar's first buttons are "Threads, Scheduled, Projects"
+
   # Mike picked a name under every icon from four sketches on 11 Dec, and
   # 10 pt between buttons later that day. Even after Connectors and Runners
   # went into Settings, the eight left need 498 points, so in the shortest

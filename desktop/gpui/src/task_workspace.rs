@@ -5,6 +5,7 @@ use crate::project_tasks::{status_icon, TaskMenuAction};
 use crate::sidebar::{MenuAction, MenuRow};
 use crate::style::{self, px};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::scroll::{ScrollableElement as _, ScrollableMask, ScrollbarAxis};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -1266,11 +1267,14 @@ impl Threadbear {
             });
         }
         let by_status = group == TaskGroup::Status;
+        // The board fills the page height and scrolls inside itself, both
+        // ways, so columns past the right edge can be reached.
         let mut rows = if board {
-            h_flex().items_start().gap(px(14.))
+            v_flex().flex_1().min_h_0().w_full()
         } else {
             v_flex().w_full()
         };
+        let mut groups = h_flex().flex_none().items_start().gap(px(14.));
         if empty && hidden == 0 && ready.is_none() {
             rows = rows.child(
                 div()
@@ -1307,7 +1311,14 @@ impl Threadbear {
                         cx,
                     ));
                 }
-                rows = rows.child(column);
+                if board {
+                    groups = groups.child(column);
+                } else {
+                    rows = rows.child(column);
+                }
+            }
+            if board {
+                rows = rows.child(board_scroll("workspace-board", groups));
             }
         }
         // Finished work stays out of a newest-first list until it's asked for.
@@ -1364,8 +1375,8 @@ impl Threadbear {
                     .min_h_0()
                     .flex_1()
                     .w_full()
-                    .overflow_y_scroll()
-                    .when(board, |el| el.overflow_x_scroll())
+                    .when(!board, |el| el.overflow_y_scroll())
+                    .when(board, |el| el.flex().flex_col())
                     .px(px(16.))
                     .pb(px(16.))
                     .children(ready)
@@ -1562,6 +1573,49 @@ impl Threadbear {
             .ok();
         })
         .detach();
+    }
+}
+
+/// A board's columns in an area that scrolls both ways. The columns keep their
+/// full width: a scroll area measures only its own children, so a row
+/// stretched to fit never overflowed. Sideways goes through a ScrollableMask,
+/// as wide tables do, so a swipe moves the columns before it's a page swipe
+/// (swipe_nav.rs) and shift with a mouse wheel works too.
+#[derive(IntoElement)]
+pub(crate) struct BoardScroll {
+    id: &'static str,
+    columns: Div,
+}
+
+pub(crate) fn board_scroll(id: &'static str, columns: Div) -> BoardScroll {
+    BoardScroll { id, columns }
+}
+
+impl RenderOnce for BoardScroll {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // Kept by the window, so the same board in two windows scrolls apart.
+        let scroll = window
+            .use_keyed_state(self.id, cx, |_, _| ScrollHandle::default())
+            .read(cx)
+            .clone();
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .child(
+                h_flex()
+                    .id("board-area")
+                    .size_full()
+                    .items_start()
+                    .overflow_x_hidden()
+                    .overflow_y_scroll()
+                    .restrict_scroll_to_axis()
+                    .track_scroll(&scroll)
+                    .child(self.columns.flex_none()),
+            )
+            .child(ScrollableMask::new(Axis::Horizontal, &scroll).id(self.id))
+            .scrollbar(&scroll, ScrollbarAxis::Both)
     }
 }
 

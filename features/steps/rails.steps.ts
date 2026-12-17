@@ -3,7 +3,7 @@ import { Then, When } from '@cucumber/cucumber';
 import assert from 'node:assert/strict';
 import type { ThreadbearWorld } from '../support/world.ts';
 
-const shortcut: Record<string, string> = { Threads: '⌘1', Scheduled: '⌘2', Projects: '⌘3', Librarian: '⌘4', Recipes: '⌘8', 'Live pages': '⌘9' };
+const shortcut: Record<string, string> = { Threads: '⌘1', Tasks: '⌘7', Scheduled: '⌘2', Projects: '⌘3', Librarian: '⌘4', Recipes: '⌘8', 'Live pages': '⌘9' };
 
 When('I click {string} in the activity bar', async function (this: ThreadbearWorld, title: string) {
   // Scheduled, Projects and Librarian are only there once the runner has
@@ -36,6 +36,22 @@ Then("the activity bar's {string} button shows how many threads are in the Inbox
 
 Then('the activity bar has a {string} button', async function (this: ThreadbearWorld, title: string) {
   await this.until(`a ${title} button in the activity bar`, (d) => d.rails?.activity.some((b) => b.title === title));
+});
+
+// fork: the views on the left bar can be dragged into another order.
+When("I drag the activity bar's {string} button onto {string}", async function (this: ThreadbearWorld, title: string, onto: string) {
+  const place = async (name: string): Promise<[number, number]> => {
+    const d = await this.until(`where ${name} is`, (x) => x.rails?.activity.find((b) => b.title === name)?.at);
+    return d;
+  };
+  const [x, y] = await place(title);
+  const [toX, toY] = await place(onto);
+  await this.app.do({ cmd: 'point', x, y, toX, toY });
+});
+
+Then("the activity bar's first buttons are {string}", async function (this: ThreadbearWorld, titles: string) {
+  const want = titles.split(', ');
+  await this.until(`${titles} first in the activity bar`, (d) => d.rails?.activity.slice(0, want.length).map((b) => b.title).join(', ') === titles);
 });
 
 // Its tooltip starts with its name, then its key, then what needs doing.

@@ -290,9 +290,10 @@ impl Threadbear {
         .detach();
     }
 
-    /// Whether an experiment's keys work: ⌘7 stays once Tasks is the one Tasks.
+    /// Whether an experiment's keys work: ⌘7 works whenever the
+    /// bar has its Tasks button.
     pub(crate) fn key_experiment_on(&self, id: &str) -> bool {
-        self.experiment_on(id) || (id == "tasks" && self.one_tasks())
+        self.experiment_on(id) || (id == "taskWorkspace" && self.task_workspace_on())
     }
 
     fn fork_on(&self) -> bool {

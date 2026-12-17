@@ -1,5 +1,6 @@
 // fork: tasks. One Tasks' board columns (features/tasks-merged.feature).
 import { Then, When } from '@cucumber/cucumber';
+import assert from 'node:assert/strict';
 import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
@@ -56,6 +57,10 @@ Then('the task {string} is in no list', async function (this: ThreadbearWorld, t
 
 When('I press C on the Tasks page', async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'menu-key', key: 'c' });
+});
+
+Then("the swipe was the board's, not the window's", function (this: ThreadbearWorld) {
+  assert.match(JSON.stringify(this.lastAnswer), /no swipe/);
 });
 
 When('I press ⌘7', async function (this: ThreadbearWorld) {

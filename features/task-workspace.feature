@@ -4,9 +4,9 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace @task-ready
   Scenario: Confirmed work can be dismissed without changing the task
-    Then the activity bar's "Workspace" button has the accent dot
-    When I click "Workspace" in the activity bar
-    Then the activity bar's "Workspace" button has no accent dot
+    Then the activity bar's "Tasks" button has the accent dot
+    When I click "Tasks" in the activity bar
+    Then the activity bar's "Tasks" button has no accent dot
     And the thread has 1 task control named "Open the linked thread for task #8"
     When I press the control "Dismiss this suggestion for task #8"
     Then the thread has 0 task controls named "Open the linked thread for task #8"
@@ -21,9 +21,9 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: The Tasks rail opens on open work, the task added last first
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     Then the sidebar shows the "tasks" view
-    And the activity bar's "Workspace" button is lit
+    And the activity bar's "Tasks" button is lit
     And the task "Compare SQLite and plain files" appears before "Relay keys" in Tasks
     And the task "Relay keys" appears before "Pick a sidebar layout for tasks" in Tasks
     And the thread has 0 task controls named "Open task Ship the release notes"
@@ -37,7 +37,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: Sort, group and widen the list of tasks from the icons beside the add box
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Sort tasks"
     And I choose "Oldest added" in the menu
     Then the task "Pick a sidebar layout for tasks" appears before "Relay keys" in Tasks
@@ -59,7 +59,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: A new task can be saved, planned and drafted without sending anything
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "New task from anywhere"
     And I type "Try out the new mailbox" where the cursor is
     And I press Return
@@ -85,7 +85,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: A mistaken thread link can be removed
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show Backlog in Tasks"
     And I press the control "Open task Compare SQLite and plain files"
     Then the thread has 1 task control named "Unlink Compare SQLite and plain files for the runner from this task"
@@ -95,7 +95,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: One tagged task appears in two projects and once in All tasks
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "New task from anywhere"
     And I type "Decide on an offline format" where the cursor is
     And I press the control "Choose projects for this task"
@@ -121,7 +121,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: Order and narrow the list of projects without changing the selected task view
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Sort projects in Tasks"
     And I choose "Name" in the menu
     Then the project "Photo sync" appears before "Threadbear" in the Tasks sidebar
@@ -142,7 +142,7 @@ Feature: Tasks across projects
     Then the thread has 0 task controls named "Choose projects for this task"
     And the card in the composer says "Done"
     And the task "Turn on the lint rule that sorts imports" is todo with 0 linked threads
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show Backlog in Tasks"
     Then the thread has 1 task control named "Open task Turn on the lint rule that sorts imports"
 
@@ -175,7 +175,7 @@ Feature: Tasks across projects
   @projects.tasks @task-workspace
   Scenario: Unfold a task in place, with its quiet subtasks sunk into one line
     Given nobody has touched the task "Retry with backoff" for 20 days
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     Then the thread has 1 task control named "Show subtasks of Make uploads resume after a crash"
     And the thread has 0 task controls named "Open task Resume from the last good chunk"
     When I press the control "Show subtasks of Make uploads resume after a crash"
@@ -189,7 +189,7 @@ Feature: Tasks across projects
 
   @projects.tasks @task-workspace
   Scenario: Return on an empty title keeps New task open for typing
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "New task from anywhere"
     And I press Return
     Then the thread has 1 task control named "Choose projects for this task"
@@ -201,7 +201,7 @@ Feature: Tasks across projects
     And the thread has 0 task controls named "Choose projects for this task"
   @projects.tasks @task-workspace
   Scenario: New task takes a priority and suggests a project from the title's words
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "New task from anywhere"
     And I type "Resume uploads on flaky wifi" where the cursor is
     Then the thread has 1 task control named "Clear the suggested project"

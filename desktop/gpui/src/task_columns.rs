@@ -152,7 +152,9 @@ impl Threadbear {
         let accent = style::accent(cx);
         let soft = style::hover_fill(cx);
         // The Needs you strip goes above the columns, not beside them.
-        let mut rows = v_flex().w_full();
+        let mut rows = v_flex()
+            .w_full()
+            .when(board_view, |el| el.flex_1().min_h_0());
         // Live status stays Mike's: work a thread needs you for is listed on
         // top as well as in its column, so nothing jumps columns.
         let needs: Vec<&(&ProjectTask, Status)> = tasks
@@ -289,6 +291,11 @@ impl Threadbear {
                 })),
             );
         }
+        let columns = if board_view {
+            crate::task_workspace::board_scroll("task-board", columns).into_any_element()
+        } else {
+            columns.into_any_element()
+        };
         Some(rows.child(columns).into_any_element())
     }
 

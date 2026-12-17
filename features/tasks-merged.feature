@@ -10,13 +10,13 @@ Feature: One Tasks board with my columns
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: The board opens on my columns, in their order
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show task columns"
     Then the board's first columns are "Backlog, On Deck"
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: A column moves, renames and deletes from its menu
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show task columns"
     Then the board's first columns are "Backlog, On Deck"
     When I press the control "Edit the On Deck column"
@@ -31,15 +31,24 @@ Feature: One Tasks board with my columns
     And I pick "Delete column" from the open menu
     Then the board's first columns are "Backlog, Shaping"
 
+  # A sideways swipe used to go Back or Forward and leave the columns still.
+  @projects.tasks @task-workspace @tasks-merged
+  Scenario: Swiping sideways over the board reaches the columns past its edge
+    When I click "Tasks" in the activity bar
+    And I press the control "Show task columns"
+    Then the board's first columns are "Backlog, On Deck"
+    When I swipe the window 600 points left
+    Then the swipe was the board's, not the window's
+
   @projects.tasks @task-workspace
   Scenario: With One Tasks off the status groups stay
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show task columns"
     Then the thread has 0 task controls named "Edit the Backlog column"
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: A starred task shows in Favorites and comes off again
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     Then the thread has 1 task control named "Open task Compare SQLite and plain files"
     When I press the control "Open task Compare SQLite and plain files"
     And I press the control "Add to Favorites"
@@ -51,7 +60,7 @@ Feature: One Tasks board with my columns
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: A due date gets a time from its menu, and comes off
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     Then the thread has 1 task control named "Open task Compare SQLite and plain files"
     When I press the control "Open task Compare SQLite and plain files"
     And I press the control "Set or clear the due date. With a time, it reminds you."
@@ -63,7 +72,7 @@ Feature: One Tasks board with my columns
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: The page's own field adds to Building with the day and time typed
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     And I press the control "Show task columns"
     And I press C on the Tasks page
     And I type "Call the bank tomorrow 3pm" where the cursor is
@@ -73,7 +82,7 @@ Feature: One Tasks board with my columns
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: A task links to a Linear issue and lets go of it
-    When I click "Workspace" in the activity bar
+    When I click "Tasks" in the activity bar
     Then the thread has 1 task control named "Open task Compare SQLite and plain files"
     When I press the control "Open task Compare SQLite and plain files"
     And I press the control "Follow an issue that’s already in Linear"

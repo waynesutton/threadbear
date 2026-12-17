@@ -80,6 +80,7 @@ pub mod project_brief;
 pub mod project_tasks;
 pub mod projects;
 pub mod pull_requests;
+pub mod rail_order;
 pub mod recipes;
 pub mod remote;
 pub mod remote_tokens;
