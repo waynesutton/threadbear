@@ -151,7 +151,38 @@ pub(crate) struct TaskCapture {
     error: Option<String>,
 }
 
+/// fork: tasks. A quick-added line as `tasks.create` takes it.
+fn quick_params(params: &mut serde_json::Value, text: &str) {
+    let quick = crate::task_fork::quick_fields(text);
+    let title = suggestion_title(&quick.title);
+    if title != quick.title {
+        params["details"] = json!(quick.title);
+    }
+    params["title"] = json!(title);
+    params["state"] = json!("todo");
+    params["list"] = serde_json::Value::Null;
+    if let Some(priority) = quick.priority {
+        params["priority"] = json!(if priority == "normal" {
+            "medium"
+        } else {
+            priority
+        });
+    }
+    if let Some(day) = quick.due {
+        params["due"] = json!(threadbear_core::task_board::due_value(day, quick.time));
+    }
+}
+
 impl TaskCapture {
+    /// fork: tasks. Where the page's own field adds, with the board on.
+    fn home_column(&self, cx: &App) -> Option<String> {
+        let app = self.app.upgrade().filter(|_| !self.modal)?;
+        let board = app.read(cx).tasks.fork.board.as_ref()?;
+        board
+            .column(threadbear_core::task_board::BOARD_HOME)
+            .map(|c| c.name.clone())
+    }
+
     pub(crate) fn new(
         app: WeakEntity<Threadbear>,
         modal: bool,
@@ -652,6 +683,12 @@ impl TaskCapture {
         if let Some(due) = self.due {
             params["due"] = json!(due.format("%Y-%m-%d").to_string());
         }
+        // fork: tasks. The page's own field adds to the board's main column,
+        // and reads a day, time and priority typed at the end.
+        let home = self.home_column(cx);
+        if home.is_some() {
+            quick_params(&mut params, &title);
+        }
         let going = crate::call_action(app.read(cx).client.clone(), "tasks.create", params);
         self.saving = true;
         self.picker = None;
@@ -669,7 +706,8 @@ impl TaskCapture {
                                 serde_json::from_value::<ProjectTask>(value["task"].clone())
                             {
                                 app.replace_task_if_newer(task.clone());
-                                if !this.modal {
+                                // fork: tasks. Stays put, for the next one.
+                                if !this.modal && home.is_none() {
                                     app.tasks.page.collapsed.remove("status:Backlog");
                                     if !app.tasks.page.filter.matches(&task, app.task_status(&task))
                                     {
@@ -678,7 +716,8 @@ impl TaskCapture {
                                     app.open_workspace_task(&task.id, window, cx);
                                 }
                             }
-                            app.flash_done("Saved to Backlog", cx);
+                            let column = home.as_deref().unwrap_or("Backlog");
+                            app.flash_done(&format!("Saved to {column}"), cx);
                             cx.notify();
                         });
                         // A second dialog can open above this one during the save.
@@ -1131,9 +1170,11 @@ impl TaskCapture {
 impl Render for TaskCapture {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let hover = style::hover_fill(cx);
+        // fork: tasks
+        let column = self.home_column(cx).unwrap_or_else(|| "Backlog".into());
         let title = tipped_as(
             div().id("task-capture-title").min_w_0().flex_1(),
-            "Type a task and press Return to save to Backlog",
+            format!("Type a task and press Return to save to {column}"),
             Role::GenericContainer,
         )
         .child(Input::new(&self.input).disabled(self.saving));
@@ -1150,7 +1191,7 @@ impl Render for TaskCapture {
                     .hover(move |s| s.bg(hover))
                     .text_size(px(style::size::LABEL))
                     .child(label),
-                "Save to Backlog without starting a thread",
+                format!("Save to {column} without starting a thread"),
             )
             .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.save(window, cx)))
         };
