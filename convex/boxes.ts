@@ -521,8 +521,6 @@ export const beginThread = internalMutation({
   handler: async (ctx, a) => {
     const service = await ctx.db.get("runnerServices", a.serviceId);
     if (!service) throw new ConvexError({ kind: 'notFound', message: 'no such virtual runner' });
-    // One left from a provider that's gone (schema.ts runnerServices): nothing could ever start its box.
-    if (!PROVIDERS.includes(service.provider)) throw bad(`${service.name} can't start threads any more: Threadbear has no ${service.provider} support. Remove it in Settings, Runners.`);
     // As relay.ts queueCommand checks a create's, before anything is written.
     const create = commandArgs('create', { text: a.text, model: a.model, effort: a.effort, permissionMode: a.permissionMode, plan: a.plan });
     const max = service.limits.maxBoxes;
@@ -1378,11 +1376,7 @@ export const cloudRepoV = v.object({ repoId: v.id('cloudRepos'), label: v.string
 
 /** The phone's choices for a thread on a virtual runner: the runners, the repos the Mac listed, and the logins with a cloud token that works. */
 export async function cloudChoicesOf(ctx: QueryCtx) {
-  const services = [];
-  for (const s of await ctx.db.query('runnerServices').take(100)) {
-    // One left from a provider that's gone can't start a thread (beginThread).
-    if (PROVIDERS.includes(s.provider)) services.push({ serviceId: s._id, name: s.name, provider: s.provider });
-  }
+  const services = (await ctx.db.query('runnerServices').take(100)).map((s) => ({ serviceId: s._id, name: s.name, provider: s.provider }));
   if (!services.length) return { services, repos: [], logins: [] };
   const repos = (await ctx.db.query('cloudRepos').withIndex('by_usedAt').order('desc').take(CLOUD_REPOS_MAX)).map((r) => ({ repoId: r._id, label: r.label, origin: r.origin, subfolder: r.subfolder, baseBranch: r.baseBranch }));
   return { services, repos, logins: await liveCloudLogins(ctx) };

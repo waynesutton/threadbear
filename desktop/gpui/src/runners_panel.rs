@@ -204,11 +204,7 @@ impl Threadbear {
             let res = call(client, "cloud.status", json!({})).await;
             let on_fly = this
                 .update(cx, |t, cx| {
-                    let mut st = res.ok().map(|v| CloudStatus::decode(&v));
-                    // One left from a dropped provider shows in Settings, to remove, never here.
-                    if let Some(st) = st.as_mut() {
-                        st.services.retain(|s| !s.retired());
-                    }
+                    let st = res.ok().map(|v| CloudStatus::decode(&v));
                     let on_fly = st.as_ref().is_some_and(|s| !s.services.is_empty());
                     t.runners_panel.cloud = st;
                     cx.notify();
@@ -870,7 +866,7 @@ impl Threadbear {
             .runners_panel
             .cloud
             .as_ref()
-            .and_then(|st| cloud_rules::month_cost_label(st, svc));
+            .and_then(cloud_rules::month_cost_label);
         let mut column = v_flex()
             .flex_1()
             .min_w_0()

@@ -708,13 +708,8 @@ has to be on for it.
   (`fly apps destroy <app>`).
   From a thread's own key only `cloud.status` and `cloud.cost` are taken
   (rpc-gate.ts).
-  Fly is the only provider. `cloud.setup`, `check`, `rebuild` and `cost`
-  with a `provider` other than `fly` (an app from before Prime and InstaBox
-  went) answer `-32602`. `cloud.remove { provider: "prime" | "instabox",
-  serviceId? }` takes off a runner left from one: steps `archived`, `unlist`
-  and `unset`, which clears that provider's settings from the backend and
-  calls nothing at the provider. `cloud.status` lists such a runner with its
-  `provider`, so the app can offer only that.
+  Fly is the only provider: any `cloud.*` call that starts a step, and
+  `cloud.cost`, answers `-32602` to a `provider` other than `fly`.
 - **Starting from the Mac.** `threads.create` with `serviceId` (a virtual
   runner's id from `RemoteThreads.services`) starts the thread on it:
   the runner reads the repo from `cwd` on this Mac (`origin` without

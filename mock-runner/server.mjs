@@ -566,9 +566,6 @@ let cloudJob;
 // The last cloud.cost, which cloud.status carries as the runner's does.
 let cloudCost;
 const cloudServices = [];
-// MOCK_VIRTUAL_RUNNERS=retired also lists a runner left from a provider
-// Threadbear dropped, as Settings shows one: only Remove….
-if (process.env.MOCK_VIRTUAL_RUNNERS === 'retired') cloudServices.push({ serviceId: 'svc_retired', name: 'Cloud (Prime)', provider: 'prime', image: 'prime/alex/threadbear-box:1', box: { cpus: 1, memoryMb: 2048 }, running: 0, asleep: 0 });
 /** The schedules (docs/protocol/projects.md, "Schedules"), soonest first. */
 let schedules = [];
 addDemoSchedules();
@@ -2796,11 +2793,6 @@ async function dispatch(client, method, p) {
       // Removing it (cloud-setup.ts runRemove): the row and the backend's Fly settings go, the app only with deleteApp.
       if (!VIRTUAL) throw rpcError(-32602, 'Virtual runners are an experiment that is off here.');
       if (cloudJob?.running) throw rpcError(-32000, `A cloud ${cloudJob.kind} is already running.`);
-      if (p.provider && p.provider !== 'fly') {
-        cloudJob = { kind: 'remove', provider: p.provider, serviceId: p.serviceId, running: false, startedAt: Date.now(), endedAt: Date.now(), steps: [{ id: 'archived', title: 'Its threads are archived', state: 'ok' }, { id: 'unlist', title: 'Cloud runner removed', state: 'ok' }, { id: 'unset', title: 'Key cleared from your backend', state: 'ok' }] };
-        cloudServices.splice(0, cloudServices.length, ...cloudServices.filter((s) => s.serviceId !== p.serviceId));
-        return { started: true };
-      }
       const svc = cloudServices.find((s) => s.provider === 'fly');
       const app = svc ? svc.image.replace(/^registry\.fly\.io\//, '').replace(/:.*$/, '') : 'tb-boxes-alex';
       cloudJob = { kind: 'remove', running: true, startedAt: Date.now(), steps: [['archived', 'Its threads are archived'], ['unlist', 'Cloud runner removed'], ['unset', 'Token and app cleared from your backend'], ['flyApp', 'Fly app']].map(([id, title]) => ({ id, title, state: 'todo' })) };

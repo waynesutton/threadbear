@@ -2563,10 +2563,7 @@ Cloud runners run on Fly. Each one is a block of its own with its threads,
 this month's cost, its last check and its buttons, and shows by name in the
 composer's Runs on menu. If adding one stops part way, its steps show under a
 heading of their own, "Fly setup didn't finish", with Try again… and Dismiss;
-the runners you already have are untouched. A runner left from Prime or
-InstaBox, which Threadbear no longer runs threads on, has only Remove…: it
-takes the runner off the list and clears its key from your backend. Cancel
-the plan and delete the key on that provider's own site.
+the runners you already have are untouched.
 
 Under the runners, Logins and models says how a cloud thread gets its login:
 it uses a Claude login you already have, asks once per login for a cloud

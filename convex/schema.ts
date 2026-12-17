@@ -539,20 +539,14 @@ export const appSchema = defineSchema({
   runnerServices: defineTable({
     name: v.string(),
     // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts
-    // PROVIDERS): 'fly'. A row may still say 'prime' or 'instabox', taken out
-    // 17 Dec 2026: it's listed only to be removed and starts nothing.
+    // PROVIDERS): 'fly'.
     provider: v.string(),
-    // diskGb here, and accountKey, isDefault and monthlyBudgetUsd below, were
-    // those two's. Nothing reads or writes them; they go once no row has them.
-    box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
+    box: v.object({ cpus: v.number(), memoryMb: v.number() }),
     // The OCI image every box starts from (the runner in box mode), pinned
     // by digest, or registry.fly.io/<FLY_APP>:latest for one that follows
     // main: its boxes boot the digest promoted then (boxImage.ts), never the tag.
     image: v.string(),
     region: v.optional(v.string()),
-    accountKey: v.optional(v.string()),
-    isDefault: v.optional(v.boolean()),
-    monthlyBudgetUsd: v.optional(v.number()),
     // Defaults in BOX_LIMITS (boxes.ts): 5 boxes awake at once, sleep after
     // 10 idle minutes, 8 awake hours a box a day, saves of archived threads
     // kept 14 days.

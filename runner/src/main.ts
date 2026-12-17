@@ -2712,8 +2712,7 @@ async function main(): Promise<void> {
     log,
     now: () => Date.now(),
   });
-  // Only Fly: an app from before Prime and InstaBox went may still name one,
-  // and that must never run as Fly's. Removing one is cloud.remove's.
+  // Only Fly: a call that names another provider must never run as Fly's.
   const flyOnly = (p: { provider?: unknown } | undefined) => {
     if (p?.provider !== undefined && p.provider !== 'fly') throw new RpcError(ErrorCode.badParams, 'Cloud runners are Fly only.');
   };
@@ -2747,12 +2746,13 @@ async function main(): Promise<void> {
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
     });
   };
-  methods['cloud.remove'] = (p) =>
-    cloudSetup.remove({
+  methods['cloud.remove'] = (p) => {
+    flyOnly(p);
+    return cloudSetup.remove({
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...(typeof p.provider === 'string' ? { provider: p.provider } : {}),
       deleteApp: p.deleteApp === true,
     });
+  };
   // Starting threads on other runners, and a runner key's requests for
   // that (docs/protocol/runners.md, "Asking another runner").
   // A request's mode as the card showed it: none is the default (full

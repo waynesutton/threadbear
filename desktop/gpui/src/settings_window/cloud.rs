@@ -1,10 +1,9 @@
 // Settings › Runners › Cloud runners, and its Add a cloud runner sheet
-// (docs/virtual-runners.md, "Setting one up"). They run on Fly. A runner left
-// from a provider Threadbear dropped (Prime, InstaBox) shows only to be
-// removed. The runner does every step (`cloud.setup`,
-// runner/src/cloud-setup.ts) and this only starts them and shows them, asking
-// `cloud.status` again while one is under way, so `tb cloud` and the app
-// always agree. The words are threadbear_core::cloud_runners.
+// (docs/virtual-runners.md, "Setting one up"). They run on Fly. The runner
+// does every step (`cloud.setup`, runner/src/cloud-setup.ts) and this only
+// starts them and shows them, asking `cloud.status` again while one is under
+// way, so `tb cloud` and the app always agree. The words are
+// threadbear_core::cloud_runners.
 use super::{plain_note, SettingsWindow};
 use crate::push_button::PushButton;
 use crate::{call, icons, style};
@@ -78,8 +77,7 @@ impl SettingsWindow {
                                 st.cost = this.cloud.status.as_ref().and_then(|s| s.cost.clone());
                             }
                             let running = st.running();
-                            let has_fly = st.services.iter().any(|s| !s.retired());
-                            let load_costs = has_fly && !this.cloud.cost_asked;
+                            let load_costs = !st.services.is_empty() && !this.cloud.cost_asked;
                             this.cloud.status = Some(st);
                             this.cloud.unavailable = None;
                             if load_costs {
@@ -229,7 +227,7 @@ impl SettingsWindow {
         cx: &mut Context<Self>,
     ) {
         let settings = cx.entity().downgrade();
-        let app = rules::fly_app(&svc.image).filter(|_| !svc.retired());
+        let app = rules::fly_app(&svc.image);
         let view = cx.new(|_| RemoveConfirm {
             settings,
             app,
@@ -334,17 +332,12 @@ impl SettingsWindow {
         Some(section)
     }
 
-    /// Add another cloud runner…, or the first on Fly when all that's listed
-    /// is one left from a dropped provider.
-    fn add_another_row(&self, first: bool, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+    /// Add another cloud runner…, once there's more than one already.
+    fn add_another_row(&self, busy: bool, cx: &mut Context<Self>) -> AnyElement {
         let me = cx.entity().downgrade();
         let add_more = PushButton::new(
             "settings-cloud-add-another",
-            if first {
-                rules::ADD
-            } else {
-                rules::ADD_ANOTHER
-            },
+            rules::ADD_ANOTHER,
             rules::ADD_TIP,
         )
         .disabled(busy)
@@ -409,81 +402,68 @@ impl SettingsWindow {
             let svc_remove = svc.clone();
 
             // They wrap where the pane is narrow.
-            let mut actions = h_flex().flex_wrap().gap(px(8.)).justify_end().w_full();
-            if !svc.retired() {
-                actions = actions
-                    .child(
-                        PushButton::new(check_id, rules::CHECK, rules::CHECK_TIP)
-                            .busy(mine)
-                            .disabled(busy && !mine)
-                            .render(cx, {
-                                let me = me.clone();
-                                move |_, _, cx| {
-                                    let params = json!({ "serviceId": svc_check.id });
-                                    me.update(cx, |this, cx| {
-                                        this.start_cloud("cloud.check", params, cx)
-                                    })
-                                    .ok();
-                                }
-                            }),
-                    )
-                    .child(
-                        PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
-                            .disabled(busy)
-                            .render(cx, {
-                                let me = me.clone();
-                                move |_, _, cx| {
-                                    // With the runner's id, so Rebuild moves only the one pressed.
-                                    let params = json!({ "serviceId": svc_rebuild.id });
-                                    me.update(cx, |this, cx| {
-                                        this.start_cloud("cloud.rebuild", params, cx)
-                                    })
-                                    .ok();
-                                }
-                            }),
-                    )
-                    .child(
-                        PushButton::new(edit_id, rules::EDIT, rules::EDIT_TIP)
-                            .disabled(busy)
-                            .render(cx, {
-                                let me = me.clone();
-                                move |_, window, cx| {
-                                    let edit = Some(svc_edit.clone());
-                                    me.update(cx, |this, cx| {
-                                        this.open_cloud_sheet(edit, window, cx)
-                                    })
-                                    .ok();
-                                }
-                            }),
-                    );
-            }
-            actions = actions.child(
-                PushButton::new(remove_id, rules::REMOVE, rules::REMOVE_TIP)
-                    .busy(mine && svc.retired())
-                    .disabled(busy && !(mine && svc.retired()))
-                    .render(cx, {
-                        let me = me.clone();
-                        move |_, window, cx| {
-                            let svc = svc_remove.clone();
-                            me.update(cx, |this, cx| this.open_remove_dialog(svc, window, cx))
+            let actions = h_flex()
+                .flex_wrap()
+                .gap(px(8.))
+                .justify_end()
+                .w_full()
+                .child(
+                    PushButton::new(check_id, rules::CHECK, rules::CHECK_TIP)
+                        .busy(mine)
+                        .disabled(busy && !mine)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, _, cx| {
+                                let params = json!({ "serviceId": svc_check.id });
+                                me.update(cx, |this, cx| {
+                                    this.start_cloud("cloud.check", params, cx)
+                                })
                                 .ok();
-                        }
-                    }),
-            );
+                            }
+                        }),
+                )
+                .child(
+                    PushButton::new(rebuild_id, rules::REBUILD, rules::REBUILD_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, _, cx| {
+                                // With the runner's id, so Rebuild moves only the one pressed.
+                                let params = json!({ "serviceId": svc_rebuild.id });
+                                me.update(cx, |this, cx| {
+                                    this.start_cloud("cloud.rebuild", params, cx)
+                                })
+                                .ok();
+                            }
+                        }),
+                )
+                .child(
+                    PushButton::new(edit_id, rules::EDIT, rules::EDIT_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, window, cx| {
+                                let edit = Some(svc_edit.clone());
+                                me.update(cx, |this, cx| this.open_cloud_sheet(edit, window, cx))
+                                    .ok();
+                            }
+                        }),
+                )
+                .child(
+                    PushButton::new(remove_id, rules::REMOVE, rules::REMOVE_TIP)
+                        .disabled(busy)
+                        .render(cx, {
+                            let me = me.clone();
+                            move |_, window, cx| {
+                                let svc = svc_remove.clone();
+                                me.update(cx, |this, cx| this.open_remove_dialog(svc, window, cx))
+                                    .ok();
+                            }
+                        }),
+                );
 
             // The month's cost is the Fly app's: under its first runner.
-            if svc.retired() {
-                rows.push(
-                    div()
-                        .pl(px(33.))
-                        .pr(px(10.))
-                        .py(px(8.))
-                        .text_size(px(12.))
-                        .text_color(style::secondary_label(cx))
-                        .child(rules::RETIRED_NOTE)
-                        .into_any_element(),
-                );
-            } else if st.services.iter().position(|s| !s.retired()) == Some(idx) {
+            if idx == 0 {
                 rows.push(self.cost_row(st, cx));
             }
             if owner == Some(rules::JobOwner::Service(idx)) {
@@ -510,9 +490,8 @@ impl SettingsWindow {
             blocks.push(block);
         }
         blocks.push(logins_block(cx));
-        let on_fly = st.services.iter().filter(|s| !s.retired()).count();
-        if on_fly != 1 {
-            blocks.push(self.add_another_row(on_fly == 0, busy, cx));
+        if st.services.len() > 1 {
+            blocks.push(self.add_another_row(busy, cx));
         }
         blocks
     }
@@ -637,11 +616,6 @@ struct RemoveConfirm {
 impl Render for RemoveConfirm {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let secondary = style::secondary_label(cx);
-        let about = if self.svc.retired() {
-            rules::REMOVE_RETIRED_ABOUT
-        } else {
-            rules::REMOVE_ABOUT
-        };
         let mut body = v_flex()
             .gap(px(10.))
             .p(px(4.))
@@ -652,7 +626,7 @@ impl Render for RemoveConfirm {
                     .font_semibold()
                     .child(rules::remove_title(&self.svc.name)),
             )
-            .child(div().text_color(secondary).child(about));
+            .child(div().text_color(secondary).child(rules::REMOVE_ABOUT));
         if let Some(app) = &self.app {
             body = body.child(
                 Checkbox::new("cloud-remove-app")

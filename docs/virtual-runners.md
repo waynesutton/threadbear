@@ -1254,17 +1254,11 @@ in Mike's Threadbear. The code, its tests, its live checks and this plan's
 sections on both are on the branch `parked/prime-instabox-runners` of
 `waynesutton/threadbear`, which is main as it was the day they came out.
 
-- **A runner left from either** is still a `runnerServices` row. Settings ›
-  Runners lists it with only Remove…, and it starts nothing: Runs on, the
-  phone and `beginThread` leave it out. Remove… takes the row off and clears
-  that provider's settings from the backend (`RETIRED` in
-  `runner/src/cloud-setup.ts`). `tb cloud` works on Fly only.
-- **At the provider**, the key, images, snapshots and any plan are the
-  user's to delete. Nothing here calls Prime or InstaBox any more.
-- **The schema** keeps `box.diskGb`, `accountKey`, `isDefault` and
-  `monthlyBudgetUsd` on `runnerServices` as optional, since a row may have
-  them. Drop them, and `RETIRED`, once no row says `prime` or `instabox`.
+- **Nothing is left of either** in Threadbear: their rows, settings and the
+  code that listed them to be removed went on 17 Dec 2026. An archived thread
+  that ran on one can still be read, and can't be restarted.
 - **To bring one back**, don't merge the branch: main has moved on. Copy its
   adapter (`convex/boxProviders/<name>.ts`), cost file, fake and tests, then
-  redo its edits to the shared files from
+  redo its edits to the shared files (`box.diskGb`, `accountKey`, `isDefault`
+  and `monthlyBudgetUsd` on `runnerServices` among them) from
   `git diff 3d4e9e562 parked/prime-instabox-runners -- <file>`.

@@ -41,13 +41,3 @@ Feature: Settings › Runners
     Then Settings lists the cloud runner "Cloud (Fly)" as "Fly · 1 CPU, 2 GB"
     And Settings shows the cloud step "ok Box image"
     And Settings shows the cloud step "warn Image follows main (GitHub): gh isn't signed in here, so the image updates only when you press Rebuild."
-
-  # Prime and InstaBox are gone (docs/virtual-runners.md, "Prime and InstaBox"),
-  # but a runner set up on one before is still listed, to remove.
-  @settings.cloud @virtual-runners @retired-runner
-  Scenario: A runner left from a dropped provider doesn't get in the way of Fly
-    When I open Settings on "runners"
-    Then Settings lists the cloud runner "Cloud (Prime)" as "Prime · 1 CPU, 2 GB"
-    When I add a cloud runner in Settings with a Fly token
-    Then Settings lists the cloud runner "Cloud (Fly)" as "Fly · 1 CPU, 2 GB"
-    And Settings lists the cloud runner "Cloud (Prime)" as "Prime · 1 CPU, 2 GB"

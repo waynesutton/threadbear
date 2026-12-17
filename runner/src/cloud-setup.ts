@@ -118,18 +118,9 @@ const TITLES: Record<StepId, string> = {
   flyApp: 'Fly app',
 };
 
-/** `provider`: only for a runner on one of RETIRED; Fly with none. */
-export type RemoveParams = { serviceId?: string; deleteApp?: boolean; provider?: string };
+export type RemoveParams = { serviceId?: string; deleteApp?: boolean };
 export type CheckParams = { serviceId?: string };
 export type RebuildParams = { serviceId?: string };
-
-// Providers this copy once had an adapter for (Prime and InstaBox, taken out
-// 17 Dec 2026, kept on the branch parked/prime-instabox-runners), and what
-// each kept in the backend's env. A row may still name one until it's removed.
-const RETIRED: Record<string, { label: string; env: string[] }> = {
-  prime: { label: 'Prime', env: ['PRIME_API_KEY', 'PRIME_TEAM_ID', 'PRIME_BOX_IMAGE', 'PRIME_EGRESS_ALLOWLIST'] },
-  instabox: { label: 'InstaBox', env: ['INSTABOX_API_KEY', 'INSTABOX_SNAPSHOT_ID', 'INSTABOX_EGRESS_ALLOWLIST'] },
-};
 
 const SETUP: StepId[] = ['flyctl', 'token', 'app', 'backend', 'image', 'updates', 'service', 'test'];
 const CHECK: StepId[] = ['flyctl', 'token', 'app', 'backend', 'service'];
@@ -299,18 +290,11 @@ export class CloudSetup {
    * cloud.remove: the cloud runner out of Threadbear. Its threads must be
    * archived. Clears FLY_API_TOKEN, FLY_APP and FLY_ORG (never BOX_SEAL_KEY,
    * which other cloud tokens are sealed under), and with deleteApp deletes the
-   * Fly app, its boxes and its image too; without it, says how to. One left on
-   * a provider Threadbear dropped (RETIRED) is only unlisted and its keys
-   * cleared: there's no adapter to ask its provider anything.
+   * Fly app, its boxes and its image too; without it, says how to.
    */
   remove(p: RemoveParams = {}): { started: true } {
     this.mustBeOn();
     if (p.serviceId !== undefined && typeof p.serviceId !== 'string') throw bad('serviceId must be a string.');
-    const { provider } = p;
-    if (provider !== undefined && provider !== 'fly') {
-      if (!Object.hasOwn(RETIRED, provider)) throw bad(`There's no cloud runner provider called ${JSON.stringify(provider)}.`);
-      return this.start('remove', ['archived', 'unlist', 'unset'], (steps) => this.runRemoveRetired(provider, p.serviceId, steps), { provider, serviceId: p.serviceId });
-    }
     return this.start('remove', ['archived', 'unlist', 'unset', 'flyApp'], (steps) => this.runRemove(p, steps), { provider: 'fly', serviceId: p.serviceId });
   }
 
@@ -720,37 +704,6 @@ export class CloudSetup {
       else s.detail = `${now.app} deleted, with its boxes and image`;
     });
     this.lastCost = undefined;
-  }
-
-  private async runRemoveRetired(provider: string, serviceId: string | undefined, steps: Step[]): Promise<void> {
-    const { label, env } = RETIRED[provider];
-    const all = (await this.services()).filter((x) => x.provider === provider);
-    const svc = serviceId ? all.find((x) => x.serviceId === serviceId) : all[0];
-    if (!svc) throw new Error(`There is no ${label} cloud runner to remove.`);
-    await this.doStep(steps, 'archived', async (s) => {
-      if (svc.running + svc.asleep > 0) throw new Error(`${svc.name} has ${svc.running} running and ${svc.asleep} asleep. Archive those threads first, then remove it.`);
-      s.detail = 'none running or asleep';
-    });
-    await this.doStep(steps, 'unlist', async (s) => {
-      await this.deps.call('mutation', 'boxes:removeRunnerService', { serviceId: svc.serviceId });
-      s.detail = svc.name;
-    });
-    await this.doStep(steps, 'unset', async (s) => {
-      if (all.length > 1) {
-        s.state = 'skipped';
-        s.detail = `kept: another ${label} runner is still listed`;
-        return;
-      }
-      const gone: string[] = [];
-      for (const name of env) {
-        const value = this.envGet(name);
-        if (!value) continue;
-        const r = this.deps.convex(['env', 'remove', name]);
-        if (!r.ok) throw new Error(`Clearing ${name} on your backend failed: ${scrub(r.err || 'no answer', value)}`);
-        gone.push(name);
-      }
-      s.detail = `${gone.length ? `cleared ${gone.join(', ')}; the seal key stays` : 'nothing was set'}. Anything left at ${label}, and the key itself, is yours to delete there`;
-    });
   }
 
   private async runRebuild(p: RebuildParams, steps: Step[]): Promise<void> {

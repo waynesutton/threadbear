@@ -63,10 +63,6 @@ pub const REBUILD_TIP: &str = "Build the box image again from this Mac's copy of
 pub const REMOVE: &str = "Remove…";
 pub const REMOVE_TIP: &str = "Take this cloud runner out of Threadbear";
 pub const REMOVE_ABOUT: &str = "Threadbear stops offering it in Runs on and clears the Fly token and app from your backend. Its threads must be archived first. Your seal key stays, so other cloud logins keep working.";
-/// Under a runner left on a provider Threadbear dropped: it starts nothing.
-pub const RETIRED_NOTE: &str =
-    "Threadbear doesn't run threads here any more. Remove takes it off this list.";
-pub const REMOVE_RETIRED_ABOUT: &str = "Threadbear takes it off this list and clears its API key from your backend. Anything left in that provider's own account, the key and any plan you pay for are yours to delete there. Your seal key stays, so other cloud logins keep working.";
 pub const REMOVE_GO: &str = "Remove";
 pub const REMOVE_GO_TIP: &str = "Remove it now. You can add it again later";
 pub const REMOVE_KEEP_APP: &str = "The Fly app stays on Fly with nothing running, so adding it again is quick. Delete it any time with fly apps destroy.";
@@ -89,13 +85,10 @@ pub fn estimated_monthly_label(cpus: u32, mb: u32) -> String {
     format!("~${:.2}/mo", month_full * (60.0 / 720.0))
 }
 
-/// What a runner's `provider` is called. Only Fly has an adapter; the other
-/// two are named for a runner left from when they did (`Service::retired`).
+/// What a runner's `provider` is called.
 pub fn provider_label(provider: &str) -> &str {
     match provider {
         "fly" => "Fly",
-        "prime" => "Prime",
-        "instabox" => "InstaBox",
         other => other,
     }
 }
@@ -166,13 +159,6 @@ pub struct Service {
     pub memory_mb: u32,
     pub running: u32,
     pub asleep: u32,
-}
-
-impl Service {
-    /// On a provider Threadbear has no adapter for any more: listed only to be removed.
-    pub fn retired(&self) -> bool {
-        self.provider != "fly"
-    }
 }
 
 /// `cloud.cost`: this month's estimate, from Fly's start and stop times.
@@ -347,8 +333,8 @@ pub fn panel_line(svc: &Service) -> String {
 
 /// "$0.03 this month" for a Fly runner, once the runner has said. The cost is
 /// the Fly app's, so two runners share it.
-pub fn month_cost_label(st: &Status, svc: &Service) -> Option<String> {
-    let cost = st.cost.as_ref().filter(|_| !svc.retired())?;
+pub fn month_cost_label(st: &Status) -> Option<String> {
+    let cost = st.cost.as_ref()?;
     Some(format!("{} this month", cost_amount(cost)))
 }
 
@@ -603,9 +589,10 @@ mod tests {
 
     #[test]
     fn a_failed_add_is_not_another_runners_trouble() {
-        // Only a runner left from Prime is listed; adding Fly stopped at its image.
+        // Nothing is listed yet; adding Fly stopped at its image.
         let mut v = sample();
-        v["services"][0]["provider"] = json!("prime");
+        let listed = v["services"].take();
+        v["services"] = json!([]);
         v["job"] = json!({ "kind": "setup", "running": false, "startedAt": 7, "error": "no image", "steps": [
             { "id": "image", "title": "Box image", "state": "fail" }
         ]});
@@ -617,6 +604,7 @@ mod tests {
         assert_eq!(badge_for(&st, 0), None);
         assert_eq!(unlisted_title(&job), "Fly setup didn't finish");
         // The runner's id picks the runner.
+        v["services"] = listed;
         v["job"]["serviceId"] = json!("s1");
         let st = Status::decode(&v);
         assert_eq!(job_owner(&st), Some(JobOwner::Service(0)));
@@ -763,20 +751,13 @@ mod tests {
     }
 
     #[test]
-    fn a_runner_left_from_a_dropped_provider_is_only_there_to_remove() {
-        let st = Status::decode(&json!({
+    fn a_rebuild_spins_only_its_own_card() {
+        let mut busy = Status::decode(&json!({
             "services": [
                 { "serviceId": "s_fly", "name": "Cloud (Fly)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 0, "asleep": 0 },
-                { "serviceId": "s_ib", "name": "Cloud (InstaBox)", "provider": "instabox", "image": "sn_x", "box": { "cpus": 4, "memoryMb": 8192 }, "running": 0, "asleep": 0 }
-            ],
-            "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 }
+                { "serviceId": "s_two", "name": "Cloud (big)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 0, "asleep": 0 }
+            ]
         }));
-        assert!(!st.services[0].retired());
-        assert!(st.services[1].retired());
-        assert_eq!(service_line(&st.services[1]), "InstaBox · 4 CPUs, 8 GB");
-        assert_eq!(month_cost_label(&st, &st.services[1]), None);
-        // A running Fly rebuild spins only Fly's card.
-        let mut busy = st;
         busy.job = Some(Job {
             kind: "rebuild".into(),
             provider: "fly".into(),
@@ -790,9 +771,6 @@ mod tests {
         assert!(!job_running_for(&busy, 1));
         busy.job.as_mut().unwrap().running = false;
         assert!(!job_running_for(&busy, 0));
-        for words in [RETIRED_NOTE, REMOVE_RETIRED_ABOUT] {
-            assert!(!words.contains('\u{2014}'));
-        }
     }
 
     #[test]
@@ -804,11 +782,8 @@ mod tests {
             "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 }
         }));
         assert_eq!(panel_line(&st.services[0]), "Fly · 1 running · 2 asleep");
-        assert_eq!(
-            month_cost_label(&st, &st.services[0]).as_deref(),
-            Some("$0.01 this month")
-        );
+        assert_eq!(month_cost_label(&st).as_deref(), Some("$0.01 this month"));
         let no_cost = Status { cost: None, ..st };
-        assert_eq!(month_cost_label(&no_cost, &no_cost.services[0]), None);
+        assert_eq!(month_cost_label(&no_cost), None);
     }
 }
