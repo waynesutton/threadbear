@@ -194,6 +194,7 @@ pub(crate) struct SavedBox {
     content: InputContent,
     selection: Range<usize>,
     history: InputHistory,
+    failed_previews: Vec<SharedString>,
 }
 
 pub(crate) struct OutgoingMessage {
@@ -920,85 +921,7 @@ impl Composer {
 
     /// Whether there's anything to send (ComposerView.canSend).
     pub(crate) fn can_send(&self, cx: &App) -> bool {
-        !self.loading_pictures(cx)
-            && self.has_send_content(cx)
-            && self.cloud_block().is_none()
-            && self.paused_coordinator(cx).is_none()
-    }
-
-    /// Paused project coordinator for this thread, plus whether Pause/Resume
-    /// is currently in flight.
-    fn paused_coordinator(
-        &self,
-        cx: &App,
-    ) -> Option<(threadbear_core::coordinators::Coordinator, bool)> {
-        let id = self.thread_id.as_deref()?;
-        let app = self.app.upgrade()?;
-        let t = app.read(cx);
-        let coordinator = t.coordinator_for_thread(id)?;
-        if coordinator.state != threadbear_core::coordinators::State::Paused {
-            return None;
-        }
-        let busy = t
-            .coordinators
-            .busy
-            .contains(&format!("pause:{}", coordinator.project_id));
-        Some((coordinator.clone(), busy))
-    }
-
-    /// Quiet banner at the top of the composer when this thread's project
-    /// coordinator is paused, with a one-click Resume button.
-    fn render_paused_coordinator_box(&self, cx: &App) -> Option<AnyElement> {
-        use gpui_kit::component::button::{Button, ButtonVariants as _};
-        use gpui_kit::component::Disableable as _;
-        let (coordinator, busy) = self.paused_coordinator(cx)?;
-        let app = self.app.clone();
-        let secondary = style::secondary_text(cx);
-        let text = "This coordinator is paused. Resume it to send work, or hibernate or archive it from the sidebar.";
-        let row = h_flex()
-            .w_full()
-            .px(px(style::COMPOSER_PADDING))
-            .py(px(10.))
-            .gap(px(8.))
-            .items_center()
-            .text_size(px(style::size::LABEL))
-            .line_height(px(16.))
-            .child(
-                div().flex_none().child(
-                    crate::icons::symbol("pause.circle")
-                        .with_size(px(13.))
-                        .text_color(secondary),
-                ),
-            )
-            .child(
-                div()
-                    .id("composer-coordinator-paused-text")
-                    .flex_1()
-                    .min_w_0()
-                    .text_color(secondary)
-                    .child(text),
-            )
-            .child(
-                Button::new("composer-coordinator-resume")
-                    .label("Resume")
-                    .small()
-                    .secondary()
-                    .loading(busy)
-                    .disabled(busy)
-                    .tooltip("Resume this coordinator and its helpers")
-                    .on_click(move |_, _, cx| {
-                        if let Some(app) = app.upgrade() {
-                            app.update(cx, |this, cx| this.pause_coordinator(&coordinator, cx));
-                        }
-                    }),
-            );
-        Some(
-            v_flex()
-                .w_full()
-                .child(row)
-                .child(div().w_full().h(gpui_kit::px(1.)).bg(style::hairline(cx)))
-                .into_any_element(),
-        )
+        !self.loading_pictures(cx) && self.has_send_content(cx) && self.cloud_block().is_none()
     }
 
     /// Why a new thread can't go where it's set to run, if it can't.
@@ -1109,11 +1032,6 @@ impl Composer {
         let fast = fast_override.unwrap_or(self.fast_armed) && self.fast_lane_available(cx);
         // Its folder can't start on the cloud runner: the line under the box says why.
         if self.cloud_block().is_some() {
-            return;
-        }
-        // A paused coordinator rejects messages on the runner; the banner over
-        // the composer has Resume so Return doesn't fire a doomed send.
-        if self.paused_coordinator(cx).is_some() {
             return;
         }
         if self.thread_id.is_none() {
@@ -1387,6 +1305,7 @@ impl Composer {
                 content: s.content(),
                 selection: s.selected_range(),
                 history: s.take_history(),
+                failed_previews: Vec::new(),
             }),
         };
         let (words, order) = composer::edit_draft(text, images.len());
@@ -1423,6 +1342,12 @@ impl Composer {
             s.restore_history(saved.history);
             s.set_selected_range(saved.selection, cx);
         });
+        // A preview may have failed while this draft was behind an edit.
+        for id in saved.failed_previews {
+            if let Some(range) = Self::chip_range(&self.input, &id, cx) {
+                Self::remove_chip_range(&self.input, range, window, cx);
+            }
+        }
         // Pictures that came for a chip of this box while the edit was in
         // it go in beside their chip now.
         for (id, target, paths) in std::mem::take(&mut self.held_extras) {
@@ -1774,6 +1699,12 @@ impl Composer {
         self.take_paths_in(target, paths, window, cx);
     }
 
+    pub(crate) fn svg_previews(&self, cx: &App) -> bool {
+        self.app
+            .upgrade()
+            .is_some_and(|app| app.read(cx).experiment_on("svgPreviews"))
+    }
+
     pub(crate) fn take_paths_in(
         &mut self,
         target: &Entity<TextareaState>,
@@ -1781,13 +1712,30 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (mut images, others): (Vec<_>, Vec<_>) = paths
+        // Keep each SVG's editable source beside its own preview. A failed
+        // picture import takes out just that picture, leaving the file chip.
+        if paths.iter().any(|p| is_svg(p)) && self.svg_previews(cx) {
+            for path in paths {
+                if is_svg(&path) {
+                    let preview = if transient_picture(&path) {
+                        capture_picture(&path).unwrap_or_else(|| path.clone())
+                    } else {
+                        path.clone()
+                    };
+                    self.insert_paths(target, vec![path], window, cx);
+                    self.insert_pictures_in(target, vec![preview], window, cx);
+                } else if is_picture(&path) {
+                    self.insert_pictures_in(target, vec![keep_picture(path)], window, cx);
+                } else {
+                    self.insert_paths(target, vec![path], window, cx);
+                }
+            }
+            return;
+        }
+        let (images, others): (Vec<_>, Vec<_>) = paths
             .into_iter()
             .map(keep_picture)
             .partition(|p| is_picture(p));
-        // An SVG goes in twice: its path, so the agent can read and edit the
-        // source, and a picture the runner draws to a PNG, so it can see it.
-        images.extend(others.iter().filter(|p| is_svg(p)).cloned());
         if !others.is_empty() {
             self.insert_paths(target, others, window, cx);
         }
@@ -1944,7 +1892,14 @@ impl Composer {
             let grace = cx
                 .background_executor()
                 .timer(std::time::Duration::from_millis(500));
-            let ready = crate::composer_media::ready(&path, grace);
+            let mut app = cx.clone();
+            let ready = async {
+                if is_svg(&path) {
+                    crate::fit_picture::svg_attachment(path.clone(), &mut app).await
+                } else {
+                    crate::composer_media::ready(&path, grace).await
+                }
+            };
             let timeout = cx
                 .background_executor()
                 .timer(std::time::Duration::from_secs(60));
@@ -2078,14 +2033,35 @@ impl Composer {
                 // Taken out, with the space that came with it. Undo bringing
                 // the chip back finds no picture behind it: its tile says so,
                 // and sending says to take it out (`has_dead_chip`).
-                self.pictures.remove(&id);
+                let preview = self
+                    .pictures
+                    .remove(&id)
+                    .is_some_and(|chip| is_svg(&chip.source));
                 if let Some(range) = range {
                     Self::remove_chip_range(&target, range, window, cx);
+                } else if preview {
+                    let saved = self
+                        .editing
+                        .as_mut()
+                        .map(|e| &mut e.before)
+                        .or(self.pending_saved.as_mut());
+                    if let Some(saved) = saved {
+                        if saved.content.tokens().iter().any(|t| t.token().id() == &id) {
+                            saved.failed_previews.push(id);
+                        }
+                    }
+                    return;
                 }
+                let message = if preview {
+                    e.message
+                } else {
+                    format!("Couldn't add that picture: {}", e.message)
+                };
                 if let Some(pane) = self.pane() {
-                    pane.update(cx, |p, cx| {
-                        p.show_error(format!("Couldn't add that picture: {}", e.message), cx)
-                    });
+                    pane.update(cx, |p, cx| p.show_error(message, cx));
+                } else {
+                    use gpui_kit::component::WindowExt as _;
+                    window.push_notification(message, cx);
                 }
             }
         }
@@ -2625,7 +2601,7 @@ impl Composer {
                 .child(
                     Spinner::new()
                         .color(style::quiet_text(cx))
-                        .with_size(px(14.)),
+                        .with_size(px(18.)),
                 )
                 .tip("Loading picture")
                 .into_any_element();
@@ -2642,7 +2618,7 @@ impl Composer {
                 .child(
                     Spinner::new()
                         .color(style::quiet_text(cx))
-                        .with_size(px(14.)),
+                        .with_size(px(18.)),
                 )
                 .tip("Starting the thread")
                 .into_any_element();
@@ -2657,7 +2633,7 @@ impl Composer {
                 .child(
                     Spinner::new()
                         .color(style::quiet_text(cx))
-                        .with_size(px(14.)),
+                        .with_size(px(18.)),
                 )
                 .tip("Stopping")
                 .into_any_element();
@@ -2679,10 +2655,10 @@ impl Composer {
                 .aria_label("Stop")
                 .cursor_pointer()
                 .bg(bg)
-                // A filled square, as the Swift app's `stop.fill` at 9 pt bold:
+                // A filled square, as the Swift app's `stop.fill`:
                 // Lucide's Square is only an outline (12 Nov, Mike: "This stop
                 // button doesn't look quite right").
-                .child(div().size(px(9.)).rounded(px(2.)).bg(fg))
+                .child(div().size(px(12.)).rounded(px(2.5)).bg(fg))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.stop(cx)))
                 .tip_leftward(stop_tip)
                 // Its key to the left while ⌘ is held (key_hints.rs).
@@ -2695,8 +2671,6 @@ impl Composer {
         }
         let tip: SharedString = if let Some(why) = self.cloud_block() {
             why.to_owned().into()
-        } else if self.paused_coordinator(cx).is_some() {
-            "Resume this coordinator before sending work".into()
         } else if self.fast_armed {
             "Fast web search (Return)".into()
         } else if running {
@@ -2723,7 +2697,7 @@ impl Composer {
             .child(
                 self.hopping(
                     Icon::from(IconName::ArrowUp)
-                        .with_size(px(14.))
+                        .with_size(px(18.))
                         .text_color(fg)
                         .into_any_element(),
                 ),
@@ -2812,6 +2786,7 @@ impl Composer {
         let hover_target = this.clone();
         let click_target = this.clone();
         let token_owner = this.clone();
+        let task_drop = this.clone();
         let thread_drop = this.clone();
         let file_drop = this.clone();
         let drop_target = this;
@@ -2932,6 +2907,12 @@ impl Composer {
                     });
                 }
             })
+            .on_drop(move |task: &crate::task_pills::Pill, window, cx| {
+                if let Some(this) = task_drop.upgrade() {
+                    let at = window.mouse_position();
+                    this.update(cx, |this, cx| this.take_task_drop(task, at, window, cx));
+                }
+            })
             .on_drop(
                 move |drag: &crate::composer_inline::DraggedThread, window, cx| {
                     if let Some(this) = thread_drop.upgrade() {
@@ -2983,6 +2964,22 @@ impl Composer {
                     .on_token_click(move |event, window, cx| {
                         if let Some(this) = click_target.upgrade() {
                             this.update(cx, |this, cx| {
+                                if let Some(id) = this
+                                    .mentions
+                                    .get(event.token().id())
+                                    .and_then(|c| c.url.strip_prefix("task:"))
+                                {
+                                    let id = id.to_owned();
+                                    let app = this.app.clone();
+                                    window.defer(cx, move |window, cx| {
+                                        if let Some(app) = app.upgrade() {
+                                            app.update(cx, |app, cx| {
+                                                app.open_workspace_task(&id, window, cx)
+                                            });
+                                        }
+                                    });
+                                    return;
+                                }
                                 if this.open_file_chip(event.token().id(), cx) {
                                     return;
                                 }
@@ -3069,11 +3066,9 @@ impl Render for Composer {
             self.fast_in_flight = None;
         }
         let moving = self.moving_line(cx);
-        let paused_coordinator = self.paused_coordinator(cx).is_some();
         let placeholder: SharedString = match &moving {
             Some(line) => line.clone().into(),
             None if self.editing.is_some() => "Your message…".into(),
-            None if paused_coordinator => "Coordinator is paused. Resume above to send…".into(),
             None if self.fast_armed => crate::fast_lane::PLACEHOLDER.into(),
             None => self.card_placeholder(cx).into(),
         };
@@ -3143,9 +3138,8 @@ impl Render for Composer {
             cx,
         );
         let controls = self.render_controls(send_button, window, cx);
-        // The box: the limit box, paused coordinator banner and open card, each
-        // over a line, then the message.
-        let paused_banner = self.render_paused_coordinator_box(cx);
+        // The box: the limit box and open card, each over a line, then the
+        // message.
         let limit = self.render_limit_box(window, cx);
         // A thread on a virtual runner whose login needs a cloud token
         // (token_card.rs), in the same place.
@@ -3327,7 +3321,6 @@ impl Render for Composer {
                                 }),
                             )
                             .children(token_card)
-                            .children(paused_banner)
                             .children(limit)
                             .children(card)
                             .child(body)
@@ -3501,12 +3494,9 @@ pub(crate) fn is_picture(path: &Path) -> bool {
     )
 }
 
-/// Whether a dropped or picked file is an SVG, which goes in both as its path
-/// (the source to edit) and as a picture (`media.import` draws a PNG preview).
 pub(crate) fn is_svg(path: &Path) -> bool {
     path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("svg"))
 }
 
 /// Whether a picked file is Markdown, which "+" takes besides pictures. It
@@ -3568,8 +3558,18 @@ pub(crate) fn snapshot_picture(file: &std::fs::File, path: &Path) -> std::io::Re
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or_else(|| std::io::Error::other("The picture has no filename"))?;
-    let kept =
-        threadbear_core::private_file::snapshot(file, folder.path(), name, 100 * 1024 * 1024)?;
+    let limit = if is_svg(path) {
+        image_budget::SVG_MAX_BYTES as u64
+    } else {
+        100 * 1024 * 1024
+    };
+    if file.metadata()?.len() > limit {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::FileTooLarge,
+            "Picture too large",
+        ));
+    }
+    let kept = threadbear_core::private_file::snapshot(file, folder.path(), name, limit)?;
     STAGED
         .lock()
         .unwrap_or_else(|e| e.into_inner())

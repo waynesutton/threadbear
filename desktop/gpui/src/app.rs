@@ -65,7 +65,6 @@ pub struct Threadbear {
     /// Agent Archive in the sidebar's search, and a session open in the
     /// thread's place (archive_search.rs).
     pub(crate) archive: crate::archive_search::ArchiveSearch,
-    pub(crate) coordinators: crate::coordinators::CoordinatorsState,
     /// Browser sign-in approval modal opened by `threadbear://sign-in` (sign_in_modal.rs).
     pub(crate) sign_in_modal: Option<crate::sign_in_modal::SignInModalState>,
     /// Each project's tasks and open questions (project_tasks.rs).
@@ -244,6 +243,8 @@ pub struct Threadbear {
     pub(crate) agent_plugins_rev: u64,
     /// What the Librarian page's picture says when it's poked.
     pub(crate) librarian_pokes: crate::home_page::Pokes,
+    /// What the Tasks page's picture says when it's poked.
+    pub(crate) tasks_pokes: crate::home_page::Pokes,
     /// The Usage panel's numbers and the honey pot (usage.rs).
     pub(crate) usage: crate::usage::UsageState,
     /// The runner's settings (`settings.get`, `settings.update`, and
@@ -721,7 +722,6 @@ impl Threadbear {
             search,
             shown_search_placeholder: initial_search_placeholder,
             archive: Default::default(),
-            coordinators: Default::default(),
             sign_in_modal: None,
             tasks: Default::default(),
             folded,
@@ -815,6 +815,7 @@ impl Threadbear {
             memory_vault: crate::memory_vault::MemoryVaultState::new(),
             agent_plugins_rev: 0,
             librarian_pokes: crate::home_page::Pokes::new(crate::home_page::Art::Librarian),
+            tasks_pokes: crate::home_page::Pokes::new(crate::home_page::Art::Tasks),
             usage,
             runner_settings_state: Default::default(),
             starred_sync: Default::default(),
@@ -1303,7 +1304,6 @@ impl Threadbear {
                         .on_disconnected("The runner disconnected before your change was saved.")
                 {
                     self.sync_default_folder(cx);
-                    self.load_coordinators(cx);
                 }
                 if !connected {
                     if let Some(rollback) = self.starred_sync.on_disconnected() {
@@ -1331,9 +1331,6 @@ impl Threadbear {
                     self.load_projects(cx);
                     self.runner_settings_state
                         .on_connected("The runner disconnected before your change was saved.");
-                    self.coordinators.generation += 1;
-                    self.coordinators.loading = false;
-                    self.load_coordinators(cx);
                     self.load_project_tasks(cx);
                     self.load_runner_settings(cx);
                     self.load_starred_models(cx);
@@ -1531,7 +1528,6 @@ impl Threadbear {
                         .on_updated(params["settings"].clone());
                     self.sync_defaults_from_settings();
                     self.sync_default_folder(cx);
-                    self.load_coordinators(cx);
                     self.load_memory_vault(cx);
                     self.load_project_tasks(cx);
                     // The skillsStore experiment turned off takes Skills away.
@@ -1589,11 +1585,6 @@ impl Threadbear {
                             &params["instructions"],
                         ),
                     )
-                }
-                "coordinators.updated" => {
-                    if self.coordinators_on() {
-                        self.receive_coordinators(&params["coordinators"], cx);
-                    }
                 }
                 "tasks.updated" => {
                     if params["projectId"].is_string() {
@@ -1945,7 +1936,6 @@ impl Threadbear {
                 if applied {
                     this.sync_defaults_from_settings();
                     this.sync_default_folder(cx);
-                    this.load_coordinators(cx);
                     this.load_project_tasks(cx);
                     cx.notify();
                 }
@@ -2279,9 +2269,6 @@ impl Threadbear {
         let next = self.runner_settings_state.queue_update(change);
         self.sync_defaults_from_settings();
         self.sync_default_folder(cx);
-        if !self.coordinators_on() {
-            self.load_coordinators(cx);
-        }
         cx.notify();
         if let Some((seq, change)) = next {
             self.send_runner_settings_update(seq, change, cx);
@@ -2329,7 +2316,6 @@ impl Threadbear {
                         this.load_runner_settings(cx);
                     }
                     this.sync_default_folder(cx);
-                    this.load_coordinators(cx);
                     cx.notify();
                 }
             })
@@ -2543,19 +2529,11 @@ impl Threadbear {
     }
 
     pub(crate) fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
-        let project = self.coordinator_project_for_thread(&id);
-        if let Some(project) = project {
-            self.open_in_main(id, None, window, cx);
-            self.projects.open = Some(project);
-            self.show_pane(crate::shell::HIGHLIGHTS, cx);
-            cx.notify();
-            return;
-        }
         self.open_with(id, None, window, cx);
     }
 
-    /// `open`, always targeting `MAIN` directly (used by Move to Main Panel,
-    /// MAIN's new-thread send, and coordinator project pages).
+    /// `open`, always targeting `MAIN` directly (used by Move to Main Panel
+    /// and MAIN's new-thread send).
     pub(crate) fn open_in_main(
         &mut self,
         id: String,
@@ -3112,16 +3090,6 @@ impl Threadbear {
         if self.archive_on() {
             sidebar["archive"] = self.archive_search_dump(cx);
         }
-        // The projects under the Coordinated heading, by title.
-        let coordinated_projects: Vec<String> = {
-            let ids = self.coordinated_projects();
-            self.projects
-                .list
-                .iter()
-                .filter(|p| ids.contains(p.id.as_str()))
-                .map(|p| p.title.clone())
-                .collect()
-        };
         let mut dump = json!({
             "connection": connection,
             "selection": self.selection_dump(),
@@ -3150,8 +3118,7 @@ impl Threadbear {
             "decisions": pane.and_then(|p| p.composer.read(cx).decision_lines(cx)),
             // A project's page in place of the thread, and the Projects page's
             // cards while it's showing (projects.rs, projects_page.rs).
-            "project": self.project_page_dump(),
-            "coordinator": self.coordinator_dump(cx),
+            "project": self.project_page_dump(cx),
             "projectCards": self.project_cards_dump(),
             "watchTower": self.watch_tower_dump(),
             "banner": self.banner_dump(),
@@ -3186,7 +3153,6 @@ impl Threadbear {
             "actions": self.side.read(cx).thread(cx).map(|t| crate::patches::actions_dump(self.side.read(cx), &t)).unwrap_or_else(|| json!([])),
             "terminal": crate::terminal::dump(self, cx),
         });
-        dump["coordinatedProjects"] = json!(coordinated_projects);
         // Whether the archived note is a hibernate's, outside the macro too.
         dump["archivedNoteHibernated"] = json!(self.archived_note.as_ref().map(|n| n.hibernated));
         // An archived session in the thread's place (archive_search.rs),
@@ -3412,10 +3378,6 @@ impl Threadbear {
         out
     }
 
-    pub(crate) fn invalidate_coordinator_sections(&self) {
-        self.sections_cache.borrow_mut().take();
-    }
-
     /// Enabled, non-archived projects in their Threads sidebar section order,
     /// so a thread belonging to two pinned projects always goes to the higher one.
     fn pinned_project_sections(&self) -> Vec<(String, String)> {
@@ -3443,7 +3405,6 @@ impl Threadbear {
         }
         out
     }
-
     /// The sections with the search applied, as they're drawn.
     /// The sidebar's sections as they stand. Worked out again only when the
     /// threads, the search, the order or the schedules changed, or a snooze
@@ -3464,7 +3425,6 @@ impl Threadbear {
         // Nested threads (nested.rs) only with the experiment on, and not
         // while searching: a search lists what it found, each on its own row.
         let nested = query.is_empty() && self.nested_threads_on();
-        let coordinators_on = self.coordinators_on();
         let pinned_projects = self.pinned_project_sections();
         if let Some(c) = self.sections_cache.borrow().as_ref() {
             if c.changes == changes
@@ -3476,7 +3436,6 @@ impl Threadbear {
                 && c.pinned_projects == pinned_projects
                 && c.wakes == wakes
                 && c.nested == nested
-                && c.coordinators == coordinators_on
                 && c.from <= now
                 && now < c.until
             {
@@ -3514,7 +3473,6 @@ impl Threadbear {
             .find(|s| s.key == "inbox")
             .map_or(0, |s| s.rows.len());
         let sections = inbox::apply_project_sections(sections, &pinned_projects);
-        let _ = coordinators_on;
         let mut sections =
             threadbear_core::section_drag::reorder_sections(sections, &self.sidebar.section_order);
         // The Inbox's rows gathered into groups (not while searching: a search
@@ -3571,7 +3529,6 @@ impl Threadbear {
             inbox_count,
             wakes,
             nested,
-            coordinators: coordinators_on,
             from: now,
             until,
             sections: sections.clone(),
@@ -4031,7 +3988,6 @@ struct SectionsCache {
     sections: Rc<Vec<inbox::Section<Arc<ThreadSummary>>>>,
     /// Worked out with nested threads, and which nest under which.
     nested: bool,
-    coordinators: bool,
     nesting: Option<Rc<threadbear_core::nested::Nesting>>,
 }
 

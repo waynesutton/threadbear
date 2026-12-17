@@ -46,12 +46,7 @@ impl Threadbear {
                         .collect();
                 return self.render_project_threads_view(&project, &threads, cx);
             }
-            ProjectSubView::Home => {
-                if let Some(coordinator) = self.coordinator_for_project(&project.id).cloned() {
-                    return self.render_coordinator_home(&project, &coordinator, window, cx);
-                }
-            }
-            ProjectSubView::Brief | ProjectSubView::Tasks(_) => {}
+            ProjectSubView::Home | ProjectSubView::Tasks(_) => {}
         }
         let threads: Vec<ThreadSummary> =
             rules::threads_in(&project.id, self.threads.values().map(|t| &**t))
@@ -150,11 +145,8 @@ impl Threadbear {
         if has_quick_actions {
             column = column.child(quick_actions);
         }
-        if let Some(add) = self.render_add_coordinator(&project, window, cx) {
-            column = column.child(add);
-        }
-        column = column.children(self.render_table_bears(&project, cx));
         column = column
+            .children(self.render_table_bears(&project, cx))
             .child(self.render_text_section(&project, TextField::Goals, window, cx))
             .child(self.render_text_section(&project, TextField::State, window, cx));
         if self.project_tasks_on() {
@@ -858,13 +850,7 @@ impl Threadbear {
             // Bold, code and links, with the line breaks kept, through the
             // open gate like every link in the app.
             let base = project.folders.first().cloned().unwrap_or_default();
-            let markdown = if field == TextField::Notes
-                && self.coordinator_for_project(&project.id).is_some()
-            {
-                text
-            } else {
-                keep_breaks(&text)
-            };
+            let markdown = keep_breaks(&text);
             let view = crate::open_gate::reading_markdown_view(
                 SharedString::from(format!("project-{}-{}", project.id, field.title())),
                 markdown,
@@ -1309,22 +1295,7 @@ impl Threadbear {
                     .child("Projects"),
                 )
                 .child(div().flex_none().text_color(faint).child("/"))
-                // A project with a coordinator rings its icon, as the
-                // Projects list and the coordinator's sidebar row do.
-                .child(match self.coordinator_for_project(&project.id) {
-                    Some(c) => div()
-                        .flex_none()
-                        .px(px(2.))
-                        .child(crate::projects::coordinator_ringed(
-                            project_icon(Some(&project), "", 14., cx),
-                            14.,
-                            1.5,
-                            c.state == threadbear_core::coordinators::State::Paused,
-                            cx,
-                        ))
-                        .into_any_element(),
-                    None => project_icon(Some(&project), "", 14., cx),
-                })
+                .child(project_icon(Some(&project), "", 14., cx))
                 .child(
                     div()
                         .min_w_0()
@@ -1332,7 +1303,6 @@ impl Threadbear {
                         .font_semibold()
                         .child(project.title.clone()),
                 )
-                .children(self.render_coordinator_bar_status(&project.id, cx))
                 .when(project.archived, |s| {
                     s.child(div().flex_none().text_color(faint).child("·  Archived"))
                 })

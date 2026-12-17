@@ -1511,15 +1511,28 @@ export const share = mutation({
 // takes it, else the main runner still online (or the first one back, as
 // "any"): mainRunner.
 export const create = mutation({
-  args: { token: v.string(), text: v.string(), runnerId: v.optional(v.string()), cwd: v.optional(v.string()), accountId: v.optional(v.string()), poolId: v.optional(v.string()), provider: v.optional(v.string()), model: v.optional(v.string()), effort: v.optional(v.string()), images: v.optional(v.array(v.id('_storage'))), videos: v.optional(v.array(phoneVideo)) },
+  args: { startKey: v.optional(v.string()), token: v.string(), text: v.string(), runnerId: v.optional(v.string()), cwd: v.optional(v.string()), accountId: v.optional(v.string()), poolId: v.optional(v.string()), provider: v.optional(v.string()), model: v.optional(v.string()), effort: v.optional(v.string()), images: v.optional(v.array(v.id('_storage'))), videos: v.optional(v.array(phoneVideo)) },
   returns: v.id('commands'),
-  handler: async (ctx, { token, text, runnerId, cwd, accountId, poolId, provider, model, effort, images, videos }) => {
+  handler: async (ctx, { startKey, token, text, runnerId, cwd, accountId, poolId, provider, model, effort, images, videos }) => {
     const me = await checkPhoneToken(ctx, token);
+    if (startKey !== undefined) {
+      if (!/^\d{13}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(startKey) || images?.length || videos?.length) {
+        throw new ConvexError({ kind: 'badArgs', message: 'Invalid text start key.' });
+      }
+      const existing = await ctx.db.query('commands').withIndex('by_issuer_start', (q) =>
+        q.eq('issuerTokenId', me.id).eq('startKey', startKey)).first();
+      if (existing) return existing._id;
+      // A finished command survives 24 hours. Never recreate one after it could have gone.
+      const ageMs = Date.now() - Number(startKey.slice(0, 13));
+      if (ageMs > 20 * 60 * 60_000 || ageMs < -5 * 60_000) {
+        throw new ConvexError({ kind: 'badArgs', message: 'Could not confirm delivery. Check your inbox before trying again.' });
+      }
+    }
     await withinLimits(ctx, limitKeys('send', me.id, SEND_LIMITS), 'Too many sent');
     const target = runnerId ? await knownRunner(ctx, runnerId) : await mainRunner(ctx);
     const photoArgs = await commandImages(ctx, me.id, images);
     const videoArgs = await commandVideos(ctx, me.id, videos, images?.length ?? 0);
-    return queue(ctx, me.id, target, 'create', undefined, { text, ...(cwd ? { cwd } : {}), ...(accountId ? { accountId } : {}), ...(poolId ? { poolId } : {}), ...(poolId && provider ? { provider } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...photoArgs, ...videoArgs });
+    return queue(ctx, me.id, target, 'create', undefined, { text, ...(cwd ? { cwd } : {}), ...(accountId ? { accountId } : {}), ...(poolId ? { poolId } : {}), ...(poolId && provider ? { provider } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...photoArgs, ...videoArgs }, startKey);
   },
 });
 
@@ -2020,7 +2033,7 @@ async function knownRunner(ctx: QueryCtx, runnerId: string): Promise<string> {
 // Backend callers (tasks, webhooks, MCP) pass undefined and mark their args'
 // `from` (commandSender.ts queuedByBackend), so no phone token can cancel
 // them and no sign-in's send limits count them.
-export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview', threadId: string | undefined, args: Record<string, unknown>) {
+export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview', threadId: string | undefined, args: Record<string, unknown>, startKey?: string) {
   const limits = issuer ? limitKeys('send', issuer, SEND_LIMITS) : [];
   if (limits.length) await withinLimits(ctx, limits, 'Too many sent');
   let n = 0;
@@ -2039,7 +2052,7 @@ export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, 
       throw new ConvexError({ kind: 'tooMany', message: 'Too much is waiting for that runner: it takes it when it next comes online.' });
     }
   }
-  const commandId = await queued(ctx, { runnerId, ...(threadId ? { threadId } : {}), kind, args, ...(issuer ? { issuerTokenId: issuer } : {}), createdAt: Date.now() });
+  const commandId = await queued(ctx, { runnerId, ...(threadId ? { threadId } : {}), kind, args, ...(startKey ? { startKey } : {}), ...(issuer ? { issuerTokenId: issuer } : {}), createdAt: Date.now() });
   for (const storageId of new Set(commandStorageIds(args))) await ctx.db.insert('commandFiles', { storageId, commandId });
   if (limits.length) await countLimits(ctx, limits);
   return commandId;

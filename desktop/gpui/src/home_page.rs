@@ -27,6 +27,7 @@ pub(crate) enum Art {
     Scheduled,
     Librarian,
     LivePages,
+    Tasks,
 }
 
 impl Art {
@@ -34,6 +35,7 @@ impl Art {
         static SCHEDULED: OnceLock<Arc<Image>> = OnceLock::new();
         static LIBRARIAN: OnceLock<Arc<Image>> = OnceLock::new();
         static LIVE_PAGES: OnceLock<Arc<Image>> = OnceLock::new();
+        static TASKS: OnceLock<Arc<Image>> = OnceLock::new();
         let (cache, bytes): (_, &[u8]) = match self {
             Art::Scheduled => (
                 &SCHEDULED,
@@ -47,6 +49,7 @@ impl Art {
                 &LIVE_PAGES,
                 include_bytes!("../../../shared/art/live-pages.png"),
             ),
+            Art::Tasks => (&TASKS, include_bytes!("../../../shared/art/tasks.png")),
         };
         cache
             .get_or_init(|| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec())))
@@ -58,6 +61,7 @@ impl Art {
             Art::Scheduled => "The bear winding a big alarm clock, beside a calendar",
             Art::LivePages => "The green bear projecting a chart from its mechanical eye",
             Art::Librarian => "The librarian bear, filing a card in a card catalogue",
+            Art::Tasks => "The green bear ticking a checklist on a clipboard with a big pencil",
         }
     }
 
@@ -68,7 +72,7 @@ impl Art {
         let (w, h) = match self {
             Art::Scheduled => (765., 822.),
             Art::Librarian => (732., 676.),
-            Art::LivePages => (724., 543.),
+            Art::LivePages | Art::Tasks => (724., 543.),
         };
         let scale = f32::min(280. / w, 260. / h);
         (w * scale, h * scale)
@@ -79,6 +83,7 @@ impl Art {
             Art::Scheduled => PokeLines::SCHEDULED,
             Art::Librarian => PokeLines::LIBRARIAN,
             Art::LivePages => PokeLines::LIVE_PAGES,
+            Art::Tasks => PokeLines::TASKS,
         }
     }
 }
@@ -113,54 +118,21 @@ impl Threadbear {
             Art::Scheduled => &mut self.scheduled.pokes,
             Art::Librarian => &mut self.librarian_pokes,
             Art::LivePages => &mut self.live_pages.pokes,
+            Art::Tasks => &mut self.tasks_pokes,
         }
     }
 
-    /// `HomePage`: the picture, the lines about the view, its numbers in
-    /// tiles, and `below` under them.
-    pub(crate) fn render_home_page(
+    /// A page's picture of the bear, which wobbles and says a line when
+    /// it's poked. `scale` shrinks it from the size a home page gives it,
+    /// for the Tasks page, where it sits beside the title.
+    pub(crate) fn render_home_picture(
         &mut self,
         art: Art,
-        about: AnyElement,
-        stats: &[HomeStat],
-        below: Option<AnyElement>,
+        scale: f32,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let picture = self.render_poke_picture(art, None, cx);
-        let tiles = (!stats.is_empty()).then(|| {
-            // Three across at most, so six tiles make even rows.
-            h_flex().flex_wrap().max_w(px(620.)).gap(px(14.)).children(
-                stats
-                    .iter()
-                    .enumerate()
-                    .map(|(i, stat)| home_stat_tile(i, stat, cx)),
-            )
-        });
-        div()
-            .id("home-page")
-            .size_full()
-            .overflow_y_scroll()
-            .child(
-                h_flex().w_full().justify_center().child(
-                    v_flex()
-                        .w_full()
-                        .max_w(px(1000. + 64.))
-                        .px(px(32.))
-                        .pt(px(28.))
-                        .pb(px(48.))
-                        .gap(px(32.))
-                        // Room under the picture for what it says when it's poked.
-                        .child(
-                            v_flex()
-                                .gap(px(36.))
-                                .child(picture)
-                                .child(div().max_w(px(620.)).child(about)),
-                        )
-                        .children(tiles)
-                        .children(below.map(|b| div().max_w(px(620.)).child(b))),
-                ),
-            )
-            .into_any_element()
+        let (width, height) = art.size();
+        self.render_poke_picture_sized(art, width * scale, height * scale, cx)
     }
 
     /// `PokeablePicture`: the bear, which says something and wobbles when
@@ -172,12 +144,6 @@ impl Threadbear {
         side: Option<f32>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let secondary = style::secondary_text(cx);
-        let line = self.pokes_mut(art).line;
-        let poked = self
-            .pokes_mut(art)
-            .poked
-            .filter(|at| at.elapsed() < threadbear_core::juice::WOBBLE);
         let (width, height) = match side {
             None => art.size(),
             Some(side) => {
@@ -186,6 +152,22 @@ impl Threadbear {
                 (w * scale, h * scale)
             }
         };
+        self.render_poke_picture_sized(art, width, height, cx)
+    }
+
+    fn render_poke_picture_sized(
+        &mut self,
+        art: Art,
+        width: f32,
+        height: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let secondary = style::secondary_text(cx);
+        let line = self.pokes_mut(art).line;
+        let poked = self
+            .pokes_mut(art)
+            .poked
+            .filter(|at| at.elapsed() < threadbear_core::juice::WOBBLE);
         // Poked, it squashes and sways from its feet and settles (HomePage's
         // keyframes). GPUI can't turn a picture, so the Swift app's tilt is a
         // sway: the picture's middle moving as far as the tilt would take it.
@@ -222,6 +204,7 @@ impl Threadbear {
         };
         div()
             .relative()
+            .flex_none()
             .child(
                 div()
                     .id("home-picture")
@@ -249,6 +232,53 @@ impl Threadbear {
                         .child(line),
                 )
             })
+            .into_any_element()
+    }
+
+    /// `HomePage`: the picture, the lines about the view, its numbers in
+    /// tiles, and `below` under them.
+    pub(crate) fn render_home_page(
+        &mut self,
+        art: Art,
+        about: AnyElement,
+        stats: &[HomeStat],
+        below: Option<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picture = self.render_home_picture(art, 1., cx);
+        let tiles = (!stats.is_empty()).then(|| {
+            // Three across at most, so six tiles make even rows.
+            h_flex().flex_wrap().max_w(px(620.)).gap(px(14.)).children(
+                stats
+                    .iter()
+                    .enumerate()
+                    .map(|(i, stat)| home_stat_tile(i, stat, cx)),
+            )
+        });
+        div()
+            .id("home-page")
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                h_flex().w_full().justify_center().child(
+                    v_flex()
+                        .w_full()
+                        .max_w(px(1000. + 64.))
+                        .px(px(32.))
+                        .pt(px(28.))
+                        .pb(px(48.))
+                        .gap(px(32.))
+                        // Room under the picture for what it says when it's poked.
+                        .child(
+                            v_flex()
+                                .gap(px(36.))
+                                .child(picture)
+                                .child(div().max_w(px(620.)).child(about)),
+                        )
+                        .children(tiles)
+                        .children(below.map(|b| div().max_w(px(620.)).child(b))),
+                ),
+            )
             .into_any_element()
     }
 

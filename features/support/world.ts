@@ -185,7 +185,7 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The skills store: the skillsStore experiment on in the mock's hello, with its skills.
   if (pickle.tags.some((t) => t.name === '@skills-store')) process.env.TB_MOCK_SKILLS = '1';
   else delete process.env.TB_MOCK_SKILLS;
-  // Nested threads: the mock's coordinator and the threads it started, with
+  // Nested threads: the mock's starter thread and the threads it started, with
   // the nestedThreads experiment on, or off with @nested-threads-off.
   const nestedOff = pickle.tags.some((t) => t.name === '@nested-threads-off');
   if (nestedOff || pickle.tags.some((t) => t.name === '@nested-threads')) process.env.TB_MOCK_NESTED = '1';
@@ -208,6 +208,8 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The Recipes view: seeds the mock's sample recipes and demo runs.
   if (pickle.tags.some((t) => t.name === '@recipes')) process.env.TB_MOCK_RECIPES = '1';
   else delete process.env.TB_MOCK_RECIPES;
+  if (pickle.tags.some((t) => t.name === '@composer.svgpreviews')) process.env.TB_MOCK_SVG_PREVIEWS = '1';
+  else delete process.env.TB_MOCK_SVG_PREVIEWS;
   if (pickle.tags.some((t) => t.name === '@composer.sendfastonce')) process.env.TB_MOCK_SEND_FAST = '1';
   else delete process.env.TB_MOCK_SEND_FAST;
   // The Live pages list: seeds the mock's made-up pages (@live-pages), or
@@ -216,9 +218,7 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   else delete process.env.TB_MOCK_PAGES_LIST;
   if (pickle.tags.some((t) => t.name === '@live-pages-off')) process.env.TB_MOCK_PAGES_LIST_OFF = '1';
   else delete process.env.TB_MOCK_PAGES_LIST_OFF;
-  // The projectTasks experiment, on in the mock unless @project-tasks-off (or
-  // @coordinators without @projects.tasks, since coordinator specs test the
-  // legacy coordinator task board that projectTasks replaces).
+  // The projectTasks experiment, on in the mock unless @project-tasks-off.
   if (pickle.tags.some((t) => t.name === '@task-workspace')) process.env.TB_MOCK_TASK_WORKSPACE = '1';
   else delete process.env.TB_MOCK_TASK_WORKSPACE;
   // fork: tasks. One Tasks' board columns (runner/src/tasks-fork.ts).
@@ -234,14 +234,8 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   else delete process.env.TB_MOCK_TASKS_COPIED;
   if (pickle.tags.some((t) => t.name === '@task-ready')) process.env.TB_MOCK_TASK_READY = '1';
   else delete process.env.TB_MOCK_TASK_READY;
-  const hasTasks = pickle.tags.some((t) => t.name === '@projects.tasks');
-  if (pickle.tags.some((t) => t.name === '@project-tasks-off' || (t.name === '@coordinators' && !hasTasks))) {
-    process.env.TB_MOCK_TASKS_OFF = '1';
-  } else {
-    delete process.env.TB_MOCK_TASKS_OFF;
-  }
-  if (pickle.tags.some((t) => t.name === '@coordinators')) process.env.TB_MOCK_COORDINATORS = '1';
-  else delete process.env.TB_MOCK_COORDINATORS;
+  if (pickle.tags.some((t) => t.name === '@project-tasks-off')) process.env.TB_MOCK_TASKS_OFF = '1';
+  else delete process.env.TB_MOCK_TASKS_OFF;
   // Example annotations on the demo review.
   if (pickle.tags.some((t) => t.name === '@review.pane')) process.env.TB_MOCK_REVIEW_NOTES = '1';
   else delete process.env.TB_MOCK_REVIEW_NOTES;

@@ -1,7 +1,7 @@
 // Settings › Connectors (features/connectors.feature). Its lines are what it
-// draws: the gateway's machine first, then "<service>: <state>" with its
+// draws: the heading first, then "<service>: <state>" with its
 // button in brackets, and its message under it, indented.
-import { Then, When } from '@cucumber/cucumber';
+import { Given, Then, When } from '@cucumber/cucumber';
 import assert from 'node:assert/strict';
 import type { ThreadbearWorld } from '../support/world.ts';
 
@@ -45,4 +45,19 @@ When('I close and reopen Settings › Connectors', async function (this: Threadb
   await this.until('Settings closes', (d) => d.connectors?.shown === false);
   await this.app.do({ cmd: 'connectors', show: true });
   await this.until('Settings reopens on Connectors', (d) => d.connectors?.shown === true);
+});
+
+Given('I have no connectors yet', async function (this: ThreadbearWorld) {
+  const services = [['gmail', 'Gmail'], ['deepwiki', 'DeepWiki']].map(([id, title]) => ({ id, title, state: 'disabled', enabled: false }));
+  await this.app.do({ cmd: 'mock', method: 'connectors', params: { state: 'off', shared: { state: 'available', services } } });
+});
+
+Given('the same host reports my connectors both ways', async function (this: ThreadbearWorld) {
+  const services = [
+    { id: 'gmail', title: 'Gmail (Personal)', state: 'connected', enabled: true },
+    { id: 'second', title: 'Gmail (Work)', state: 'signed_out', enabled: true },
+    { id: 'custom', title: 'Team docs', state: 'connected', enabled: true },
+  ];
+  const shared = { state: 'remote', origin: 'https://mac-mini.example.ts.net:8443/', services };
+  await this.app.do({ cmd: 'mock', method: 'connectors', params: { services, shared } });
 });

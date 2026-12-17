@@ -2,6 +2,27 @@ import { Then, When } from '@cucumber/cucumber';
 import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
+When('I scroll to the task in the latest reply', async function (this: ThreadbearWorld) {
+  const reply = await this.until('the reply naming the task', (d) => d.transcript.rows.findLast((r) => r.kind === 'assistant' && r.text.includes('#6')));
+  await this.app.do({ cmd: 'scroll', row: reply.id, offset: 0 });
+  await this.until('the task pill in view', async () => {
+    const labels = JSON.parse(await this.app.do({ cmd: 'labels' })) as Label[];
+    return labels.some((item) => item.label.startsWith('Open #6 '));
+  });
+});
+
+// The first reply's task pill and the latest reply's, together on a short
+// window: from the first reply down, rather than the transcript's foot.
+When('I scroll to the first reply', async function (this: ThreadbearWorld) {
+  const first = await this.until('the first reply', (d) => d.transcript.rows.find((r) => r.kind === 'assistant'));
+  await this.app.do({ cmd: 'scroll', row: first.id, offset: 0 });
+});
+
+When('I drag the task pill {string} into the composer', async function (this: ThreadbearWorld, label: string) {
+  await this.app.do({ cmd: 'file-drag', label, onto: 'box' });
+});
+
+type Label = { label: string };
 When('I comment {string} in the task drawer', async function (this: ThreadbearWorld, text: string) {
   await this.until('the comment box at the bottom of the task', async () => {
     await this.app.do({ cmd: 'project', scrollTaskToEnd: true });

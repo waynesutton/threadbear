@@ -65,9 +65,6 @@ mod composer_spelling;
 mod composer_url;
 mod confetti;
 mod connectors_panel;
-mod coordinator_home;
-mod coordinator_tasks;
-mod coordinators;
 mod crash_reporting;
 mod deep_links;
 mod ding;
@@ -193,6 +190,7 @@ mod svg_worker;
 mod swift_import;
 mod swipe_nav;
 mod task_activity;
+mod task_capture;
 mod task_columns; // fork: tasks
 mod task_pills;
 mod task_ready;
