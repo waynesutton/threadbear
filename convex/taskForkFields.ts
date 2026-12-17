@@ -39,8 +39,7 @@ export const taskLinearPrefs = v.object({
   defaults: v.array(v.object({ projectKey: v.string(), teamId: v.string(), projectId: v.optional(v.string()) })),
 });
 
-const boardStates = ['todo', 'doing', 'waiting', 'done', 'dropped'] as const;
-type BoardState = (typeof boardStates)[number];
+type BoardState = 'todo' | 'doing' | 'waiting' | 'done' | 'dropped';
 export const boardState = v.union(v.literal('todo'), v.literal('doing'), v.literal('waiting'), v.literal('done'), v.literal('dropped'));
 export type BoardColumn = { id: string; name: string; state: BoardState; list?: string; archived?: boolean };
 export const boardColumn = v.object({ id: v.string(), name: v.string(), state: boardState, list: v.optional(v.string()), archived: v.optional(v.boolean()) });
