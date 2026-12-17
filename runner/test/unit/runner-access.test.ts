@@ -136,11 +136,10 @@ test('every function in convex/sync.ts, relay.ts, mcp.ts, moves.ts, webhooks.ts,
   const src = ['sync.ts', 'relay.ts', 'mcp.ts', 'moves.ts', 'webhooks.ts', 'boxes.ts', 'boxService.ts'].map((f) => fs.readFileSync(path.join(import.meta.dirname, '../../../convex', f), 'utf8')).join('\n');
   const exported = [...src.matchAll(/^export const (\w+) = (?:mutation|query|action)\(/gm)].map((m) => m[1]!);
   assert.ok(exported.length > 40, 'found the functions');
-  // Tasks has one shared account policy for its token-or-runner auth helper.
-  // Its per-operation authentication is exercised in tasks-backend.test.ts.
+  // Task extras share one account policy for its token-or-runner auth helper.
   assert.deepEqual([...exported, 'nativeTasks'].sort(), [...Object.keys(ACCESS), ...KEYLESS].sort());
-  const tasks = fs.readFileSync(path.join(import.meta.dirname, '../../../convex/tasks.ts'), 'utf8');
-  assert.match(tasks, /runnerAuth\(ctx, auth.key, 'nativeTasks'\)/);
+  const tasks = fs.readFileSync(path.join(import.meta.dirname, '../../../convex/taskExtras.ts'), 'utf8');
+  assert.match(tasks, /runnerAuth\(ctx, a\.key, 'nativeTasks'\)/);
   assert.equal(ACCESS.nativeTasks, 'shared');
   // Each function's body, up to the next export.
   const parts = src.split(/^(?=export )/m);
