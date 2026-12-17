@@ -5,7 +5,6 @@
 // are what an agent showed Mike on purpose or he pasted (replyImages), or a shared thread's.
 import { defineSchema, defineTable } from 'convex/server';
 import { v } from 'convex/values';
-import { taskActivityFields, taskFields, taskPreferenceFields } from './taskFields';
 import { taskBoardFields, taskExtrasFields } from './taskForkFields';
 import { machineTimers } from '@convex-dev/state-machines';
 import { commandStateV } from './commandStates';
@@ -354,11 +353,6 @@ export const moveStates = ['asking', 'ready', 'packing', 'unpacking', 'claimed',
 // Named as well as the default, so the state machines (machines.ts) can be
 // defined against it.
 export const appSchema = defineSchema({
-  // Cloud-owned tasks, not part of the runner's replaceable project mirror.
-  tasks: defineTable(taskFields).index('by_thread_command', ['threadCommandId']).index('by_task_id', ['id']).index('by_deleted_id', ['deleted', 'id']).index('by_updated', ['updatedAt']).index('by_project_deleted', ['project.runnerId', 'project.id', 'deleted']).index('by_parent', ['parentId', 'deleted']).index('by_column_status', ['columnId', 'status']).index('by_linear_issue', ['linear.issueId']).index('by_linear_sync', ['linear.sync', 'deleted']),
-  // A task's comments and the events the backend writes on changes (API 104).
-  taskActivity: defineTable(taskActivityFields).index('by_task', ['taskId', 'createdAt']).index('by_external', ['externalId']),
-  taskPreferences: defineTable({ name: v.string(), ...taskPreferenceFields }).index('by_name', ['name']),
   // fork: tasks. Wayne's additions on Mike's project tasks (convex/taskExtras.ts).
   taskExtras: defineTable(taskExtrasFields).index('by_task', ['runnerId', 'taskId']).index('by_copied', ['copiedFrom']),
   taskBoard: defineTable(taskBoardFields).index('by_name', ['name']),

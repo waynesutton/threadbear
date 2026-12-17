@@ -331,7 +331,6 @@ export function buildThreadbearTools(
     bulletReplies?: () => boolean;
     oneReply?: () => boolean;
     clearerCompletion?: () => boolean;
-    nativeTasks?: () => import('./tasks.ts').Tasks | undefined;
     gateway?: () => string | undefined;
     gatewayHealth?: () => Promise<ConnectorService[] | undefined>;
     remote?: () => RemoteControl | undefined;
@@ -2791,21 +2790,13 @@ export function buildThreadbearTools(
     ? [
         tool(
           'list_tasks',
-          // This copy's synced Tasks (opts.nativeTasks) and Mike's task
-          // workspace (workspace) both extend the project list.
-          opts.nativeTasks?.()
-            ? "Lists a project's tasks and open questions (with project or all), or synced Tasks when neither is given."
-            : workspace ? 'Read tasks before planning. Use project "unfiled" for standalone tasks or task id for recent comments and history.' : "Lists a project's tasks and open questions, nested, open ones first, by #number. Read them before planning work on a project.",
+          workspace ? 'Read tasks before planning. Use project "unfiled" for standalone tasks or task id for recent comments and history.' : "Lists a project's tasks and open questions, nested, open ones first, by #number. Read them before planning work on a project.",
           {
             project: whichProject,
             all: z.boolean().optional().describe('Include done and dropped ones.'),
-            ...(opts.nativeTasks?.() ? { after: z.string().optional().describe('Cursor for synced Tasks.') } : {}),
             ...workspaceFields({ task: z.string().optional() }),
           },
-          handle(async ({ project: q, all, after, task }: { project?: string; all?: boolean; after?: string; task?: string }) => {
-            if (opts.nativeTasks?.() && q === undefined && all === undefined && task === undefined) {
-              return JSON.stringify({ ...((await opts.nativeTasks()!.call('list', after ? { after } : {})) as object), projects: await opts.nativeTasks()!.call('projects'), preferences: await opts.nativeTasks()!.call('preferences') });
-            }
+          handle(async ({ project: q, all, task }: { project?: string; all?: boolean; task?: string }) => {
             if (workspace && task) {
               const t = await taskStore.find(task, (q || task.startsWith('#')) ? (await taskProject(q)).id : undefined);
               if (!t) throw new Error('Task not found. Use the full id.');
@@ -3060,19 +3051,6 @@ export function buildThreadbearTools(
     ...highlightTools,
     ...secretTools,
     ...pageTools,
-    ...(opts.nativeTasks?.() ? [
-      ...(projects && taskStore?.on()
-        ? []
-        : [tool('list_tasks', 'List synced Tasks; preferences.columns is the board. Follow next with after for more.', { after: z.string().optional() }, handle(async (a) => JSON.stringify({ ...((await opts.nativeTasks!()!.call('list', a)) as object), projects: await opts.nativeTasks!()!.call('projects'), preferences: await opts.nativeTasks!()!.call('preferences') })))]),
-      tool('create_task', 'Add a synced task. Project is optional: its name, id, or runnerId/id from list_tasks. Supply id to retry safely.', { id: z.string().optional(), title: z.string(), notes: z.string().optional(), columnId: z.string().optional().describe('id or name'), status: z.enum(['backlog', 'todo', 'doing', 'done']).optional(), project: z.union([z.string(), z.object({ runnerId: z.string(), id: z.string() })]).optional(), priority: taskPriority.optional(), dueDate: z.string().optional().describe('YYYY-MM-DD'), dueTime: z.string().optional().describe('HH:MM; reminds') }, handle(async (a) => JSON.stringify(await opts.nativeTasks!()!.call('create', a, await taskAgent(control, selfId))))),
-      tool('update_task', 'Edit or move a synced task. Only supplied fields change; null unsets. comment adds one as you.', { id: z.string(), title: z.string().optional(), notes: z.string().optional(), columnId: z.string().optional().describe('id or name'), status: z.enum(['backlog', 'todo', 'doing', 'done']).optional(), project: z.union([z.string(), z.object({ runnerId: z.string(), id: z.string() })]).nullable().optional(), position: z.number().optional(), priority: taskPriority.nullable().optional(), dueDate: z.string().nullable().optional(), dueTime: z.string().nullable().optional(), comment: z.string().optional() }, handle(async ({ comment, ...a }) => {
-        const tasks = opts.nativeTasks!()!;
-        const author = await taskAgent(control, selfId);
-        const changed = Object.keys(a).length > 1 ? await tasks.call('update', a, author) : null;
-        return JSON.stringify(comment ? await tasks.call('comment', { id: a.id, body: comment }, author) : changed);
-      })),
-      tool('delete_task', 'Delete a synced task, or restore it with undo.', { id: z.string(), undo: z.boolean().optional() }, handle(async ({ id, undo }) => JSON.stringify(await opts.nativeTasks!()!.call(undo ? 'restore' : 'remove', { id })))),
-    ] : []),
     ...(schedules ? scheduleTools : []),
     ...(projects ? projectTools : []),
     ...memoryTools,
@@ -3760,23 +3738,14 @@ export function serverInstructions(selfId: string, o: { one: boolean; bulletRepl
   );
 }
 
-// create_task and update_task's priority, and who their changes are from.
-const taskPriority = z.enum(['urgent', 'high', 'normal', 'low']);
-async function taskAgent(control: ThreadControl, selfId: string): Promise<{ kind: 'agent'; name: string }> {
-  try {
-    return { kind: 'agent', name: (await control.get(selfId))?.title?.replace(/\s+/g, ' ').trim().slice(0, 80) || 'Agent' };
-  } catch {
-    return { kind: 'agent', name: 'Agent' };
-  }
-}
-export function threadbearMcpServer(control: ThreadControl, selfId: string, schedules?: ScheduleControl, projects?: ProjectControl, appRestarts?: AppRestartControl, bulletReplies: () => boolean = () => true, oneReply: () => boolean = () => false, gateway?: () => string | undefined, gatewayHealth?: () => Promise<ConnectorService[] | undefined>, remote?: () => RemoteControl | undefined, coordinators?: () => Coordinators | undefined, memory?: () => MemoryToolControl | undefined, tasks?: () => TaskControl | undefined, pages?: () => Pages | undefined, printPublisher?: () => PagePublisher | undefined, printsWhenAsked?: () => boolean, nativeTasks?: () => import('./tasks.ts').Tasks | undefined, clearerCompletion?: () => boolean, progressPrints?: () => boolean): McpSdkServerConfigWithInstance {
+export function threadbearMcpServer(control: ThreadControl, selfId: string, schedules?: ScheduleControl, projects?: ProjectControl, appRestarts?: AppRestartControl, bulletReplies: () => boolean = () => true, oneReply: () => boolean = () => false, gateway?: () => string | undefined, gatewayHealth?: () => Promise<ConnectorService[] | undefined>, remote?: () => RemoteControl | undefined, coordinators?: () => Coordinators | undefined, memory?: () => MemoryToolControl | undefined, tasks?: () => TaskControl | undefined, pages?: () => Pages | undefined, printPublisher?: () => PagePublisher | undefined, printsWhenAsked?: () => boolean, clearerCompletion?: () => boolean, progressPrints?: () => boolean): McpSdkServerConfigWithInstance {
   const one = oneReply();
   const isHelper = Boolean(coordinators?.()?.helperOwner(selfId));
   const server = createSdkMcpServer({
     name: SERVER_NAME,
     version: RUNNER_VERSION,
     instructions: isHelper ? COORDINATOR_WORKER_PROMPT : serverInstructions(selfId, { one, bulletReplies: bulletReplies(), projects: Boolean(projects) }),
-    tools: buildThreadbearTools(control, selfId, Date.now, schedules, projects, appRestarts, { bulletReplies, oneReply: () => one, gateway, gatewayHealth, remote, coordinators, memory, tasks, pages, printPublisher, printsWhenAsked, nativeTasks, clearerCompletion, progressPrints }),
+    tools: buildThreadbearTools(control, selfId, Date.now, schedules, projects, appRestarts, { bulletReplies, oneReply: () => one, gateway, gatewayHealth, remote, coordinators, memory, tasks, pages, printPublisher, printsWhenAsked, clearerCompletion, progressPrints }),
   });
   server.tools = [...ALWAYS_ASK_TOOLS].map((name) => ({ name: name.split('__').at(-1)!, permission_policy: 'always_ask' as const }));
   return server;

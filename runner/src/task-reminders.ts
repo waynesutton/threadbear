@@ -5,7 +5,7 @@
 // that's a short turn in one reused "Task reminders" thread.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { NativeTask } from './tasks.ts';
+import type { NativeTask } from './tasks-fork-linear.ts';
 
 type ReminderChannel = 'none' | 'email' | 'slack';
 export type Reminders = { mac: boolean; channel: ReminderChannel; to: string; lead: number };

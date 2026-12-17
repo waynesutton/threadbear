@@ -10,13 +10,10 @@ import { nullLogger } from '../../src/log.ts';
 import { ProjectTaskStore } from '../../src/project-tasks-store.ts';
 import { TaskReminders } from '../../src/task-reminders.ts';
 import { TasksFork } from '../../src/tasks-fork.ts';
-import { copiedId, planBoard } from '../../src/tasks-copy.ts';
-import { dueParts, fitTitle, pieces, type Board, type TaskExtras } from '../../src/tasks-fork-linear.ts';
+import { dueParts, fitTitle, pieces, type TaskExtras } from '../../src/tasks-fork-linear.ts';
 
-const modules: Record<string, Record<string, unknown>> = { tasks: load('tasks'), taskExtras: load('taskExtras'), tasksWeb: load('tasksWeb'), sync: load('sync') };
+const modules: Record<string, Record<string, unknown>> = { taskExtras: load('taskExtras'), tasksWeb: load('tasksWeb'), sync: load('sync') };
 const { sha256 } = load('lib');
-
-type Report = { dryRun: boolean; tasks: number; copied: number; skipped: number; problems: string[]; columns: Record<string, number> };
 
 async function setup() {
   process.env.RUNNER_KEY = 'task-owner';
@@ -33,9 +30,8 @@ async function setup() {
   let changed = 0;
   const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 160, post }) as never, runnerId: () => 'mac', enabled: () => true, changed: () => changed++ };
   const fork = new TasksFork(deps);
-  const old = (name: string, args: Record<string, unknown> = {}) => post('', `tasks:${name}`, { auth: { key: 'task-owner' }, ...args });
-  const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<Report>>;
-  return { ...b, post, store, fork, deps, old, m, clock, home };
+  const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<unknown>>;
+  return { ...b, post, store, fork, deps, m, clock, home };
 }
 
 test('long text splits into pieces that join back to the same text', () => {
@@ -49,94 +45,6 @@ test('long text splits into pieces that join back to the same text', () => {
   assert.equal(fitTitle('y'.repeat(90)).title.length, 80);
   assert.deepEqual(dueParts('2026-12-04T15:00'), { dueDate: '2026-12-04', dueTime: '15:00' });
   assert.deepEqual(dueParts('2026-12-04'), { dueDate: '2026-12-04' });
-});
-
-test('the copy brings every old task over once, whole, and leaves the old ones alone', async () => {
-  const b = await setup();
-  await b.ctx.db.insert('projects', { runnerId: 'mac', id: 'p1', title: 'Here', archived: false } as never);
-  await b.ctx.db.insert('projects', { runnerId: 'bruce', id: 'far', title: 'Elsewhere', archived: false } as never);
-  await b.old('setPreferences', {
-    columns: [
-      { id: 'backlog', name: 'Backlog', status: 'backlog' }, { id: 'on-deck', name: 'On Deck', status: 'todo' }, { id: 'doing', name: 'Shaping', status: 'doing' }, { id: 'todo', name: 'Todo', status: 'todo' },
-      { id: 'observing', name: 'Observing', status: 'doing' }, { id: 'done', name: 'Done', status: 'done' }, { id: 'paused', name: 'Paused', status: 'backlog' }, { id: 'canceled', name: 'Canceled', status: 'done' }, { id: '05FA-TODAY', name: 'Today', status: 'todo' },
-    ],
-    boardColumnOrder: ['05FA-TODAY', 'todo', 'doing', 'done'],
-  });
-  const notes = 'Line of notes\n'.repeat(400).trim();
-  const longTitle = `Read https://example.com/${'a'.repeat(100)}`;
-  await b.old('create', { id: 'A', title: longTitle, notes, columnId: '05FA-TODAY' });
-  await b.old('update', { id: 'A', favorite: true, dueDate: '2026-12-20', dueTime: '09:30', priority: 'normal', links: [{ id: 'l', kind: 'link', title: 'Docs', url: 'https://example.com' }, { id: 'p', kind: 'print', title: 'Plan', printId: 'print-1' }] });
-  await b.old('comment', { id: 'A', body: 'Looks right' });
-  await b.old('create', { id: 'B', title: 'Under it', parentId: 'A' });
-  await b.old('create', { id: 'C', title: 'Finished', project: { runnerId: 'mac', id: 'p1' } });
-  await b.old('update', { id: 'C', columnId: 'canceled' });
-  await b.old('create', { id: 'D', title: 'Parked', columnId: 'paused', project: { runnerId: 'bruce', id: 'far' } });
-  await b.old('create', { id: 'E', title: 'Deleted' });
-  await b.old('remove', { id: 'E' });
-  const before = JSON.stringify((await b.old('list')).items);
-
-  const dry = await b.m['tasks.copy']!({});
-  assert.equal(dry.dryRun, true);
-  assert.equal(dry.tasks, 4);
-  assert.deepEqual([dry.columns.Today, dry.columns.Todo, dry.columns.Canceled, dry.columns.Paused], [1, 1, 1, 1]);
-  assert.equal(b.store.list({ all: true }).length, 0, 'a dry run writes nothing');
-  assert.equal((await b.fork.board()).copied, false);
-
-  const ran = await b.m['tasks.copy']!({ run: true });
-  assert.deepEqual(ran.problems, []);
-  assert.equal(ran.copied, 4);
-  assert.equal(b.fork.isPrimary(), true);
-  const a = b.store.get(copiedId('A'))!;
-  assert.equal(a.title.length, 80);
-  assert.equal(a.list, 'Today');
-  assert.equal(a.due, '2026-12-20T09:30');
-  assert.equal(a.priority, 'medium');
-  assert.deepEqual(a.links, [{ url: 'https://example.com', title: 'Docs' }]);
-  assert.equal(a.number, 1 + [...b.store.list({ all: true })].filter((t) => t.projectId === 'unfiled' && t.number < a.number).length);
-  const said = (await b.store.activity({ taskId: a.id })).items;
-  const rest = said.filter((x) => x.id.includes('-notes-')).map((x) => x.body).join('');
-  assert.equal((a.details ?? '') + rest, `${longTitle}\n\n${notes}`, 'the whole title and notes are kept');
-  assert.ok(said.some((x) => x.kind === 'comment' && x.body === 'Looks right' && x.by === 'you'));
-  assert.ok(said.some((x) => x.body.includes('Print print-1')));
-  assert.equal(b.store.get(copiedId('B'))!.parentId, a.id);
-  assert.deepEqual([b.store.get(copiedId('C'))!.state, b.store.get(copiedId('C'))!.projectId], ['dropped', 'p1']);
-  assert.deepEqual([b.store.get(copiedId('D'))!.state, b.store.get(copiedId('D'))!.tags], ['waiting', ['Elsewhere']]);
-  const x = (await b.fork.extras()).find((e) => e.taskId === a.id)!;
-  assert.deepEqual([x.favorite, x.copiedFrom], [true, 'A']);
-  const board = await b.fork.board();
-  assert.deepEqual(board.order.slice(0, 2), ['old-05fa-today', 'building']);
-  assert.equal(board.columns.find((c) => c.id === 'building')!.name, 'Todo');
-
-  // Again, after an edit here: nothing doubles and the edit stays.
-  b.store.update(a.id, { title: 'Edited here' });
-  const again = await b.m['tasks.copy']!({ run: true });
-  assert.deepEqual([again.copied, again.skipped, again.problems], [0, 4, []]);
-  assert.equal(b.store.get(a.id)!.title, 'Edited here');
-  assert.equal(JSON.stringify((await b.old('list')).items), before, 'the old tasks are as they were');
-});
-
-test('a copy that fails on the extras leaves the old Tasks in charge and finishes on the next run', async () => {
-  const b = await setup();
-  await b.old('create', { id: 'A', title: 'Star' });
-  await b.old('update', { id: 'A', favorite: true });
-  const post = b.post;
-  let broken = true;
-  const fork = new TasksFork({ ...b.deps, source: () => ({ key: 'task-owner', apiVersion: 160, post: (k: string, n: string, a: Record<string, unknown>) => (broken && n === 'taskExtras:importExtras' ? Promise.reject(new Error('offline')) : post(k, n, a)) }) as never });
-  await assert.rejects(fork.copy(false), /offline/);
-  assert.equal(fork.isPrimary(), false);
-  broken = false;
-  const ran = (await fork.copy(false)) as { problems: string[]; skipped: number };
-  assert.deepEqual([ran.problems, ran.skipped], [[], 1]);
-  assert.equal((await fork.extras())[0]!.favorite, true);
-  assert.equal(fork.isPrimary(), true);
-  assert.equal(new TasksFork(b.deps).isPrimary(), true, 'remembered across a restart');
-});
-
-test('a column of your own never takes the place of one that is there', () => {
-  const current: Board = { columns: [{ id: 'building', name: 'Mine now', state: 'todo' }, { id: 'backlog', name: 'Backlog', state: 'todo', list: 'Backlog' }], order: ['building', 'backlog'], defaultView: 'board' };
-  const { board } = planBoard(current, { columns: [{ id: 'todo', name: 'Todo', status: 'todo' }, { id: 'X1', name: 'backlog', status: 'todo' }] });
-  assert.equal(board.columns[0]!.name, 'Mine now', 'a name changed here is kept');
-  assert.equal(board.columns[2]!.list, 'backlog (mine)');
 });
 
 test('a task you add goes on top, and a card drops between two projects', async () => {
@@ -239,16 +147,16 @@ test('photos are checked, kept on the task, and only a browser signed in can rea
   assert.deepEqual(none, []);
 });
 
-test('once copied, the old list, count and create answer from project tasks', async () => {
+test('board settings and Scheduled dueItems read and write on taskBoard', async () => {
   const b = await setup();
-  const old = b.fork.oldShape();
-  const made = old['tasks.create']!({ id: 'mine', title: `Call Sam ${'x'.repeat(90)}`, notes: '', project: { runnerId: 'mac', id: 'p1' }, priority: 'normal', dueDate: '2026-12-20', dueTime: '09:30' }) as { id: string };
-  const t = b.store.get(made.id)!;
-  assert.deepEqual([t.projectId, t.priority, t.due, t.title.length], ['p1', 'medium', '2026-12-20T09:30', 80]);
-  assert.ok(t.details!.startsWith('Call Sam'));
+  await b.m['tasks.setSettings']!({ reminders: { mac: true, channel: 'none', to: '', lead: 15 }, linear: { syncEvery: '6h', defaults: [] } });
+  const settings = (await b.m['tasks.settings']!({})) as { reminders?: { lead: number }; linear?: { syncEvery: string } };
+  assert.equal(settings.reminders?.lead, 15);
+  assert.equal(settings.linear?.syncEvery, '6h');
+
+  b.store.create({ projectId: 'p1', title: 'Call Sam', due: '2026-12-20T09:30', by: 'you' });
   b.store.create({ projectId: 'unfiled', title: 'Loose', by: 'you' });
-  const { items } = old['tasks.list']!({ limit: 250 }) as { items: { title: string; dueDate: string | null; project: unknown }[] };
-  assert.deepEqual(items.find((i) => i.title === 'Loose')!.project, null);
+  const { items } = b.fork.dueItems();
+  assert.equal(items.find((i) => i.title === 'Loose')!.project, null);
   assert.deepEqual(items.find((i) => i.dueDate)!.project, { runnerId: 'mac', id: 'p1' });
-  assert.deepEqual(old['tasks.projectCount']!({ project: 'p1' }), { count: 1, more: false });
 });

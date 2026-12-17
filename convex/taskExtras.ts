@@ -6,8 +6,7 @@ import { ConvexError, v, type Infer, type ObjectType } from 'convex/values';
 import { mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Id } from './_generated/dataModel';
 import { checkPhoneToken, runnerAuth } from './lib';
-import { taskLinear } from './taskFields';
-import { boardColumn, boardOrder, columnsProblem, defaultBoardColumns, type BoardColumn, taskExtrasFields } from './taskForkFields';
+import { boardColumn, boardOrder, columnsProblem, defaultBoardColumns, type BoardColumn, taskExtrasFields, taskLinear, taskLinearPrefs, taskRemindersPrefs } from './taskForkFields';
 
 const auth = v.union(v.object({ token: v.string() }), v.object({ key: v.string() }));
 type Ctx = QueryCtx | MutationCtx;
@@ -209,7 +208,14 @@ const boardRow = (ctx: Ctx) =>
     .withIndex('by_name', (q) => q.eq('name', 'main'))
     .unique();
 
-const boardOut = v.object({ columns: v.array(boardColumn), order: v.array(v.string()), defaultView: v.union(v.literal('list'), v.literal('board')), copied: v.boolean() });
+const boardOut = v.object({
+  columns: v.array(boardColumn),
+  order: v.array(v.string()),
+  defaultView: v.union(v.literal('list'), v.literal('board')),
+  copied: v.boolean(),
+  reminders: v.optional(taskRemindersPrefs),
+  linear: v.optional(taskLinearPrefs),
+});
 
 // The board's columns, always a full valid set: the defaults until saved.
 export const board = query({
@@ -219,12 +225,26 @@ export const board = query({
     await authenticate(ctx, a.auth);
     const saved = await boardRow(ctx);
     const columns: BoardColumn[] = saved?.columns ?? defaultBoardColumns;
-    return { columns, order: boardOrder(saved?.order, columns), defaultView: saved?.defaultView ?? 'board', copied: saved?.copiedAt !== undefined };
+    return {
+      columns,
+      order: boardOrder(saved?.order, columns),
+      defaultView: saved?.defaultView ?? 'board',
+      copied: saved?.copiedAt !== undefined,
+      ...(saved?.reminders ? { reminders: saved.reminders } : {}),
+      ...(saved?.linear ? { linear: saved.linear } : {}),
+    };
   },
 });
 
 export const setBoard = mutation({
-  args: { auth, columns: v.optional(v.array(boardColumn)), order: v.optional(v.array(v.string())), defaultView: v.optional(v.union(v.literal('list'), v.literal('board'))) },
+  args: {
+    auth,
+    columns: v.optional(v.array(boardColumn)),
+    order: v.optional(v.array(v.string())),
+    defaultView: v.optional(v.union(v.literal('list'), v.literal('board'))),
+    reminders: v.optional(taskRemindersPrefs),
+    linear: v.optional(taskLinearPrefs),
+  },
   returns: v.null(),
   handler: async (ctx, { auth: a, ...patch }) => {
     await authenticate(ctx, a);
@@ -232,7 +252,14 @@ export const setBoard = mutation({
     const columns = (patch.columns ?? saved?.columns ?? defaultBoardColumns).map((c) => ({ ...c, name: c.name.trim() }));
     const problem = columnsProblem(columns);
     if (problem) badArgs(problem);
-    const next = { columns, order: boardOrder(patch.order ?? saved?.order, columns), defaultView: patch.defaultView ?? saved?.defaultView, updatedAt: Date.now() };
+    const next = {
+      columns,
+      order: boardOrder(patch.order ?? saved?.order, columns),
+      defaultView: patch.defaultView ?? saved?.defaultView,
+      reminders: patch.reminders ?? saved?.reminders,
+      linear: patch.linear ?? saved?.linear,
+      updatedAt: Date.now(),
+    };
     if (saved) await ctx.db.patch('taskBoard', saved._id, next);
     else await ctx.db.insert('taskBoard', { name: 'main', ...next });
     return null;

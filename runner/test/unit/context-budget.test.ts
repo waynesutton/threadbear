@@ -45,7 +45,6 @@ function tools(provider: 'claude' | 'codex', oneReply: boolean): ToolDefinition[
     provider,
     oneReply: () => oneReply,
     bulletReplies: () => true,
-    nativeTasks: () => stub(),
   }) as unknown as ToolDefinition[];
 }
 

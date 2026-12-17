@@ -252,9 +252,8 @@ service or account. Deploy the additive backend before shipping clients.
 The `tasksMerged` experiment puts Wayne's Tasks features on Mike's project tasks
 (prds/tasks-merge.md). Its parts are `convex/taskExtras.ts` and
 `convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 160),
-`convex/tasksWeb.ts`, `runner/src/tasks-fork.ts`, `tasks-fork-linear.ts` and
-`tasks-copy.ts`, `web/src/tasks-fork/{model.ts,page.tsx}` (called from
+`convex/tasksWeb.ts`, `runner/src/tasks-fork.ts` and `tasks-fork-linear.ts`,
+`web/src/tasks-fork/{model.ts,page.tsx}` (called from
 `web/src/App.tsx` and `web/src/rail.tsx`), with `desktop/core/src/task_board.rs` and
 `desktop/gpui/src/{task_columns,task_fork,task_sheets,task_keys}.rs` on the desktop, and every call it adds to Mike's task files is marked `// fork: tasks`, so a
-release bring-in can find them with one search. The legacy `tasks`, `taskActivity`,
-and `taskPreferences` tables remain in `convex/schema.ts` until removed separately.
+release bring-in can find them with one search.

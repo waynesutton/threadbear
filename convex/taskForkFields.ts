@@ -3,19 +3,53 @@
 // name; renaming one never rewrites a task. Kept apart from Mike's files so
 // his releases come in without touching this.
 import { v } from 'convex/values';
-import { taskLinear } from './taskFields';
 
-export const boardStates = ['todo', 'doing', 'waiting', 'done', 'dropped'] as const;
-export type BoardState = (typeof boardStates)[number];
+const linearSync = v.union(v.literal('1h'), v.literal('6h'), v.literal('12h'), v.literal('1d'));
+export const taskLinear = v.object({
+  state: v.union(v.literal('creating'), v.literal('linked'), v.literal('failed')),
+  requestId: v.string(),
+  claimedAt: v.number(),
+  teamId: v.string(),
+  teamName: v.string(),
+  projectId: v.optional(v.string()),
+  projectName: v.optional(v.string()),
+  issueId: v.optional(v.string()),
+  identifier: v.optional(v.string()),
+  url: v.optional(v.string()),
+  status: v.optional(v.string()),
+  statusType: v.optional(v.string()),
+  sync: v.boolean(),
+  issueUpdatedAt: v.optional(v.string()),
+  syncedAt: v.optional(v.number()),
+  error: v.optional(v.string()),
+  waitingUrl: v.optional(v.string()),
+  missing: v.optional(v.boolean()),
+  last: v.optional(v.object({ title: v.string(), priority: v.number(), dueDate: v.union(v.string(), v.null()), statusType: v.string() })),
+  uploads: v.optional(v.array(v.object({ storageId: v.id('_storage'), assetUrl: v.string() }))),
+});
+export const taskRemindersPrefs = v.object({
+  mac: v.boolean(),
+  channel: v.union(v.literal('none'), v.literal('email'), v.literal('slack')),
+  to: v.string(),
+  lead: v.number(),
+});
+export const taskLinearPrefs = v.object({
+  syncEvery: linearSync,
+  lastSweepAt: v.optional(v.number()),
+  defaults: v.array(v.object({ projectKey: v.string(), teamId: v.string(), projectId: v.optional(v.string()) })),
+});
+
+const boardStates = ['todo', 'doing', 'waiting', 'done', 'dropped'] as const;
+type BoardState = (typeof boardStates)[number];
 export const boardState = v.union(v.literal('todo'), v.literal('doing'), v.literal('waiting'), v.literal('done'), v.literal('dropped'));
 export type BoardColumn = { id: string; name: string; state: BoardState; list?: string; archived?: boolean };
 export const boardColumn = v.object({ id: v.string(), name: v.string(), state: boardState, list: v.optional(v.string()), archived: v.optional(v.boolean()) });
 
 // Building is a plain todo with no list: where Mike's create, agents and the
 // Done card put new work, so it's the column that can't be deleted.
-export const BOARD_HOME = 'building';
-export const MAX_BOARD_COLUMNS = 20;
-export const MAX_COLUMN_NAME = 40;
+const BOARD_HOME = 'building';
+const MAX_BOARD_COLUMNS = 20;
+const MAX_COLUMN_NAME = 40;
 
 // Backlog and Up next are Mike's own list names, so his Backlog handling
 // and Save to Backlog keep working; On Deck is a label on Up next.
@@ -31,25 +65,6 @@ export const defaultBoardColumns: BoardColumn[] = [
 ];
 
 const listKey = (list: string | undefined | null) => (list ?? '').trim().toLowerCase();
-
-// The column a task shows in: its exact state and list among active columns,
-// then a plain column of its state, then the first of its state, then
-// Building. Every task lands in exactly one column.
-export function columnOf(task: { state: BoardState; list?: string | null }, columns: readonly BoardColumn[]): string {
-  const active = columns.filter((c) => !c.archived);
-  const exact = active.find((c) => c.state === task.state && listKey(c.list) === listKey(task.list));
-  if (exact) return exact.id;
-  const plain = active.find((c) => c.state === task.state && !c.list);
-  if (plain) return plain.id;
-  const same = active.find((c) => c.state === task.state);
-  if (same) return same.id;
-  return active.find((c) => c.id === BOARD_HOME)?.id ?? active[0]?.id ?? BOARD_HOME;
-}
-
-// What moving a task into a column sets. null clears the list.
-export function placeIn(column: BoardColumn): { state: BoardState; list: string | null } {
-  return { state: column.state, list: column.list ?? null };
-}
 
 // The reason a set of columns can't be saved, or undefined when it can.
 export function columnsProblem(columns: readonly BoardColumn[]): string | undefined {
@@ -72,17 +87,6 @@ export function columnsProblem(columns: readonly BoardColumn[]): string | undefi
   return undefined;
 }
 
-// Deleting a column: its tasks go to a plain column of the same state when
-// it's done or dropped work, otherwise to Building.
-export function deleteTarget(columns: readonly BoardColumn[], id: string): string {
-  const gone = columns.find((c) => c.id === id);
-  if (gone && (gone.state === 'done' || gone.state === 'dropped')) {
-    const keep = columns.find((c) => c.id !== id && !c.archived && c.state === gone.state && !c.list);
-    if (keep) return keep.id;
-  }
-  return BOARD_HOME;
-}
-
 // A saved order with unknown ids dropped and missing columns added at the end.
 export function boardOrder(order: readonly string[] | undefined, columns: readonly BoardColumn[]): string[] {
   const known = new Set(columns.filter((c) => !c.archived).map((c) => c.id));
@@ -90,20 +94,6 @@ export function boardOrder(order: readonly string[] | undefined, columns: readon
   for (const c of columns) if (known.has(c.id) && !out.includes(c.id)) out.push(c.id);
   return out;
 }
-
-// What Wayne's old Tasks columns become, for the one-time copy. Keyed by the
-// old column id; custom old columns fall back by their old status.
-export const oldColumnToBoard: Record<string, string> = {
-  backlog: 'backlog',
-  'on-deck': 'on-deck',
-  doing: 'shaping',
-  todo: 'building',
-  observing: 'observing',
-  done: 'done',
-  paused: 'paused',
-  canceled: 'canceled',
-};
-export const oldStatusToBoard: Record<string, string> = { backlog: 'backlog', todo: 'building', doing: 'shaping', done: 'done' };
 
 // The tables: one extras row per task, and the board's saved columns.
 export const taskExtrasFields = {
@@ -131,6 +121,8 @@ export const taskBoardFields = {
   // API 160: when the old Tasks were copied in. From then on this board is
   // the one Tasks, and the old page is put away.
   copiedAt: v.optional(v.number()),
+  reminders: v.optional(taskRemindersPrefs),
+  linear: v.optional(taskLinearPrefs),
   updatedAt: v.number(),
 };
 

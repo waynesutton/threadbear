@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { helperForAgent } from '../../src/gateway-client.ts';
 import { LinearTasks, LinearError, describe as describeIssue, issueKey, issueRow, linearCaller, linearHelper, marker, picturesOf, priorityNumber, waitingFor, webLinks, type CallResult } from '../../src/linear-tasks.ts';
-import type { NativeTask } from '../../src/tasks.ts';
+import type { NativeTask } from '../../src/tasks-fork-linear.ts';
 
 // docs/protocol.md, "Tasks and Linear". Shapes are Linear's MCP answers
 // through the Connectors gateway (20 Nov 2026), with made-up data.

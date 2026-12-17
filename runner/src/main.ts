@@ -63,7 +63,6 @@ import { RULES_PATH, rulesForThread, VaultRules, writesGlobalRules } from './vau
 import { ruleProposalHost } from './rule-cards.ts';
 import { Reinstaller } from './reinstall.ts';
 import { MacScreen } from './mac-screen.ts';
-import { Tasks, relatedFor, taskMethods } from './tasks.ts';
 import { TasksFork } from './tasks-fork.ts'; // fork: tasks
 import { LinearTasks, linearCaller, linearHelper, linearMethods } from './linear-tasks.ts';
 import { fastLaneFromConfig } from './fast-lane.ts';
@@ -547,11 +546,8 @@ async function main(): Promise<void> {
           if (store) following = following.then(() => followPublished(store, printPublisher, publishedKnown)).catch((e) => log.warn('published prints not followed', { error: String(e) }));
         })))
       : undefined;
-  let nativeTasks: Tasks | undefined;
-  // fork: tasks. Set where the old Tasks are, below.
+  // fork: tasks. Set below.
   let tasksFork: TasksFork | undefined;
-  const oldTasks = () => (experimentOn(cfg.home, 'tasks') && !tasksFork?.isPrimary() ? nativeTasks : undefined);
-  let taskReminders: TaskReminders = new TaskReminders({ enabled: () => false, apiVersion: () => undefined, call: async () => undefined, notify: () => {}, send: () => {} });
   // Agent Archive's own MCP server and trusted Agent Plugins (agent-plugins.ts),
   // read at each session's start. Coordinators stay on Agent Archive only, but
   // get the same check, so a plugin changed since it was trusted has its
@@ -613,7 +609,7 @@ async function main(): Promise<void> {
     registry,
     log,
     mcpServersFor: (threadId, opts) => ({
-      [SERVER_NAME]: threadbearMcpServer(router(), threadId, scheduleControl(), projectControl(), appRestarts, () => cfg.bulletReplies, () => cfg.oneReply, () => cfg.connectorsUrl, gatewayHealth, remoteControl, () => runner.coordinators, vaultTools, () => taskControl, pagesFor, () => printPublisher, () => cfg.printsWhenAsked, oldTasks, () => experimentOn(cfg.home, 'clearerCompletion'), () => cfg.progressPrints),
+      [SERVER_NAME]: threadbearMcpServer(router(), threadId, scheduleControl(), projectControl(), appRestarts, () => cfg.bulletReplies, () => cfg.oneReply, () => cfg.connectorsUrl, gatewayHealth, remoteControl, () => runner.coordinators, vaultTools, () => taskControl, pagesFor, () => printPublisher, () => cfg.printsWhenAsked, () => experimentOn(cfg.home, 'clearerCompletion'), () => cfg.progressPrints),
       ...Object.fromEntries(
         Object.entries(sessionMcpServers({...opts,threadId,provider:'claude'})).map(([name, server]) => [
           name,
@@ -635,7 +631,7 @@ async function main(): Promise<void> {
   // What Codex and ACP agents get beside the tools: the rich blocks and
   // live pages.
   const richGuidance = () => `${RICH_BLOCKS_LINE} ${LIVE_PAGES_LINE} ${WEB_PAGES_LINE}`;
-  const codexStyleTools = (threadId: string, unreadRefusal?: 'nextPrompt') => buildThreadbearTools(router(), threadId, Date.now, scheduleControl(), projectControl(), appRestarts, { provider: 'codex', ...(unreadRefusal ? { unreadRefusal } : {}), bulletReplies: () => cfg.bulletReplies, oneReply: () => cfg.oneReply, gateway: () => cfg.connectorsUrl, gatewayHealth, remote: remoteControl, coordinators: () => runner.coordinators, memory: vaultTools, tasks: () => taskControl, pages: pagesFor, printPublisher: () => printPublisher, printsWhenAsked: () => cfg.printsWhenAsked, nativeTasks: oldTasks, clearerCompletion: () => experimentOn(cfg.home, 'clearerCompletion'), progressPrints: () => cfg.progressPrints });
+  const codexStyleTools = (threadId: string, unreadRefusal?: 'nextPrompt') => buildThreadbearTools(router(), threadId, Date.now, scheduleControl(), projectControl(), appRestarts, { provider: 'codex', ...(unreadRefusal ? { unreadRefusal } : {}), bulletReplies: () => cfg.bulletReplies, oneReply: () => cfg.oneReply, gateway: () => cfg.connectorsUrl, gatewayHealth, remote: remoteControl, coordinators: () => runner.coordinators, memory: vaultTools, tasks: () => taskControl, pages: pagesFor, printPublisher: () => printPublisher, printsWhenAsked: () => cfg.printsWhenAsked, clearerCompletion: () => experimentOn(cfg.home, 'clearerCompletion'), progressPrints: () => cfg.progressPrints });
   // One app-server per live Codex thread, each starting what E says is
   // current, with the same threadbear tools as dynamic tools.
   const codex = new CodexAdapter({
@@ -910,7 +906,6 @@ async function main(): Promise<void> {
     poolIds: () => runner.listPools().pools.map((p) => p.id),
     onExperimentChange: (id) => {
       if (id === SKILLS_STORE) skills.experimentChanged();
-      if (id === 'tasks') nativeTasks?.stop();
     },
     onExperimentOff: (id) => {
       // Turning webhooks off ends every hook, not just the list.
@@ -2157,24 +2152,10 @@ async function main(): Promise<void> {
       return { threadId: t.thread.id, started: true };
     }
   };
-  nativeTasks = new Tasks(() => sync.relaySource(), () => experimentOn(cfg.home, 'tasks'), () => { taskReminders.changed(); rpcServer?.notifyClients({ method: 'tasks.updated', params: {} }); }, () => ({
-    runnerId: syncRunnerId,
-    // tasks.related: this runner's own threads and prints for a task's project.
-    related: (projectId) =>
-      relatedFor(
-        {
-          threadIds: (id) => { try { return projects.get(id).threadIds; } catch { return undefined; } },
-          thread: (id) => { try { return runner.get(id); } catch { return undefined; } },
-          prints: (id) => pagesFor()?.list({ project: id }) ?? [],
-        },
-        projectId,
-      ),
-  }));
   // Due reminders: the apps show the notification; email and Slack go
   // through one reused thread, since connectors only work in an agent turn.
   const remindersThread = reminderThread(cfg.home);
-  // fork: tasks. One Tasks (prds/tasks-merge.md): until the old Tasks are
-  // copied in, both send their own reminders and follow their own issues.
+  // fork: tasks. One Tasks (prds/tasks-merge.md).
   const fork = new TasksFork({
     home: cfg.home,
     store: taskStore,
@@ -2199,8 +2180,6 @@ async function main(): Promise<void> {
     },
     warn: (msg: string, fields: Record<string, unknown>) => log.warn(msg, fields),
   };
-  taskReminders = new TaskReminders({ ...reminderDeps, enabled: () => oldTasks() !== undefined, call: (op, args) => nativeTasks!.call(op, args) });
-  taskReminders.start();
   forkReminders = new TaskReminders({ ...reminderDeps, enabled: () => experimentOn(cfg.home, 'tasksMerged') && taskStore.workspace(), call: fork.reminderCall });
   forkReminders.start();
   const linearDeps = {
@@ -2209,8 +2188,6 @@ async function main(): Promise<void> {
     apiVersion: () => sync.relaySource()?.apiVersion,
     log,
   };
-  const linearTasks = new LinearTasks({ ...linearDeps, tasksOn: () => oldTasks() !== undefined, tasks: (op, args) => nativeTasks!.call(op, args), linear: (op, args) => nativeTasks!.linear(op, args) });
-  linearTasks.start();
   const forkLinear = new LinearTasks({ ...linearDeps, tasksOn: () => experimentOn(cfg.home, 'tasksMerged') && taskStore.workspace(), ...fork.linear() });
   forkLinear.start();
   // The thread on a held Codex version: archiving or deleting it changes
@@ -2224,43 +2201,13 @@ async function main(): Promise<void> {
     subscribe: (slug, onUpdate, onError) => sync.subscribeArtifactData(slug, onUpdate, onError),
     changed: (file) => runner.publish({ method: 'artifacts.dataChanged', params: { path: file } }),
   });
-  const nativeTaskMethods: Record<string, (p: Record<string, unknown>) => unknown> = { ...taskMethods(nativeTasks) };
-  // fork: tasks. After the copy, the old calls answer from project tasks.
-  for (const [name, answer] of Object.entries(fork.oldShape())) {
-    const before = nativeTaskMethods[name]!;
-    nativeTaskMethods[name] = (p) => (fork.isPrimary() ? answer(p) : before(p));
-  }
   const projTaskMethods = projectTaskMethods(taskStore);
-  const combinedTaskMethods: Record<string, (p: Record<string, unknown>) => unknown> = {
-    ...nativeTaskMethods,
-    ...projTaskMethods,
-    // Both synced Tasks (tasks.ts) and project tasks (project-tasks-store.ts)
-    // expose tasks.list / tasks.create / tasks.update with distinct shapes.
-    'tasks.list': async (p: Record<string, unknown>) => {
-      if (p.projectId !== undefined || p.all !== undefined) return projTaskMethods['tasks.list']!(p);
-      if (p.limit !== undefined || p.after !== undefined || p.status !== undefined) return nativeTaskMethods['tasks.list']!(p);
-      const proj = (await projTaskMethods['tasks.list']!(p)) as Record<string, unknown>;
-      try {
-        const native = (await nativeTaskMethods['tasks.list']!(p)) as Record<string, unknown>;
-        return { ...native, ...proj, ...(fork.isPrimary() ? { copied: true } : {}) };
-      } catch {
-        return fork.isPrimary() ? { ...proj, copied: true } : proj;
-      }
-    },
-    // This copy's Tasks always names its own task id on create and activity;
-    // Mike's Tasks workspace never does (it may name no project at all).
-    'tasks.create': (p: Record<string, unknown>) =>
-      typeof p.id === 'string' ? nativeTaskMethods['tasks.create']!(p) : projTaskMethods['tasks.create']!(p),
-    'tasks.activity': (p: Record<string, unknown>) =>
-      typeof p.id === 'string' ? nativeTaskMethods['tasks.activity']!(p) : projTaskMethods['tasks.activity']!(p),
-    'tasks.update': (p: Record<string, unknown>) =>
-      typeof p.taskId === 'string' ? projTaskMethods['tasks.update']!(p) : nativeTaskMethods['tasks.update']!(p),
-  };
   const methods: Record<string, (p: Record<string, unknown>) => unknown> = {
-    ...combinedTaskMethods,
+    ...projTaskMethods,
+    'tasks.list': (p: Record<string, unknown>) => (p.limit !== undefined || p.after !== undefined ? fork.dueItems() : projTaskMethods['tasks.list']!(p)),
     // fork: tasks. One Tasks' board and extras (prds/tasks-merge.md).
     ...fork.methods(),
-    ...linearMethods((p) => (fork.isPrimary() || p.merged === true || /^t_/.test(String(p.taskId ?? '')) ? forkLinear : linearTasks)),
+    ...linearMethods(() => forkLinear),
     ...profilePageMethods(publicProfile),
     ...restartMethods(restarter),
     ...scheduleMethods(scheduler),
@@ -3374,8 +3321,6 @@ async function main(): Promise<void> {
     keepAwake.stop();
     connectors.stop();
     runner.gatewayApprovals?.stop();
-    nativeTasks?.stop();
-    taskReminders.stop();
     forkReminders?.stop(); // fork: tasks
     tasksFork?.stop();
     void shared.stop().catch(() => log.warn('Shared connectors did not shut down cleanly'));

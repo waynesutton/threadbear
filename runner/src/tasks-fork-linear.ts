@@ -6,10 +6,61 @@
 // claim that stops two sends is this process's, backed by the saved state.
 import fs from 'node:fs';
 import path from 'node:path';
+import type { Post, Subscribe, Upload } from './sync.ts';
 import type { LinearDeps } from './linear-tasks.ts';
 import type { ProjectTask, ProjectTaskStore, TaskEdit, TaskState } from './project-tasks-store.ts';
 import { TASK_LINKS_MAX, TASK_TEXT_MAX, TASK_TITLE_MAX } from './project-task-limits.ts';
-import type { NativeTask, TaskPriority } from './tasks.ts';
+
+export type TaskSource = {
+  post: Post;
+  subscribe?: Subscribe;
+  key: string;
+  apiVersion?: number;
+  connection?: object;
+  upload?: Upload;
+};
+export type TaskPriority = 'urgent' | 'high' | 'normal' | 'low';
+export type TaskLink = { id: string; kind: 'link' | 'print' | 'image' | 'thread'; title: string; url?: string; printId?: string; thread?: { runnerId: string; id: string }; storageId?: string; imageUrl?: string };
+export type NativeTask = {
+  id: string;
+  title: string;
+  notes: string;
+  status: 'backlog' | 'todo' | 'doing' | 'done';
+  columnId?: string;
+  project: { runnerId: string; id: string } | null;
+  position: number;
+  createdAt: number;
+  updatedAt: number;
+  deleted: boolean;
+  priority?: TaskPriority | null;
+  dueDate?: string | null;
+  dueTime?: string | null;
+  remindedFor?: string;
+  parentId?: string | null;
+  links?: TaskLink[];
+  commentCount?: number;
+  favorite?: boolean;
+  linear?: {
+    state: 'creating' | 'linked' | 'failed';
+    requestId: string;
+    claimedAt: number;
+    teamId: string;
+    teamName: string;
+    projectId?: string;
+    projectName?: string;
+    issueId?: string;
+    identifier?: string;
+    url?: string;
+    status?: string;
+    statusType?: string;
+    sync: boolean;
+    issueUpdatedAt?: string;
+    syncedAt?: number;
+    error?: string;
+    waitingUrl?: string;
+    missing?: boolean;
+  };
+};
 
 type Linear = NonNullable<NativeTask['linear']> & {
   missing?: boolean;
@@ -25,8 +76,15 @@ export type TaskExtras = {
   linear?: Linear;
   linearComments?: string[];
 };
-export type BoardColumn = { id: string; name: string; state: TaskState; list?: string; archived?: boolean };
-export type Board = { columns: BoardColumn[]; order: string[]; defaultView: 'list' | 'board'; copied?: boolean };
+type BoardColumn = { id: string; name: string; state: TaskState; list?: string; archived?: boolean };
+export type Board = {
+  columns: BoardColumn[];
+  order: string[];
+  defaultView: 'list' | 'board';
+  copied?: boolean;
+  reminders?: { mac: boolean; channel: 'none' | 'email' | 'slack'; to: string; lead: number };
+  linear?: { syncEvery: '1h' | '6h' | '12h' | '1d'; lastSweepAt?: number; defaults: { projectKey: string; teamId: string; projectId?: string }[] };
+};
 
 type Snap = { issueId: string; identifier: string; url: string; title: string; priority: number; dueDate: string | null; status: string; statusType: string; updatedAt: string };
 type Comment = { id: string; body: string; author: string; createdAt: string };

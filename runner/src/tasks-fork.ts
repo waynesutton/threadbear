@@ -2,13 +2,29 @@
 // board's columns and each task's extras, kept in this copy's Convex
 // (convex/taskExtras.ts). Mike's project task RPCs are untouched; these have
 // their own names so his releases never collide with them.
-import fs from 'node:fs';
 import path from 'node:path';
+import { sniffImage } from './media.ts';
 import type { ProjectTask, ProjectTaskStore } from './project-tasks-store.ts';
+import { readReplyImage } from './share-images.ts';
 import type { DueTask } from './task-reminders.ts';
-import { planCopy, reportOf, runCopy, type OldActivity, type OldPrefs, type OldTasks } from './tasks-copy.ts';
-import { asNative, dueParts, fitTitle, mergedLinear, type Board, type TaskExtras } from './tasks-fork-linear.ts';
-import { imageBytes, imageFile, type NativeTask, type TaskSource } from './tasks.ts';
+import { asNative, dueParts, mergedLinear, type Board, type TaskExtras, type TaskSource } from './tasks-fork-linear.ts';
+
+const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const IMAGE_LIMIT = 10 * 1024 * 1024;
+const invalidImage = () => new Error('Choose a PNG, JPEG, WebP or GIF under 10 MB.');
+function imageBytes(base64: unknown): { bytes: Buffer; mediaType: string } {
+  if (typeof base64 !== 'string' || base64.length > Math.ceil(IMAGE_LIMIT / 3) * 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(base64)) throw invalidImage();
+  const bytes = Buffer.from(base64, 'base64');
+  const image = sniffImage(bytes);
+  if (!image || bytes.length > IMAGE_LIMIT || !IMAGE_TYPES.includes(image.mediaType)) throw invalidImage();
+  return { bytes, mediaType: image.mediaType };
+}
+function imageFile(file: unknown): { bytes: Uint8Array; mediaType: string } {
+  if (typeof file !== 'string') throw new Error('Choose a photo on this Mac.');
+  const image = readReplyImage(file);
+  if ('skip' in image || image.bytes.byteLength > IMAGE_LIMIT || !IMAGE_TYPES.includes(image.mediaType)) throw invalidImage();
+  return image;
+}
 
 const TASK_EXTRAS_API = 160;
 
@@ -49,18 +65,8 @@ function columns(v: unknown): Record<string, unknown>[] | undefined {
 // to work on Mike's tasks as they do on the old ones.
 export class TasksFork {
   private deps: Deps;
-  private copied: boolean;
-  private file: string;
   constructor(deps: Deps) {
     this.deps = deps;
-    this.file = path.join(deps.home, 'tasks-fork.json');
-    this.copied = fs.existsSync(this.file);
-  }
-  // The old Tasks were copied in, so this is the one Tasks: the old page,
-  // its reminders and its agent tools stand down. Kept in a file, so it's
-  // known from the start and while the backend can't be reached.
-  isPrimary(): boolean {
-    return this.copied && this.deps.enabled();
   }
   // The board or a task's extras changed on the website or another Mac.
   private watched?: { key: string; connection?: object; stop: () => void };
@@ -76,12 +82,6 @@ export class TasksFork {
     this.watched?.stop();
     this.watched = undefined;
   }
-  private setCopied(on: boolean): void {
-    if (on === this.copied) return;
-    this.copied = on;
-    if (on) fs.writeFileSync(this.file, JSON.stringify({ copied: true }), { mode: 0o600 });
-    else fs.rmSync(this.file, { force: true });
-  }
   private source(): TaskSource {
     return ready(this.deps);
   }
@@ -93,7 +93,6 @@ export class TasksFork {
   async board(): Promise<Board> {
     const s = this.source();
     const board = (await s.post('query', 'taskExtras:board', { auth: { key: s.key } })) as Board;
-    this.setCopied(board.copied === true);
     this.watch(s);
     return board;
   }
@@ -106,10 +105,10 @@ export class TasksFork {
     await s.post('mutation', `taskExtras:${name}`, { auth: { key: s.key }, ...(runner ? { runnerId: this.runnerId() } : {}), ...args });
     this.deps.changed();
   }
-  // Reminder and Linear settings stay where they've always been.
-  private async preferences(): Promise<OldPrefs & { linear?: { syncEvery?: string }; reminders?: unknown }> {
-    const s = this.source();
-    return (await s.post('query', 'tasks:preferences', { auth: { key: s.key } })) as OldPrefs;
+  // Reminder and Linear settings live on the board row (convex/taskExtras.ts).
+  private async preferences(): Promise<{ linear?: Board['linear']; reminders?: Board['reminders'] }> {
+    const { reminders, linear } = await this.board();
+    return { ...(reminders ? { reminders } : {}), ...(linear ? { linear } : {}) };
   }
   private task(id: unknown): string {
     if (typeof id !== 'string' || !this.deps.store.get(id)) throw new Error('That task no longer exists.');
@@ -147,72 +146,17 @@ export class TasksFork {
     });
   }
 
-  // The old Tasks' calls that other parts of the apps still make (Scheduled's
-  // due tasks, Highlights' project tasks, a project's count), answered from
-  // project tasks once this is the one Tasks. Same shapes as tasks.ts gives.
-  oldShape(): Record<string, (p: Record<string, unknown>) => unknown> {
+  // Scheduled's due tasks list (desktop/gpui/src/scheduled.rs) reads `tasks.list`
+  // with `limit`; answer from Mike's project tasks.
+  dueItems(): { items: Record<string, unknown>[]; next: null } {
     const { store } = this.deps;
     const memberships = (t: ProjectTask) => t.projectIds ?? (t.projectId === 'unfiled' ? [] : [t.projectId]);
-    const rows = () => store.list().map((t) => ({ ...asNative(t), project: memberships(t)[0] ? { runnerId: this.runnerId(), id: memberships(t)[0]! } : null }));
-    return {
-      'tasks.list': () => ({ items: rows(), next: null }),
-      'tasks.projectCount': (p) => {
-        const id = typeof p.project === 'string' ? p.project : (p.project as { id?: string } | undefined)?.id;
-        return { count: store.list().filter((t) => id && memberships(t).includes(id)).length, more: false };
-      },
-      'tasks.create': (p) => {
-        const id = (p.project as { id?: string } | null | undefined)?.id;
-        const title = String(p.title ?? '').trim();
-        const fit = fitTitle(title);
-        const due = typeof p.dueDate === 'string' ? (typeof p.dueTime === 'string' ? `${p.dueDate}T${p.dueTime}` : p.dueDate) : null;
-        const priority = p.priority === 'normal' ? 'medium' : ((p.priority as ProjectTask['priority']) ?? null);
-        const details = [...(fit.cut ? [title] : []), ...(typeof p.notes === 'string' && p.notes.trim() ? [p.notes] : [])].join('\n\n');
-        return asNative(store.create({ projectId: id && this.deps.projectExists(id) ? id : 'unfiled', title: fit.title, state: 'todo', list: null, due, priority, details: details || null, by: 'you' }));
-      },
-    };
-  }
-
-  private async old(): Promise<OldTasks> {
-    const s = this.source();
-    const ask = (name: string, args: Record<string, unknown> = {}) => s.post('query', `tasks:${name}`, { auth: { key: s.key }, ...args });
-    const tasks: NativeTask[] = [];
-    let after: string | undefined;
-    for (;;) {
-      const page = (await ask('list', { limit: 250, ...(after ? { after } : {}) })) as { items: NativeTask[]; next: string | null };
-      tasks.push(...page.items);
-      if (!page.next) break;
-      after = page.next;
-    }
-    const activity = new Map<string, OldActivity[]>();
-    for (let i = 0; i < tasks.length; i += 8) {
-      await Promise.all(tasks.slice(i, i + 8).map(async (t) => activity.set(t.id, ((await ask('activity', { id: t.id })) as { items: OldActivity[] }).items)));
-    }
-    // Photos come with their storage URL, which changes; only the file matters.
-    return { tasks, activity, prefs: await this.preferences(), projects: (await ask('projects')) as OldTasks['projects'] };
-  }
-  private copying = false;
-  async copy(dryRun: boolean) {
-    if (!this.deps.store.workspace()) throw new Error('Turn on Tasks workspace in Settings > Experiments first.');
-    if (this.copying) throw new Error('A copy is already running.');
-    this.copying = true;
-    try {
-      const plan = planCopy(await this.old(), { runnerId: this.runnerId(), projectExists: this.deps.projectExists, board: await this.board() });
-      const report = reportOf(plan, this.deps.store);
-      if (dryRun) return { dryRun: true, ...report };
-      const result = await runCopy(plan, {
-        store: this.deps.store,
-        extras: () => this.extras(),
-        setBoard: (board) => this.write('setBoard', board, false),
-        saveExtras: (rows) => this.write('importExtras', { rows }),
-        setCopied: async () => {
-          await this.write('setCopied', { copied: true }, false);
-          this.setCopied(true);
-        },
-      });
-      return { dryRun: false, ...report, ...result };
-    } finally {
-      this.copying = false;
-    }
+    const rid = this.deps.runnerId();
+    const items = store.list().map((t) => ({
+      ...asNative(t),
+      project: rid && memberships(t)[0] ? { runnerId: rid, id: memberships(t)[0]! } : null,
+    }));
+    return { items, next: null };
   }
 
   methods(): Record<string, (p: Record<string, unknown>) => unknown> {
@@ -248,19 +192,15 @@ export class TasksFork {
         await this.write('removeImage', { taskId: p.taskId, storageId: p.storageId });
         return { ok: true };
       },
-      // Reminder settings, and where Linear sends start (the old Tasks' own row).
+      // Reminder settings, and where Linear sends start.
       'tasks.settings': async () => {
         const { reminders, linear } = await this.preferences();
         return { runnerId: this.runnerId(), ...(reminders ? { reminders } : {}), ...(linear ? { linear } : {}) };
       },
       'tasks.setSettings': async (p) => {
-        const s = this.source();
-        await s.post('mutation', 'tasks:setPreferences', { auth: { key: s.key }, ...(p.reminders !== undefined ? { reminders: p.reminders } : {}), ...(p.linear !== undefined ? { linear: p.linear } : {}) });
-        this.deps.changed();
+        await this.write('setBoard', { ...(p.reminders !== undefined ? { reminders: p.reminders } : {}), ...(p.linear !== undefined ? { linear: p.linear } : {}) }, false);
         return { ok: true };
       },
-      // The one-time copy. Without run: true it only says what it would do.
-      'tasks.copy': (p) => this.copy(p.run !== true),
     };
   }
 }

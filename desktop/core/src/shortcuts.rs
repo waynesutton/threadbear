@@ -403,7 +403,7 @@ impl ShortcutCommand {
     pub fn experiment(self) -> Option<&'static str> {
         match self {
             Self::ShowSkills => Some(crate::skills::EXPERIMENT),
-            Self::ShowTasks => Some("tasks"),
+            Self::ShowTasks => Some("taskWorkspace"),
             _ => None,
         }
     }
@@ -740,7 +740,10 @@ mod tests {
         );
         assert_eq!(ShortcutCommand::ShowNotes.default_key(), Some(key("cmd+6")));
         assert_eq!(ShortcutCommand::ShowTasks.default_key(), Some(key("cmd+7")));
-        assert_eq!(ShortcutCommand::ShowTasks.experiment(), Some("tasks"));
+        assert_eq!(
+            ShortcutCommand::ShowTasks.experiment(),
+            Some("taskWorkspace")
+        );
         assert_eq!(
             ShortcutCommand::from_name("showRecipes"),
             Some(ShortcutCommand::ShowRecipes)

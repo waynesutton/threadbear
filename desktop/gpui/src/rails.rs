@@ -673,29 +673,21 @@ impl Threadbear {
             cx,
         ));
         if self.task_workspace_on() {
-            // Mike's Tasks workspace is "Workspace" here: this copy's own
-            // Tasks (⌘7) already has the "Tasks" button and the rail-tasks id.
-            // fork: tasks. Once the old tasks are copied in, it's the one Tasks.
-            let one = self.one_tasks();
+            // fork: tasks. One Tasks (⌘7).
             let mut button = view_button(
                 "rail-task-workspace",
                 "checklist",
-                if one { "Tasks" } else { "Workspace" },
+                "Tasks",
                 mode == SidebarMode::Tasks,
             );
-            if one {
-                button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
-                button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
-            }
+            button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
+            button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
             button.dot = self.has_unread_tasks();
             views.push(rail_button(
                 button,
                 |this, window, cx| {
                     this.reveal_ready_tasks();
-                    if this.one_tasks() {
-                        return this.show_one_tasks(window, cx);
-                    }
-                    this.show_activity_page(SidebarMode::Tasks, window, cx)
+                    this.show_one_tasks(window, cx);
                 },
                 cx,
             ));

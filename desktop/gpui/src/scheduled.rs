@@ -113,7 +113,7 @@ impl Threadbear {
         if self.scheduled.due_loading {
             return;
         }
-        if !self.experiment_on("tasks") {
+        if !self.task_workspace_on() {
             // Stays stale, so turning Tasks on reads it at the next draw.
             self.scheduled.due.clear();
             return;

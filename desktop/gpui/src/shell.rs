@@ -2568,8 +2568,7 @@ impl Threadbear {
                     item("Show Librarian", Command::ShowLibrarian).enabled(self.projects_supported),
                     item("Show Skills", Command::ShowSkills).enabled(self.skills_shown()),
                     item("Show Notes", Command::ShowNotes).enabled(self.notes_shown()),
-                    item("Show Tasks", Command::ShowTasks)
-                        .enabled(self.experiment_on("tasks") || self.one_tasks()),
+                    item("Show Tasks", Command::ShowTasks).enabled(self.task_workspace_on()),
                     item("Show Recipes", Command::ShowRecipes),
                     item("Show Live Pages", Command::ShowLivePages),
                     Separator,

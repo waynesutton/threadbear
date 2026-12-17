@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto';
 import type { Logger } from './log.ts';
 import { helperForAgent, parseRpc } from './gateway-client.ts';
 import { credentialUrlProblem } from './secure-url.ts';
-import type { NativeTask, TaskLink, TaskPriority } from './tasks.ts';
+import type { NativeTask, TaskLink, TaskPriority } from './tasks-fork-linear.ts';
 
 const LINEAR_API = 151;
 const CALL_MS = 60_000;
