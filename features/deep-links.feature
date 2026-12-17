@@ -90,6 +90,14 @@ Feature: Links into the app from outside
     Then the new-thread composer holds the opened file "Hero.tsx" in its folder
     And a file preview panel is showing "Hero.tsx" with "export function Hero"
 
+  # Reading the SVG previews setting here once closed the app.
+  @nav.deeplink @composer.svgpreviews
+  Scenario: Opening a local SVG from Finder attaches its path and a preview
+    When I open the thread "Morning brief"
+    And the file "logo.svg" is opened from outside the app
+    Then the new-thread composer holds the opened file "logo.svg" in its folder
+    And the composer holds 1 picture
+
   @nav.deeplink
   Scenario: Opening a local folder from Finder starts a new thread in it with its folder browser beside it
     When I open the thread "Morning brief"

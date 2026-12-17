@@ -260,12 +260,17 @@ impl Threadbear {
         self.warm_new_thread(cx);
 
         let composer = self.ensure_new_composer(window, cx);
-        if !files.is_empty() {
-            let pathbufs: Vec<PathBuf> = files.iter().map(PathBuf::from).collect();
-            composer.update(cx, |c, cx| c.take_paths(pathbufs, window, cx));
-        } else if folders.len() > 1 {
-            let extra: Vec<PathBuf> = folders[1..].iter().map(PathBuf::from).collect();
-            composer.update(cx, |c, cx| c.take_paths(extra, window, cx));
+        let attach: Vec<PathBuf> = if files.is_empty() {
+            folders[1..].iter().map(PathBuf::from).collect()
+        } else {
+            files.iter().map(PathBuf::from).collect()
+        };
+        if !attach.is_empty() {
+            // After this update: the composer reads the app to see whether an
+            // SVG gets a preview, and GPUI aborts if the app is being updated.
+            window.defer(cx, move |window, cx| {
+                composer.update(cx, |c, cx| c.take_paths(attach, window, cx));
+            });
         }
 
         let local_thread = ThreadSummary {

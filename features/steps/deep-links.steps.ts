@@ -108,7 +108,12 @@ When('the file {string} is opened from outside the app', async function (this: T
   const folder = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tb-open-with-')));
   openWithFolders.set(this, folder);
   const file = path.join(folder, name);
-  fs.writeFileSync(file, 'export function Hero() {\n  return <section>Hello</section>;\n}\n');
+  fs.writeFileSync(
+    file,
+    name.endsWith('.svg')
+      ? '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="#88aaff"/></svg>'
+      : 'export function Hero() {\n  return <section>Hello</section>;\n}\n',
+  );
   await this.app.do({ cmd: 'open-url', url: pathToFileURL(file).href });
 });
 
