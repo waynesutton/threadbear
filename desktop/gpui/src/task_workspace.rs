@@ -1131,6 +1131,54 @@ impl Threadbear {
             .into_any_element()
     }
 
+    /// A group's heading on the Tasks page: its chevron, title and count; a
+    /// click folds or unfolds the group. Its own function so the page's
+    /// render stays under Clippy's length limit with this copy's board.
+    fn render_task_section_header(
+        &self,
+        key: &str,
+        title: &str,
+        count: usize,
+        collapsed: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let key = key.to_owned();
+        tipped(
+            h_flex()
+                .id(SharedString::from(format!("task-section-{key}")))
+                .gap(px(7.))
+                .cursor_pointer()
+                .py(px(10.))
+                .text_size(px(style::size::LABEL))
+                .child(
+                    crate::icons::symbol(if collapsed {
+                        "chevron.right"
+                    } else {
+                        "chevron.down"
+                    })
+                    .with_size(px(10.)),
+                )
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(title.to_owned()),
+                )
+                .child(
+                    div()
+                        .text_color(style::secondary_text(cx))
+                        .child(count.to_string()),
+                ),
+            format!("{} {title} tasks", if collapsed { "Show" } else { "Hide" },),
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            if !this.tasks.page.collapsed.remove(&key) {
+                this.tasks.page.collapsed.insert(key.clone());
+            }
+            cx.notify();
+        }))
+        .into_any_element()
+    }
+
     pub(crate) fn render_all_tasks(
         &mut self,
         window: &mut Window,
@@ -1242,48 +1290,13 @@ impl Threadbear {
                 let collapsed =
                     !section.title.is_empty() && self.tasks.page.collapsed.contains(&section.key);
                 if !section.title.is_empty() {
-                    let key = section.key.clone();
-                    column = column.child(
-                        tipped(
-                            h_flex()
-                                .id(SharedString::from(format!("task-section-{key}")))
-                                .gap(px(7.))
-                                .cursor_pointer()
-                                .py(px(10.))
-                                .text_size(px(style::size::LABEL))
-                                .child(
-                                    crate::icons::symbol(if collapsed {
-                                        "chevron.right"
-                                    } else {
-                                        "chevron.down"
-                                    })
-                                    .with_size(px(10.)),
-                                )
-                                .child(
-                                    div()
-                                        .font_weight(FontWeight::SEMIBOLD)
-                                        .child(section.title.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .text_color(style::secondary_text(cx))
-                                        .child(section.lines.len().to_string()),
-                                ),
-                            format!(
-                                "{} {} tasks",
-                                if collapsed { "Show" } else { "Hide" },
-                                section.title
-                            ),
-                        )
-                        .on_click(cx.listener(
-                            move |this, _: &ClickEvent, _, cx| {
-                                if !this.tasks.page.collapsed.remove(&key) {
-                                    this.tasks.page.collapsed.insert(key.clone());
-                                }
-                                cx.notify();
-                            },
-                        )),
-                    );
+                    column = column.child(self.render_task_section_header(
+                        &section.key,
+                        &section.title,
+                        section.lines.len(),
+                        collapsed,
+                        cx,
+                    ));
                 }
                 if !collapsed {
                     column = column.children(self.render_folding_tasks(

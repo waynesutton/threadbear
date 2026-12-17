@@ -4899,6 +4899,10 @@ impl Threadbear {
 /// reads as Swift's cut-out does. `runner_tile`: another runner's thread with
 /// no project draws its machine's icon (a little larger, as a Mac mini is a
 /// flat box) in place of the folder, and names it in the tooltip.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call site, each argument a separate part of the row's look"
+)]
 fn render_tile(
     t: &ThreadSummary,
     look: &RowLook,
