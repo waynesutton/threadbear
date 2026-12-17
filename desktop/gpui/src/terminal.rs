@@ -237,13 +237,6 @@ pub(crate) fn active_shells(cx: &App) -> Vec<ActiveShell> {
 /// Which main view owns an open Terminal panel right now.
 fn scope_of(app: &Threadbear, cx: &App) -> Option<TerminalScope> {
     if let Some(id) = app.active_main_thread_id(cx) {
-        if let Some(project) = app
-            .threads
-            .get(&id)
-            .and_then(|thread| app.coordinator_project_of(thread))
-        {
-            return Some(TerminalScope::Project(project.id.clone()));
-        }
         return Some(TerminalScope::Thread(id));
     }
     if let Some(project) = app.active_main_project(cx) {
@@ -567,42 +560,10 @@ fn target_of_with_folders(
         .and_then(|id| app.threads.get(id))
         .map(|t| &**t)
     {
-        // A coordinator thread opened directly (e.g. in a pinned tab) runs in
-        // an internal runner directory (`coordinators/<projectId>`), not the
-        // project's code folder: resolve it through its project instead.
-        if let Some(project) = app.coordinator_project_of(thread) {
-            let remote_runner = thread.is_remote().then(|| {
-                thread
-                    .runner_id
-                    .as_deref()
-                    .map(|id| app.runner_name_of(id))
-                    .unwrap_or_default()
-            });
-            return rules::target_for_project(
-                &project.id,
-                &project.title,
-                &project.folders,
-                project.archived,
-                project_folders.get(&project.id).map(String::as_str),
-                &home,
-                remote_runner.as_deref(),
-                local_is_dir,
-            );
-        }
         let runner = thread.runner_id.as_deref().map(|id| app.runner_name_of(id));
         return rules::target_for(Some(thread), &home, runner.as_deref(), local_is_dir);
     }
     if let Some(project) = app.active_main_project(cx) {
-        let remote_runner = app
-            .coordinator_for_project(&project.id)
-            .and_then(|c| app.threads.get(&c.thread_id))
-            .filter(|t| t.is_remote())
-            .map(|t| {
-                t.runner_id
-                    .as_deref()
-                    .map(|id| app.runner_name_of(id))
-                    .unwrap_or_default()
-            });
         return rules::target_for_project(
             &project.id,
             &project.title,
@@ -610,7 +571,7 @@ fn target_of_with_folders(
             project.archived,
             project_folders.get(&project.id).map(String::as_str),
             &home,
-            remote_runner.as_deref(),
+            None,
             local_is_dir,
         );
     }
@@ -995,21 +956,12 @@ impl Terminals {
                 .as_deref()
                 .and_then(|id| a.threads.get(id))
                 .map(|t| &**t);
-            let project = thread
-                .and_then(|t| a.coordinator_project_of(t))
-                .or_else(|| {
-                    if thread.is_none() {
-                        a.active_main_project(cx)
-                    } else {
-                        None
-                    }
-                });
-            let runner_id = thread.and_then(|t| t.runner_id.clone()).or_else(|| {
-                project
-                    .and_then(|p| a.coordinator_for_project(&p.id))
-                    .and_then(|c| a.threads.get(&c.thread_id))
-                    .and_then(|t| t.runner_id.clone())
-            });
+            let project = if thread.is_none() {
+                a.active_main_project(cx)
+            } else {
+                None
+            };
+            let runner_id = thread.and_then(|t| t.runner_id.clone());
             let seen = SeenTarget {
                 thread_id: active_id,
                 thread_cwd: thread.map(|t| t.cwd.clone()).unwrap_or_default(),

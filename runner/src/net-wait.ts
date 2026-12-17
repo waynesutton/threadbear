@@ -53,6 +53,8 @@
 //               ends.
 //   tick        a probe round: a wait older than NET_WAIT_MAX_MS ends with
 //               a note.
+//   reset       the runner carries the thread on some other way (net
+//               failover moving it to a reachable login, runner/network.ts).
 //
 // A restart or handover carries the fields as they are: no event. The
 // runner that loads them probes again (armNetTimer at start and on adopt).
@@ -75,7 +77,8 @@ export type NetWaitEvent =
   | { kind: 'up'; now: number; busy: boolean; movedOn: boolean }
   | { kind: 'carriedOn'; turnId: string; since: string; tries: number }
   | { kind: 'withheld'; turnId: string }
-  | { kind: 'tick'; now: number };
+  | { kind: 'tick'; now: number }
+  | { kind: 'reset' };
 
 // What the runner does after a move: a note in the thread, and the carry-on
 // to send (with the outage it counts against).
@@ -129,6 +132,8 @@ export function moveNetWait(s: NetWait, e: NetWaitEvent): NetWaitMove {
     case 'tick':
       if (s.kind === 'waiting' && expired(s.since, e.now)) return { state: NONE, effects: [{ kind: 'note', note: 'gaveUp' }] };
       return stay;
+    case 'reset':
+      return { state: NONE, effects: [] };
   }
 }
 

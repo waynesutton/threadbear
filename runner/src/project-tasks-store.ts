@@ -54,7 +54,7 @@ export function quotesUser(asked: string | undefined, said: string[]): boolean {
 export const TASK_TYPES = ['task', 'question'] as const;
 export const TASK_STATES = ['todo', 'doing', 'waiting', 'done', 'dropped'] as const;
 type TaskType = (typeof TASK_TYPES)[number];
-type TaskState = (typeof TASK_STATES)[number];
+export type TaskState = (typeof TASK_STATES)[number];
 type TaskPriority = (typeof TASK_PRIORITIES)[number];
 type TaskKind = (typeof TASK_KINDS)[number];
 type TaskLink = { title?: string; url: string };

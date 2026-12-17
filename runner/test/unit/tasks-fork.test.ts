@@ -28,7 +28,7 @@ async function setup() {
   const home = tmpDir();
   const store = new ProjectTaskStore({ home, clock, log: nullLogger, on: () => true, workspace: () => true, yoursOnTop: () => true, publish: () => {}, source: () => undefined, projectExists: (id) => id === 'p1' || id === 'p2' });
   let changed = 0;
-  const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 160, post }) as never, runnerId: () => 'mac', enabled: () => true, changed: () => changed++ };
+  const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 163, post }) as never, runnerId: () => 'mac', enabled: () => true, changed: () => changed++ };
   const fork = new TasksFork(deps);
   const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<unknown>>;
   return { ...b, post, store, fork, deps, m, clock, home };
@@ -112,7 +112,7 @@ test('a due time on a project task reminds once', async () => {
   const t = b.store.create({ projectId: 'unfiled', title: 'Call Sam', due, by: 'you' });
   b.store.create({ projectId: 'unfiled', title: 'No time', due: due.slice(0, 10), by: 'you' });
   const told: string[] = [];
-  const make = () => new TaskReminders({ enabled: () => true, apiVersion: () => 160, call: b.fork.reminderCall, notify: (p) => told.push(p.id), send: () => {} });
+  const make = () => new TaskReminders({ enabled: () => true, apiVersion: () => 163, call: b.fork.reminderCall, notify: (p) => told.push(p.id), send: () => {} });
   await make().tick();
   await make().tick();
   assert.deepEqual(told, [t.id]);

@@ -162,7 +162,6 @@ export const networkPart = {
     const w = rec.waitingForNetwork;
     if (!w || this.clock.now() - Date.parse(w.since) < NET_SWITCH_AFTER_MS) return [];
     if (rt.deleted || rt.turn || rec.queue.length || this.bucket(rec) !== 'inbox' || this.refusing) return [];
-    if (rec.coordinatorHelperFor && !this.coordinators?.helperRunActive(rec.id)) return [];
     if (rec.explicitModel && rec.model && !rec.modelFallback) return [];
     const pool = this.poolById(rec.poolId);
     if (!pool) return [];

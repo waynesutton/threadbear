@@ -223,42 +223,14 @@ impl Threadbear {
         self.open_project()
     }
 
-    /// True on a project page without a coordinator (which only borrows folder
-    /// panels and hides thread-level Highlights and Files). A coordinator home
-    /// has a real conversation thread, living Highlights, and project Files.
+    /// True on a project page (which only borrows folder panels and hides
+    /// thread-level Highlights and Files).
     pub(crate) fn is_plain_project_page(&self, cx: &App) -> bool {
-        self.active_main_project(cx)
-            .is_some_and(|p| self.coordinator_for_project(&p.id).is_none())
+        self.active_main_project(cx).is_some()
     }
 
-    /// The project a coordinator thread runs for, if this thread is a project
-    /// coordinator (whether the coordinator experiment is currently toggled on
-    /// or its summary carries `coordinatorProjectId`).
-    pub(crate) fn coordinator_project_of(&self, thread: &ThreadSummary) -> Option<&Project> {
-        let project_id = self
-            .coordinator_project_for_thread(&thread.id)
-            .or_else(|| thread.coordinator_project_id.clone())?;
-        self.project(&project_id)
-    }
-
-    /// Expanded local folders to search for a thread: for a coordinator thread,
-    /// its project's folders first (then its own `cwd` as fallback); for any
-    /// other thread, its own `cwd`.
+    /// Expanded local folders to search for a thread: its own `cwd`.
     pub(crate) fn working_folders_for_thread(&self, thread: &ThreadSummary) -> Vec<String> {
-        if let Some(project) = self.coordinator_project_of(thread) {
-            let home = crate::files::home_dir();
-            let mut folders = Vec::new();
-            for raw in &project.folders {
-                let path = threadbear_core::terminal::expand_home(raw, &home);
-                if !path.is_empty() && !folders.contains(&path) {
-                    folders.push(path);
-                }
-            }
-            if !thread.cwd.is_empty() && !folders.contains(&thread.cwd) {
-                folders.push(thread.cwd.clone());
-            }
-            return folders;
-        }
         if thread.cwd.is_empty() {
             Vec::new()
         } else {
@@ -266,38 +238,14 @@ impl Threadbear {
         }
     }
 
-    /// The working folder to use for a thread on this Mac: for a local
-    /// coordinator thread, its project's first existing folder (with `~`
-    /// expanded), falling back to its first configured folder or `thread.cwd`.
+    /// The working folder to use for a thread on this Mac.
     pub(crate) fn effective_cwd_for_thread(&self, thread: &ThreadSummary) -> String {
-        if thread.is_remote() {
-            return thread.cwd.clone();
-        }
-        if let Some(project) = self.coordinator_project_of(thread) {
-            let home = crate::files::home_dir();
-            let expanded: Vec<String> = project
-                .folders
-                .iter()
-                .map(|f| threadbear_core::terminal::expand_home(f, &home))
-                .filter(|f| !f.is_empty())
-                .collect();
-            if let Some(existing) = expanded.iter().find(|p| {
-                threadbear_core::open_policy::local_metadata(std::path::Path::new(p))
-                    .is_ok_and(|m| m.is_dir())
-            }) {
-                return existing.clone();
-            }
-            if let Some(first) = expanded.into_iter().next() {
-                return first;
-            }
-        }
         thread.cwd.clone()
     }
 
     /// The conversation thread showing in MAIN for Terminal interactions (shell
-    /// block play icons and `!` commands): the active pinned thread tab, the
-    /// project coordinator's thread when its Conversation tab is open on a
-    /// project page, or MAIN's selected thread.
+    /// block play icons and `!` commands): the active pinned thread tab, or
+    /// MAIN's selected thread (none on a project page).
     pub(crate) fn active_terminal_thread_id(&self, cx: &App) -> Option<String> {
         if let Some(active) = self.active_main_tab(cx) {
             if active != crate::shell::MAIN {
@@ -312,12 +260,7 @@ impl Threadbear {
         if self.home_page().is_some() {
             return None;
         }
-        if let Some(project) = self.open_project() {
-            if self.coordinators.tab == crate::coordinators::Tab::Conversation {
-                return self
-                    .coordinator_for_project(&project.id)
-                    .map(|c| c.thread_id.clone());
-            }
+        if self.open_project().is_some() {
             return None;
         }
         self.selected.clone()
@@ -1183,7 +1126,6 @@ impl Threadbear {
                     &self.sidebar.project_sections,
                 );
         }
-        self.invalidate_coordinator_sections();
         self.inbox_count_cache.set(None);
         self.sidebar_settings_changed(cx);
         cx.notify();

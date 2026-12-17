@@ -102,8 +102,26 @@ impl Threadbear {
         }
     }
 
+    /// Settings › Connectors' rows: Mike's service rows, then this copy's
+    /// outside agents (outside_agents.rs) under them, as they were in the old
+    /// panel: one wide row, its own buttons inside it. After the service rows
+    /// so their early returns (no shared list yet, nothing to add, folded)
+    /// don't hide them.
+    pub(crate) fn connector_rows(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Vec<(AnyElement, AnyElement)> {
+        let mut rows = self.service_rows(cx);
+        if threadbear_core::outside_agents::show_agents(
+            self.connectors_panel.outside_agents.agents.as_ref(),
+        ) {
+            rows.push((self.render_outside_agents(cx), div().into_any_element()));
+        }
+        rows
+    }
+
     /// Keep the configured accounts in one list, ahead of the catalog.
-    pub(crate) fn connector_rows(&self, cx: &mut Context<Self>) -> Vec<(AnyElement, AnyElement)> {
+    fn service_rows(&self, cx: &mut Context<Self>) -> Vec<(AnyElement, AnyElement)> {
         let panel = &self.connectors_panel;
         let page = panel.list();
         let status = panel.status.as_ref().filter(|s| s.state != "off");
@@ -229,14 +247,6 @@ impl Threadbear {
                 service_label(service, None, false, cx),
                 controls.into_any_element(),
             ));
-        }
-        // This copy's outside agents (outside_agents.rs) under the services,
-        // as they were under them in the old panel: one wide row, its own
-        // buttons inside it.
-        if threadbear_core::outside_agents::show_agents(
-            self.connectors_panel.outside_agents.agents.as_ref(),
-        ) {
-            rows.push((self.render_outside_agents(cx), div().into_any_element()));
         }
         rows
     }
