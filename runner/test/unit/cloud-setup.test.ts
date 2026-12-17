@@ -524,7 +524,7 @@ test('Rebuild on one Fly runner moves only that runner to the new image', async 
   await setup.wait();
   const old = w.services[0]!.image;
   w.services.push({ ...w.services[0]!, serviceId: 'second', name: 'Cloud (Fly 2)' });
-  setup.rebuild({ provider: 'fly', serviceId: 'second' });
+  setup.rebuild({ serviceId: 'second' });
   await setup.wait();
   const st = await setup.status();
   assert.equal(st.job?.error, undefined, st.job?.error ?? '');
@@ -539,10 +539,49 @@ test('Check again on a Fly runner says whose check it is', async () => {
   const setup = new CloudSetup(w.deps);
   setup.setup({ token: TOKEN, app: 'tb-boxes-check' });
   await setup.wait();
-  setup.check({ provider: 'fly', serviceId: w.services[0]!.serviceId });
+  setup.check({ serviceId: w.services[0]!.serviceId });
   await setup.wait();
   const st = await setup.status();
   assert.equal(st.job?.kind, 'check');
   assert.equal(st.job?.provider, 'fly');
   assert.equal(st.job?.serviceId, w.services[0]!.serviceId);
+});
+
+// Prime and InstaBox are gone from here (the branch parked/prime-instabox-runners
+// keeps them), but a row and its key can be left from before.
+const retired = { serviceId: 'old', name: 'Cloud (Prime)', provider: 'prime', image: 'prime/me/threadbear-box:1', box: { cpus: 1, memoryMb: 2048 }, running: 0, asleep: 0 };
+
+test('a runner left from a dropped provider can be removed: its row and keys go, and Fly is untouched', async () => {
+  const w = world();
+  const setup = new CloudSetup(w.deps);
+  setup.setup({ token: TOKEN, app: 'tb-boxes-keep' });
+  await setup.wait();
+  const seal = w.env.BOX_SEAL_KEY;
+  w.services.push({ ...retired });
+  Object.assign(w.env, { PRIME_API_KEY: 'pit_secretsecretsecret', PRIME_BOX_IMAGE: 'prime/me/threadbear-box:1', INSTABOX_API_KEY: 'ibk_other' });
+  setup.remove({ provider: 'prime', serviceId: 'old' });
+  await setup.wait();
+  const st = await setup.status();
+  assert.equal(st.job?.error, undefined, st.job?.error ?? '');
+  assert.deepEqual([st.job?.kind, st.job?.provider, st.job?.serviceId], ['remove', 'prime', 'old']);
+  assert.deepEqual(st.services.map((s) => s.provider), ['fly']);
+  assert.deepEqual([w.env.PRIME_API_KEY, w.env.PRIME_BOX_IMAGE], [undefined, undefined]);
+  assert.equal(w.env.INSTABOX_API_KEY, 'ibk_other', "another provider's key is its own runner's to clear");
+  assert.equal(w.env.BOX_SEAL_KEY, seal);
+  assert.equal(w.env.FLY_APP, 'tb-boxes-keep');
+  assert.ok(w.apps.has('tb-boxes-keep'));
+  assert.ok(!(JSON.stringify(st) + w.calls.logs.join()).includes('pit_secret'), 'the old key is never shown');
+});
+
+test("a dropped provider's runner with threads isn't removed, and a provider there never was is refused", async () => {
+  const w = world();
+  const setup = new CloudSetup(w.deps);
+  w.services.push({ ...retired, asleep: 1 });
+  w.env.PRIME_API_KEY = 'pit_secretsecretsecret';
+  setup.remove({ provider: 'prime', serviceId: 'old' });
+  await setup.wait();
+  assert.match((await setup.status()).job?.error ?? '', /Archive those threads first/);
+  assert.equal(w.services.length, 1);
+  assert.equal(w.env.PRIME_API_KEY, 'pit_secretsecretsecret');
+  assert.throws(() => setup.remove({ provider: 'toString' }), /no cloud runner provider/);
 });

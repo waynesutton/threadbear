@@ -664,11 +664,11 @@ has to be on for it.
   background; `cloud.check {}` reads it all back without changing
   anything, and `cloud.rebuild {}` builds the box image again. One job at
   a time: another while one runs is `-32000`. `cloud.status {}` answers
-  `{ job?: { kind: "setup" | "check" | "rebuild", provider, serviceId?,
+  `{ job?: { kind: "setup" | "check" | "rebuild" | "remove", provider, serviceId?,
   running, steps: { id, title, state, detail? }[], startedAt, endedAt?,
   error? }, services:
   { serviceId, name, provider, image, box, running, asleep }[] }`, never a
-  token; the job's `provider` (`fly`, `prime` or `instabox`) and
+  token; the job's `provider` (`fly`, or a dropped provider's on a remove) and
   `serviceId`, where the request named one, say whose job it is, so
   Settings draws its steps under that runner and an add that didn't finish
   under a heading of its own; a step's `state` is `todo`, `doing`, `ok`, `warn`, `fail` or
@@ -708,37 +708,13 @@ has to be on for it.
   (`fly apps destroy <app>`).
   From a thread's own key only `cloud.status` and `cloud.cost` are taken
   (rpc-gate.ts).
-  **Prime** (experiment `primeProvider`; docs/virtual-runners.md, "Prime
-  Sandboxes"). `provider: "prime"` on `cloud.setup`, `check`, `rebuild`,
-  `remove`, `cost`, `testConnection` and `rotateKey` manages a Prime Sandboxes
-  runner. `cloud.testConnection { provider: "prime", token, teamId? }` also
-  returns `images?: string[]` (completed pinned `threadbear-box` images, newest
-  first). When `image` is omitted on `cloud.setup`, setup checks
-  `PRIME_BOX_IMAGE`, then the newest ready `threadbear-box` image on Prime,
-  else builds and uploads `runner/box/Dockerfile` through Prime's Images Build
-  API; `cloud.rebuild { provider: "prime", serviceId? }` builds a fresh image
-  and moves the runner onto it.
-  **InstaBox** (experiment `instaboxProvider`; docs/virtual-runners.md,
-  "InstaBox"). `provider: "instabox"` on `cloud.setup`, `check`, `rebuild`,
-  `remove`, `cost`, `testConnection` and `rotateKey` works on an InstaBox
-  runner instead. `cloud.setup { provider, token?, image?, sourceImage?,
-  egress?, cpus?, memoryMb?, name?, serviceId?, accountKey?, isDefault?,
-  monthlyBudgetUsd? }`: `image` is a snapshot's id or name, `sourceImage` a
-  registry image to import as one, and `egress` is `default`, `open` or a
-  comma-separated list of hosts to add to the allowlist (left out, the
-  backend's setting stays). Its step ids are `instaboxKey`, `instaboxPlan`,
-  `instaboxSnapshot`, `backend`, `service` and `test`; remove's are
-  `archived`, `unlist`, `instaboxCleanup` and `unset`. `cloud.rebuild {
-  provider, serviceId?, sourceImage? }` moves the runner to the newest
-  `threadbear-runner` snapshot or a fresh import. `cloud.testConnection {
-  provider, token }` answers `{ ok, provider, last4?, workspace?, plan?,
-  alwaysOn?, balanceUsd?, sizes?: { cpus, memoryMb, hourUsd }[], warnings,
-  error? }` and saves nothing. `cloud.cost { provider }` answers `{ provider,
-  account, monthStart, asOf, usd, hours, boxes, plan?, workspaceUsd?,
-  balanceUsd?, overageUsd? }` from InstaBox's usage API. `cloud.status`
-  carries the last one as `instaboxCost`, and `instaboxEnabled` says whether
-  the experiment is on. With it off, setup, the key test, rotation and
-  rebuild answer `-32602`; check and remove still work.
+  Fly is the only provider. `cloud.setup`, `check`, `rebuild` and `cost`
+  with a `provider` other than `fly` (an app from before Prime and InstaBox
+  went) answer `-32602`. `cloud.remove { provider: "prime" | "instabox",
+  serviceId? }` takes off a runner left from one: steps `archived`, `unlist`
+  and `unset`, which clears that provider's settings from the backend and
+  calls nothing at the provider. `cloud.status` lists such a runner with its
+  `provider`, so the app can offer only that.
 - **Starting from the Mac.** `threads.create` with `serviceId` (a virtual
   runner's id from `RemoteThreads.services`) starts the thread on it:
   the runner reads the repo from `cwd` on this Mac (`origin` without

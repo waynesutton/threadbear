@@ -2704,8 +2704,6 @@ async function main(): Promise<void> {
   // the backend's env on this Mac's deploy key, the image from this checkout.
   const cloudSetup = new CloudSetup({
     on: () => sync.virtualRunnersReady(),
-    primeEnabled: () => experimentOn(cfg.home, 'primeProvider'),
-    instaboxEnabled: () => experimentOn(cfg.home, 'instaboxProvider'),
     call: (kind, fn, args) => sync.ownerCall(kind, fn, args),
     convex: convexCli(cfg.home),
     exec: realExec,
@@ -2714,32 +2712,19 @@ async function main(): Promise<void> {
     log,
     now: () => Date.now(),
   });
-  // The providers a cloud.* request may name: anything else is left out (Fly, the default).
-  const cloudProvider = (v: unknown): { provider?: 'fly' | 'prime' | 'instabox' } => (v === 'fly' || v === 'prime' || v === 'instabox' ? { provider: v } : {});
-  const keyProvider = (v: unknown): 'prime' | 'instabox' => (v === 'instabox' ? 'instabox' : v === 'prime' ? 'prime' : (String(v ?? '') as 'prime'));
+  // Only Fly: an app from before Prime and InstaBox went may still name one,
+  // and that must never run as Fly's. Removing one is cloud.remove's.
+  const flyOnly = (p: { provider?: unknown } | undefined) => {
+    if (p?.provider !== undefined && p.provider !== 'fly') throw new RpcError(ErrorCode.badParams, 'Cloud runners are Fly only.');
+  };
   methods['cloud.status'] = () => cloudSetup.status();
-  methods['cloud.cost'] = (p) =>
-    cloudSetup.cost({
-      ...cloudProvider(p?.provider),
-      ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...(typeof p?.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
-    });
-  methods['cloud.testConnection'] = (p) =>
-    cloudSetup.testConnection({
-      provider: keyProvider(p.provider),
-      token: typeof p.token === 'string' ? p.token : '',
-      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
-    });
-  methods['cloud.rotateKey'] = (p) =>
-    cloudSetup.rotateKey({
-      provider: keyProvider(p.provider),
-      token: typeof p.token === 'string' ? p.token : '',
-      ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
-      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
-    });
-  methods['cloud.setup'] = (p) =>
-    cloudSetup.setup({
-      ...cloudProvider(p.provider),
+  methods['cloud.cost'] = (p) => {
+    flyOnly(p);
+    return cloudSetup.cost();
+  };
+  methods['cloud.setup'] = (p) => {
+    flyOnly(p);
+    return cloudSetup.setup({
       ...(typeof p.token === 'string' ? { token: p.token } : {}),
       useFlyctl: p.useFlyctl === true,
       ...(typeof p.org === 'string' ? { org: p.org } : {}),
@@ -2748,30 +2733,24 @@ async function main(): Promise<void> {
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
       ...(typeof p.cpus === 'number' ? { cpus: p.cpus } : {}),
       ...(typeof p.memoryMb === 'number' ? { memoryMb: p.memoryMb } : {}),
-      ...(typeof p.image === 'string' ? { image: p.image } : {}),
-      ...(typeof p.diskGb === 'number' ? { diskGb: p.diskGb } : {}),
-      ...(typeof p.teamId === 'string' ? { teamId: p.teamId } : {}),
-      ...(typeof p.accountKey === 'string' ? { accountKey: p.accountKey } : {}),
-      ...(typeof p.monthlyBudgetUsd === 'number' ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}),
-      ...(typeof p.isDefault === 'boolean' ? { isDefault: p.isDefault } : {}),
-      ...(typeof p.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
-      ...(typeof p.egress === 'string' ? { egress: p.egress } : {}),
     });
-  methods['cloud.check'] = (p) =>
-    cloudSetup.check({
-      ...cloudProvider(p?.provider),
+  };
+  methods['cloud.check'] = (p) => {
+    flyOnly(p);
+    return cloudSetup.check({
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
     });
-  methods['cloud.rebuild'] = (p) =>
-    cloudSetup.rebuild({
-      ...cloudProvider(p?.provider),
+  };
+  methods['cloud.rebuild'] = (p) => {
+    flyOnly(p);
+    return cloudSetup.rebuild({
       ...(typeof p?.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...(typeof p?.sourceImage === 'string' ? { sourceImage: p.sourceImage } : {}),
     });
+  };
   methods['cloud.remove'] = (p) =>
     cloudSetup.remove({
       ...(typeof p.serviceId === 'string' ? { serviceId: p.serviceId } : {}),
-      ...cloudProvider(p.provider),
+      ...(typeof p.provider === 'string' ? { provider: p.provider } : {}),
       deleteApp: p.deleteApp === true,
     });
   // Starting threads on other runners, and a runner key's requests for

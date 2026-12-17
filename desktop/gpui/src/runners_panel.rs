@@ -81,7 +81,7 @@ pub(crate) struct RunnersPanelState {
     /// A click on its way, and which way: the switch shows it at once and
     /// takes no more clicks until it lands.
     pub(crate) share_going: HashMap<String, bool>,
-    /// `cloud.status`: the cloud runners (Fly, Prime, InstaBox) with their
+    /// `cloud.status`: the cloud runners on Fly, with their
     /// machines and this month's cost. None until it answers, or while the
     /// virtualRunners experiment is off and it can't.
     pub(crate) cloud: Option<CloudStatus>,
@@ -202,44 +202,33 @@ impl Threadbear {
         let client = self.client.clone();
         cx.spawn(async move |this, cx| {
             let res = call(client, "cloud.status", json!({})).await;
-            let providers = this
+            let on_fly = this
                 .update(cx, |t, cx| {
-                    t.runners_panel.cloud = res.ok().map(|v| CloudStatus::decode(&v));
-                    cx.notify();
-                    let mut ps: Vec<cloud_rules::Provider> = t
-                        .runners_panel
-                        .cloud
-                        .iter()
-                        .flat_map(|c| c.services.iter())
-                        .map(|s| cloud_rules::Provider::parse(&s.provider))
-                        .collect();
-                    ps.dedup();
-                    ps
-                })
-                .unwrap_or_default();
-            // This month's cost, a call per provider as Settings makes it.
-            // Only on showing and refresh, never on the panel's timer.
-            for prov in providers {
-                let params = match prov {
-                    cloud_rules::Provider::Fly => json!({}),
-                    p => json!({ "provider": p.as_str() }),
-                };
-                let Ok(client) = this.read_with(cx, |t, _| t.client.clone()) else {
-                    return;
-                };
-                let res = call(client, "cloud.cost", params).await;
-                this.update(cx, |t, cx| {
-                    if let (Ok(v), Some(st)) = (res, t.runners_panel.cloud.as_mut()) {
-                        let cost = cloud_rules::Cost::decode(&v);
-                        match prov {
-                            cloud_rules::Provider::Fly => st.cost = cost,
-                            p => st.set_extra_cost(p, cost),
-                        }
-                        cx.notify();
+                    let mut st = res.ok().map(|v| CloudStatus::decode(&v));
+                    // One left from a dropped provider shows in Settings, to remove, never here.
+                    if let Some(st) = st.as_mut() {
+                        st.services.retain(|s| !s.retired());
                     }
+                    let on_fly = st.as_ref().is_some_and(|s| !s.services.is_empty());
+                    t.runners_panel.cloud = st;
+                    cx.notify();
+                    on_fly.then(|| t.client.clone())
                 })
-                .ok();
-            }
+                .ok()
+                .flatten();
+            // This month's cost, as Settings asks for it. Only on showing and
+            // refresh, never on the panel's timer.
+            let Some(client) = on_fly else {
+                return;
+            };
+            let res = call(client, "cloud.cost", json!({})).await;
+            this.update(cx, |t, cx| {
+                if let (Ok(v), Some(st)) = (res, t.runners_panel.cloud.as_mut()) {
+                    st.cost = cloud_rules::Cost::decode(&v);
+                    cx.notify();
+                }
+            })
+            .ok();
         })
         .detach();
     }

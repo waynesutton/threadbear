@@ -1246,236 +1246,25 @@ service in Convex". What changed:
   with a live connection, losing a box, no token in the box) rather than
   their brochure.
 
-## Prime Sandboxes (experimental second provider)
+## Prime and InstaBox (parked)
 
-Prime Intellect Sandboxes (`convex/boxProviders/prime.ts`, gated behind the
-`primeProvider` experiment, off by default) implements `BoxProvider` beside Fly
-without changing Fly's default behavior or schema requirements:
+Prime Sandboxes and InstaBox ran beside Fly as experiments from 5 to 17 Dec
+2026 (`primeProvider`, `instaboxProvider`). Fly is the only provider now, as
+in Mike's Threadbear. The code, its tests, its live checks and this plan's
+sections on both are on the branch `parked/prime-instabox-runners` of
+`waynesutton/threadbear`, which is main as it was the day they came out.
 
-- **Capabilities**: pause and resume at any memory size up to 64 GB (`pause`
-  and `resume` return HTTP 202 and poll `GET /{id}` until `PAUSED` or
-  `RUNNING`), explicit `disk_size_gb` (default 10 GB), default outbound
-  `network_allowlist` derived from `THREADBEAR_SYNC_URL` plus standard dev
-  hosts, native `idempotency_key`, and multi-account env keys
-  (`PRIME_API_KEY` or `PRIME_API_KEY_<ACCOUNT>`).
-- **Secrets and boot**: `THREADBEAR_BOX_BOOT` and `THREADBEAR_SYNC_URL` are
-  passed in Prime's encrypted `secrets` map (never `environment_vars`), with
-  explicit `start_command: { executable: '/usr/local/bin/threadbear-box', args: [] }`,
-  `timeout_minutes: -1`, and no `idle_timeout_minutes` so outbound Convex
-  WebSockets are not reaped for inactivity.
-- In Settings › Runners, choose Prime and press **Test connection**. An empty **Box image** field fills with the newest completed Threadbear image on the account. Click another discovered image to select it, or its copy button to copy the exact path. With no image selected, setup can build one.
-- **Image pinning and cloud builds**: Prime's Images API uses immutable
-  `prime/<owner>/<image>:<tag>` (`displayRef`) paths rather than sha256
-  manifest digests. `isPrimePinnedImage` rejects `:latest` and accepts only
-  immutable Prime tags or `@sha256:` digests; Fly remains strictly `@sha256:`
-  only. Setup auto-detects the newest `COMPLETED` `threadbear-box` image from
-  `GET /api/v1/images`, or builds `runner/box/Dockerfile` on Prime's cloud
-  builder via `/api/v1/images/build` (the same path `cloud.rebuild` uses,
-  uploading the context tarball to the presigned GCS URL with
-  `Content-Type: application/octet-stream` and no `Authorization` header).
-- **Diagnostics**: `batchStatus` reads Prime's `statuses` array from
-  `POST /api/v1/sandbox/status:batchGet`; `logs` returns an empty string on
-  HTTP 404 because Prime Firecracker VM sandboxes do not expose container logs.
-- **Security**: Bearer-authenticated calls enforce `redirect: 'error'` and
-  bounded timeouts, scrub tokens and `pit_` prefixes from all logs and errors,
-  verify `sandbox.write` via `/api/v1/user/whoami` before saving keys, and keep
-  all mutating `cloud.*` RPCs (`setup`, `testConnection`, `rotateKey`,
-  `check`, `rebuild`, `remove`) blocked for agent threads in `rpc-gate.ts`.
-
-## InstaBox (experimental third provider)
-
-InstaBox (https://instabox.sh, `convex/boxProviders/instabox.ts`) implements
-`BoxProvider` beside Fly and Prime, behind the `instaboxProvider` experiment,
-off by default. Fly's behavior and the schema are unchanged. It was built and
-tested against a fake InstaBox API on 5 Dec 2026, and checked line by line
-against InstaBox's API reference (`/docs/api-reference/openapi.yaml`) on
-13 Dec 2026, which changed eleven things ("What the 13 Dec check changed"
-below). It has not run against a real account yet. "Not checked" lists what
-only a real account can answer.
-
-### What's different from Fly
-
-- **A snapshot, not an image.** InstaBox can't boot a container image at
-  create. A box boots from a snapshot (`sn_...`), and a snapshot is made by
-  importing a registry image with InstaBox's command line tool
-  (`instabox snapshot import <image> --name <name>`, linux/amd64 only). There
-  is no REST endpoint for the import. So a runner's `image` is a snapshot id,
-  never a name, and `isInstaboxPinnedImage` refuses anything else.
-- **Sizes are InstaBox's own.** Pro sells 2 vCPU / 4 GiB, 4 / 8 and 8 / 16.
-  There is no 2 GB machine, and Threadbear never rounds a size up. A snapshot
-  made by an import is locked to the size it was imported at, so setup takes
-  the runner's size from the snapshot. The import has no size flag and runs on
-  a machine of InstaBox's default size, so expect an imported snapshot to be
-  4 vCPU / 8 GiB ($0.034 an hour). No region and no disk size are sent:
-  InstaBox refuses both. A box gets a 20 GiB disk.
-- **Idle pause is turned off.** InstaBox pauses a machine after 30 idle
-  minutes by default. Each box is made with `autoSuspendAfterSeconds: 0` and
-  `maxRunMinutes: -1`, so only Threadbear's own sleep pauses it. The free plan
-  can't turn idle pause off, so setup stops at the plan step on Free.
-- **Pause keeps memory at every size.** Sleep is `POST /suspend`, wake is
-  `POST /resume`. Each answers with an operation, and a long poll of one
-  answers at every change of phase, so the adapter asks again until the
-  operation has ended or one call's time is up. A resume can succeed with the
-  programs lost (InstaBox booted the machine fresh,
-  `runtime.processesPreserved` false): the runner in it then starts with a
-  spent boot token and stops, and the service finds a box with no key
-  heartbeat as on any provider.
-- **The boot token comes from a file.** The image's entrypoint runs as a
-  systemd unit that doesn't get the environment given at create. InstaBox
-  writes it to `/run/instabox/env/env`, and `runner/box/entrypoint.sh` reads
-  `THREADBEAR_BOX_BOOT`, `THREADBEAR_SYNC_URL` and `THREADBEAR_MACHINE_ID_ENV`
-  from there. The file is parsed, never sourced, and a value already in the
-  environment wins. InstaBox restarts that unit when it fails, and its exit
-  doesn't stop the machine, so on InstaBox the entrypoint runs the runner
-  once: when it ends, a mark in `/run` keeps the unit from starting it again
-  with a spent token.
-- **Outbound network.** The default is an allowlist: GitHub, npm, Anthropic,
-  OpenAI and your Convex deployment's hosts (Prime's base list).
-  `INSTABOX_EGRESS_ALLOWLIST` on the backend adds hosts (`crates.io,
-  *.crates.io`) or, set to `open`, lifts the limit.
-  The host of the backend's `CONVEX_SITE_URL` is added too (Prime gets the
-  same): a box uploads its save to that address, so with a custom domain
-  there and the host left out, the upload failed with "fetch failed", no
-  save landed and the box stayed awake (a real box, 13 Dec 2026). A box keeps
-  the list it was made with, so one made before this fix still can't save:
-  archive its thread, or delete the thread to delete the box.
-- **Deleting needs a confirmation header.** `DELETE /v1/machines/{id}` is sent
-  with `X-Confirm-Delete: <id>` and an idempotency key. A machine with a
-  change still running answers 409 until that ends, which is tried again.
-- **No secrets of the workspace's reach a box.** A create sends
-  `vault: false` and `secrets: []`, and `failFast: true`, so a create with no
-  host free is refused at once and leaves no stopped machine behind.
-
-### Setting one up
-
-You need an InstaBox workspace on Pro or higher, and a Restricted API key
-with the scopes `machines:read`, `machines:write`, `machines:delete` and
-`images:read` (https://dashboard.instabox.sh/api-keys). A workspace key made
-without scopes is `workspace:admin`, which is more than a runner should hold.
-To let setup import the image for you, add `images:write` (an import saves a
-snapshot) and install InstaBox's tool on the Mac: `npm install -g instabox`.
-
-1. Turn the experiment on: Settings > Experiments > InstaBox cloud runner.
-2. Open Settings > Runners and press Add a cloud runner… Pick InstaBox.
-3. Paste the key and press Test connection. It reads the workspace, plan,
-   sizes and credits left, and saves nothing.
-4. Leave Snapshot empty, or give a snapshot's id or name. Empty means: use
-   `INSTABOX_SNAPSHOT_ID` if the backend has one, else the newest snapshot
-   named `threadbear-runner...`, else import one. The import takes Image to
-   import, or with that empty the Fly runner's own pinned box image (signed in
-   to Fly's registry with flyctl's own sign-in).
-5. Tick the note about the test box and press Add.
-
-Setup then runs six steps and shows each: the key works; the plan can keep a
-box awake; the snapshot is there and ready; `INSTABOX_API_KEY`,
-`INSTABOX_SNAPSHOT_ID` and, if missing, `BOX_SEAL_KEY` are saved to the
-backend; the runner is added; and a test box starts from the snapshot with
-idle pause off, is looked into for the runner's files, and is deleted. The
-test box deletes itself after 15 minutes if the Mac never gets to.
-
-From a terminal, the same thing:
-
-```sh
-echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox
-# with choices
-echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox \
-  --image threadbear-runner --egress "crates.io, *.crates.io"
-tb cloud test --provider instabox     # the key test alone, key on stdin
-tb cloud check --provider instabox    # reads everything back, changes nothing
-tb cloud rebuild --provider instabox  # newest snapshot, or a fresh import
-tb cloud cost --provider instabox     # this month, from InstaBox's usage API
-tb cloud rotate --provider instabox   # new key on stdin, tested before it's saved
-tb cloud remove --provider instabox
-```
-
-A second workspace is a second runner with an account key (`team2` reads
-`INSTABOX_API_KEY_TEAM2`).
-
-### What it costs
-
-InstaBox's list prices are $0.004 a vCPU-hour and $0.00225 a GiB-hour of
-memory, so 2 vCPU / 4 GiB is $0.017 an hour while it runs and 4 / 8 (what an
-imported snapshot gives) is $0.034. Disk is $0.00011 a GiB-hour, billed
-apart, and Pro includes 200 GiB of it. Pro is $20 a month and includes $20 of
-use. At 2 / 4, one box running all month is $12.24 of compute, inside the
-credits; three are $36.72, five are $61.20, and five running 8 hours a day
-are $20.40. At 4 / 8 each figure doubles: one box all month is $24.48. A box
-only runs while its thread is awake, so a few hours a day stays inside the
-credits at either size. Pro also allows 100 running machines, and counts
-starts (30 a minute, 200 an hour, 500 a day); past that InstaBox answers 429,
-which is tried again.
-`runner/src/instabox-cost.ts` holds these and `cloud.cost` reads the month's
-real figures from `GET /v1/usage/machines`, filtered by the runner's
-`tb_service` tag.
-
-### Not checked
-
-Each of these needs a real account. `runner/box/spike/instabox-e2e.ts`
-(`TB_LIVE_INSTABOX=1`) checks the environment file, idle behavior, and machine suspend/resume in about 35 minutes. Runner reconnection and cold start timing need separate checks.
-
-- The exact format of `/run/instabox/env/env` (quotes, an `export ` prefix).
-  The entrypoint handles both, and the script prints the format with values
-  masked.
-- That a machine with a quiet outbound connection stays running past 30
-  minutes with idle pause off.
-- That the runner reconnects after suspend and resume.
-- Cold start time from a snapshot.
-- The import tool's JSON output, and the size an imported snapshot is
-  locked to (the docs imply 4 vCPU / 8 GiB; setup reads it from the snapshot).
-- Whether a `sizeLocked` snapshot can start at another size: the API
-  reference says no, the Snapshots page says it boots more slowly.
-- That an import works with `images:write` on a Restricted key.
-- Claude and Codex logins on a box (the cloud token flow is the same as
-  Fly's, and hasn't run here).
-
-### What the 13 Dec check changed
-
-Read against InstaBox's API reference, with no account. Each is in
-`convex/boxProviders/instabox.ts` or `runner/src/cloud-setup.ts`, with a test
-against the fake (`runner/test/helpers/fake-instabox.ts`), which was wrong in
-the same ways:
-
-1. A long poll of an operation answers at each change of phase. Pause and
-   resume asked once and gave up with a 408. They ask again until it ends.
-2. A plan that can't turn idle pause off answers `403 spec_not_allowed`
-   (`permission_denied` only from older servers). It was explained as a wrong
-   size. Both now say the plan.
-3. The image's command is restarted when it fails. A runner that ended would
-   loop on a spent boot token. The entrypoint runs it once on InstaBox.
-4. `GET /v1/usage/machines` gives 100 rows a page at most. Cost asked for 200.
-5. A delete while a change is running is a 409. Setup's test box and Remove
-   wait on that change and ask again. The adapter says 503, so it's retried.
-6. Remove read one page of machines. It reads them all.
-7. A network policy with a private, loopback or reserved range, or
-   `0.0.0.0/0`, refuses the whole create. Those are left out.
-8. Create sends `secrets: []` and `failFast: true`.
-9. `no_capacity`, `host_unavailable`, `rate_limited` and `concurrency_limit`
-   are named, and retried.
-10. Running a command in a machine needs `machines:write`, which the key
-    already has. The fake wanted a scope of its own.
-11. The live test takes its machine's size from the snapshot.
-
-### Logins on a box
-
-The same as Fly and Prime, with nothing InstaBox-specific. A thread's Claude
-login reaches its box as a cloud token: `claude setup-token` on the Mac makes
-a year-long token for that login, Convex keeps it sealed under
-`BOX_SEAL_KEY`, and the box gets it once through the boot exchange and gives
-it to Claude Code as `CLAUDE_CODE_OAUTH_TOKEN`. It is never in InstaBox's
-machine config, its `env` or the box's disk. Any Claude login in Threadbear
-can have one (each asks once, in a card in the thread). Codex and other
-agents stay on your Macs.
-
-InstaBox's own advice for a coding agent is an API key kept as an Org Secret,
-which its outbound proxy adds to requests so the machine never holds it.
-Threadbear doesn't use that: the proxy needs the box to trust InstaBox's CA
-and is documented for API keys, not for a Claude subscription token.
-
-### Security
-
-The key goes only to the backend's environment and, for an import, the
-`instabox` tool's environment. It is never an argument, and it is scrubbed
-(`ibk_`, `iba_`) from logs, steps and errors. Calls use `redirect: 'error'`
-and bounded timeouts. From a thread's own key only `cloud.status` and
-`cloud.cost` are taken; setup, the key test, rotation, check, rebuild and
-remove are the user's to do (`rpc-gate.ts`).
+- **A runner left from either** is still a `runnerServices` row. Settings ›
+  Runners lists it with only Remove…, and it starts nothing: Runs on, the
+  phone and `beginThread` leave it out. Remove… takes the row off and clears
+  that provider's settings from the backend (`RETIRED` in
+  `runner/src/cloud-setup.ts`). `tb cloud` works on Fly only.
+- **At the provider**, the key, images, snapshots and any plan are the
+  user's to delete. Nothing here calls Prime or InstaBox any more.
+- **The schema** keeps `box.diskGb`, `accountKey`, `isDefault` and
+  `monthlyBudgetUsd` on `runnerServices` as optional, since a row may have
+  them. Drop them, and `RETIRED`, once no row says `prime` or `instabox`.
+- **To bring one back**, don't merge the branch: main has moved on. Copy its
+  adapter (`convex/boxProviders/<name>.ts`), cost file, fake and tests, then
+  redo its edits to the shared files from
+  `git diff 3d4e9e562 parked/prime-instabox-runners -- <file>`.

@@ -566,46 +566,9 @@ let cloudJob;
 // The last cloud.cost, which cloud.status carries as the runner's does.
 let cloudCost;
 const cloudServices = [];
-// An InstaBox cloud runner (experiment instaboxProvider), enough to look at
-// the sheet and its row: no provider is called. A key ending in "free" tests
-// as the free plan, and one ending in "bad" is refused.
-let instaboxCost;
-const INSTABOX_STEPS = { setup: [['instaboxKey', 'InstaBox API key works'], ['instaboxPlan', 'Plan can keep a box awake'], ['instaboxSnapshot', 'Snapshot of the box image'], ['backend', 'Key and settings saved to your backend'], ['service', 'Cloud runner'], ['test', 'Test box: start, check, delete']], check: [['instaboxKey', 'InstaBox API key works'], ['instaboxPlan', 'Plan can keep a box awake'], ['instaboxSnapshot', 'Snapshot of the box image'], ['backend', 'Key and settings saved to your backend'], ['service', 'Cloud runner']], rebuild: [['instaboxKey', 'InstaBox API key works'], ['instaboxSnapshot', 'Snapshot of the box image'], ['service', 'Cloud runner']], remove: [['archived', 'Its threads are archived'], ['unlist', 'Cloud runner removed'], ['instaboxCleanup', 'Leftover machines deleted'], ['unset', 'Key cleared from your backend']] };
-function instaboxCloud(method, p) {
-  const kind = method.slice('cloud.'.length);
-  const sizes = [{ cpus: 2, memoryMb: 4096, hourUsd: 0.017 }, { cpus: 4, memoryMb: 8192, hourUsd: 0.034 }, { cpus: 8, memoryMb: 16384, hourUsd: 0.068 }];
-  if (kind === 'testConnection' || kind === 'rotateKey') {
-    const token = String(p.token ?? '').trim();
-    if (!/^ibk_\S{8,}$/.test(token)) throw rpcError(-32602, "That doesn't look like an InstaBox API key (ibk_...).");
-    if (token.endsWith('bad')) return { ok: false, provider: 'instabox', warnings: [], error: 'InstaBox refused the API key (invalid_key).' };
-    const free = token.endsWith('free');
-    return { ok: true, provider: 'instabox', last4: token.slice(-4), workspace: 'alex', plan: free ? 'free' : 'pro', alwaysOn: !free, balanceUsd: free ? 0 : 16.79, sizes: free ? sizes.slice(0, 1) : sizes, warnings: free ? ["The free plan pauses a machine after 30 idle minutes and can't turn that off, so a cloud runner needs Pro or higher."] : [] };
-  }
-  if (kind === 'cost') return (instaboxCost = { provider: 'instabox', account: 'default', monthStart: Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1), asOf: Date.now(), usd: 0.07, hours: 2.5, boxes: 2, plan: 'pro', balanceUsd: 16.79 });
-  if (!INSTABOX_STEPS[kind]) throw rpcError(-32601, `Unknown method ${method}`);
-  if (cloudJob?.running) throw rpcError(-32000, `A cloud ${cloudJob.kind} is already running.`);
-  cloudJob = { kind, running: true, startedAt: Date.now(), steps: INSTABOX_STEPS[kind].map(([id, title]) => ({ id, title, state: 'todo' })) };
-  const job = cloudJob;
-  void (async () => {
-    for (const step of job.steps) {
-      step.state = 'doing';
-      await sleep(250);
-      step.state = 'ok';
-      if (step.id === 'instaboxPlan') step.detail = "alex, pro plan, $16.79 of this month's credits left";
-      if (step.id === 'instaboxSnapshot') step.detail = 'threadbear-runner (sn_mockthreadbearrunner00001), 2 vCPU / 4 GiB at $0.017 an hour';
-    }
-    const at = cloudServices.findIndex((s) => s.provider === 'instabox');
-    if (kind === 'setup') {
-      const row = { serviceId: 'svc_instabox', name: String(p.name || 'Cloud (InstaBox)'), provider: 'instabox', image: 'sn_mockthreadbearrunner00001', box: { cpus: p.cpus ?? 2, memoryMb: p.memoryMb ?? 4096 }, ...(p.isDefault ? { isDefault: true } : {}), ...(p.monthlyBudgetUsd ? { monthlyBudgetUsd: p.monthlyBudgetUsd } : {}), running: 0, asleep: 0 };
-      if (at >= 0) cloudServices[at] = row;
-      else cloudServices.push(row);
-    }
-    if (kind === 'remove' && at >= 0) (cloudServices.splice(at, 1), (instaboxCost = undefined));
-    job.running = false;
-    job.endedAt = Date.now();
-  })();
-  return { started: true };
-}
+// MOCK_VIRTUAL_RUNNERS=retired also lists a runner left from a provider
+// Threadbear dropped, as Settings shows one: only Remove….
+if (process.env.MOCK_VIRTUAL_RUNNERS === 'retired') cloudServices.push({ serviceId: 'svc_retired', name: 'Cloud (Prime)', provider: 'prime', image: 'prime/alex/threadbear-box:1', box: { cpus: 1, memoryMb: 2048 }, running: 0, asleep: 0 });
 /** The schedules (docs/protocol/projects.md, "Schedules"), soonest first. */
 let schedules = [];
 addDemoSchedules();
@@ -1549,7 +1512,6 @@ async function dispatch(client, method, p) {
     }
     broadcast('tasks.updated',{}); return null;
   }
-  if (VIRTUAL && method.startsWith('cloud.') && p?.provider === 'instabox') return instaboxCloud(method, p);
   switch (method) {
     case 'mock.moveLivePage': {
       const file = [...livePages.values()].find((row) => row.title === 'Walk sharing RSVP')?.path;
@@ -2818,11 +2780,11 @@ async function dispatch(client, method, p) {
     // each step takes a moment here, as if Fly and flyctl answered at once.
     case 'cloud.status':
       if (!VIRTUAL) throw rpcError(-32602, 'Virtual runners are an experiment that is off here.');
-      return { ...(cloudJob ? { job: cloudJob } : {}), services: cloudServices, ...(cloudCost ? { cost: cloudCost } : {}), ...(instaboxCost ? { instaboxCost } : {}), instaboxEnabled: true };
+      return { ...(cloudJob ? { job: cloudJob } : {}), services: cloudServices, ...(cloudCost ? { cost: cloudCost } : {}) };
     case 'cloud.cost':
       // This month's estimate from Fly's start and stop times (fly-cost.ts), as if Fly answered.
       if (!VIRTUAL) throw rpcError(-32602, 'Virtual runners are an experiment that is off here.');
-      if (!cloudServices.length) throw rpcError(-32602, 'There is no cloud runner on Fly yet: set one up first.');
+      if (!cloudServices.some((s) => s.provider === 'fly')) throw rpcError(-32602, 'There is no cloud runner on Fly yet: set one up first.');
       await sleep(400);
       cloudCost = { app: 'tb-boxes-alex', monthStart: Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1), asOf: Date.now(), usd: 1.84, hours: 12.6, boxes: 5 };
       return cloudCost;
@@ -2830,7 +2792,12 @@ async function dispatch(client, method, p) {
       // Removing it (cloud-setup.ts runRemove): the row and the backend's Fly settings go, the app only with deleteApp.
       if (!VIRTUAL) throw rpcError(-32602, 'Virtual runners are an experiment that is off here.');
       if (cloudJob?.running) throw rpcError(-32000, `A cloud ${cloudJob.kind} is already running.`);
-      const svc = cloudServices[0];
+      if (p.provider && p.provider !== 'fly') {
+        cloudJob = { kind: 'remove', provider: p.provider, serviceId: p.serviceId, running: false, startedAt: Date.now(), endedAt: Date.now(), steps: [{ id: 'archived', title: 'Its threads are archived', state: 'ok' }, { id: 'unlist', title: 'Cloud runner removed', state: 'ok' }, { id: 'unset', title: 'Key cleared from your backend', state: 'ok' }] };
+        cloudServices.splice(0, cloudServices.length, ...cloudServices.filter((s) => s.serviceId !== p.serviceId));
+        return { started: true };
+      }
+      const svc = cloudServices.find((s) => s.provider === 'fly');
       const app = svc ? svc.image.replace(/^registry\.fly\.io\//, '').replace(/:.*$/, '') : 'tb-boxes-alex';
       cloudJob = { kind: 'remove', running: true, startedAt: Date.now(), steps: [['archived', 'Its threads are archived'], ['unlist', 'Cloud runner removed'], ['unset', 'Token and app cleared from your backend'], ['flyApp', 'Fly app']].map(([id, title]) => ({ id, title, state: 'todo' })) };
       const job = cloudJob;
@@ -2842,7 +2809,7 @@ async function dispatch(client, method, p) {
           if (step.id === 'unset') step.detail = 'cleared FLY_API_TOKEN, FLY_APP, FLY_ORG; the seal key stays';
           if (step.id === 'flyApp') step.detail = p.deleteApp ? `${app} deleted, with its boxes and image` : `${app} is still on Fly, with nothing running. Delete it with: fly apps destroy ${app}`;
         }
-        cloudServices.length = 0;
+        cloudServices.splice(0, cloudServices.length, ...cloudServices.filter((s) => s !== svc));
         cloudCost = undefined;
         job.running = false;
         job.endedAt = Date.now();
@@ -2866,7 +2833,7 @@ async function dispatch(client, method, p) {
           step.state = step.id === 'updates' ? 'warn' : 'ok';
           if (step.id === 'updates') step.detail = "gh isn't signed in here, so the image updates only when you press Rebuild.";
         }
-        if (kind === 'setup' && !cloudServices.length) cloudServices.push({ serviceId: 'svc_fly', name: String(p.name ?? 'Cloud (Fly)'), provider: 'fly', image: `registry.fly.io/${p.app ?? 'tb-boxes-alex'}:latest`, box: { cpus: p.cpus ?? 1, memoryMb: p.memoryMb ?? 2048 }, running: 0, asleep: 0 });
+        if (kind === 'setup' && !cloudServices.some((s) => s.provider === 'fly')) cloudServices.push({ serviceId: 'svc_fly', name: String(p.name ?? 'Cloud (Fly)'), provider: 'fly', image: `registry.fly.io/${p.app ?? 'tb-boxes-alex'}:latest`, box: { cpus: p.cpus ?? 1, memoryMb: p.memoryMb ?? 2048 }, running: 0, asleep: 0 });
         job.running = false;
         job.endedAt = Date.now();
       })();

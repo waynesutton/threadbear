@@ -454,7 +454,9 @@ export class ThreadIndex {
       (v) => {
         const rows = Array.isArray(v) ? (v as { serviceId?: unknown; name?: unknown; provider?: unknown }[]) : [];
         this.services = rows
-          .filter((r) => typeof r.serviceId === 'string' && typeof r.name === 'string' && typeof r.provider === 'string')
+          // Only a provider there's an adapter for (convex/boxProviders/types.ts PROVIDERS): one left
+          // from Prime or InstaBox shows in Settings, to remove, and starts nothing.
+          .filter((r) => typeof r.serviceId === 'string' && typeof r.name === 'string' && r.provider === 'fly')
           .map((r) => ({ id: r.serviceId as string, name: r.name as string, provider: r.provider as string }));
         this.remote = { ...this.remote, services: this.services };
         this.deps.publish?.({ method: 'remoteThreads.updated', params: { ...this.remote, ready: this.heard() } });

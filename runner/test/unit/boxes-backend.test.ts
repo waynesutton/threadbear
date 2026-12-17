@@ -792,3 +792,21 @@ test('with no virtual runner, the phone is offered none', async () => {
   await s.ctx.db.delete('runnerServices', s.serviceId);
   assert.deepEqual(await call(s.ctx, phone.cloudChoices, { token: PHONE }), { services: [], repos: [], logins: [] });
 });
+
+test("a runner left from a provider that's gone starts nothing and isn't offered, but still lists, to remove", async () => {
+  const s = await boxBackend();
+  await pair(s);
+  const { _id, _creationTime, ...row } = s.rows('runnerServices')[0];
+  // With the fields those providers wrote, which the schema still takes.
+  const old = await s.ctx.db.insert('runnerServices', { ...row, name: 'Cloud (Prime)', provider: 'prime', box: { cpus: 1, memoryMb: 2048, diskGb: 10 }, monthlyBudgetUsd: 20 });
+  await call(s.ctx, boxes.noteCloudRepos, { key: OWNER, repos: [{ origin: 'https://github.com/mikecann/threadbear', subfolder: '', baseBranch: 'main', label: 'threadbear' }] });
+  const { services, repos } = await call(s.ctx, phone.cloudChoices, { token: PHONE });
+  assert.deepEqual(services.map((x: { name: string }) => x.name), ['Cloud (Fly)']);
+  const before = s.rows('boxes').length;
+  assert.equal(await outcome(call(s.a, phone.startCloudThread, { token: PHONE, serviceId: old, repoId: repos[0].repoId, text: 'hi' })), 'badArgs');
+  assert.equal(s.rows('boxes').length, before);
+  const listed = await call(s.ctx, boxes.runnerServices, { key: OWNER });
+  assert.deepEqual(listed.map((x: { provider: string; box: unknown }) => [x.provider, x.box]), [['fly', { cpus: 2, memoryMb: 4096 }], ['prime', { cpus: 1, memoryMb: 2048 }]]);
+  await call(s.ctx, boxes.removeRunnerService, { key: OWNER, serviceId: old });
+  assert.deepEqual(s.rows('runnerServices').map((r) => r._id), [_id]);
+});

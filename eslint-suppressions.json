@@ -380,16 +380,6 @@
       "count": 2
     }
   },
-  "runner/test/helpers/fake-instabox.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
-  "runner/test/helpers/fake-prime.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 1
-    }
-  },
   "runner/test/helpers/fakes.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
@@ -476,11 +466,6 @@
   "runner/test/unit/command-lifecycle-backend.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 2
-    }
-  },
-  "runner/test/unit/connectors-setup.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 18
     }
   },
   "runner/test/unit/context-budget.test.ts": {
@@ -803,11 +788,6 @@
       "count": 4
     }
   },
-  "runner/test/unit/static-clients.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
-      "count": 10
-    }
-  },
   "runner/test/unit/store.test.ts": {
     "@typescript-eslint/no-explicit-any": {
       "count": 6
@@ -820,11 +800,6 @@
   },
   "runner/test/unit/sync-main.test.ts": {
     "mikecann-lint/no-sleep-in-tests": {
-      "count": 1
-    }
-  },
-  "runner/test/unit/tasks-backend.test.ts": {
-    "@typescript-eslint/no-explicit-any": {
       "count": 1
     }
   },

@@ -538,21 +538,20 @@ export const appSchema = defineSchema({
 
   runnerServices: defineTable({
     name: v.string(),
-    // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts PROVIDERS): 'fly' | 'prime' | 'instabox'.
+    // Which adapter (convex/boxProviders/<provider>.ts, boxProviders/types.ts
+    // PROVIDERS): 'fly'. A row may still say 'prime' or 'instabox', taken out
+    // 17 Dec 2026: it's listed only to be removed and starts nothing.
     provider: v.string(),
+    // diskGb here, and accountKey, isDefault and monthlyBudgetUsd below, were
+    // those two's. Nothing reads or writes them; they go once no row has them.
     box: v.object({ cpus: v.number(), memoryMb: v.number(), diskGb: v.optional(v.number()) }),
     // The OCI image every box starts from (the runner in box mode), pinned
     // by digest, or registry.fly.io/<FLY_APP>:latest for one that follows
     // main: its boxes boot the digest promoted then (boxImage.ts), never the tag.
-    // Prime images use immutable commit/version tags (never :latest).
-    // InstaBox names the snapshot the image was imported as, by id (sn_...).
     image: v.string(),
     region: v.optional(v.string()),
-    // Optional account suffix for multiple accounts on the same provider (e.g. "2" -> PRIME_API_KEY_2, INSTABOX_API_KEY_2).
     accountKey: v.optional(v.string()),
-    // Optional default cloud runner flag; Fly stays default unless another runner is explicitly marked.
     isDefault: v.optional(v.boolean()),
-    // Optional soft monthly budget alert/cap in USD.
     monthlyBudgetUsd: v.optional(v.number()),
     // Defaults in BOX_LIMITS (boxes.ts): 5 boxes awake at once, sleep after
     // 10 idle minutes, 8 awake hours a box a day, saves of archived threads

@@ -2556,32 +2556,21 @@ Without flyctl yet, run `brew install flyctl` and `fly auth login` in Terminal
 first; the window lists both under Before you start. Threadbear makes the Fly app, saves the
 token and keys to your backend, builds the box image and tries a test box,
 showing each step as it goes. Check again and Rebuild are there afterwards.
-`tb cloud setup` in a terminal does the same. Each provider's card gives an
-hourly estimate, the date that price was last checked, and a Pricing link to
-the provider's own price list, as providers change their prices.
+`tb cloud setup` in a terminal does the same. Each box size shows a rough
+monthly cost at two hours a day.
 
-You can have more than one cloud runner, on the same provider or different
-ones: Add another cloud runner… is at the bottom of the section. Each runner
-is a block of its own with its threads, this month's cost, its last check and
-its buttons, and each shows by name in the composer's Runs on menu. If adding
-one stops part way, its steps show under a heading of their own, such as
-"Prime setup didn't finish", with Try again… and Dismiss; the runners you
-already have are untouched. Under them, Logins and models says how a cloud
-thread gets its login: it uses a Claude login you already have, asks once per
-login for a cloud token in a card in the thread, and takes the model you pick
-in the composer. Cloud runners run Claude Code only.
+Cloud runners run on Fly. Each one is a block of its own with its threads,
+this month's cost, its last check and its buttons, and shows by name in the
+composer's Runs on menu. If adding one stops part way, its steps show under a
+heading of their own, "Fly setup didn't finish", with Try again… and Dismiss;
+the runners you already have are untouched. A runner left from Prime or
+InstaBox, which Threadbear no longer runs threads on, has only Remove…: it
+takes the runner off the list and clears its key from your backend. Cancel
+the plan and delete the key on that provider's own site.
 
-With the `instaboxProvider` experiment on, the same window offers InstaBox
-beside Fly. It needs an InstaBox workspace on Pro or higher and one API key.
-The window lists the steps and has buttons to InstaBox's API keys and plans
-pages: paste the key, press Test connection, then Add. InstaBox boots a
-machine from a snapshot of the box image, and Threadbear finds one named
-threadbear-runner or imports it for you with InstaBox's `instabox` tool
-(`npm install -g instabox`, and the key then needs `images:write` too). The
-smallest machine is 2 vCPU / 4 GB at $0.017 an hour while it runs; a snapshot
-Threadbear imports runs at 4 vCPU / 8 GB, $0.034 an hour. Its row has Check again, Update image, Rotate key…,
-Edit… and Remove…, and a line with what its machines cost this month.
-`echo "$INSTABOX_API_KEY" | tb cloud setup --provider instabox` does the same.
+Under the runners, Logins and models says how a cloud thread gets its login:
+it uses a Claude login you already have, asks once per login for a cloud
+token in a card in the thread, and takes the model you pick in the composer. Cloud runners run Claude Code only.
 
 With the `virtualRunners` experiment on and a virtual runner set up in your
 backend (docs/virtual-runners.md), Runs on also lists it after the Macs,
@@ -2606,10 +2595,9 @@ under 10 GB free. The figures come every 10 seconds while the details are
 open and the window can be seen; a runner too old to send them says so. The
 cards are in your order, the same as on the phone: drag one to change it.
 With the `virtualRunners` experiment on, a Cloud runners
-section follows the Macs: each cloud runner (Fly, Prime, InstaBox) with its
-provider, how many of its machines are running or asleep, what that
-provider has cost this month, and the threads running on it, which open
-with a click. It has no CPU, memory or disk figures, as its machines come
+section follows the Macs: each cloud runner on Fly with how many of its
+machines are running or asleep, what they have cost this month, and the
+threads running on it, which open with a click. It has no CPU, memory or disk figures, as its machines come
 and go with their threads.
 (Until December 2026 the cards were a Runners panel, opened from a rack
 icon at the bottom of the left-hand bar.)

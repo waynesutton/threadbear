@@ -535,7 +535,7 @@ test('the virtual runners (API 94, the experiment) come with the other runners f
     index.list();
     assert.equal(asked.includes('boxes:runnerServices'), takes);
     if (takes) {
-      servicesAnswer!([{ serviceId: 'runnerServices:1', name: 'Cloud (Fly)', provider: 'fly', image: 'x', running: 2, asleep: 1 }, { serviceId: 3 }]);
+      servicesAnswer!([{ serviceId: 'runnerServices:1', name: 'Cloud (Fly)', provider: 'fly', image: 'x', running: 2, asleep: 1 }, { serviceId: 'runnerServices:2', name: 'Cloud (Prime)', provider: 'prime', image: 'x', running: 0, asleep: 0 }, { serviceId: 3 }]);
       assert.deepEqual(heard.at(-1)!.services, [{ id: 'runnerServices:1', name: 'Cloud (Fly)', provider: 'fly' }]);
       assert.deepEqual(index.list().services, [{ id: 'runnerServices:1', name: 'Cloud (Fly)', provider: 'fly' }]);
     } else assert.equal(index.list().services, undefined);

@@ -6,6 +6,7 @@
 
 - Check the local gateway name in the Connectors timeout message and use the current refresh button in tests.
 
+- Cloud runners are Fly only again, as in Mike's Threadbear. Prime and InstaBox are out of Settings, `tb cloud`, Runs on and Experiments, and their code is kept on the `parked/prime-instabox-runners` branch. A Prime or InstaBox runner you already had shows in Settings › Runners with only Remove…, which takes it off the list and clears its key from your backend. Delete the key and cancel the plan at the provider yourself.
 - Use the project page’s compact New Thread button in Highlights.
 
 ### Added

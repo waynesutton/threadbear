@@ -7,14 +7,12 @@
 use serde_json::Value;
 
 /// Behind the section's ⓘ.
-pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. Threadbear supports Fly (default), and Prime Sandboxes and InstaBox as experiments, and you can run them side by side.";
+pub const ABOUT: &str = "A machine per thread, started when you need one and asleep when it's idle. They show as Cloud in the composer's Runs on menu, never as machines above. They run on Fly, in your own account.";
 /// The section's Ask a thread line.
 pub const ASK: &str = "explain how cloud runners work, or what a step that failed means. Setting one up is yours to do here, or with tb cloud setup in a terminal.";
 /// The sheet's line under its title.
 pub const SHEET_ABOUT: &str =
     "Threadbear makes the Fly app, the box image and the keys. You give it one token.";
-pub const PRIME_SHEET_ABOUT: &str =
-    "Connect your Prime Intellect account with one Sandboxes API key. Fly stays your default unless you change it.";
 pub const EMPTY: &str = "No cloud runner yet";
 /// Under the runners: how a cloud thread gets a login and a model.
 pub const LOGINS_TITLE: &str = "Logins and models";
@@ -30,76 +28,12 @@ pub const DISMISS: &str = "Dismiss";
 pub const DISMISS_TIP: &str = "Hide these steps. Nothing is removed";
 pub const ADD: &str = "Add a cloud runner…";
 pub const ADD_ANOTHER: &str = "Add another cloud runner…";
-pub const ADD_TIP: &str = "Set up a cloud runner on Fly, Prime Sandboxes or InstaBox";
+pub const ADD_TIP: &str = "Set up a cloud runner on Fly";
 pub const TOKEN_TIP: &str =
     "An org token from fly tokens create org, or fly.io/tokens. It goes only to your backend";
 pub const FLYCTL: &str = "Set up with flyctl's sign-in";
 pub const FLYCTL_TIP: &str =
     "Start now, with a token flyctl makes on this Mac. It must be signed in: fly auth login";
-pub const PRIME_BILLING_URL: &str = "https://app.primeintellect.ai/dashboard/billing";
-pub const PRIME_TOKENS_URL: &str = "https://app.primeintellect.ai/dashboard/tokens";
-pub const PRIME_GUIDE_TITLE: &str = "How to get a Prime API key:";
-pub const PRIME_GUIDE_STEPS: [&str; 6] = [
-    "1. Sign in at app.primeintellect.ai (or create a free account).",
-    "2. Open Billing and add funds (prepaid credit, for example $10). Sandboxes cannot start on a $0 balance.",
-    "3. Open API Keys, click Create New Key, and name it Threadbear.",
-    "4. Turn on Sandboxes: Read and Write. Leave all other permissions off (optional: Billing Read to show balance here).",
-    "5. Click Create, copy the key once (it is only shown once), and paste it below.",
-    "6. Press Test connection. Leave Box image empty and Threadbear finds your threadbear-box image on Prime or builds one automatically.",
-];
-/// Terminal commands under the Prime guide, each with a copy button.
-pub const PRIME_COMMANDS: [(&str, &str); 1] = [(
-    "prime images list",
-    "optional: prints exact Prime image paths if you built one yourself",
-)];
-pub const PRIME_IMAGE_PLACEHOLDER: &str = "Find or build my Threadbear image";
-pub const PRIME_IMAGE_TIP: &str = "Leave empty and Threadbear finds your newest threadbear-box image on Prime, or builds one automatically from this Mac. Or pick or paste a pinned prime/owner/image:tag path";
-pub const PRIME_IMAGE_HELPER: &str =
-    "Leave empty to find your existing threadbear-box image or build one automatically on Prime.";
-pub const PRIME_REBUILD_TIP: &str =
-    "Build a fresh Prime box image from this Mac's copy of Threadbear and move this runner to it";
-pub const PRIME_COST_CONFIRM: &str =
-    "I understand setup starts one short test box on Prime (about $0.047/hr while running) and deletes it right after.";
-pub const PRIME_TEST: &str = "Test connection";
-pub const PRIME_TEST_TIP: &str = "Check the key with one harmless read before saving anything";
-pub const ROTATE_KEY: &str = "Rotate key…";
-pub const ROTATE_KEY_TIP: &str = "Replace the API key without stopping running boxes";
-pub const REMOVE_PRIME_ABOUT: &str = "Threadbear stops offering it in Runs on, deletes any leftover Prime sandboxes for this runner, and clears its Prime API key from your backend. Its threads must be archived first. Your seal key stays, so other cloud logins keep working.";
-pub const INSTABOX_SHEET_ABOUT: &str =
-    "Connect your InstaBox workspace with one API key and a snapshot of Threadbear's box image. Fly stays your default unless you change it.";
-pub const INSTABOX_KEYS_URL: &str = "https://dashboard.instabox.sh/api-keys";
-pub const INSTABOX_PRICING_URL: &str = "https://instabox.sh/pricing";
-pub const FLY_PRICING_URL: &str = "https://fly.io/docs/about/pricing/";
-/// Prime's Sandboxes rates are on the overview page (its Pricing section).
-pub const PRIME_PRICING_URL: &str = "https://docs.primeintellect.ai/sandboxes/overview";
-/// The day the three providers' list prices were last read off their pages.
-/// Update it with the figures in `Provider::summary` and the estimates below.
-pub const PRICES_CHECKED: &str = "6 Dec 2026";
-pub const PRICING_LINK: &str = "Pricing";
-pub const INSTABOX_SNAPSHOT_DOCS_URL: &str = "https://instabox.sh/docs/machines/snapshots.md";
-pub const INSTABOX_GUIDE_TITLE: &str = "How to connect InstaBox:";
-pub const INSTABOX_GUIDE_STEPS: [&str; 6] = [
-    "1. Sign in at dashboard.instabox.sh and put the workspace on Pro or higher. The free plan pauses a machine after 30 idle minutes and can't turn that off, so a thread would stop under you.",
-    "2. Open API keys and make a Restricted key named Threadbear with these scopes: machines:read, machines:write, machines:delete and images:read. Add images:write if you want Threadbear to import the box image for you (step 5).",
-    "3. Copy the key (it starts with ibk_) and paste it below. It goes only to your own backend.",
-    "4. Press Test connection. It reads your workspace, plan and sizes, and saves nothing.",
-    "5. InstaBox boots a machine from a snapshot, not a container image. Leave Snapshot empty and Threadbear finds one named threadbear-runner, or imports the box image for you with the instabox command line tool (below). An imported snapshot runs at InstaBox's default size, 4 vCPU / 8 GiB ($0.034 an hour).",
-    "6. Press Add. Threadbear saves the key, adds the runner, then starts one short test box and deletes it.",
-];
-/// Terminal commands under the InstaBox guide, each with a copy button.
-pub const INSTABOX_COMMANDS: [(&str, &str); 1] = [(
-    "npm install -g instabox",
-    "installs InstaBox's tool, for importing the image",
-)];
-pub const INSTABOX_COST_CONFIRM: &str =
-    "I understand setup starts one short test box on InstaBox ($0.017 to $0.034 an hour while it runs, by the snapshot's size) and deletes it right after.";
-pub const INSTABOX_SNAPSHOT_TIP: &str = "A snapshot id (sn_...) or name. Empty: Threadbear finds one named threadbear-runner, or imports the image below";
-pub const INSTABOX_SOURCE_TIP: &str = "A registry image to import as the snapshot, pinned by digest: registry/image@sha256:... Empty: the Fly runner's own box image, if you have one. Needs the instabox command line tool on this Mac";
-pub const INSTABOX_SIZE_TIP: &str = "The machine each thread gets. A snapshot made by an import only starts at the size it was imported at (4 vCPU / 8 GiB, InstaBox's default), so leave this on Same as the snapshot unless yours isn't locked";
-pub const INSTABOX_EGRESS_TIP: &str = "What a box may reach on the internet. Allowlist keeps it to GitHub, npm, Anthropic, OpenAI and your backend, plus any hosts you add. Open lifts the limit";
-pub const INSTABOX_REIMPORT: &str = "Update image";
-pub const INSTABOX_REIMPORT_TIP: &str = "Find the newest threadbear-runner snapshot on InstaBox, or import the box image again, and move this runner to it";
-pub const REMOVE_INSTABOX_ABOUT: &str = "Threadbear stops offering it in Runs on, deletes any leftover InstaBox machines for this runner, and clears its API key from your backend. Its threads must be archived first. The snapshot stays on InstaBox, and your seal key stays, so other cloud logins keep working.";
 /// The sheet's Before you start: what to run in a terminal first, with flyctl
 /// not yet on this Mac or not signed in.
 pub const BEFORE: &str = "Before you start, in Terminal:";
@@ -129,6 +63,10 @@ pub const REBUILD_TIP: &str = "Build the box image again from this Mac's copy of
 pub const REMOVE: &str = "Remove…";
 pub const REMOVE_TIP: &str = "Take this cloud runner out of Threadbear";
 pub const REMOVE_ABOUT: &str = "Threadbear stops offering it in Runs on and clears the Fly token and app from your backend. Its threads must be archived first. Your seal key stays, so other cloud logins keep working.";
+/// Under a runner left on a provider Threadbear dropped: it starts nothing.
+pub const RETIRED_NOTE: &str =
+    "Threadbear doesn't run threads here any more. Remove takes it off this list.";
+pub const REMOVE_RETIRED_ABOUT: &str = "Threadbear takes it off this list and clears its API key from your backend. Anything left in that provider's own account, the key and any plan you pay for are yours to delete there. Your seal key stays, so other cloud logins keep working.";
 pub const REMOVE_GO: &str = "Remove";
 pub const REMOVE_GO_TIP: &str = "Remove it now. You can add it again later";
 pub const REMOVE_KEEP_APP: &str = "The Fly app stays on Fly with nothing running, so adding it again is quick. Delete it any time with fly apps destroy.";
@@ -141,258 +79,25 @@ pub const TOO_OLD: &str =
 /// The box sizes offered for Fly: (CPUs, MB). Fly can pause a box of 2 GB or less.
 pub const SIZES: [(u32, u32); 3] = [(1, 1024), (1, 2048), (2, 2048)];
 pub const DEFAULT_SIZE: usize = 1;
+/// What a new runner is called until you rename it.
+pub const DEFAULT_NAME: &str = "Cloud (Fly)";
 
-/// The box sizes offered for Prime: (CPUs, MB). Prime pauses any size up to 64 GB.
-pub const PRIME_SIZES: [(u32, u32); 4] = [(1, 2048), (2, 2048), (2, 4096), (4, 8192)];
-pub const PRIME_DEFAULT_SIZE: usize = 1;
-
-/// The machine sizes InstaBox sells on Pro: (vCPUs, MiB). There is no 2 GB
-/// one. Index 0 in the sheet is "Same as the snapshot", so these start at 1.
-pub const INSTABOX_SIZES: [(u32, u32); 3] = [(2, 4096), (4, 8192), (8, 16384)];
-
-/// InstaBox's list price for an hour of a running machine, in dollars:
-/// $0.004 a vCPU and $0.00225 a GiB of memory. Disk is billed apart.
-pub fn instabox_hourly_usd(cpus: u32, mb: u32) -> f64 {
-    f64::from(cpus) * 0.004 + f64::from(mb) / 1024.0 * 0.00225
-}
-
-/// "$0.017/hr".
-pub fn instabox_hourly_label(cpus: u32, mb: u32) -> String {
-    format!("${:.3}/hr", instabox_hourly_usd(cpus, mb))
-}
-
-/// What the outbound network choice sends as `egress`: None leaves the backend's setting alone.
-pub fn instabox_egress_param(choice: usize, extra_hosts: &str) -> Option<String> {
-    match choice {
-        1 => Some(match extra_hosts.trim() {
-            "" => "default".to_owned(),
-            hosts => hosts.to_owned(),
-        }),
-        2 => Some("open".to_owned()),
-        _ => None,
-    }
-}
-pub const INSTABOX_EGRESS_CHOICES: [&str; 3] = ["Leave as it is", "Allowlist", "Open"];
-
-/// Under Test connection, from `cloud.testConnection`'s answer for Prime.
-/// Returns the status line and any ready pinned Prime images discovered on the account.
-pub fn prime_test_line(v: &Value) -> (String, Vec<String>) {
-    let last4 = v["last4"].as_str().unwrap_or("????");
-    let mut msg = format!("Connected (key ending in ...{last4})");
-    if let Some(bal) = v["balanceUsd"].as_f64() {
-        msg.push_str(&format!(" · Balance ${bal:.2}"));
-    }
-    let mut images: Vec<String> = v["images"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|x| x.as_str().map(str::trim).filter(|s| !s.is_empty()))
-        .map(str::to_owned)
-        .collect();
-    if images.is_empty() {
-        images.extend(
-            v["detectedImage"]
-                .as_str()
-                .filter(|s| !s.is_empty())
-                .map(str::to_owned),
-        );
-    }
-    if let Some(first) = images.first() {
-        msg.push_str(&format!(" · Found image {first}"));
-    } else if v["images"].is_array() {
-        msg.push_str(" · Leave Box image empty for automatic setup");
-    }
-    for w in v["warnings"].as_array().into_iter().flatten() {
-        if let Some(s) = w.as_str() {
-            msg.push_str(&format!(" · {s}"));
-        }
-    }
-    (msg, images)
-}
-
-/// What Test connection found to fill the InstaBox form with: the snapshot
-/// setup would boot from, or with none, the image it would import.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct InstaboxFill {
-    pub snapshot: Option<String>,
-    pub import_image: Option<String>,
-    /// Said under the fields that were filled in.
-    pub note: Option<String>,
-}
-
-/// From `cloud.testConnection`'s answer for InstaBox (`snapshot`, `importImage`).
-pub fn instabox_fill(v: &Value) -> InstaboxFill {
-    let snap = &v["snapshot"];
-    if let Some(id) = snap["id"].as_str().filter(|s| !s.is_empty()) {
-        let name = snap["name"].as_str().unwrap_or(id);
-        let size = match (snap["cpus"].as_u64(), snap["memoryMb"].as_u64()) {
-            (Some(c), Some(m)) => format!(", {c} vCPU / {} GB", m / 1024),
-            _ => String::new(),
-        };
-        return InstaboxFill {
-            snapshot: Some(id.to_owned()),
-            import_image: None,
-            note: Some(format!(
-                "Filled in from your workspace: snapshot {name}{size}. Nothing else to enter."
-            )),
-        };
-    }
-    if let Some(img) = v["importImage"].as_str().filter(|s| !s.is_empty()) {
-        return InstaboxFill {
-            snapshot: None,
-            import_image: Some(img.to_owned()),
-            note: Some(
-                "No snapshot in this workspace yet, so Image to import is filled in with your Fly runner's box image. Add imports it (a few minutes)."
-                    .to_owned(),
-            ),
-        };
-    }
-    InstaboxFill::default()
-}
-
-/// Whether the plan Test connection read can run a cloud runner (idle pause off).
-pub fn instabox_plan_ok(v: &Value) -> bool {
-    v["alwaysOn"].as_bool().unwrap_or(true)
-}
-
-/// Shown in red under Test connection when the plan can't run a cloud runner.
-pub fn instabox_plan_line(v: &Value) -> String {
-    let plan = v["plan"].as_str().unwrap_or("free");
-    let ws = v["workspace"]
-        .as_str()
-        .map_or_else(String::new, |w| format!(" ({w})"));
-    format!(
-        "The key works, but its workspace{ws} is on the {plan} plan, which pauses a machine after 30 idle minutes. A cloud runner needs Pro or higher. Upgrade that workspace, or make the key in the workspace that has Pro (a key reaches only the workspace it was made in), then press Test connection again."
-    )
-}
-
-/// Under Test connection, from `cloud.testConnection`'s answer for InstaBox.
-pub fn instabox_test_line(v: &Value) -> String {
-    let last4 = v["last4"].as_str().unwrap_or("????");
-    let mut msg = match v["workspace"].as_str() {
-        Some(w) => format!("Connected to {w} (key ending in ...{last4})"),
-        None => format!("Connected (key ending in ...{last4})"),
-    };
-    if let Some(plan) = v["plan"].as_str() {
-        msg.push_str(&format!(" · {plan} plan"));
-    }
-    if let Some(bal) = v["balanceUsd"].as_f64() {
-        msg.push_str(&format!(" · ${bal:.2} of this month's credits left"));
-    }
-    if let Some(sizes) = v["sizes"].as_array().filter(|a| !a.is_empty()) {
-        let list: Vec<String> = sizes
-            .iter()
-            .map(|x| format!("{}/{}", n(x, "cpus"), n(x, "memoryMb") / 1024))
-            .collect();
-        msg.push_str(&format!(" · sizes (vCPU/GiB): {}", list.join(", ")));
-    }
-    for w in v["warnings"].as_array().into_iter().flatten() {
-        if let Some(w) = w.as_str() {
-            msg.push_str(&format!(" · {w}"));
-        }
-    }
-    msg
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Provider {
-    Fly,
-    Prime,
-    Instabox,
-}
-
-impl Provider {
-    pub const ALL: [Provider; 3] = [Self::Fly, Self::Prime, Self::Instabox];
-
-    /// "Cloud (Fly)": what a new runner is called until you rename it.
-    pub fn default_name(self) -> &'static str {
-        match self {
-            Self::Fly => "Cloud (Fly)",
-            Self::Prime => "Cloud (Prime)",
-            Self::Instabox => "Cloud (InstaBox)",
-        }
-    }
-
-    pub fn parse(s: &str) -> Self {
-        match s {
-            "prime" => Self::Prime,
-            "instabox" => Self::Instabox,
-            _ => Self::Fly,
-        }
-    }
-
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Fly => "fly",
-            Self::Prime => "prime",
-            Self::Instabox => "instabox",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Fly => "Fly",
-            Self::Prime => "Prime",
-            Self::Instabox => "InstaBox",
-        }
-    }
-
-    pub fn summary(self) -> &'static str {
-        match self {
-            Self::Fly => "Default · ~$0.018/hr for 2 GB · auto-builds image",
-            Self::Prime => "~$0.047/hr for 2 GB · pauses any RAM",
-            Self::Instabox => "From $0.017/hr for 4 GB · needs Pro, $20/mo",
-        }
-    }
-
-    /// The provider's own price list, linked beside the estimate so it can be checked.
-    pub fn pricing_url(self) -> &'static str {
-        match self {
-            Self::Fly => FLY_PRICING_URL,
-            Self::Prime => PRIME_PRICING_URL,
-            Self::Instabox => INSTABOX_PRICING_URL,
-        }
-    }
-
-    /// When the price in `summary` was last read off `pricing_url`. A provider
-    /// added without a checked price returns None, and its card then shows
-    /// only the link, never a made-up figure.
-    pub fn price_checked(self) -> Option<&'static str> {
-        match self {
-            Self::Fly | Self::Prime | Self::Instabox => Some(PRICES_CHECKED),
-        }
-    }
-
-    /// Under the summary: "Estimate, checked 6 Dec 2026", or "No checked price yet".
-    pub fn price_note(self) -> String {
-        self.price_checked().map_or_else(
-            || "No checked price yet".to_owned(),
-            |d| format!("Estimate, checked {d}"),
-        )
-    }
-
-    pub fn is_experimental(self) -> bool {
-        matches!(self, Self::Prime | Self::Instabox)
-    }
-}
-
-/// Rough monthly USD label assuming 2 active hours per day (60 hrs/month).
-pub fn estimated_monthly_label(provider: Provider, cpus: u32, mb: u32) -> String {
+/// Rough monthly USD label at Fly's list price, assuming 2 active hours per day (60 hrs/month).
+pub fn estimated_monthly_label(cpus: u32, mb: u32) -> String {
     let gb = f64::from(mb) / 1024.0;
-    let usd = match provider {
-        Provider::Fly => {
-            let month_full = f64::from(cpus) * 2.19 + (gb - 0.25 * f64::from(cpus)).max(0.0) * 6.0;
-            month_full * (60.0 / 720.0)
-        }
-        Provider::Prime => {
-            let compute = 60.0 * (f64::from(cpus) * 0.02 + gb * 0.0125);
-            let disk = 720.0 * 10.0 * 0.0002;
-            compute + disk
-        }
-        // Compute only: InstaBox bills disk apart, and Pro's $20 a month covers the first $20 of use.
-        Provider::Instabox => 60.0 * instabox_hourly_usd(cpus, mb),
-    };
-    format!("~${usd:.2}/mo")
+    let month_full = f64::from(cpus) * 2.19 + (gb - 0.25 * f64::from(cpus)).max(0.0) * 6.0;
+    format!("~${:.2}/mo", month_full * (60.0 / 720.0))
+}
+
+/// What a runner's `provider` is called. Only Fly has an adapter; the other
+/// two are named for a runner left from when they did (`Service::retired`).
+pub fn provider_label(provider: &str) -> &str {
+    match provider {
+        "fly" => "Fly",
+        "prime" => "Prime",
+        "instabox" => "InstaBox",
+        other => other,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -440,8 +145,8 @@ pub struct Step {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Job {
     pub kind: String,
-    /// Whose job it is: the runner says, or (an older runner) its step ids do.
-    pub provider: Provider,
+    /// Whose job it is: "fly", unless the runner says otherwise.
+    pub provider: String,
     /// The runner it was for, where the runner said.
     pub service_id: Option<String>,
     /// When it started, so a failed add can be dismissed until the next one.
@@ -459,52 +164,18 @@ pub struct Service {
     pub image: String,
     pub cpus: u32,
     pub memory_mb: u32,
-    pub disk_gb: Option<u32>,
-    pub account_key: Option<String>,
-    pub is_default: bool,
-    pub monthly_budget_usd: Option<u32>,
     pub running: u32,
     pub asleep: u32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HealthState {
-    Connected,
-    KeyExpired,
-    NoBalance,
-    Error,
-}
-
-impl HealthState {
-    fn parse(s: &str) -> Self {
-        match s {
-            "connected" => Self::Connected,
-            "key_expired" => Self::KeyExpired,
-            "no_balance" => Self::NoBalance,
-            _ => Self::Error,
-        }
-    }
-
-    pub fn badge(self) -> (&'static str, StepState) {
-        match self {
-            Self::Connected => ("Connected", StepState::Ok),
-            Self::KeyExpired => ("Key expired", StepState::Fail),
-            Self::NoBalance => ("No balance", StepState::Warn),
-            Self::Error => ("Error", StepState::Fail),
-        }
+impl Service {
+    /// On a provider Threadbear has no adapter for any more: listed only to be removed.
+    pub fn retired(&self) -> bool {
+        self.provider != "fly"
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServiceHealth {
-    pub state: HealthState,
-    pub checked_at: i64,
-    pub detail: Option<String>,
-    pub balance_cents: Option<u64>,
-    pub last4: Option<String>,
-}
-
-/// `cloud.cost`: this month's estimate, from Fly's start and stop times or Prime's sandboxes.
+/// `cloud.cost`: this month's estimate, from Fly's start and stop times.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cost {
     pub cents: u64,
@@ -512,21 +183,16 @@ pub struct Cost {
     pub tenth_hours: u64,
     pub boxes: u32,
     pub as_of_ms: i64,
-    pub balance_cents: Option<u64>,
 }
 
 impl Cost {
     pub fn decode(v: &Value) -> Option<Self> {
         let usd = v["usd"].as_f64()?;
-        let balance_cents = v["balanceUsd"]
-            .as_f64()
-            .map(|b| (b.max(0.0) * 100.0).round() as u64);
         Some(Cost {
             cents: (usd.max(0.0) * 100.0).round() as u64,
             tenth_hours: (v["hours"].as_f64().unwrap_or(0.0).max(0.0) * 10.0).round() as u64,
             boxes: n(v, "boxes"),
             as_of_ms: v["asOf"].as_i64().unwrap_or(0),
-            balance_cents,
         })
     }
 }
@@ -536,39 +202,6 @@ pub struct Status {
     pub job: Option<Job>,
     pub services: Vec<Service>,
     pub cost: Option<Cost>,
-    pub prime_cost: Option<Cost>,
-    pub instabox_cost: Option<Cost>,
-    pub health: std::collections::BTreeMap<String, ServiceHealth>,
-    pub prime_enabled: bool,
-    pub instabox_enabled: bool,
-}
-
-impl Status {
-    /// The month's cost for a provider that has its own row (not Fly).
-    pub fn extra_cost(&self, provider: Provider) -> Option<&Cost> {
-        match provider {
-            Provider::Fly => None,
-            Provider::Prime => self.prime_cost.as_ref(),
-            Provider::Instabox => self.instabox_cost.as_ref(),
-        }
-    }
-
-    pub fn set_extra_cost(&mut self, provider: Provider, cost: Option<Cost>) {
-        match provider {
-            Provider::Fly => {}
-            Provider::Prime => self.prime_cost = cost,
-            Provider::Instabox => self.instabox_cost = cost,
-        }
-    }
-
-    /// Whether Add a cloud runner offers this provider.
-    pub fn offers(&self, provider: Provider) -> bool {
-        match provider {
-            Provider::Fly => true,
-            Provider::Prime => self.prime_enabled,
-            Provider::Instabox => self.instabox_enabled,
-        }
-    }
 }
 
 fn s(v: &Value, k: &str) -> String {
@@ -599,17 +232,9 @@ impl Status {
                         .collect()
                 })
                 .unwrap_or_default();
-            // A runner from before jobs said whose they were: Prime's and
-            // InstaBox's steps carry the provider in their ids.
-            let provider = match j["provider"].as_str() {
-                Some(p) => Provider::parse(p),
-                None if steps.iter().any(|x| x.id.starts_with("prime")) => Provider::Prime,
-                None if steps.iter().any(|x| x.id.starts_with("instabox")) => Provider::Instabox,
-                None => Provider::Fly,
-            };
             Job {
                 kind: s(j, "kind"),
-                provider,
+                provider: j["provider"].as_str().unwrap_or("fly").to_owned(),
                 service_id: j["serviceId"]
                     .as_str()
                     .filter(|x| !x.is_empty())
@@ -632,14 +257,6 @@ impl Status {
                         image: s(x, "image"),
                         cpus: n(&x["box"], "cpus"),
                         memory_mb: n(&x["box"], "memoryMb"),
-                        disk_gb: x["box"]["diskGb"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok()),
-                        account_key: x["accountKey"].as_str().map(str::to_owned),
-                        is_default: x["isDefault"].as_bool().unwrap_or(false),
-                        monthly_budget_usd: x["monthlyBudgetUsd"]
-                            .as_u64()
-                            .and_then(|v| u32::try_from(v).ok()),
                         running: n(x, "running"),
                         asleep: n(x, "asleep"),
                     })
@@ -647,38 +264,10 @@ impl Status {
             })
             .unwrap_or_default();
         let cost = v.get("cost").and_then(Cost::decode);
-        let prime_cost = v.get("primeCost").and_then(Cost::decode);
-        let instabox_cost = v.get("instaboxCost").and_then(Cost::decode);
-        let mut health = std::collections::BTreeMap::new();
-        if let Some(map) = v.get("health").and_then(Value::as_object) {
-            for (k, val) in map {
-                if let Some(state_str) = val["state"].as_str() {
-                    health.insert(
-                        k.clone(),
-                        ServiceHealth {
-                            state: HealthState::parse(state_str),
-                            checked_at: val["checkedAt"].as_i64().unwrap_or(0),
-                            detail: val["detail"].as_str().map(str::to_owned),
-                            balance_cents: val["balanceUsd"]
-                                .as_f64()
-                                .map(|b| (b.max(0.0) * 100.0).round() as u64),
-                            last4: val["last4"].as_str().map(str::to_owned),
-                        },
-                    );
-                }
-            }
-        }
-        let prime_enabled = v["primeEnabled"].as_bool().unwrap_or(false);
-        let instabox_enabled = v["instaboxEnabled"].as_bool().unwrap_or(false);
         Status {
             job,
             services,
             cost,
-            prime_cost,
-            instabox_cost,
-            health,
-            prime_enabled,
-            instabox_enabled,
         }
     }
 
@@ -729,23 +318,13 @@ pub fn size_label(cpus: u32, mb: u32) -> String {
     )
 }
 
-/// Beside the name: "Fly · 1 CPU, 2 GB" or "Prime · 2 CPUs, 4 GB".
+/// Beside the name: "Fly · 1 CPU, 2 GB".
 pub fn service_line(svc: &Service) -> String {
-    let provider = match svc.provider.as_str() {
-        "fly" => "Fly",
-        "prime" => "Prime",
-        "instabox" => "InstaBox",
-        other => other,
-    };
-    let mut line = format!("{provider} · {}", size_label(svc.cpus, svc.memory_mb));
-    if let Some(disk) = svc.disk_gb {
-        line.push_str(&format!(", {disk} GB disk"));
-    }
-    line
-}
-
-pub fn format_cents(cents: u64) -> String {
-    format!("${}.{:02}", cents / 100, cents % 100)
+    format!(
+        "{} · {}",
+        provider_label(&svc.provider),
+        size_label(svc.cpus, svc.memory_mb)
+    )
 }
 
 /// "2 running · 6 asleep", or "None running" with none of either.
@@ -763,21 +342,13 @@ pub const COST_REFRESH_TIP: &str = "Ask Fly again";
 
 /// The Runners panel's line under a cloud runner's name: "Fly · 1 running · 2 asleep".
 pub fn panel_line(svc: &Service) -> String {
-    format!(
-        "{} · {}",
-        Provider::parse(&svc.provider).label(),
-        threads_line(svc)
-    )
+    format!("{} · {}", provider_label(&svc.provider), threads_line(svc))
 }
 
-/// "$0.03 this month" for a cloud runner's provider, once the runner has said.
-/// The cost is the provider account's, so two runners on one provider share it.
+/// "$0.03 this month" for a Fly runner, once the runner has said. The cost is
+/// the Fly app's, so two runners share it.
 pub fn month_cost_label(st: &Status, svc: &Service) -> Option<String> {
-    let provider = Provider::parse(&svc.provider);
-    let cost = match provider {
-        Provider::Fly => st.cost.as_ref(),
-        other => st.extra_cost(other),
-    }?;
+    let cost = st.cost.as_ref().filter(|_| !svc.retired())?;
     Some(format!("{} this month", cost_amount(cost)))
 }
 
@@ -814,7 +385,7 @@ pub fn cost_detail(c: &Cost) -> String {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JobOwner {
     Service(usize),
-    Unlisted(Provider),
+    Unlisted,
 }
 
 /// The runner the last job was for. Its id where the runner gave one, else
@@ -829,9 +400,9 @@ pub fn job_owner(status: &Status) -> Option<JobOwner> {
         status
             .services
             .iter()
-            .position(|s| Provider::parse(&s.provider) == job.provider)
+            .position(|s| s.provider == job.provider)
     });
-    Some(found.map_or(JobOwner::Unlisted(job.provider), JobOwner::Service))
+    Some(found.map_or(JobOwner::Unlisted, JobOwner::Service))
 }
 
 /// Whether a running job is this runner's, so only its card spins. Another
@@ -848,19 +419,20 @@ pub fn badge_for(status: &Status, index: usize) -> Option<(&'static str, StepSta
         .flatten()
 }
 
-/// The heading of an add that didn't finish: "Prime setup didn't finish".
+/// The heading of an add that didn't finish: "Fly setup didn't finish".
 pub fn unlisted_title(job: &Job) -> String {
     let what = if job.kind == "remove" {
         "removal"
     } else {
         "setup"
     };
+    let provider = provider_label(&job.provider);
     if job.running {
-        format!("{} {what} under way", job.provider.label())
+        format!("{provider} {what} under way")
     } else if job.error.is_some() {
-        format!("{} {what} didn't finish", job.provider.label())
+        format!("{provider} {what} didn't finish")
     } else {
-        format!("{} {what} finished", job.provider.label())
+        format!("{provider} {what} finished")
     }
 }
 
@@ -1031,21 +603,20 @@ mod tests {
 
     #[test]
     fn a_failed_add_is_not_another_runners_trouble() {
-        // Fly is listed and fine; adding Prime stopped at its image.
+        // Only a runner left from Prime is listed; adding Fly stopped at its image.
         let mut v = sample();
+        v["services"][0]["provider"] = json!("prime");
         v["job"] = json!({ "kind": "setup", "running": false, "startedAt": 7, "error": "no image", "steps": [
-            { "id": "primeKey", "title": "Prime API key works", "state": "ok" },
-            { "id": "primeImage", "title": "Prime box image", "state": "fail" }
+            { "id": "image", "title": "Box image", "state": "fail" }
         ]});
         let st = Status::decode(&v);
         let job = st.job.clone().unwrap();
-        // An older runner names no provider: the step ids do.
-        assert_eq!((job.provider, job.started_at), (Provider::Prime, 7));
-        assert_eq!(job_owner(&st), Some(JobOwner::Unlisted(Provider::Prime)));
+        // A runner that names no provider means Fly.
+        assert_eq!((job.provider.as_str(), job.started_at), ("fly", 7));
+        assert_eq!(job_owner(&st), Some(JobOwner::Unlisted));
         assert_eq!(badge_for(&st, 0), None);
-        assert_eq!(unlisted_title(&job), "Prime setup didn't finish");
-        // The runner's own word wins, and its id picks the runner.
-        v["job"]["provider"] = json!("fly");
+        assert_eq!(unlisted_title(&job), "Fly setup didn't finish");
+        // The runner's id picks the runner.
         v["job"]["serviceId"] = json!("s1");
         let st = Status::decode(&v);
         assert_eq!(job_owner(&st), Some(JobOwner::Service(0)));
@@ -1186,180 +757,29 @@ mod tests {
     }
 
     #[test]
-    fn instabox_form_fill_and_plan_line() {
-        let found = json!({ "alwaysOn": true, "snapshot": { "id": "sn_abc12345", "name": "threadbear-runner-1a2b", "cpus": 4, "memoryMb": 8192 } });
-        let f = instabox_fill(&found);
-        assert_eq!(f.snapshot.as_deref(), Some("sn_abc12345"));
-        assert_eq!(f.import_image, None);
-        assert!(f
-            .note
-            .unwrap()
-            .contains("threadbear-runner-1a2b, 4 vCPU / 8 GB"));
-        let none = json!({ "importImage": "registry.fly.io/tb@sha256:11" });
-        let f = instabox_fill(&none);
-        assert_eq!(f.snapshot, None);
-        assert_eq!(
-            f.import_image.as_deref(),
-            Some("registry.fly.io/tb@sha256:11")
-        );
-        assert_eq!(instabox_fill(&json!({})), InstaboxFill::default());
-        assert!(instabox_plan_ok(&found));
-        let free = json!({ "alwaysOn": false, "plan": "free", "workspace": "wayne" });
-        assert!(!instabox_plan_ok(&free));
-        let line = instabox_plan_line(&free);
-        assert!(line.contains("(wayne) is on the free plan") && line.contains("Pro or higher"));
+    fn the_size_estimate_is_flys_list_price() {
+        // Fly's page: shared-cpu-2x with 2 GB is $13.39 a month running all the time.
+        assert_eq!(estimated_monthly_label(2, 2048), "~$1.11/mo");
     }
 
     #[test]
-    fn instabox_provider_decoding_sizes_and_copy() {
-        let st = Status::decode(&json!({
-            "services": [{
-                "serviceId": "s_ib",
-                "name": "Cloud (InstaBox)",
-                "provider": "instabox",
-                "image": "sn_threadbearrunner0000000001",
-                "box": { "cpus": 2, "memoryMb": 4096 },
-                "running": 1,
-                "asleep": 2
-            }],
-            "instaboxEnabled": true,
-            "instaboxCost": { "usd": 0.07, "hours": 2.5, "boxes": 2, "asOf": 9, "balanceUsd": 16.79 },
-            "health": { "s_ib": { "state": "connected", "checkedAt": 100, "last4": "abcd" } }
-        }));
-        assert!(st.instabox_enabled);
-        assert!(!st.prime_enabled);
-        assert!(
-            st.offers(Provider::Fly)
-                && st.offers(Provider::Instabox)
-                && !st.offers(Provider::Prime)
-        );
-        assert_eq!(service_line(&st.services[0]), "InstaBox · 2 CPUs, 4 GB");
-        let c = st.extra_cost(Provider::Instabox).unwrap();
-        assert_eq!(
-            (c.cents, c.tenth_hours, c.boxes, c.balance_cents),
-            (7, 25, 2, Some(1679))
-        );
-        assert!(st.extra_cost(Provider::Prime).is_none());
-        assert_eq!(Provider::parse("instabox"), Provider::Instabox);
-        assert_eq!(Provider::Instabox.as_str(), "instabox");
-        assert_eq!(Provider::Instabox.default_name(), "Cloud (InstaBox)");
-        assert!(Provider::Instabox.is_experimental());
-        // InstaBox's published prices: a 4 GiB machine, never called a 2 GB one.
-        assert_eq!(instabox_hourly_label(2, 4096), "$0.017/hr");
-        assert_eq!(instabox_hourly_label(4, 8192), "$0.034/hr");
-        assert_eq!(instabox_hourly_label(8, 16384), "$0.068/hr");
-        assert!(INSTABOX_SIZES.iter().all(|&(_, mb)| mb >= 4096));
-        assert_eq!(
-            estimated_monthly_label(Provider::Instabox, 2, 4096),
-            "~$1.02/mo"
-        );
-        // The outbound network choice: left alone, the default list, extra hosts, or open.
-        assert_eq!(instabox_egress_param(0, "crates.io"), None);
-        assert_eq!(instabox_egress_param(1, "  "), Some("default".to_owned()));
-        assert_eq!(
-            instabox_egress_param(1, "crates.io, *.crates.io"),
-            Some("crates.io, *.crates.io".to_owned())
-        );
-        assert_eq!(
-            instabox_egress_param(2, "crates.io"),
-            Some("open".to_owned())
-        );
-        assert_eq!(
-            instabox_test_line(&json!({ "ok": true, "last4": "abcd", "workspace": "wayne", "plan": "pro", "balanceUsd": 16.79, "sizes": [{ "cpus": 2, "memoryMb": 4096 }, { "cpus": 4, "memoryMb": 8192 }], "warnings": [] })),
-            "Connected to wayne (key ending in ...abcd) · pro plan · $16.79 of this month's credits left · sizes (vCPU/GiB): 2/4, 4/8"
-        );
-        for words in INSTABOX_GUIDE_STEPS.iter().chain([
-            &INSTABOX_SHEET_ABOUT,
-            &INSTABOX_COST_CONFIRM,
-            &REMOVE_INSTABOX_ABOUT,
-            &INSTABOX_SNAPSHOT_TIP,
-            &INSTABOX_SOURCE_TIP,
-            &INSTABOX_SIZE_TIP,
-            &INSTABOX_EGRESS_TIP,
-            &INSTABOX_REIMPORT_TIP,
-        ]) {
-            assert!(!words.contains('\u{2014}'));
-        }
-    }
-
-    #[test]
-    fn every_provider_links_its_price_list_and_dates_the_estimate() {
-        for p in [Provider::Fly, Provider::Prime, Provider::Instabox] {
-            assert!(p.pricing_url().starts_with("https://"));
-            assert_eq!(
-                p.price_note(),
-                format!("Estimate, checked {PRICES_CHECKED}")
-            );
-        }
-        // Fly's page: shared-cpu-2x with 2 GB is $13.39 a month, about $0.018 an hour.
-        assert!(Provider::Fly.summary().contains("$0.018/hr"));
-        assert_eq!(estimated_monthly_label(Provider::Fly, 2, 2048), "~$1.11/mo");
-    }
-
-    #[test]
-    fn the_runners_panel_line_and_month_cost_for_a_cloud_runner() {
+    fn a_runner_left_from_a_dropped_provider_is_only_there_to_remove() {
         let st = Status::decode(&json!({
             "services": [
-                { "serviceId": "s_fly", "name": "Cloud (Fly)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 1, "asleep": 2 },
-                { "serviceId": "s_prime", "name": "Cloud (Prime)", "provider": "prime", "image": "y", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 0, "asleep": 0 }
+                { "serviceId": "s_fly", "name": "Cloud (Fly)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 0, "asleep": 0 },
+                { "serviceId": "s_ib", "name": "Cloud (InstaBox)", "provider": "instabox", "image": "sn_x", "box": { "cpus": 4, "memoryMb": 8192 }, "running": 0, "asleep": 0 }
             ],
-            "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 },
-            "primeCost": { "usd": 0.03, "hours": 0.6, "boxes": 6, "asOf": 1 },
-            "primeEnabled": true
+            "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 }
         }));
-        assert_eq!(panel_line(&st.services[0]), "Fly · 1 running · 2 asleep");
-        assert_eq!(panel_line(&st.services[1]), "Prime · None running");
-        assert_eq!(
-            month_cost_label(&st, &st.services[0]).as_deref(),
-            Some("$0.01 this month")
-        );
-        assert_eq!(
-            month_cost_label(&st, &st.services[1]).as_deref(),
-            Some("$0.03 this month")
-        );
-        let no_cost = Status { cost: None, ..st };
-        assert_eq!(month_cost_label(&no_cost, &no_cost.services[0]), None);
-    }
-
-    #[test]
-    fn prime_provider_decoding_health_and_copy() {
-        let st = Status::decode(&json!({
-            "services": [
-                {
-                    "serviceId": "s_fly",
-                    "name": "Cloud (Fly)",
-                    "provider": "fly",
-                    "image": "registry.fly.io/x@sha256:1111",
-                    "box": { "cpus": 1, "memoryMb": 2048 },
-                    "running": 1,
-                    "asleep": 0
-                },
-                {
-                    "serviceId": "s_prime",
-                    "name": "Cloud (Prime)",
-                    "provider": "prime",
-                    "image": "prime/acme/threadbear-box:v1",
-                    "box": { "cpus": 2, "memoryMb": 4096, "diskGb": 15 },
-                    "accountKey": "team2",
-                    "isDefault": true,
-                    "monthlyBudgetUsd": 50,
-                    "running": 0,
-                    "asleep": 2
-                }
-            ],
-            "primeEnabled": true,
-            "primeCost": { "usd": 3.45, "hours": 12.1, "boxes": 3, "asOf": 9, "balanceUsd": 21.5 },
-            "health": {
-                "s_prime": { "state": "connected", "checkedAt": 100, "balanceUsd": 21.5, "last4": "7890" }
-            }
-        }));
-        assert!(st.prime_enabled);
-        assert_eq!(st.services.len(), 2);
-        // A running Fly rebuild spins only Fly's card, never Prime's.
-        let mut busy = st.clone();
+        assert!(!st.services[0].retired());
+        assert!(st.services[1].retired());
+        assert_eq!(service_line(&st.services[1]), "InstaBox · 4 CPUs, 8 GB");
+        assert_eq!(month_cost_label(&st, &st.services[1]), None);
+        // A running Fly rebuild spins only Fly's card.
+        let mut busy = st;
         busy.job = Some(Job {
             kind: "rebuild".into(),
-            provider: Provider::Fly,
+            provider: "fly".into(),
             service_id: Some("s_fly".into()),
             started_at: 1,
             running: true,
@@ -1370,62 +790,25 @@ mod tests {
         assert!(!job_running_for(&busy, 1));
         busy.job.as_mut().unwrap().running = false;
         assert!(!job_running_for(&busy, 0));
-        assert_eq!(service_line(&st.services[0]), "Fly · 1 CPU, 2 GB");
-        assert_eq!(
-            service_line(&st.services[1]),
-            "Prime · 2 CPUs, 4 GB, 15 GB disk"
-        );
-        assert_eq!(st.services[1].account_key.as_deref(), Some("team2"));
-        assert!(st.services[1].is_default);
-        assert_eq!(st.services[1].monthly_budget_usd, Some(50));
-        let pc = st.prime_cost.as_ref().unwrap();
-        assert_eq!(cost_amount(pc), "$3.45");
-        assert_eq!(pc.balance_cents, Some(2150));
-        let h = st.health.get("s_prime").unwrap();
-        assert_eq!(h.state.badge(), ("Connected", StepState::Ok));
-        assert!(Provider::Prime.is_experimental());
-        assert!(!Provider::Fly.is_experimental());
-        assert!(estimated_monthly_label(Provider::Prime, 2, 2048).starts_with("~$"));
-        for step in PRIME_GUIDE_STEPS {
-            assert!(!step.contains('\u{2014}'));
-        }
-        for words in [
-            REMOVE_PRIME_ABOUT,
-            PRIME_COST_CONFIRM,
-            PRIME_IMAGE_PLACEHOLDER,
-            PRIME_IMAGE_TIP,
-            PRIME_IMAGE_HELPER,
-            PRIME_REBUILD_TIP,
-        ] {
+        for words in [RETIRED_NOTE, REMOVE_RETIRED_ABOUT] {
             assert!(!words.contains('\u{2014}'));
-            assert!(!words.contains("<owner>"));
         }
-        let (line_with_img, imgs) = prime_test_line(&json!({
-            "ok": true,
-            "last4": "06fc",
-            "balanceUsd": 49.97,
-            "images": ["prime/wayne/threadbear-box:v1", "prime/wayne/other:v2"],
-            "warnings": []
+    }
+
+    #[test]
+    fn the_runners_panel_line_and_month_cost_for_a_cloud_runner() {
+        let st = Status::decode(&json!({
+            "services": [
+                { "serviceId": "s_fly", "name": "Cloud (Fly)", "provider": "fly", "image": "x", "box": { "cpus": 2, "memoryMb": 2048 }, "running": 1, "asleep": 2 }
+            ],
+            "cost": { "usd": 0.01, "hours": 0.4, "boxes": 7, "asOf": 1 }
         }));
+        assert_eq!(panel_line(&st.services[0]), "Fly · 1 running · 2 asleep");
         assert_eq!(
-            line_with_img,
-            "Connected (key ending in ...06fc) · Balance $49.97 · Found image prime/wayne/threadbear-box:v1"
+            month_cost_label(&st, &st.services[0]).as_deref(),
+            Some("$0.01 this month")
         );
-        assert_eq!(
-            imgs,
-            vec!["prime/wayne/threadbear-box:v1", "prime/wayne/other:v2"]
-        );
-        let (line_empty, none) = prime_test_line(&json!({
-            "ok": true,
-            "last4": "06fc",
-            "balanceUsd": 49.97,
-            "images": [],
-            "warnings": []
-        }));
-        assert_eq!(
-            line_empty,
-            "Connected (key ending in ...06fc) · Balance $49.97 · Leave Box image empty for automatic setup"
-        );
-        assert!(none.is_empty());
+        let no_cost = Status { cost: None, ..st };
+        assert_eq!(month_cost_label(&no_cost, &no_cost.services[0]), None);
     }
 }
