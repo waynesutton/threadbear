@@ -245,7 +245,9 @@ impl Threadbear {
         below: Option<AnyElement>,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let picture = self.render_home_picture(art, 1., cx);
+        // fork: the Live pages bear only when it's asked for.
+        let pictured = art != Art::LivePages || self.settings.green_bear();
+        let picture = pictured.then(|| self.render_home_picture(art, 1., cx));
         let tiles = (!stats.is_empty()).then(|| {
             // Three across at most, so six tiles make even rows.
             h_flex().flex_wrap().max_w(px(620.)).gap(px(14.)).children(
@@ -272,7 +274,7 @@ impl Threadbear {
                         .child(
                             v_flex()
                                 .gap(px(36.))
-                                .child(picture)
+                                .children(picture)
                                 .child(div().max_w(px(620.)).child(about)),
                         )
                         .children(tiles)

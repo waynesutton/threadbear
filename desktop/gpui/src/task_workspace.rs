@@ -1036,7 +1036,11 @@ impl Threadbear {
     /// The top of the page: the bear, the view's name and its numbers.
     fn render_tasks_band(&mut self, counts: Counts, cx: &mut Context<Self>) -> AnyElement {
         // The picture a home page shows, at six sevenths: 240 by 180.
-        let picture = self.render_home_picture(crate::home_page::Art::Tasks, 6. / 7., cx);
+        // fork: only when it's asked for.
+        let picture = self
+            .settings
+            .green_bear()
+            .then(|| self.render_home_picture(crate::home_page::Art::Tasks, 6. / 7., cx));
         let title = match &self.tasks.page.filter {
             Filter::All => "Tasks".to_owned(),
             filter => filter.label(self),
@@ -1077,7 +1081,7 @@ impl Threadbear {
             .pt(px(18.))
             // Room under the picture for what it says when it's poked.
             .pb(px(26.))
-            .child(picture)
+            .children(picture)
             .child(
                 v_flex()
                     .min_w_0()

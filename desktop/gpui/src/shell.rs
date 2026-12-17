@@ -1283,6 +1283,13 @@ impl Threadbear {
             .update(cx, |d, cx| d.set_options(options, cx));
     }
 
+    /// fork: Settings > Appearance > Look's Show the green bear.
+    pub(crate) fn set_green_bear(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.settings.saved.green_bear = Some(on);
+        self.save_settings_soon(cx);
+        cx.notify();
+    }
+
     /// Settings > General's Open pages beside Threadbear.
     pub(crate) fn set_browser_beside(&mut self, on: bool, cx: &mut Context<Self>) {
         self.settings.saved.browser_beside = Some(on);

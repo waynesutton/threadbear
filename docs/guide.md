@@ -738,6 +738,8 @@ remembering its thread. **Live pages** in the left bar (⌘9) shows it where the
 threads usually are. The overview counts all your pages and projects, even while
 you search. It also shows how many pages are shared, have private links, use data
 tables or only have a web copy. Click **Live pages** again to return to it.
+The overview has no picture; turn on Show the green bear in Settings ›
+Appearance › Look to put it back here and on Tasks.
 
 The most recently opened, shown or saved page comes first.
 The project name sits below the title when Threadbear knows it. Hover over

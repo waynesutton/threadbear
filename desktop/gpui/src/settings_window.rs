@@ -2743,6 +2743,19 @@ impl SettingsWindow {
             });
             rows.push(row(label, switch, cx));
         }
+        // fork: hidden unless this is on.
+        let bear = self.switch(
+            "settings-look-green-bear",
+            app.read(cx).settings.green_bear(),
+            "Show the green bear at the top of Tasks and Live pages",
+            cx,
+            |this, on, cx| {
+                this.app
+                    .update(cx, |app, cx| app.set_green_bear(on, cx))
+                    .ok();
+            },
+        );
+        rows.push(row("Show the green bear", bear, cx));
         let background = app.read(cx).main_background();
         let switch = self.switch(
             "settings-look-main",

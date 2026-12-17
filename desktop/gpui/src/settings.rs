@@ -220,6 +220,9 @@ pub struct Saved {
     /// `projectsLookOn` and `projectsLook`, the same for the Projects page.
     pub projects_look_on: Option<bool>,
     pub projects_look: Option<Value>,
+    /// fork: `greenBear`: the green bear on Tasks and Live pages. Off unless
+    /// turned on (Wayne, 17 Dec).
+    pub green_bear: Option<bool>,
     /// `mainBackgroundOn`: a photo behind a new thread.
     pub main_background_on: Option<bool>,
     /// `mainBackground`: its file name in the data folder's `looks/`.
@@ -460,6 +463,10 @@ impl Settings {
             .completion_sound_volume
             .unwrap_or(completion_sound::DEFAULT_VOLUME)
             .clamp(0.1, 1.)
+    }
+
+    pub fn green_bear(&self) -> bool {
+        self.saved.green_bear.unwrap_or(false)
     }
 
     pub fn browser_beside(&self) -> bool {
