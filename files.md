@@ -1,5 +1,7 @@
 # Files
 
+- `features/connectors.feature` checks the Connectors panel. `features/steps/_common.steps.ts` simulates a local gateway timeout.
+
 - `prds/cursor-background-watchdog.md` describes how the runner handles quiet Cursor turns after shell calls.
 
 ## Project actions in Highlights

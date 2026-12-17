@@ -18,8 +18,8 @@ Feature: Settings › Connectors
   @connectors.panel
   Scenario: A gateway on this Mac is called This Mac
     When I open Settings on "connectors"
-    And the gateway moves to this Mac
-    Then Settings › Connectors' heading is "This Mac"
+    And the gateway on this Mac times out
+    Then Settings › Connectors lists "Can't reach This Mac: timed out."
 
   @connectors.panel
   Scenario: It says when the gateway can't be reached, and catches up once it's back
@@ -69,7 +69,7 @@ Feature: Settings › Connectors
     When I press "Put the key away" in Settings › Connectors
     And the outside-agent list temporarily fails
     And I close and reopen Settings › Connectors
-    And I press "Check the gateway again now" in Settings › Connectors
+    And I press "Check all connections again" in Settings › Connectors
     Then the app's log says "agents.list failed: Outside agents temporarily unavailable"
     And the outside-agent refresh leaves no error banner
     And Settings › Connectors lists "Grok Bot: Read only, reads threads it started"

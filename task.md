@@ -32,6 +32,8 @@ Status and gap list: prds/prints-status.md
 
 ## Completed
 
+- [x] 2026-12-17 08:13 UTC. Update both Connectors scenarios for the December release. Both passed all 38 steps.
+
 - [x] 2026-12-16 01:57 UTC. Match the Highlights New Thread button to the project page. Verify both entry points and the dark sidebar.
 
 - [x] 2026-12-16 00:21 UTC. Add project drafts and task controls to Highlights. Verify 43 desktop scenarios with the mock runner.

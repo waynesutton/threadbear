@@ -79,8 +79,8 @@ When("the gateway can't be reached", async function (this: ThreadbearWorld) {
   await this.app.do({ cmd: 'mock', method: 'connectors', params: { state: 'unreachable', error: 'timed out' } });
 });
 
-When('the gateway moves to this Mac', async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'mock', method: 'connectors', params: { state: 'ok', url: 'http://127.0.0.1:8795' } });
+When('the gateway on this Mac times out', async function (this: ThreadbearWorld) {
+  await this.app.do({ cmd: 'mock', method: 'connectors', params: { state: 'unreachable', error: 'timed out', url: 'http://127.0.0.1:8795' } });
 });
 
 When('every service on the gateway is signed in', async function (this: ThreadbearWorld) {

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Check the local gateway name in the Connectors timeout message and use the current refresh button in tests.
+
 - Use the project page’s compact New Thread button in Highlights.
 
 ### Added
