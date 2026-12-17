@@ -135,6 +135,21 @@ Then("the panel's page is out of sight under the menu", async function (this: Th
   await this.until('the page hidden under the menu', (d) => (d as { webPanels?: { covered?: boolean } }).webPanels?.covered === true && pages(d).some((p) => p.key === sites().home && p.hidden === true));
 });
 
+When('the task {string} comes due', async function (this: ThreadbearWorld, title: string) {
+  await this.app.do({ cmd: 'mock', method: 'taskDue', params: { title } });
+});
+
+Then("the alert is clear of the panel's page, which still shows", async function (this: ThreadbearWorld) {
+  await this.until('the alert beside the page', (d) => {
+    const alert = (d as { webPanels?: { alert?: [number, number, number, number] | null } }).webPanels?.alert;
+    const page = pages(d).find((p) => p.key === sites().home && p.hidden === false);
+    if (!alert || alert[3] < 1 || !page?.frame) return false;
+    const [ax, ay, aw, ah] = alert;
+    const [x, y, w, h] = page.frame;
+    return ax >= 0 && (ax + aw <= x || ax >= x + w || ay + ah <= y || ay >= y + h);
+  });
+});
+
 Then('the panel shows the page {string} without loading it again', async function (this: ThreadbearWorld, title: string) {
   await this.until(`"${title}" back, as it was`, (d) => web(d)?.page?.title === title && web(d)?.page?.hidden === false && web(d)?.page?.muted === false);
   const d = await this.app.dump();

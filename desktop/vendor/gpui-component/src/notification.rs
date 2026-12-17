@@ -1,18 +1,20 @@
 use std::{
     any::TypeId,
     borrow::Cow,
+    cell::Cell,
     collections::{HashMap, HashSet},
     rc::Rc,
     time::Duration,
 };
 
 use gpui::{
-    Anchor, Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext, ClickEvent,
-    Context, DismissEvent, ElementId, Entity, EventEmitter, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render, SharedString,
+    Anchor, Animation, AnimationExt, AnyElement, AnyWindowHandle, App, AppContext, Bounds,
+    ClickEvent, Context, DismissEvent, Element, ElementId, Entity, EventEmitter, FocusHandle,
+    Global, GlobalElementId, InspectorElementId, InteractiveElement as _, IntoElement, LayoutId,
+    ParentElement as _, Pixels, Point, Render, SharedString, Size,
     StatefulInteractiveElement, StyleRefinement, Styled, Subscription, SystemNotification,
-    SystemNotificationResponse, WeakEntity, Window, WindowId, div, prelude::FluentBuilder, px,
-    relative,
+    SystemNotificationResponse, WeakEntity, Window, WindowId, div, point, prelude::FluentBuilder,
+    px, relative, size,
 };
 use gpui_base::{
     Toast as BaseToast, ToastManager, ToastMotion, ToastOptions, ToastStack, ToastStackState,
@@ -23,6 +25,7 @@ use crate::{
     ActiveTheme as _, Edges, Icon, IconName, Sizable as _, StyledExt, TITLE_BAR_HEIGHT,
     animation::cubic_bezier,
     button::{Button, ButtonVariants as _},
+    root::WindowState,
     styled::toast_shadow,
     v_flex,
 };
@@ -703,6 +706,8 @@ pub struct NotificationList {
     /// Notifications that will be auto hidden.
     pub(crate) notifications: ToastManager<NotificationId, Entity<Notification>>,
     stacks: Vec<(Anchor, AnchorStack)>,
+    /// Where the stack drawn last went, window coordinates.
+    placed: Rc<Cell<Bounds<Pixels>>>,
     focus_handle: FocusHandle,
     /// Mounted notifications that hide themselves after a timeout.
     autohide_ids: HashSet<NotificationId>,
@@ -716,6 +721,7 @@ impl NotificationList {
         Self {
             notifications: ToastManager::new(ToastMotion::sonner()),
             stacks: Vec::new(),
+            placed: Rc::default(),
             focus_handle: cx.focus_handle().tab_stop(true),
             autohide_ids: HashSet::new(),
             is_advancing: false,
@@ -1007,6 +1013,136 @@ impl NotificationList {
     }
 }
 
+/// Room kept between a toast and a native view it steps aside for.
+const NATIVE_VIEW_GAP: Pixels = px(16.);
+/// The height a stack is placed as if it had, so it doesn't jump from one
+/// place to another as a toast joins it or a hover spreads it out.
+const PLACED_HEIGHT: Pixels = px(240.);
+
+/// Where a stack resting at `rest` goes to be clear of the window's native
+/// views, which draw over anything GPUI does: the nearest spot left of or
+/// under one, or None when there's no such spot in the window.
+pub fn clear_of(
+    rest: Bounds<Pixels>,
+    native: &[Bounds<Pixels>],
+    window: Size<Pixels>,
+) -> Option<Point<Pixels>> {
+    let size = size(
+        rest.size.width,
+        rest.size.height.max(PLACED_HEIGHT.min(window.height)),
+    );
+    let xs = std::iter::once(rest.left())
+        .chain(native.iter().map(|n| n.left() - NATIVE_VIEW_GAP - size.width));
+    let ys: Vec<Pixels> = std::iter::once(rest.top())
+        .chain(native.iter().map(|n| n.bottom() + NATIVE_VIEW_GAP))
+        .collect();
+    xs.flat_map(|x| ys.iter().map(move |y| point(x, *y)))
+        .filter(|at| {
+            let there = Bounds::new(*at, size);
+            *at == rest.origin
+                || (at.x >= NATIVE_VIEW_GAP
+                    && there.right() <= window.width
+                    && there.bottom() <= window.height)
+        })
+        .filter(|at| {
+            let there = Bounds::new(*at, size);
+            !native.iter().any(|n| n.intersects(&there))
+        })
+        .min_by_key(|at| (at.x - rest.left()).abs() + (at.y - rest.top()).abs())
+}
+
+/// Where the toasts showing in this window were drawn last; None with none.
+pub fn toasts_placed(window: &Window, cx: &App) -> Option<Bounds<Pixels>> {
+    let list = WindowState::try_read(window, cx)?.notification.read(cx);
+    (list.notifications.iter().next().is_some()).then(|| list.placed.get())
+}
+
+/// Whether a native view with these bounds leaves the toasts showing in this
+/// window nowhere to be seen, so it has to go out of sight while they're up.
+pub fn toasts_need(window: &Window, cx: &App) -> impl Fn(Bounds<Pixels>) -> bool + use<> {
+    let settings = &cx.theme().notification;
+    let showing =
+        settings.placement == Anchor::TopRight && toasts_placed(window, cx).is_some();
+    let viewport = window.viewport_size();
+    let rest = Bounds::new(
+        point(
+            viewport.width - settings.margins.right - settings.width,
+            settings.margins.top,
+        ),
+        size(settings.width, px(0.)),
+    );
+    move |native| showing && clear_of(rest, &[native], viewport).is_none()
+}
+
+/// Draws a stack where it was laid out, or beside the native views there.
+/// The window's content is placed before this layer, so this frame's native
+/// views are known by now.
+struct ClearOfNativeViews {
+    child: AnyElement,
+    placed: Rc<Cell<Bounds<Pixels>>>,
+}
+
+impl IntoElement for ClearOfNativeViews {
+    type Element = Self;
+
+    fn into_element(self) -> Self {
+        self
+    }
+}
+
+impl Element for ClearOfNativeViews {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let at = clear_of(bounds, window.tooltip_exclusions(), window.viewport_size())
+            .unwrap_or(bounds.origin);
+        self.placed.set(Bounds::new(at, bounds.size));
+        window.with_element_offset(at - bounds.origin, |window| {
+            self.child.prepaint(window, cx);
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.child.paint(window, cx);
+    }
+}
+
 impl Render for NotificationList {
     fn render(
         &mut self,
@@ -1044,7 +1180,7 @@ impl Render for NotificationList {
                 });
             let stack = &self.stacks[stack_ix].1;
 
-            items
+            let stack = items
                 .into_iter()
                 .fold(
                     ToastStack::new(stack_id, stack.state.clone()),
@@ -1068,7 +1204,11 @@ impl Render for NotificationList {
                         .ml(-width / 2.),
                     Anchor::LeftCenter => this.left(margins.left).top_0().bottom_0().my_auto(),
                     Anchor::RightCenter => this.right(margins.right).top_0().bottom_0().my_auto(),
-                })
+                });
+            ClearOfNativeViews {
+                child: stack.into_any_element(),
+                placed: self.placed.clone(),
+            }
         });
 
         div().size_full().children(stacks)

@@ -22,6 +22,7 @@ use crate::spinner::Spinner;
 use crate::style::{self, px};
 use crate::web_runtime::{self, Engine};
 use futures::StreamExt as _;
+use gpui_kit::component::notification::{toasts_need, toasts_placed};
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
@@ -246,6 +247,8 @@ fn record_edit(command: &str) {
 }
 
 thread_local! {
+    /// Where the alerts showing were drawn a frame ago, for the dump.
+    static ALERT: Cell<Option<Bounds<Pixels>>> = const { Cell::new(None) };
     /// The Edit commands a page took from the keyboard lately, for the dump.
     static EDITS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -397,6 +400,10 @@ fn sweep(
     // place itself (a panel tab's right-click menu is the dock's): without
     // them that menu opened behind the page (Mike, 13 Nov).
     let kit_menus = crate::media_view::open_menus(window, cx);
+    // An alert steps beside a page (the kit's notification.rs). A page that
+    // leaves it no room goes out of sight while it's up: a task's due alert
+    // was cut off behind an open print (Wayne, 17 Dec).
+    let alerts_need = toasts_need(window, cx);
     // A review beside the thread has a page's view of its own, placed by the
     // same rules (review_window/pane.rs).
     {
@@ -410,13 +417,14 @@ fn sweep(
                         && m.origin.x + m.size.width > b.origin.x)
             });
             under_kit_menu.set(under_kit_menu.get() || kit_over);
-            modal || menu_over || kit_over
+            modal || menu_over || kit_over || alerts_need(b)
         };
         crate::review_window::sweep_review_panes(frame, &covered, window, cx);
         if under_kit_menu.get() {
             crate::media_view::look_again_soon(window, cx);
         }
     }
+    ALERT.set(toasts_placed(window, cx));
     let Some(panels) = panels(cx) else { return };
     let height = f32::from(window.viewport_size().height);
     let mut covered_any = false;
@@ -437,7 +445,7 @@ fn sweep(
                 || (m.origin.x < b.origin.x + b.size.width
                     && m.origin.x + m.size.width > b.origin.x)
         });
-        let covered = modal || menu_over || kit_over;
+        let covered = modal || menu_over || kit_over || alerts_need(b);
         let was_hidden = kept.page.hidden();
         covered_any |= covered && stamp == frame;
         kit_covered |= kit_over && stamp == frame;
@@ -2204,6 +2212,17 @@ fn page_dump(key: &str, kept: Option<&Kept>, frame: u64) -> Value {
     }
 }
 
+fn alert_dump() -> Value {
+    ALERT.get().map_or(Value::Null, |b| {
+        json!([
+            f32::from(b.origin.x),
+            f32::from(b.origin.y),
+            f32::from(b.size.width),
+            f32::from(b.size.height)
+        ])
+    })
+}
+
 /// The dump's `webPanels`: every page kept, and the links that left one.
 pub(crate) fn dump(cx: &App) -> Value {
     let Some(panels) = panels(cx) else {
@@ -2215,6 +2234,7 @@ pub(crate) fn dump(cx: &App) -> Value {
         "pages": p.pages.iter().map(|k| page_dump(&k.key, Some(k), frame)).collect::<Vec<_>>(),
         "left": p.left,
         "covered": p.covered,
+        "alert": alert_dump(),
         // Why a page couldn't be made, by its key.
         "failed": p.failed,
         "localPage": LOCAL_PAGE.with(|l| l.borrow().clone()),
@@ -2643,5 +2663,38 @@ mod keyboard_tests {
         for holder in [KeyboardHolder::App, KeyboardHolder::Page] {
             assert!(!super::reclaim_keyboard(holder));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::{point, px, size, Bounds};
+
+    /// A native view draws over GPUI, so a toast resting under one was cut off
+    /// (a task's due alert behind an open print, Wayne, 17 Dec).
+    #[test]
+    fn toasts_step_clear_of_native_views() {
+        let window = size(px(1400.), px(900.));
+        let rest = Bounds::new(point(px(1002.), px(50.)), size(px(382.), px(70.)));
+        let view =
+            |x: f32, y: f32, w: f32, h: f32| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        use gpui_kit::component::notification::clear_of;
+        // Nothing there, or a view elsewhere: it stays.
+        assert_eq!(clear_of(rest, &[], window), Some(rest.origin));
+        let far = view(300., 500., 400., 300.);
+        assert_eq!(clear_of(rest, &[far], window), Some(rest.origin));
+        // A print in the side pane: beside it, at the same height.
+        let print = view(900., 74., 460., 826.);
+        assert_eq!(
+            clear_of(rest, &[print], window),
+            Some(point(px(502.), px(50.)))
+        );
+        // A film in the transcript as well: clear of both.
+        let film = view(450., 60., 400., 200.);
+        let at = clear_of(rest, &[print, film], window).expect("room for it");
+        let there = Bounds::new(at, size(px(382.), px(70.)));
+        assert!(!there.intersects(&print) && !there.intersects(&film));
+        // A page filling the window leaves nowhere.
+        assert_eq!(clear_of(rest, &[view(60., 74., 1340., 826.)], window), None);
     }
 }

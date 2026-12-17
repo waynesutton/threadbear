@@ -4395,6 +4395,14 @@ impl Window {
         }
     }
 
+    /// The visible native child views recorded so far this frame
+    /// ([`Self::add_tooltip_exclusion`]), for a layer laid out after the
+    /// window's content to place itself around them too.
+    pub fn tooltip_exclusions(&self) -> &[Bounds<Pixels>] {
+        self.invalidator.debug_assert_prepaint();
+        &self.next_frame.tooltip_exclusions
+    }
+
     /// Invoke the given function with the given content mask after intersecting it
     /// with the current mask. This method should only be called during element drawing.
     // This function is called in a highly recursive manner in editor

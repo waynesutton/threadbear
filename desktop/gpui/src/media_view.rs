@@ -723,6 +723,7 @@ fn sweep(id: WindowId, frame: u64, cover: &Cover, window: &mut Window, cx: &mut 
     {
         look_again_soon(window, cx);
     }
+    let alerts_need = gpui_kit::component::notification::toasts_need(window, cx);
     let gone = SLOTS.with(|s| {
         let mut slots = s.borrow_mut();
         let (keep, gone): (Vec<Slot>, Vec<Slot>) = std::mem::take(&mut *slots)
@@ -740,6 +741,7 @@ fn sweep(id: WindowId, frame: u64, cover: &Cover, window: &mut Window, cx: &mut 
             if !modal
                 && !cover.hides(&slot.key)
                 && !menu_over
+                && !alerts_need(b)
                 && f32::from(b.size.width) >= 1.
                 && f32::from(b.size.height) >= 1.
             {

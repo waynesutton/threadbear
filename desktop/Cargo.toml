@@ -46,6 +46,8 @@ large_enum_variant = "allow" # Boxing to even out variants costs an allocation f
 # went on to a dock panel's menu, which came up with the input's own and
 # took its focus, so nothing chosen from the Mac's menu reached the box
 # (Wayne, 25 Nov; mikecann/threadbear#94).
+# And toasts step aside of the window's native views, which draw over them
+# (`notification.rs`, `clear_of`; Wayne, 17 Dec).
 #
 # gpui-kit's base, the same way: the first commit under vendor/gpui-base is
 # 0.9.0 as published. Ours on top: a TextViewStyle switch for the hairline
@@ -144,6 +146,7 @@ gpui-base = { path = "vendor/gpui-base" }
 # key_dispatch.rs focus-interception regressions).
 # And Window::add_tooltip_exclusion records visible native child bounds
 # during prepaint; tooltip placement avoids those bounds (window.rs).
+# Window::tooltip_exclusions reads them, for the toasts to do the same.
 # And TextSystem::try_font_id asks whether one family loads, without the
 # fallback stack, so gpui-component's theme no longer lists every installed
 # font at launch (text_system.rs).

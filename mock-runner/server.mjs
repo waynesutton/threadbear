@@ -2443,6 +2443,10 @@ async function dispatch(client, method, p) {
       // What the app has asked panels.convexKey for so far.
       return { keyRequests: need(p.threadId).convexKeyRequests ?? [] };
     }
+    // A task's reminder, as the runner's task-reminders.ts says it.
+    case 'mock.taskDue':
+      broadcast('tasks.due', { id: 'due-task', title: p.title, when: 'now' });
+      return {};
     case 'mock.urlPanel': {
       // A patch's url panel showing any page (a local server playing media,
       // say), for its links and its closing to be tried.

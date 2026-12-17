@@ -55,6 +55,19 @@ Feature: Web pages in a thread's panels
     When I press Escape
     Then the panel shows the page "Panel home"
 
+  # An alert is GPUI's too, so it went behind the page (Wayne, 17 Dec: a
+  # task's due alert, cut off by an open print). It steps beside the page
+  # rather than hiding it, as it stays until it's dismissed.
+  @panel.web @web-runtime
+  Scenario: A task's due alert comes up beside a panel's page, not behind it
+    Given the web runtime is installed
+    When I open the thread "Add dark mode to the dashboard"
+    And the thread's url panel shows the page server
+    And I show the "mock.page" section of the pane
+    Then the panel shows the page "Panel home"
+    When the task "Call the bank" comes due
+    Then the alert is clear of the panel's page, which still shows
+
   # Chromium sizes the layer it draws a page in by adding each change of the
   # view's size to what it had, so half points left over built up: on 16 Nov
   # Mike's YouTube panel was drawn 12 points or more above where its clicks

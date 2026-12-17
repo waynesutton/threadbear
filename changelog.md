@@ -16,6 +16,7 @@
 
 ### Fixed
 
+- A task's due alert no longer comes up behind an open print, web panel, PDF or video. It moves beside it, and only if there's no room does the page go out of sight until you dismiss the alert.
 - Mike's Tasks and your Tasks share request names; each now reaches its own store, and your task history no longer goes to Mike's.
 
 ## Added
