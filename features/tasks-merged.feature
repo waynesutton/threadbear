@@ -11,13 +11,11 @@ Feature: One Tasks board with my columns
   @projects.tasks @task-workspace @tasks-merged
   Scenario: The board opens on my columns, in their order
     When I click "Tasks" in the activity bar
-    And I press the control "Show task columns"
     Then the board's first columns are "Backlog, On Deck"
 
   @projects.tasks @task-workspace @tasks-merged
   Scenario: A column moves, renames and deletes from its menu
     When I click "Tasks" in the activity bar
-    And I press the control "Show task columns"
     Then the board's first columns are "Backlog, On Deck"
     When I press the control "Edit the On Deck column"
     And I pick "Move left" from the open menu
@@ -35,7 +33,6 @@ Feature: One Tasks board with my columns
   @projects.tasks @task-workspace @tasks-merged
   Scenario: Swiping sideways over the board reaches the columns past its edge
     When I click "Tasks" in the activity bar
-    And I press the control "Show task columns"
     Then the board's first columns are "Backlog, On Deck"
     When I swipe the window 600 points left
     Then the swipe was the board's, not the window's
@@ -73,7 +70,6 @@ Feature: One Tasks board with my columns
   @projects.tasks @task-workspace @tasks-merged
   Scenario: The page's own field adds to Building with the day and time typed
     When I click "Tasks" in the activity bar
-    And I press the control "Show task columns"
     And I press C on the Tasks page
     And I type "Call the bank tomorrow 3pm" where the cursor is
     And I press Return
