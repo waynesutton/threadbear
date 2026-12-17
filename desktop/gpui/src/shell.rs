@@ -1480,7 +1480,8 @@ impl Threadbear {
                     .map(|pane| pane.read(cx).composer.clone())
                     .or_else(|| self.composer(cx));
                 if let Some(composer) = composer {
-                    composer.update(cx, |c, cx| c.attach_images(window, cx));
+                    let svg = self.experiment_on("svgPreviews");
+                    composer.update(cx, |c, cx| c.attach_images(svg, window, cx));
                 }
             }
             // The same box as Attach: the card over it folds, as its
