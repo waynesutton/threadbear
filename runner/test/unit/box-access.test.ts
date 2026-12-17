@@ -15,7 +15,7 @@ const boxes = load('boxes');
 // This copy's: outside agents' keys, webhooks and Tasks (tasks:* share one gate).
 const mcp = load('mcp');
 const webhooks = load('webhooks');
-const tasks = load('tasks');
+const taskExtras = load('taskExtras');
 const machinesModule = load('machines');
 const { ACCESS, BOX_CALLS } = load('runnerAccess') as { ACCESS: Record<string, string>; BOX_CALLS: Set<string> };
 const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
@@ -92,7 +92,7 @@ test('every function a box key has no business with is refused, owner-only ones 
   const s = await setup();
   const modules = [sync, relay, moves, boxes, mcp, webhooks];
   // A gate named for a group of functions, and the one tried for it.
-  const GROUPS: Record<string, [Record<string, { handler: (ctx: unknown, args: unknown) => Promise<unknown> }>, string, unknown]> = { nativeTasks: [tasks, 'list', { auth: { key: s.boxKey } }] };
+  const GROUPS: Record<string, [Record<string, { handler: (ctx: unknown, args: unknown) => Promise<unknown> }>, string, unknown]> = { nativeTasks: [taskExtras, 'board', { auth: { key: s.boxKey } }] };
   const refused: string[] = [];
   for (const fn of Object.keys(ACCESS).filter((f) => !BOX_CALLS.has(f))) {
     const [mod, name, args] = GROUPS[fn] ?? [modules.find((m) => m[fn]), fn, { key: s.boxKey }];
