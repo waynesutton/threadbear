@@ -715,7 +715,7 @@ impl TaskCapture {
         // and reads a day, time and priority typed at the end.
         let home = self.home_column(cx);
         if home.is_some() {
-            quick_params(&mut params, &title);
+            quick_params(&mut params, &typed);
         }
         let going = crate::call_action(app.read(cx).client.clone(), "tasks.create", params);
         self.saving = true;

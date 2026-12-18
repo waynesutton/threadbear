@@ -6048,10 +6048,16 @@ export const deleteProjectTasks = mutation({
         rows++;
         bytes += taskBytes(storedTask(row));
       }
-      for await (const item of ctx.db.query('taskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId).eq('taskId', id))) {
+      const extras = await ctx.db.query('taskExtras').withIndex('by_task', (q) => q.eq('runnerId', runnerId).eq('taskId', id)).unique();
+      if (extras) {
+        // Copied photos may still belong to the original task.
+        if (!extras.copiedFrom) for (const image of extras.images ?? []) await ctx.storage.delete(image.storageId);
+        await ctx.db.delete('taskExtras', extras._id);
+      }
+      for await (const item of ctx.db.query('projectTaskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId).eq('taskId', id))) {
         const { _id, _creationTime, runnerId: _r, ...kept } = item;
         activityBytes += taskBytes(kept) + 256;
-        await ctx.db.delete('taskActivity', _id);
+        await ctx.db.delete('projectTaskActivity', _id);
       }
     }
     await countTasks(ctx, runnerId, -rows, -bytes);

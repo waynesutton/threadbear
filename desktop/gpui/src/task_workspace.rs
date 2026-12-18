@@ -770,7 +770,15 @@ impl Threadbear {
                 .children(self.render_card_extras(task, cx))
                 .into_any_element()
         } else {
-            self.render_list_content(&Line { task, status, subtasks }, title, cx)
+            self.render_list_content(
+                &Line {
+                    task,
+                    status,
+                    subtasks,
+                },
+                title,
+                cx,
+            )
         };
         // The list already shows the due date beside the project.
         let time_sort = if !board && sort == TaskSort::Due {
@@ -976,8 +984,9 @@ impl Threadbear {
     ) -> Vec<AnyElement> {
         // Columns hold cards, which don't unfold.
         if self.tasks.page.board {
-            let card =
-                |line: &Line| self.render_workspace_task_line(line, section, sort, Fold::default(), cx);
+            let card = |line: &Line| {
+                self.render_workspace_task_line(line, section, sort, Fold::default(), cx)
+            };
             return lines.iter().map(card).collect();
         }
         // `levels[n]` is what's gathered so far at depth n.
@@ -1207,11 +1216,6 @@ impl Threadbear {
         }
         // fork: tasks
         let fork_focus = self.prepare_task_fork(window, cx);
-        let undo = self
-            .tasks
-            .last_undo
-            .clone()
-            .filter(|_| fork_focus.is_some());
         let board = self.tasks.page.board;
         let (show, sort) = (self.task_show(), self.task_sort());
         let group = if board {
@@ -1383,12 +1387,7 @@ impl Threadbear {
                     .child(tools),
             )
             .when_some(undo, |el, undo| {
-                el.child(
-                    div()
-                        .px(px(16.))
-                        .pb(px(8.))
-                        .child(self.render_page_task_undo(&undo, cx)),
-                )
+                el.child(div().px(px(16.)).pb(px(8.)).child(undo))
             })
             .child(
                 div()
@@ -1400,7 +1399,6 @@ impl Threadbear {
                     .when(board, |el| el.flex().flex_col())
                     .px(px(16.))
                     .pb(px(16.))
-                    .children(undo)
                     .children(ready)
                     .child(rows)
                     .children(closed),

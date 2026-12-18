@@ -1318,7 +1318,8 @@ test('deleteProjectTasks removes tasks for good with their activity, keeps the c
   const note = (taskId: string, n: number) => ({ id: `a_${taskId}_${n}`, taskId, kind: 'comment', body: 'A note', by: 'you', createdAt: new Date().toISOString() });
   const ids = [tid(1), tid(2), tid(3)];
   await call(s.ctx, sync.putProjectTasks, { key: MINI_KEY, runnerId: MINI, tasks: ids.map((id) => ({ task: task(id), activity: [note(id, 1), note(id, 2)] })) });
-  assert.equal(s.rows('taskActivity').length, 6);
+  for (const runnerId of [MINI, LAPTOP]) await s.ctx.db.insert('taskExtras', { runnerId, taskId: tid(1), updatedAt: Date.now() });
+  assert.equal(s.rows('projectTaskActivity').length, 6);
   const activityBefore = s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.taskActivityBytes as number;
   // Another runner's key can't reach them.
   assert.notEqual(await outcome(call(s.ctx, sync.deleteProjectTasks, { key: MINI_KEY, runnerId: LAPTOP, ids: [tid(1)] })), 'ok');
@@ -1326,8 +1327,9 @@ test('deleteProjectTasks removes tasks for good with their activity, keeps the c
   const gone = await call(s.ctx, sync.deleteProjectTasks, { key: MINI_KEY, runnerId: MINI, ids: [tid(1), tid(2), tid(99)] });
   assert.deepEqual(gone, [tid(1), tid(2), tid(99)]);
   assert.deepEqual(s.rows('projectTasks').filter((t) => t.runnerId === MINI).map((t) => t.id), [tid(3)]);
-  assert.deepEqual(s.rows('taskActivity').map((a) => a.taskId), [tid(3), tid(3)]);
+  assert.deepEqual(s.rows('projectTaskActivity').map((a) => a.taskId), [tid(3), tid(3)]);
   assert.deepEqual(taskCounts(s), { rows: 1, bytes: storedTaskBytes(s) });
+  assert.deepEqual(s.rows('taskExtras').map((extra) => extra.runnerId), [LAPTOP]);
   const activityAfter = s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.taskActivityBytes as number;
   assert.ok(activityAfter < activityBefore && activityAfter > 0, `${activityBefore} -> ${activityAfter}`);
   await call(s.ctx, sync.deleteProjectTasks, { key: MINI_KEY, runnerId: MINI, ids: [tid(1)] });

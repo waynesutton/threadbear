@@ -392,7 +392,7 @@ test('looseEnds: work pushed to a branch that main lacks is open until its PR is
   sh(repo, 'git remote add upstream https://github.com/mikecann/website.git');
   const byRepoOwner = (map: Record<string, Pr | undefined>): PrLookup => async (r, _b, owner) => map[`${r}:${owner}`];
   assert.deepEqual(await editedLooseEnds([a], [], undefined, { pushed: [sha, more], prs: byRepoOwner({ 'mikecann/website:convex': { number: 66, state: 'OPEN', isDraft: false } }) }), [
-    { kind: 'unmerged', text: "PR #66 to mikecann/website isn't merged" },
+    { kind: 'unmerged', text: "PR #66 in website isn't merged", url: 'https://github.com/mikecann/website/pull/66', label: 'website #66', after: "isn't merged" },
   ]);
   // Preferences hide the matched destination's reminder, never local work
   // or another owner's PR. Owner names are case-insensitive and trimmed.

@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Bring in the 18 Dec release. Keep typed due times and board columns alongside the new Tasks menu. Moving a thread to another computer now resets it to Ask before edits. Claude shells no longer run in a sandbox forced by Threadbear.
+
 - Check the local gateway name in the Connectors timeout message and use the current refresh button in tests.
 
 - Cloud runners are Fly only again, as in Mike's Threadbear. Prime and InstaBox are out of Settings, `tb cloud`, Runs on and Experiments, and their code is kept on the `parked/prime-instabox-runners` branch. Remove a Prime or InstaBox runner before updating to this, then delete the key and cancel the plan at the provider yourself.

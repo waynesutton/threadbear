@@ -32,6 +32,8 @@ Status and gap list: prds/prints-status.md
 
 ## Completed
 
+- [x] 2026-12-18 07:30 UTC. Integrate the 18 Dec release in the worktree, move fork APIs to 147–165 and verify all 27 Tasks scenarios.
+
 - [x] 2026-12-17 08:13 UTC. Update both Connectors scenarios for the December release. Both passed all 38 steps.
 
 - [x] 2026-12-16 01:57 UTC. Match the Highlights New Thread button to the project page. Verify both entry points and the dark sidebar.
