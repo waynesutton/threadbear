@@ -314,6 +314,9 @@ public struct PhoneThread: Codable, Sendable, Hashable, Identifiable {
     public var looseEnds: [PhoneLooseEnd]?
     /// Agent-reported task progress (API 84); not runner verification.
     public var completion: PhoneCompletion?
+    /// The done card's Tasks strip (backend API 145), from a runner with
+    /// Tasks on: nil from any other, so its "Track: " rows stay follow-ups.
+    public var doneTasks: PhoneDoneTasks?
     /// Another lab's review of the last turn's change (backend API 76),
     /// drawn over that turn's reply, and the turn it's from (`cardTurn`, as
     /// message rows name turns). Both nil from an older runner or backend.
@@ -352,10 +355,11 @@ public struct PhoneThread: Codable, Sendable, Hashable, Identifiable {
         nextPick: String? = nil, nextSuggested: Double? = nil,
         needs: String? = nil, pendingReviews: Double? = nil, waitingForRoom: PhoneWaitingForRoom? = nil,
         links: [PhoneLink]? = nil, asked: String? = nil, looseEnds: [PhoneLooseEnd]? = nil, completion: PhoneCompletion? = nil,
-        waitState: String? = nil, coordinatorProjectId: String? = nil
+        doneTasks: PhoneDoneTasks? = nil, waitState: String? = nil, coordinatorProjectId: String? = nil
     ) {
         self.completion = completion
         self._coordinatorProjectId = OptionalCoordinatorProject(wrappedValue: coordinatorProjectId)
+        self.doneTasks = doneTasks
         self.waitState = waitState
         self.looseEnds = looseEnds
         self.asked = asked
@@ -459,6 +463,65 @@ public struct PhoneCompletion: Codable, Sendable, Hashable {
         let completed = tasks.filter(\.isCompleted).count
         if tasks.count == 1, completed == 1 { return "1 task completed" }
         return completed == tasks.count ? "All \(tasks.count) tasks completed" : "\(completed) of \(tasks.count) tasks completed"
+    }
+}
+
+/// The done card's Tasks strip (docs/protocol/task-workspace.md, "On the
+/// phone and the website"): the user's tasks an agent finished in the
+/// thread, which close when he archives it unless unticked (`on`), and each
+/// "Track: " row of `next`, with the number it was added as once it has been.
+public struct PhoneDoneTasks: Codable, Sendable, Hashable {
+    public struct Close: Codable, Sendable, Hashable {
+        public var taskId: String
+        public var number: Int
+        public var title: String
+        public var on: Bool
+
+        public init(taskId: String, number: Int, title: String, on: Bool) {
+            self.taskId = taskId
+            self.number = number
+            self.title = title
+            self.on = on
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            taskId = try c.decode(String.self, forKey: .taskId)
+            number = (try? c.decode(Double.self, forKey: .number))?.wholeCount() ?? 0
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)) ?? ""
+            on = (try? c.decodeIfPresent(Bool.self, forKey: .on)) ?? true
+        }
+    }
+
+    public struct Offer: Codable, Sendable, Hashable {
+        public var text: String
+        public var number: Int?
+
+        public init(text: String, number: Int? = nil) {
+            self.text = text
+            self.number = number
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            text = try c.decode(String.self, forKey: .text)
+            number = (try? c.decodeIfPresent(Double.self, forKey: .number))?.wholeCount()
+        }
+    }
+
+    public var closes: [Close]
+    public var offers: [Offer]
+
+    public init(closes: [Close] = [], offers: [Offer] = []) {
+        self.closes = closes
+        self.offers = offers
+    }
+
+    /// Lenient, so one odd entry can't lose the whole thread row.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        closes = (try? c.decodeIfPresent(LossyList<Close>.self, forKey: .closes))?.elements ?? []
+        offers = (try? c.decodeIfPresent(LossyList<Offer>.self, forKey: .offers))?.elements ?? []
     }
 }
 
@@ -1551,6 +1614,10 @@ public enum ThreadChange: Sendable, Hashable {
     case star(Bool)
     /// Change model, effort, pool or login (backend API 107).
     case settings(ThreadSettingsChange)
+    /// The done card's Tasks strip (backend API 145): add a "Track: " row
+    /// to Backlog, or tick or untick a task that closes with the thread.
+    case trackOffer(String)
+    case taskClosing(taskId: String, on: Bool)
 
     var json: JSONValue {
         switch self {
@@ -1564,6 +1631,8 @@ public enum ThreadChange: Sendable, Hashable {
         case let .rename(title): ["title": .string(title)]
         case let .star(on): ["star": .bool(on)]
         case let .settings(change): change.json
+        case let .trackOffer(row): ["trackOffer": .string(row)]
+        case let .taskClosing(taskId, on): ["taskClosing": ["taskId": .string(taskId), "on": .bool(on)]]
         }
     }
 }

@@ -659,7 +659,16 @@
 //    stops getting memory until the main Mac switches it on. A runner from
 //    before reads the answer as nothing new and keeps what it has; a backend
 //    from before gives no `access`, which a runner takes as on.
-// 145 to 163 are this copy's: 142 to 160 until Mike's release took 142 to 144
+// 145: thread rows carry `doneTasks` ({ closes: [{ taskId, number, title,
+//    on }], offers: [{ text, number? }] }), the done card's Tasks strip with
+//    the Tasks experiment on, and phone:update takes `{ trackOffer: text }`
+//    and `{ taskClosing: { taskId, on } }` for its ticks
+//    (docs/protocol/task-workspace.md, "On the phone and the website"). An
+//    older runner sends no strip, so no app offers the ticks to it.
+// 146: sync:deleteProjectTasks removes tasks the user deleted for good, with
+//    their activity, and keeps the runner's task counts right. A runner from
+//    before never calls it; one from after won't call it on an older backend.
+// 147 to 165 are this copy's: 145 to 163 until Mike took 145 and 146 (18 Dec 2026), 142 to 160 until Mike's release took 142 to 144
 //    (17 Dec 2026), 141 to 157 until his took 141 (16 Dec 2026), 139 to 155
 //    until his took 139 and 140 (15 Dec 2026), 138 to 153 until his took 138
 //    (14 Dec 2026), 137 to 152 until his took 137 (13 Dec 2026), 135 to 149 until his took 135 and 136 (12 Dec 2026), 134 to 148 until his took 134 (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
@@ -670,7 +679,7 @@
 //    to 113 (28 Nov 2026), 100 to 111 until his took 100 to 105 (27 Nov
 //    2026), 98 to 109 until his took 98 and 99 (25 Nov 2026), and 96 to 106
 //    before his took 96 and 97 (21 Nov 2026).
-// 145: Prints can be published (this copy's; it was 73, then 77, then 80,
+// 147: Prints can be published (this copy's; it was 73, then 77, then 80,
 //    then 81, then 106, then 114, then 124, then 127, then 128, then 129,
 //    then 130, then 134, then 135, then 137, then 138, then 139, then 141, then 142, until Mike's releases took 73 to 144). sync:publishPrint stores one
 //    print's index.html (static, at most 700,000 characters) under a link its
@@ -678,51 +687,51 @@
 //    website's /p/<slug> page for anyone with the link, and prints:list gives
 //    the phone and the website the published ones. A runner publishes only
 //    from 145; nothing about a print is stored before it's published.
-// 146: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
+// 148: webhooks (this copy's, 13 Nov 2026, experiment webhooks; it was 78,
 //    then 81, then 82, then 107, then 115, then 125, then 128, then 129, then
 //    130, then 131, then 135, then 136, then 138, then 139, then 140, then 143, until Mike's releases took 77 to 144). POST /hook/<key> takes a
 //    delivery (webhooks:deliver, capped, limited, deduped, batched);
 //    webhooks:issueWebhook, listWebhooks and revokeWebhook take the owner key.
 //    A runner offers webhooks only from 146.
-// 147: Native Tasks, cloud-owned and editable while the runner is offline.
-// 148: Tasks take a Doing status and a position on create, and preferences
+// 149: Native Tasks, cloud-owned and editable while the runner is offline.
+// 150: Tasks take a Doing status and a position on create, and preferences
 //    keep projectOrder and listOrder; a columnOrder saved before Doing comes
 //    back with it.
-// 149: clearer completion task summaries on thread cards (experiment clearerCompletion).
-// 150: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
-// 151: Tasks grow issue fields (this copy's): priority, dueDate, parentId
+// 151: clearer completion task summaries on thread cards (experiment clearerCompletion).
+// 152: Tasks custom columns and ordered sections, with a retry-safe thread launch command.
+// 153: Tasks grow issue fields (this copy's): priority, dueDate, parentId
 //    (one level of sub-tasks; deleting a parent deletes them, restoring
 //    brings them back), links (link, print, image, thread; list adds
 //    imageUrl), commentCount and createdBy, and tasks:activity, comment,
 //    removeComment and addImage. create and update take an `author`
 //    from a runner key. A runner sends any of them only from 151.
-// 152: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
+// 154: (this copy's) Tasks take an optional dueTime (HH:MM, the Macs' local time) on a
 //    dueDate, preferences take reminders { mac, channel, to, lead }, and
 //    tasks:claimReminder hands each due time's reminder to one Mac. A runner
 //    sends dueTime and reminders, and claims, only from 152.
-// 153: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
+// 155: (this copy's) Tasks start on eight columns (Backlog, On Deck, Shaping,
 //    Building, Observing, Done, Paused, Canceled) until columns are saved, and
 //    preferences always return columns, boardColumnOrder and sectionOrder in
 //    full. tasks:deleteColumn removes any column but Building (id todo) and
 //    moves its tasks. columnId also takes a column's name. A runner sends
 //    deleteColumn only from 153.
-// 154: (this copy's) Tasks and Linear. Tasks take an optional `linear`
+// 156: (this copy's) Tasks and Linear. Tasks take an optional `linear`
 //    (the issue a task was sent to, imported from or linked with, its status
 //    and a per-task sync switch), activity takes source 'linear' and an
 //    externalId, and preferences take linear { syncEvery, lastSweepAt,
 //    defaults }. tasksLinear:* claims a send, settles it, links and imports
 //    issues, applies what Linear says and claims the sync sweep. A runner
 //    offers Linear only from 154.
-// 155: (this copy's) task favorites. Tasks take an optional `favorite`, and
+// 157: (this copy's) task favorites. Tasks take an optional `favorite`, and
 //    tasks:update sets it. A runner sends favorite only from 155.
-// 156: (this copy's) boxes:removeRunnerService deletes a virtual runner once
+// 158: (this copy's) boxes:removeRunnerService deletes a virtual runner once
 //    none of its boxes is left but archived ones. The runner's cloud.remove
 //    uses it only from 156.
-// 157: (this copy's) Tasks column archiving. Columns in taskPreferences take
+// 159: (this copy's) Tasks column archiving. Columns in taskPreferences take
 //    an optional `archived` boolean; Building (id todo) cannot be archived, and
 //    columnForStatus prefers active columns first. A runner sends archived
 //    columns only from 157.
-// 158: (this copy's) virtual runners from the phone and lost boxes.
+// 160: (this copy's) virtual runners from the phone and lost boxes.
 //    phone:cloudChoices lists the virtual runners, the repos the main Mac
 //    listed (boxes:noteCloudRepos, the cloudRepos table: origins only) and
 //    the logins with a working cloud token; phone:startCloudThread starts a
@@ -730,27 +739,27 @@
 //    asleep or failed archives it there, without waking it. A lost box's
 //    taken commands go back to pending once (commands.requeuedAt). A runner
 //    sends noteCloudRepos only from 158.
-// 159: (this copy's) short print links. A published print can take an
+// 161: (this copy's) short print links. A published print can take an
 //    optional `name` (3 to 40 lowercase letters, digits and dashes), set
 //    and cleared only when its user asks, by sync:namePrint. prints:view
 //    answers /p/<name> as well as /p/<slug>; the random slug keeps working.
 //    Republishing keeps the name, unpublishing drops it. A runner names a
 //    print only from 159.
-// 160: (this copy's) per-provider pool model defaults (`defaultModels`,
+// 162: (this copy's) per-provider pool model defaults (`defaultModels`,
 //    `defaultEfforts`) and optional model lock (`lockModels`) on shared
 //    `pools` and heartbeat `usagePools`. Empty maps and false `lockModels`
 //    are omitted. Older backends strip these fields and refuse explicit
 //    pool-model edits until deployed.
-// 161: (this copy's) published Print Open Graph cards on /p/<slug> and
+// 163: (this copy's) published Print Open Graph cards on /p/<slug> and
 //    optional og.png / og.jpg / og.webp image stored in Convex storage
 //    (`prints.ogImageStorageId`, `ogImageMediaType`), served at
 //    /print/image/<slug>. A runner uploads a print's OG image only from 161.
-// 162: (this copy's) one Tasks on Mike's project tasks (prds/tasks-merge.md).
+// 164: (this copy's) one Tasks on Mike's project tasks (prds/tasks-merge.md).
 //    taskExtras:list, setFavorite and claimReminder keep a task's favorite
 //    and reminder claim by (runnerId, taskId); taskExtras:board and setBoard
 //    keep the board's columns, each a state plus an optional list. A runner
 //    uses them only from 162.
-// 163: (this copy's) one Tasks, the rest of it: photos, the Linear link and
+// 165: (this copy's) one Tasks, the rest of it: photos, the Linear link and
 //    the copy from the old Tasks (taskExtras.ts), and full editing on the
 //    website while the Mac sleeps (tasksWeb.ts).
-export const API_VERSION = 163;
+export const API_VERSION = 165;

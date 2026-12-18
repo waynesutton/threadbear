@@ -157,3 +157,15 @@ Then('the file {string} on disk has the words {string}', async function (this: T
   const file = path.join(await threadFolder(this), relative);
   await this.until(`${relative} on disk to have "${words}"`, () => fs.readFileSync(file, 'utf8').includes(words));
 });
+
+When('I write {string} in the thread\'s folder with these lines', async function (this: ThreadbearWorld, relative: string, text: string) {
+  fs.writeFileSync(path.join(await threadFolder(this), relative), `${text}\n`);
+});
+
+When('I fold {string} in the patch', async function (this: ThreadbearWorld, file: string) {
+  await this.app.do({ cmd: 'click', tip: `Show or hide changes to ${file}` });
+});
+
+Then('the patch hides {string}', async function (this: ThreadbearWorld, words: string) {
+  await this.until('the file to fold', (d) => pane(d)?.previewKind === 'patch' && !pane(d)?.previewText?.includes(words));
+});

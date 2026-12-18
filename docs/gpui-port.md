@@ -240,6 +240,13 @@ a gpui-kit bump copies the new version in and puts that back. A text box
 also keeps a right-click to itself there (`input/input.rs`): the press went
 on to whatever was around the box, so a dock panel's Hide Title menu came up
 with the box's own menu and took the keyboard from it.
+The dialog also listens for modifier changes across the whole popup so New task can
+show shortcuts when the Close button has focus.
+
+The components crate also exposes `DiffFile::unified_lines` and
+`Diff::search_match` for the file pane. Only the kit knows which display
+bytes a source line occupies after expanding tabs, and paints the inline
+spans. The pane uses those same lines to search and reveal matches.
 
 `desktop/vendor/gpui-base` keeps the input, text and test-support fixes listed
 in `desktop/Cargo.toml`. `desktop/vendor/gpui-pre` is GPUI 0.3.11 with file

@@ -77,6 +77,7 @@ mod fast_lane;
 mod file_drag;
 mod file_edit;
 mod file_find;
+mod file_patch;
 mod file_thumbs;
 mod file_watch;
 mod files;
@@ -195,6 +196,7 @@ mod task_columns; // fork: tasks
 mod task_pills;
 mod task_ready;
 mod task_receipts;
+mod task_row_menu;
 mod task_workspace;
 // fork: tasks
 mod task_fork;

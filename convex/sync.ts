@@ -891,6 +891,12 @@ function fitThread<T extends Record<string, any>>(t: T): T | undefined {
       id: cutBytes(String(task.id), 80), title: cutBytes(String(task.title), 300), status: task.status,
     })) };
   }
+  // Offers' words are `next` rows, matched by the apps as they are: never cut.
+  if (out.doneTasks) {
+    const strip = out.doneTasks as { closes?: { title?: unknown }[]; offers?: unknown[] };
+    // Every close, as archiving closes every ticked one: the row's size cap drops the strip whole instead.
+    out.doneTasks = { closes: (strip.closes ?? []).map((c) => ({ ...c, title: cutBytes(String(c.title ?? ''), 300) })), offers: (strip.offers ?? []).slice(0, 20) };
+  }
   if (out.review && Array.isArray(out.review.findings)) {
     const cut = (s: unknown, n: number) => (typeof s === 'string' ? cutBytes(s, n) : undefined);
     // Its counts held to small whole numbers (holdReviewNumbers, Daybreak 109).
@@ -933,14 +939,17 @@ function fitThread<T extends Record<string, any>>(t: T): T | undefined {
   ) {
     delete out.nextSuggested;
   }
-  // Another lab's review goes first, then the done card's loose ends: the
-  // Mac has both, and the card still says Done without them.
-  for (const f of ['review', 'completion', 'looseEnds', 'asks', 'next', 'links', 'projects']) {
+  // Another lab's review goes first, then the Tasks strip (its offers stay
+  // follow-ups), then the done card's loose ends: the Mac has them all, and
+  // the card still says Done without them.
+  for (const f of ['review', 'doneTasks', 'completion', 'looseEnds', 'asks', 'next', 'links', 'projects']) {
     if (docBytes(out) <= CAP.threadDoc) break;
     delete out[f];
     if (f === 'next') {
       delete out.nextPick;
       delete out.nextSuggested;
+      // Its offers are rows of `next`, and its closes say nothing without them.
+      delete out.doneTasks;
     }
   }
   // Still too big: option descriptions go, then the card says to answer on the Mac.
@@ -6018,6 +6027,41 @@ async function appendTaskActivity(ctx: MutationCtx, runnerId: string, items: Tas
   for (const item of fresh.values()) await ctx.db.insert('projectTaskActivity', { runnerId, ...item });
   return true;
 }
+
+// API 146: the user deleted these tasks for good (tasks.delete), with their
+// history. An id Convex hasn't got counts as gone, so a runner retrying after
+// a lost answer ends the same way.
+export const deleteProjectTasks = mutation({
+  args: { key: v.string(), runnerId: v.string(), ids: v.array(v.string()) },
+  returns: v.array(v.string()),
+  handler: async (ctx, { key, runnerId, ids }) => {
+    const caller = await runnerAuth(ctx, key, 'deleteProjectTasks');
+    if (ids.length > MAX_TASKS_PER_CALL) throw new ConvexError({ kind: 'badArgs', message: `Send at most ${MAX_TASKS_PER_CALL} tasks at a time` });
+    await actAs(ctx, caller, runnerId);
+    let rows = 0;
+    let bytes = 0;
+    let activityBytes = 0;
+    for (const id of ids) {
+      const row = await ctx.db.query('projectTasks').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique();
+      if (row) {
+        await ctx.db.delete('projectTasks', row._id);
+        rows++;
+        bytes += taskBytes(storedTask(row));
+      }
+      for await (const item of ctx.db.query('taskActivity').withIndex('by_runner_task', (q) => q.eq('runnerId', runnerId).eq('taskId', id))) {
+        const { _id, _creationTime, runnerId: _r, ...kept } = item;
+        activityBytes += taskBytes(kept) + 256;
+        await ctx.db.delete('taskActivity', _id);
+      }
+    }
+    await countTasks(ctx, runnerId, -rows, -bytes);
+    if (activityBytes) {
+      const storage = await ctx.db.query('runnerStorage').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).unique();
+      if (storage?.taskActivityBytes !== undefined) await ctx.db.patch('runnerStorage', storage._id, { taskActivityBytes: Math.max(0, storage.taskActivityBytes - activityBytes) });
+    }
+    return ids;
+  },
+});
 
 export async function recordPhoneActivity(ctx: MutationCtx, runnerId: string, taskId: string, kind: TaskActivity['kind'], body: string) {
   const item: TaskActivity = { id: crypto.randomUUID(), taskId, kind, body: clean(body.trim()), by: 'you', createdAt: new Date().toISOString() };
