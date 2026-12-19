@@ -1487,8 +1487,11 @@ impl Threadbear {
                     .map(|pane| pane.read(cx).composer.clone())
                     .or_else(|| self.composer(cx));
                 if let Some(composer) = composer {
-                    let svg = self.experiment_on("svgPreviews");
-                    composer.update(cx, |c, cx| c.attach_images(svg, window, cx));
+                    // The picker reads this app's SVG preference. Let the
+                    // command release its mutable borrow of Threadbear first.
+                    window.defer(cx, move |window, cx| {
+                        composer.update(cx, |c, cx| c.attach_images(window, cx));
+                    });
                 }
             }
             // The same box as Attach: the card over it folds, as its
@@ -1530,7 +1533,7 @@ impl Threadbear {
             Command::HideOthers => cx.hide_other_apps(),
             Command::ShowAll => cx.unhide_other_apps(),
             Command::Minimize => window.minimize_window(),
-            Command::Zoom => window.zoom_window(),
+            Command::Zoom => threadbear_dock::platform::toggle_zoom(window, cx),
             Command::BringAllToFront => crate::window_menu::bring_all_to_front(cx),
             Command::Close => {
                 if self.notes_in_main_front {

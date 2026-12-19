@@ -160,11 +160,11 @@ export function scrubForSentry(text: string): string {
 export const ERROR_CLASSES: ReadonlySet<string> = new Set([
   'Error', 'TypeError', 'RangeError', 'SyntaxError', 'ReferenceError', 'EvalError', 'URIError', 'AggregateError',
   'AbortError', 'TimeoutError', 'SystemError', 'DOMException',
-  'AcpExitedError', 'AcpRpcError', 'AmbiguousPeer', 'BoxBootRefused', 'BoxFolderBroken', 'Cancelled', 'CheckRefused', 'CodexExitedError', 'CodexRpcError',
+  'AcpExitedError', 'AcpRpcError', 'AmbiguousPeer', 'AtLimit', 'BoxBootRefused', 'BoxFolderBroken', 'Cancelled', 'CheckRefused', 'CodexExitedError', 'CodexRpcError',
   'ConvexAdminError', 'CronError', 'ForeignPeer', 'GaveUp', 'HeldLocal', 'KeysBusy', 'MissingLoginError', 'ModelListsPending', 'NoSwitches', 'Refused', 'RewindRefusedError',
   'RpcClientError', 'RpcError', 'RunnerJsonError', 'RunnerNotProvedError', 'SessionNetworkError', 'SessionNotFoundError', 'SessionUsageLimitError',
-  'SetupError', 'SpawnRefused', 'SpecialFile', 'StaleProcess', 'TooBig', 'TregDown', 'Unknown', 'UnresolvedPeer', 'Waiting',
-  'ApprovalTooLargeError', 'ArgError', 'BlockedRequestError', 'GoogleApiError', 'GoogleTokenError', 'NeedsSetupError', 'NeedsSignInError', 'UploadError',
+  'SetupError', 'SpawnRefused', 'SpecialFile', 'StaleProcess', 'ThreadFault', 'TooBig', 'TregDown', 'Unknown', 'UnresolvedPeer', 'Waiting',
+  'ApprovalTooLargeError', 'ArgError', 'BlockedRequestError', 'GoogleApiError', 'GoogleTokenError', 'NeedsSetupError', 'NeedsSignInError', 'NotAllowed', 'TooSlow', 'UploadError',
   // Wayne's: Linear tasks, Prints and the approvals API.
   'LinearError', 'NoApprovalsApi', 'PageError',
 ]);

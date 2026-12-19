@@ -35,11 +35,21 @@ export function Rail({ token, route }: { token: string; route: Route }) {
   const threads = route.page === 'list' || route.page === 'thread' || route.page === 'new';
   const narrow = () => matchMedia('(max-width: 760px)').matches;
 
-  const view = (name: RailView, title: string, icon: ReactNode, badge?: number) => (
+  // The Tasks count (API 148, runner/src/task-badge.ts): open tasks overdue,
+  // due today or urgent, red when any is overdue.
+  // The runner Tasks opens on (task-workspace.tsx): the main Mac, else the
+  // first, so the number matches the list a click shows.
+  const tasked = runners?.filter((r) => r.taskWorkspace) ?? [];
+  const shown = tasked.find((r) => r.main) ?? tasked[0];
+  const pressing = shown?.taskBadge?.count ?? 0;
+  const late = shown?.taskBadge?.tone === 'red';
+  const tasksTitle = pressing ? `Tasks: ${pressing} overdue, due today or urgent` : 'Tasks';
+
+  const view = (name: RailView, title: string, icon: ReactNode, badge?: number, tone?: 'amber' | 'red') => (
     <a
       className={`rail-btn ${route.page === name ? 'on' : ''}`}
       href={viewPath(name)}
-      title={title}
+      title={name === 'tasks' ? tasksTitle : title}
       aria-label={title}
       onClick={(e) => {
         e.preventDefault();
@@ -48,7 +58,7 @@ export function Rail({ token, route }: { token: string; route: Route }) {
     >
       {icon}
       <span className="word">{title}</span>
-      {badge ? <b>{badge}</b> : null}
+      {badge ? <b className={tone}>{badge}</b> : null}
     </a>
   );
 
@@ -69,10 +79,10 @@ export function Rail({ token, route }: { token: string; route: Route }) {
         <span className="word">Threads</span>
         {waiting ? <b>{waiting}</b> : null}
       </a>
-      {runners?.some((r) => r.taskWorkspace) && !merged.supported ? view('work', 'Workspace', <Icon.CircleCheck />) : null}
+      {tasked.length && !merged.supported ? view('work', 'Workspace', <Icon.CircleCheck />, pressing, late ? 'red' : 'amber') : null}
       {view('scheduled', 'Scheduled', <Icon.Clock />, active)}
       {view('projects', 'Projects', <Icon.Stack />)}
-      {(merged.supported && merged.hasWorkspace) && view('tasks', 'Tasks', <Icon.Checklist />)}
+      {(merged.supported && merged.hasWorkspace) && view('tasks', 'Tasks', <Icon.Checklist />, pressing, late ? 'red' : 'amber')}
       <span className="grow" />
       {runnersShown(runners ?? [], now).map((r) => (
         <a
