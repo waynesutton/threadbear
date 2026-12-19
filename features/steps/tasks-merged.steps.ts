@@ -55,7 +55,12 @@ Then('the task {string} is in no list', async function (this: ThreadbearWorld, t
   });
 });
 
+// Once the page is drawn, as someone pressing it would: `labels` draws a frame.
 When('I press C on the Tasks page', async function (this: ThreadbearWorld) {
+  await this.until('the Tasks page drawn', async () => {
+    const labels = JSON.parse(await this.app.do({ cmd: 'labels' })) as Label[];
+    return labels.some((l) => /^Edit the .+ column$/.test(l.label));
+  });
   await this.app.do({ cmd: 'menu-key', key: 'c' });
 });
 

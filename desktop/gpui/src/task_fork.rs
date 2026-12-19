@@ -136,6 +136,8 @@ struct Photo {
 #[derive(Default)]
 pub(crate) struct ForkPage {
     focus: Option<FocusHandle>,
+    /// Opened, and not drawn yet: its first frame takes the keyboard.
+    takes_keys: bool,
     search: Option<(Entity<InputState>, Subscription)>,
     pub(crate) hovered: Option<String>,
     pictures: HashMap<String, Option<Arc<Image>>>,
@@ -321,6 +323,7 @@ impl Threadbear {
         self.show_activity_page(SidebarMode::Tasks, window, cx);
         let focus = self.task_page_focus(cx);
         window.focus(&focus, cx);
+        self.tasks.fork.page.takes_keys = true;
         crate::web_panels::keyboard_to_app(window);
         self.sync_menus(cx);
     }
@@ -383,7 +386,17 @@ impl Threadbear {
             });
             self.tasks.fork.page.search = Some((input, sub));
         }
-        Some(self.task_page_focus(cx))
+        let focus = self.task_page_focus(cx);
+        // A frame drawn between opening the page and the page itself (a busy
+        // Mac) has nowhere for its focus, so the shell takes the keyboard
+        // (app.rs, `focus_lost`), and C and / did nothing until a click
+        // (19 Dec). Not from a field Wayne has gone to meanwhile.
+        if std::mem::take(&mut self.tasks.fork.page.takes_keys)
+            && (window.focused(cx).is_none() || self.root_focus.is_focused(window))
+        {
+            window.focus(&focus, cx);
+        }
+        Some(focus)
     }
 
     /// Whether the search leaves a task on the page.
