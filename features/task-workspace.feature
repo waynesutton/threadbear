@@ -293,7 +293,8 @@ Feature: Tasks across projects
     And the task "Resume uploads on flaky wifi" was saved with "list projects tags due kind" left on automatic
     And the thread has 1 task control named "Urgent priority"
 
-  @projects.tasks @task-workspace
+  # The box slides away after a save, and another won't open till it has gone.
+  @projects.tasks @task-workspace @reduce-motion
   Scenario: New task leaves every field it isn't given on automatic, and No priority keeps it empty
     When I click "Tasks" in the activity bar
     And I press the control "New task from anywhere"

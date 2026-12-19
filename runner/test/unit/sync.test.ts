@@ -5398,7 +5398,7 @@ test('backup pool fields and shared member writes are gated on backend API 111',
   }
 });
 
-test('pool model defaults and lockModels are gated on backend API 162', async () => {
+test('pool model defaults and lockModels are gated on backend API 169', async () => {
   for (const apiVersion of [168, 169]) {
     const { h, sync, calls } = setup({ answer: (fn) => (fn === 'sync:heartbeat' ? { apiVersion } : null) });
     h.cfg.pools = [

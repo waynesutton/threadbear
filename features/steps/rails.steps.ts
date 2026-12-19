@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
-const shortcut: Record<string, string> = { Threads: '⌘1', Tasks: '⌘7', Scheduled: '⌘2', Projects: '⌘3', Librarian: '⌘4', Recipes: '⌘8', 'Live pages': '⌘9' };
+const shortcut: Record<string, string> = { Threads: '⌘1', Scheduled: '⌘2', Projects: '⌘3', Librarian: '⌘4', Recipes: '⌘8', 'Live pages': '⌘9' };
 
 When('I click {string} in the activity bar', async function (this: ThreadbearWorld, title: string) {
   // Scheduled, Projects and Librarian are only there once the runner has
   // said it has them, which can come after the threads.
   await this.until(`${title} in the activity bar`, (d) => d.rails?.activity.some((b) => b.title === title));
-  // The button's tooltip names it with its key, as in the Swift app.
+  // The button's tooltip names it with its key, as in the Swift app. Tasks'
+  // carries its counts too, so it's found by its name.
   await this.app.do({ cmd: 'click', tip: shortcut[title] ? `${title} (${shortcut[title]})` : title });
 });
 
