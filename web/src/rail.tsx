@@ -82,7 +82,7 @@ export function Rail({ token, route }: { token: string; route: Route }) {
       {tasked.length && !merged.supported ? view('work', 'Workspace', <Icon.CircleCheck />, pressing, late ? 'red' : 'amber') : null}
       {view('scheduled', 'Scheduled', <Icon.Clock />, active)}
       {view('projects', 'Projects', <Icon.Stack />)}
-      {(merged.supported && merged.hasWorkspace) && view('tasks', 'Tasks', <Icon.Checklist />, pressing, late ? 'red' : 'amber')}
+      {(merged.supported && merged.hasWorkspace) && view('tasks', 'Tasks', <Icon.TasksList />, pressing, late ? 'red' : 'amber')}
       <span className="grow" />
       {runnersShown(runners ?? [], now).map((r) => (
         <a

@@ -67,7 +67,7 @@ export function keeps(effort: string, model?: ModelChoice): boolean {
 }
 
 // Virtual runners from the phone (phone:cloudChoices, API 160).
-export const CLOUD_API = 160;
+export const CLOUD_API = 167;
 // A virtual runner in the runner select, apart from machines' ids.
 export const CLOUD_PREFIX = 'cloud:';
 export type CloudRepo = { repoId: string; label: string; origin: string; subfolder: string; baseBranch: string };

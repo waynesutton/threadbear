@@ -197,15 +197,25 @@ pub(crate) struct TaskCapture {
 }
 
 /// fork: tasks. A quick-added line as `tasks.create` takes it.
-fn quick_params(params: &mut serde_json::Value, text: &str) {
+/// `list_picked` keeps the list chosen in the box over the board's main column.
+fn quick_params(params: &mut serde_json::Value, text: &str, list_picked: bool) {
     let quick = crate::task_fork::quick_fields(text);
-    let title = suggestion_title(&quick.title);
-    if title != quick.title {
-        params["details"] = json!(quick.title);
+    let task = captured_task(&quick.title);
+    params["title"] = json!(task.title);
+    if let Some(fields) = params.as_object_mut() {
+        fields.remove("details");
+        fields.remove("autoTitle");
     }
-    params["title"] = json!(title);
-    params["state"] = json!("todo");
-    params["list"] = serde_json::Value::Null;
+    if let Some(details) = task.details {
+        params["details"] = json!(details);
+    }
+    if task.auto_title {
+        params["autoTitle"] = json!(true);
+    }
+    if !list_picked {
+        params["state"] = json!("todo");
+        params["list"] = serde_json::Value::Null;
+    }
     if let Some(priority) = quick.priority {
         params["priority"] = json!(if priority == "normal" {
             "medium"
@@ -219,6 +229,7 @@ fn quick_params(params: &mut serde_json::Value, text: &str) {
     // What was typed stands: the model fills in only what's left.
     if let Some(fields) = params["autoFields"].as_array_mut() {
         fields.retain(|f| match f.as_str() {
+            Some("title") => task.auto_title,
             Some("list") => false,
             Some("priority") => quick.priority.is_none(),
             Some("due") => quick.due.is_none(),
@@ -906,11 +917,13 @@ impl TaskCapture {
         // fork: tasks. The page's own field adds to the board's main column,
         // and reads a day, time and priority typed at the end.
         let home = self.home_column(cx);
+        let list_picked = !self.is_auto(Picker::List);
         if home.is_some() {
-            quick_params(&mut params, &typed);
+            quick_params(&mut params, &typed, list_picked);
         }
         let saved_to = home
             .as_ref()
+            .filter(|_| !list_picked)
             .map_or(saved_to, |column| format!("Saved to {column}"));
         let going = crate::call_action(app.read(cx).client.clone(), "tasks.create", params);
         self.saving = true;
@@ -1805,5 +1818,34 @@ impl Threadbear {
             body.update(cx, |s, cx| s.focus(window, cx));
             crate::web_panels::keyboard_to_app(window);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::quick_params;
+    use serde_json::json;
+
+    #[test]
+    fn a_typed_priority_wins_and_the_rest_fills_itself() {
+        let mut params = json!({
+            "title": "Fix the gate p2", "list": "Backlog", "autoTitle": true,
+            "autoFields": ["title", "list", "priority", "due", "kind"],
+        });
+        quick_params(&mut params, "Fix the gate p2", false);
+        assert_eq!(params["title"], "Fix the gate");
+        assert!(params["priority"].is_string());
+        assert_eq!(params["state"], "todo");
+        assert!(params["list"].is_null());
+        assert!(params.get("autoTitle").is_none());
+        assert_eq!(params["autoFields"], json!(["due", "kind"]));
+    }
+
+    #[test]
+    fn a_picked_list_stays() {
+        let mut params = json!({"title": "Fix the gate", "list": "Ideas"});
+        quick_params(&mut params, "Fix the gate", true);
+        assert_eq!(params["list"], "Ideas");
+        assert!(params.get("state").is_none());
     }
 }

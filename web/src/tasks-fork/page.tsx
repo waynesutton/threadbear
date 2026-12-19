@@ -335,7 +335,7 @@ function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFi
               <Icon.Boards /> Board
             </button>
             <button title="Show tasks as a list" aria-pressed={activeView === 'list'} disabled={colBusy} onClick={() => void saveDefaultView('list')}>
-              <Icon.Checklist /> List
+              <Icon.TasksList /> List
             </button>
             <button title="Show starred tasks" aria-pressed={activeView === 'favorites'} onClick={() => setView('favorites')}>
               <Icon.Star /> Favorites

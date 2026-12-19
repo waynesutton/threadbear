@@ -243,7 +243,7 @@ export const NOTE_CARD_API_VERSION = 149;
 export const TASK_WORKSPACE_API_VERSION = 141;
 export const TASK_DELETE_API_VERSION = 146;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 160: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 169: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
 const POOL_MODEL_DEFAULTS_API_VERSION = 169;
 const HELD_CREATE_API_VERSION = 135;
@@ -3624,7 +3624,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 155).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 167).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }

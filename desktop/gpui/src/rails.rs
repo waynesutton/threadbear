@@ -430,6 +430,24 @@ fn star(named: bool, cx: &App) -> Div {
         )
 }
 
+/// A count pill's fill, ring and ink. Amber and red fill it, ringed in the
+/// bar's colour to cut it from the icon; grey keeps the outline.
+fn badge_colors(tone: Option<Tone>, cx: &App) -> (Hsla, Hsla, Hsla) {
+    let background = cx.theme().background;
+    match tone {
+        Some(tone @ (Tone::Amber | Tone::Red)) => (
+            crate::task_badge::tone_color(tone, cx),
+            background,
+            if tone == Tone::Red {
+                gpui_kit::white()
+            } else {
+                gpui_kit::black()
+            },
+        ),
+        _ => (background, style::hairline(cx), style::secondary_text(cx)),
+    }
+}
+
 /// `ActivityButton`: an icon, the hover square, a lit square for the view on
 /// show, and a count or a dot in the corner.
 fn rail_button(
@@ -441,7 +459,6 @@ fn rail_button(
     let hover_fill = style::sidebar_hover(cx);
     let active_fill = style::primary_opacity(cx, 0.08);
     let background = cx.theme().background;
-    let separator = style::hairline(cx);
     let dot_color = if button.dot {
         style::accent(cx)
     } else {
@@ -565,20 +582,7 @@ fn rail_button(
                     .into_any_element()
             },
         );
-        // Amber and red fill the pill, ringed in the bar's colour to cut it
-        // from the icon; grey keeps the outline.
-        let (fill, ring, ink) = match button.tone {
-            Some(tone @ (Tone::Amber | Tone::Red)) => (
-                crate::task_badge::tone_color(tone, cx),
-                background,
-                if tone == Tone::Red {
-                    gpui_kit::white()
-                } else {
-                    gpui_kit::black()
-                },
-            ),
-            _ => (background, separator, secondary),
-        };
+        let (fill, ring, ink) = badge_colors(button.tone, cx);
         let pill = div()
             .absolute()
             .top(px(-2.))

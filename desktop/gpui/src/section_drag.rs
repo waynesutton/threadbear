@@ -600,51 +600,50 @@ pub(crate) async fn section_drag_command(
 
     // A Threads section's key or title, a project's section by its title, or
     // the Tasks sidebar's Projects or Tags.
-    let (surface, from_key, resolved_to, mut from_bounds, visible) =
-        app.read_with(cx, |t, cx| {
-            let sections = t.shown_sections(cx, now_ms());
-            let thread_key = |raw: &str| -> Option<String> {
-                if let Some(key) = threadbear_core::section_drag::section_key_by_name(raw) {
-                    return Some(key.to_owned());
-                }
-                let trimmed = raw.trim();
-                let lower = trimmed.to_lowercase();
-                sections
-                    .iter()
-                    .find(|s| s.key == trimmed || s.title.to_lowercase() == lower)
-                    .map(|s| s.key.clone())
-            };
-            let task_key = |raw: &str| {
-                threadbear_core::section_drag::task_section_key_by_name(raw).map(str::to_owned)
-            };
-            // The sidebar on show decides, as a project can be called Tags.
-            let surface = if t.mode == crate::shell::SidebarMode::Tasks {
-                DragSurface::Tasks
-            } else {
-                DragSurface::Threads
-            };
-            let resolve = |raw: &str| match surface {
-                DragSurface::Threads => thread_key(raw),
-                DragSurface::Tasks => task_key(raw),
-            };
-            let from_key = resolve(from_raw);
-            let to_key = cmd["to"].as_str().and_then(resolve);
-            let bounds = from_key.as_deref().and_then(|k| {
-                t.sidebar
-                    .section_drag
-                    .heading_bounds
-                    .borrow()
-                    .get(k)
-                    .copied()
-            });
-            (
-                surface,
-                from_key,
-                to_key,
-                bounds,
-                t.section_drag_visible(surface, cx),
-            )
+    let (surface, from_key, resolved_to, mut from_bounds, visible) = app.read_with(cx, |t, cx| {
+        let sections = t.shown_sections(cx, now_ms());
+        let thread_key = |raw: &str| -> Option<String> {
+            if let Some(key) = threadbear_core::section_drag::section_key_by_name(raw) {
+                return Some(key.to_owned());
+            }
+            let trimmed = raw.trim();
+            let lower = trimmed.to_lowercase();
+            sections
+                .iter()
+                .find(|s| s.key == trimmed || s.title.to_lowercase() == lower)
+                .map(|s| s.key.clone())
+        };
+        let task_key = |raw: &str| {
+            threadbear_core::section_drag::task_section_key_by_name(raw).map(str::to_owned)
+        };
+        // The sidebar on show decides, as a project can be called Tags.
+        let surface = if t.mode == crate::shell::SidebarMode::Tasks {
+            DragSurface::Tasks
+        } else {
+            DragSurface::Threads
+        };
+        let resolve = |raw: &str| match surface {
+            DragSurface::Threads => thread_key(raw),
+            DragSurface::Tasks => task_key(raw),
+        };
+        let from_key = resolve(from_raw);
+        let to_key = cmd["to"].as_str().and_then(resolve);
+        let bounds = from_key.as_deref().and_then(|k| {
+            t.sidebar
+                .section_drag
+                .heading_bounds
+                .borrow()
+                .get(k)
+                .copied()
         });
+        (
+            surface,
+            from_key,
+            to_key,
+            bounds,
+            t.section_drag_visible(surface, cx),
+        )
+    });
     let from_key = from_key.ok_or_else(|| format!("unknown section {from_raw:?}"))?;
     if let (DragSurface::Threads, Some(bounds)) = (surface, from_bounds) {
         let (scroll, viewport) = app.read_with(cx, |t, _| {
@@ -676,8 +675,7 @@ pub(crate) async fn section_drag_command(
         .ok_or_else(|| format!("heading {from_key:?} isn't on screen"))?;
 
     let target_idx = if let Some(to_raw) = cmd["to"].as_str() {
-        let to_key =
-            resolved_to.ok_or_else(|| format!("unknown target section {to_raw:?}"))?;
+        let to_key = resolved_to.ok_or_else(|| format!("unknown target section {to_raw:?}"))?;
         visible
             .iter()
             .position(|k| *k == to_key)

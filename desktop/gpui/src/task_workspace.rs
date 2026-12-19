@@ -440,7 +440,7 @@ impl Threadbear {
         // place is the dashed slot.
         let drag = &self.sidebar.section_drag;
         let dragging = drag.active_on(DragSurface::Tasks);
-        let dragged = drag.dragged_key(DragSurface::Tasks);
+        let dragged = drag.dragged_key(DragSurface::Tasks).map(str::to_owned);
         let order = match drag.preview_order(DragSurface::Tasks) {
             Some(order) => threadbear_core::section_drag::normalize_order(
                 Some(&order),
@@ -464,7 +464,7 @@ impl Threadbear {
                 symbol: symbol.to_owned(),
                 count,
             });
-            let heading = if dragged == Some(key) {
+            let heading = if dragged.as_deref() == Some(key) {
                 self.render_section_drag_slot(&p)
             } else if key == "projects" {
                 self.task_project_heading(count, heading_drag, dragging, cx)
@@ -851,6 +851,46 @@ impl Threadbear {
         )
     }
 
+    /// fork: tasks. A board card's words: its title, projects, tags and note.
+    fn render_card_content(
+        &self,
+        task: &ProjectTask,
+        title: gpui::Div,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let mut secondary = vec![self.task_projects_label(task)];
+        if !task.tags.is_empty() {
+            secondary.push(task.tags.join(", "));
+        }
+        if let Some(parent) = task
+            .parent_id
+            .as_deref()
+            .and_then(|id| self.task_for(&task.project_id, id))
+        {
+            secondary.push(format!("Subtask of {}", parent.title));
+        } else if let Some(note) = task
+            .details
+            .as_deref()
+            .and_then(|s| s.trim().lines().next())
+        {
+            secondary.push(note.chars().take(128).collect());
+        }
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap(px(3.))
+            .child(title)
+            .child(
+                div()
+                    .truncate()
+                    .text_size(px(style::size::DETAIL))
+                    .text_color(style::secondary_text(cx))
+                    .child(secondary.join(" · ")),
+            )
+            .children(self.render_card_extras(task, cx))
+            .into_any_element()
+    }
+
     #[expect(
         clippy::too_many_arguments,
         reason = "shared by task_workspace list rows and task_columns cards"
@@ -887,37 +927,7 @@ impl Threadbear {
             })
             .child(task.title.clone());
         let content = if board {
-            let mut secondary = vec![self.task_projects_label(task)];
-            if !task.tags.is_empty() {
-                secondary.push(task.tags.join(", "));
-            }
-            if let Some(parent) = task
-                .parent_id
-                .as_deref()
-                .and_then(|id| self.task_for(&task.project_id, id))
-            {
-                secondary.push(format!("Subtask of {}", parent.title));
-            } else if let Some(note) = task
-                .details
-                .as_deref()
-                .and_then(|s| s.trim().lines().next())
-            {
-                secondary.push(note.chars().take(128).collect());
-            }
-            v_flex()
-                .flex_1()
-                .min_w_0()
-                .gap(px(3.))
-                .child(title)
-                .child(
-                    div()
-                        .truncate()
-                        .text_size(px(style::size::DETAIL))
-                        .text_color(style::secondary_text(cx))
-                        .child(secondary.join(" · ")),
-                )
-                .children(self.render_card_extras(task, cx))
-                .into_any_element()
+            self.render_card_content(task, title, cx)
         } else {
             self.render_list_content(
                 &Line {

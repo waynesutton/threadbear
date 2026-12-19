@@ -13,7 +13,7 @@ Combines this copy's Tasks with the Tasks workspace into one page. Tasks live in
 
 ## Lives in
 
-`convex/taskExtras.ts`, `convex/taskForkFields.ts` and `convex/tasksWeb.ts` (the `taskExtras` and `taskBoard` tables, API 160), and `runner/src/tasks-fork.ts`, `tasks-fork-linear.ts` and `tasks-copy.ts`. Every fork addition to Mike's task files is marked `// fork: tasks`. The plan is prds/tasks-merge.md.
+`convex/taskExtras.ts`, `convex/taskForkFields.ts` and `convex/tasksWeb.ts` (the `taskExtras` and `taskBoard` tables, API 172), and `runner/src/tasks-fork.ts`, `tasks-fork-linear.ts` and `tasks-copy.ts`. Every fork addition to Mike's task files is marked `// fork: tasks`. The plan is prds/tasks-merge.md.
 
 ## Taking it out
 

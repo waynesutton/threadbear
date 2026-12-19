@@ -176,7 +176,7 @@ export const Stack = () => (
   </svg>
 );
 // A checklist, as the desktop rail's Tasks icon.
-export const Checklist = () => (
+export const TasksList = () => (
   <svg {...base}>
     <path d="m2 4 1.3 1.3L5.6 3M2 10.5l1.3 1.3 2.3-2.3M8 4.3h6M8 10.8h6" />
   </svg>

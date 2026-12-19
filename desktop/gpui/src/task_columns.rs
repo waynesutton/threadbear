@@ -118,11 +118,6 @@ impl Threadbear {
             }
             return;
         };
-        if self.tasks.fork.board.is_none() {
-            self.tasks
-                .page
-                .start_on_board(board.default_view == BoardView::Board);
-        }
         self.set_tasks_copied(board.copied, cx);
         if !self.tasks.fork.saving_board {
             self.tasks.fork.board = Some(board);
