@@ -288,7 +288,7 @@ test("Paste a token and Use this Mac's: only a token's shape, and only a login t
 // project folders that are git repos with an origin, each once, never a token.
 test('the phone\'s repo list is the project folders that are repos, once each, without credentials, and only on a backend that has it', async () => {
   const { dir } = repo();
-  sh(dir, 'remote', 'set-url', 'origin', 'https://mike:ghp_SECRETSECRETSECRET@github.com/mikecann/threadbear.git');
+  sh(dir, 'remote', 'set-url', 'origin', `https://mike:${'SECRET'.repeat(3)}@github.com/mikecann/threadbear.git`);
   const plain = tmp('tb-vr-plain-');
   const folders = [dir, path.join(dir, 'runner'), dir, plain];
   const off = harness({ projectFolders: () => folders, reposOn: () => false });

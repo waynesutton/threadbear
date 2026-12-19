@@ -1,0 +1,42 @@
+# This fork's own: asks again when GitHub had no Mac free for the Desktop app
+# run on main, so red there means something really failed
+# (scripts/rerun-unstarted-jobs.sh says how it tells). It waits for each new
+# attempt itself, as a run GitHub's own token started doesn't set off another
+# workflow.
+name: Desktop app, ask again for a Mac
+
+on:
+  workflow_run:
+    workflows: [Desktop app]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: desktop-rerun
+  cancel-in-progress: true
+
+jobs:
+  rerun:
+    # Only the first attempt: later ones are this job's own, or by hand.
+    if: >-
+      github.repository == 'waynesutton/threadbear'
+      && github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.run_attempt == 1
+      && github.event.workflow_run.conclusion != 'success'
+    name: Ask again
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Re-run jobs that never started
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: scripts/rerun-unstarted-jobs.sh "$RUN_ID"

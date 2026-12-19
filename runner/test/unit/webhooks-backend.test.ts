@@ -54,7 +54,9 @@ test('only the main Mac key issues, lists or revokes hooks', async () => {
 test('a delivery queues one create in the folder, scrubbed, in the mode the hook says', async () => {
   const s = await setup();
   const { secret } = await s.issue();
-  const r = await s.post(s.pathOf(secret), '{"hello":1,"token":"ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}', { headers: { 'Content-Type': 'application/json' } });
+  // Built here, so no line in the repo looks like a key.
+  const token = ['ghp', 'a'.repeat(36)].join('_');
+  const r = await s.post(s.pathOf(secret), JSON.stringify({ hello: 1, token }), { headers: { 'Content-Type': 'application/json' } });
   assert.equal(r.status, 202);
   const cmds = s.commands();
   assert.equal(cmds.length, 1);
@@ -65,7 +67,7 @@ test('a delivery queues one create in the folder, scrubbed, in the mode the hook
   assert.equal(cmds[0]!.args.webhook.name, 'GitHub');
   const body = cmds[0]!.args.payloads[0].body as string;
   assert.ok(body.includes('"hello":1'));
-  assert.ok(!body.includes('ghp_aaaaaaaa'), 'secrets scrubbed');
+  assert.ok(!body.includes(token.slice(0, 12)), 'secrets scrubbed');
   assert.equal(s.rows('webhookCalls')[0]!.payload, undefined, 'the words are not kept once sent');
 });
 

@@ -20,7 +20,8 @@
 # This fork (waynesutton/threadbear) takes that hold off and runs the Mac
 # only: its one user has no Windows or Linux machine, a run took 75 to 100
 # minutes, and Mike's own CI covers the other two on any PR sent to him.
-# Runs still report; landings go on the local check. When bringing in Mike's
+# Runs still report; landings go on the local check. A Mac GitHub never found is
+# asked for again (desktop-rerun.yml). When bringing in Mike's
 # file, keep his version and re-apply two things: no "hold while red" mark
 # line, and only the Mac rows (Mac and its second specs share) in the
 # matrix.
