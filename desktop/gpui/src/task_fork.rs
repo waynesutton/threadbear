@@ -394,6 +394,7 @@ impl Threadbear {
         if std::mem::take(&mut self.tasks.fork.page.takes_keys)
             && (window.focused(cx).is_none() || self.root_focus.is_focused(window))
         {
+            // Leaves AppKit's keyboard where it is: `show_one_tasks` asked for it.
             window.focus(&focus, cx);
         }
         Some(focus)
