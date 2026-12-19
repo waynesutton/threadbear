@@ -197,7 +197,7 @@ type SyncConfig = {
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 165;
+export const BACKEND_API_VERSION = 166;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -1064,6 +1064,9 @@ export type SyncDeps = {
   memory?: { attach(backend: MemoryBackend): void };
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
+  // fork: Bearbot. A phone's rename or archive of a project (a `project`
+  // command, API 166), applied as Mike's own save. Absent in tests and on a box.
+  updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
   taskWorkspace?: () => boolean;
@@ -7211,6 +7214,20 @@ export class ConvexSync {
         if (typeof a.scheduleId !== 'string' || !a.scheduleId) throw new Error('no schedule');
         if (a.action !== 'pause' && a.action !== 'resume' && a.action !== 'run') throw new Error('action is "pause", "resume" or "run"');
         await host.schedule({ scheduleId: a.scheduleId, action: a.action });
+        return undefined;
+      }
+      case 'project': {
+        // fork: Bearbot. phone:updateProject (API 166): only the title and
+        // archived, each checked again here as the backend isn't trusted to
+        // have. The projects mirror follows with its next batch.
+        if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");
+        if (typeof a.projectId !== 'string' || !a.projectId) throw new Error('no project');
+        const change = {
+          ...(typeof a.title === 'string' ? { title: a.title } : {}),
+          ...(typeof a.archived === 'boolean' ? { archived: a.archived } : {}),
+        };
+        if (!Object.keys(change).length) throw new Error('nothing to change');
+        this.deps.updateProject(a.projectId, change);
         return undefined;
       }
       default:

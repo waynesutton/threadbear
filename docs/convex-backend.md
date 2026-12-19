@@ -377,6 +377,13 @@ phone names must be one that has heartbeated (or `"any"`), else
   with its `threads.commands` list as the command's `result` (kept by
   `sync:finishCommand` as for a `call`); an older runner fails it as
   unknown.
+- `phone:updateProject({ token, runnerId, projectId, title?, archived? })`
+  (API 166, this copy's) → commandId: renames a project, or archives or
+  restores it, from the phone. Queued as a `project` command for the
+  project's own runner, which applies it as the Mac app's save does
+  (`projects.update`, as Mike's); the mirror follows with the next projects
+  batch. Goals, state and notes can't be changed this way. An older runner
+  fails it as unknown.
 - `phone:designReviews({ token, threadId, reviewId? })`,
   `phone:respondReview({ token, threadId, reviewId, revision, draft })` →
   commandId, and `phone:reviewImages({ token, threadId, sources })` (API

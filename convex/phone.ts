@@ -1497,6 +1497,31 @@ export const resolveArtifactAccessRequest = mutation({
   },
 });
 
+// fork: Bearbot. Renames a project, or archives or restores it, from the phone
+// (API 166). A project is its runner's, so this only queues a `project`
+// command there: the runner applies it as the Mac app's own save does
+// (projects.update) and the mirror follows with its next projects batch.
+// Goals, state and notes stay the Mac's: a phone has no editor that could
+// keep them from being overwritten.
+const PROJECT_TITLE_MAX = 80; // runner/src/projects.ts TITLE_MAX
+export const updateProject = mutation({
+  args: { token: v.string(), runnerId: v.string(), projectId: v.string(), title: v.optional(v.string()), archived: v.optional(v.boolean()) },
+  returns: v.id('commands'),
+  handler: async (ctx, { token, runnerId, projectId, title, archived }) => {
+    const me = await checkPhoneToken(ctx, token);
+    const name = title?.trim().replace(/\s+/g, ' ');
+    if (title !== undefined && (!name || name.length > PROJECT_TITLE_MAX)) {
+      throw new ConvexError({ kind: 'badArgs', message: `A project title is 1 to ${PROJECT_TITLE_MAX} characters.` });
+    }
+    if (name === undefined && archived === undefined) throw new ConvexError({ kind: 'badArgs', message: 'Nothing to change.' });
+    const p = projectId.length > 100 || runnerId.length > 100
+      ? null
+      : await ctx.db.query('projects').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', projectId)).unique();
+    if (!p) throw new ConvexError({ kind: 'notFound', message: 'no such project' });
+    return queue(ctx, me.id, runnerId, 'project', undefined, { projectId, ...(name !== undefined ? { title: name } : {}), ...(archived !== undefined ? { archived } : {}) });
+  },
+});
+
 // Shares the thread by link, stops sharing it, or gives it a new link
 // (API 8; docs/website.md, "Sharing"), from the website. The runner
 // applies it as the Mac app's share button does.
@@ -2036,7 +2061,7 @@ async function knownRunner(ctx: QueryCtx, runnerId: string): Promise<string> {
 // Backend callers (tasks, webhooks, MCP) pass undefined and mark their args'
 // `from` (commandSender.ts queuedByBackend), so no phone token can cancel
 // them and no sign-in's send limits count them.
-export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview', threadId: string | undefined, args: Record<string, unknown>, startKey?: string) {
+export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview' | 'project', threadId: string | undefined, args: Record<string, unknown>, startKey?: string) {
   const limits = issuer ? limitKeys('send', issuer, SEND_LIMITS) : [];
   if (limits.length) await withinLimits(ctx, limits, 'Too many sent');
   let n = 0;

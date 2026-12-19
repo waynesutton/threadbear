@@ -762,4 +762,8 @@
 // 165: (this copy's) one Tasks, the rest of it: photos, the Linear link and
 //    the copy from the old Tasks (taskExtras.ts), and full editing on the
 //    website while the Mac sleeps (tasksWeb.ts).
-export const API_VERSION = 165;
+// 166: (this copy's) phone:updateProject renames a project or archives or
+//    restores it from the phone, as a `project` command its runner applies.
+//    A runner takes that command only from 166; an older one fails it with
+//    "unknown command project".
+export const API_VERSION = 166;

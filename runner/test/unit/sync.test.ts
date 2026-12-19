@@ -806,6 +806,11 @@ function setupFull(opts: { cloudMachineId?: string; elsewhereThread?: (threadId:
     key: 'k',
     cloudMachineId: opts.cloudMachineId,
     home: h.cfg.home,
+    // fork: Bearbot. A phone's project change (a `project` command).
+    updateProject: (id, change) => {
+      if (id !== 'p1') throw new Error('no such project');
+      applied.push(`project ${id} ${JSON.stringify(change)}`);
+    },
     download: async (url) => {
       downloads.push(url);
       await opts.holdDownload?.(url);
@@ -4185,6 +4190,29 @@ test('asking another runner: a deny from anywhere declines it, and no answer in 
   const second = h.runner.requestCard(t.id, { approvalId: 'req-b', title: 'Start?', input: {}, minutes: 60, check: never });
   h.clock.advance(60 * 60_000);
   assert.equal((await second).status, 'expired');
+});
+
+// fork: Bearbot. phone:updateProject (API 166) arrives as a `project` command.
+test('a project command renames or archives a project, and takes nothing else', async () => {
+  const { sync, calls, push, applied } = setupFull();
+  sync.start();
+  await sync.flushNow();
+  const done = (id: string) => calls.find((c) => c.fn === 'sync:finishCommand' && c.args.commandId === id)!;
+  push([{ commandId: 'j1', kind: 'project', args: { projectId: 'p1', title: 'Bearbot', goals: 'not from a phone' }, createdAt: 1 }]);
+  await tick(10);
+  push([{ commandId: 'j2', kind: 'project', args: { projectId: 'p1', archived: true }, createdAt: 2 }]);
+  await tick(10);
+  assert.deepEqual(applied.filter((a) => a.startsWith('project')), ['project p1 {"title":"Bearbot"}', 'project p1 {"archived":true}']);
+  assert.notEqual(done('j1').args.ok, false);
+  // Nothing to change, and a project this runner doesn't have: both fail with a note.
+  push([{ commandId: 'j3', kind: 'project', args: { projectId: 'p1', title: 7 }, createdAt: 3 }]);
+  await tick(10);
+  push([{ commandId: 'j4', kind: 'project', args: { projectId: 'nope', archived: false }, createdAt: 4 }]);
+  await tick(10);
+  assert.equal(done('j3').args.ok, false);
+  assert.equal(done('j4').args.ok, false);
+  assert.equal(applied.filter((a) => a.startsWith('project')).length, 2);
+  await sync.stop();
 });
 
 // docs/protocol/events.md, "Reply buttons": the phone and website draw a reply's
