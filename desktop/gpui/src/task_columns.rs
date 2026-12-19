@@ -1,7 +1,7 @@
 //! fork: tasks. Wayne's board columns on Mike's Tasks page
-//! (prds/tasks-merge.md). With the `tasksMerged` experiment on, the List and
-//! Board views group tasks by the saved columns instead of Mike's status
-//! groups; cards drag between columns and columns rename, delete and move.
+//! (prds/tasks-merge.md). The List and Board views group tasks by the saved
+//! columns instead of Mike's status groups; cards drag between columns and
+//! columns rename, delete and move.
 //! Everything Mike's code shows on a card stays as he draws it.
 use crate::app::Threadbear;
 use crate::highlights::tipped;

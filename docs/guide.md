@@ -2119,7 +2119,7 @@ Mac's right-click don't change it there. It can take a minute to catch up.
 When you give an agent a deadline ("by Friday"), it sets the task's due
 date, so the task is counted on the day.
 
-With the One Tasks experiment on as well, the page groups tasks by your own
+The page groups tasks by your own
 columns in place of the status groups: Backlog, On Deck, Shaping, Building,
 Observing, Done, Paused and Canceled to begin with. The **···** beside a
 column's name renames, moves, adds or deletes it. Drag a card to another

@@ -34,12 +34,10 @@ type Deps = {
   projectExists: (id: string) => boolean;
   source: () => TaskSource | undefined;
   runnerId: () => string | undefined;
-  enabled: () => boolean;
   changed: () => void;
 };
 
 function ready(deps: Deps): TaskSource {
-  if (!deps.enabled()) throw new Error('Turn on One Tasks in Settings > Experiments.');
   const source = deps.source();
   if (!source) throw new Error('Tasks needs a connection to your Threadbear backend.');
   if (source.apiVersion !== undefined && source.apiVersion < TASK_EXTRAS_API) throw new Error('Update the Threadbear backend to use the Tasks board.');

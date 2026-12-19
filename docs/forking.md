@@ -251,7 +251,7 @@ default; the current column and thread-launch controls need API 159. Remove its 
 those files to omit it. It uses the configured backend and no owner-specific
 service or account. Deploy the additive backend before shipping clients.
 
-The `tasksMerged` experiment puts Wayne's Tasks features on Mike's project tasks
+One Tasks puts Wayne's Tasks features on Mike's project tasks
 (prds/tasks-merge.md). Its parts are `convex/taskExtras.ts` and
 `convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 172),
 `convex/tasksWeb.ts`, `runner/src/tasks-fork.ts` and `tasks-fork-linear.ts`,

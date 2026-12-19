@@ -28,7 +28,7 @@ async function setup() {
   const home = tmpDir();
   const store = new ProjectTaskStore({ home, clock, log: nullLogger, on: () => true, workspace: () => true, yoursOnTop: () => true, publish: () => {}, source: () => undefined, projectExists: (id) => id === 'p1' || id === 'p2' });
   let changed = 0;
-  const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 172, post }) as never, runnerId: () => 'mac', enabled: () => true, changed: () => changed++ };
+  const deps = { home, store, projectExists: (id: string) => id === 'p1' || id === 'p2', source: () => ({ key: 'task-owner', apiVersion: 172, post }) as never, runnerId: () => 'mac', changed: () => changed++ };
   const fork = new TasksFork(deps);
   const m = fork.methods() as Record<string, (p: Record<string, unknown>) => Promise<unknown>>;
   return { ...b, post, store, fork, deps, m, clock, home };

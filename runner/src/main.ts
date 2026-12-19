@@ -760,7 +760,7 @@ async function main(): Promise<void> {
     },
     source: () => tasksSource(),
     projectExists: (id) => Boolean(projects.find(id)),
-    yoursOnTop: () => experimentOn(cfg.home, 'tasksMerged'), // fork: tasks
+    yoursOnTop: () => true, // fork: tasks
   });
   // The Live pages list (live-pages-store.ts): this Mac's record of the HTML
   // pages it has shown or opened, with their web copies once sync is made.
@@ -2289,7 +2289,6 @@ async function main(): Promise<void> {
     projectExists: (id) => Boolean(projects.find(id)),
     source: () => sync.relaySource(),
     runnerId: () => syncRunnerId,
-    enabled: () => experimentOn(cfg.home, 'tasksMerged'),
     changed: () => {
       forkReminders?.changed();
       rpcServer?.notifyClients({ method: 'tasks.updated', params: {} });
@@ -2307,7 +2306,7 @@ async function main(): Promise<void> {
     },
     warn: (msg: string, fields: Record<string, unknown>) => log.warn(msg, fields),
   };
-  forkReminders = new TaskReminders({ ...reminderDeps, enabled: () => experimentOn(cfg.home, 'tasksMerged') && taskStore.workspace(), call: fork.reminderCall });
+  forkReminders = new TaskReminders({ ...reminderDeps, enabled: () => taskStore.workspace(), call: fork.reminderCall });
   forkReminders.start();
   const linearDeps = {
     call: () => linearCall,
@@ -2315,7 +2314,7 @@ async function main(): Promise<void> {
     apiVersion: () => sync.relaySource()?.apiVersion,
     log,
   };
-  const forkLinear = new LinearTasks({ ...linearDeps, tasksOn: () => experimentOn(cfg.home, 'tasksMerged') && taskStore.workspace(), ...fork.linear() });
+  const forkLinear = new LinearTasks({ ...linearDeps, tasksOn: () => taskStore.workspace(), ...fork.linear() });
   forkLinear.start();
   // The thread on a held Codex version: archiving or deleting it changes
   // what its Updates row says. (Here, as the runner is made after updates.)
