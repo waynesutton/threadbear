@@ -5451,8 +5451,8 @@ The list runs Building, Shaping, Observing, On Deck, Backlog and Paused, each a
 section you can fold, with Done and Canceled after them.
 
 Use the Search tasks box in the Tasks toolbar (or press Command-F or `/` while
-viewing Tasks) to filter tasks in both List and Board views by title, notes,
-project, Linear issue key or sub-tasks. Switching between List and Board keeps
+viewing Tasks) to filter tasks in both List and Columns by title, notes,
+project, Linear issue key or sub-tasks. Switching between List and Columns keeps
 the search active, and empty board columns hide while searching so matches jump
 into view. Escape clears the search before closing Tasks. Other app search
 features stay as they are.
@@ -5600,7 +5600,7 @@ through its task tools.
    Command-7.
 2. Type a task in the box at the top and press Return. Paste a Markdown list
    to add many at once; indented items become sub-tasks.
-3. Switch between List and Board. Tick a task's box to mark it done, or drag a
+3. Switch between List, Columns and Calendar. Tick a task's box to mark it done, or drag a
    card to another column.
 4. Open a task to set its priority, due date and time, project and reminders,
    add links, pictures, prints and comments, and see its activity.
