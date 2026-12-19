@@ -22,6 +22,7 @@ import { pathToFileURL } from 'node:url';
 import { v } from 'convex/values';
 import * as imageBudget from '../../src/image-budget.ts';
 import * as artifactTables from '../../src/artifact-tables.ts';
+import * as archiveFormat from '../../src/archive-format.ts';
 import { objectProblem, problem } from './convex-validate.ts';
 
 const CONVEX = path.join(import.meta.dirname, '../../../convex');
@@ -90,6 +91,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '../runner/src/artifact-tables.ts': artifactTables,
   '../../../runner/src/artifact-tables': artifactTables,
   '../runner/src/project-task-limits': projectTaskLimits,
+  '../runner/src/archive-format': archiveFormat,
   '../runner/src/print-name': printName,
   'convex/values': { v, ConvexError },
   // An http.ts's router keeps its routes, so a test can call one's handler

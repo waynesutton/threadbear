@@ -461,15 +461,12 @@ impl Composer {
     }
 
     /// Picks files for "+" > Attach images or Markdown… (ComposerView.chooseImages),
-    /// and for ⇧⌘A. The caller passes the SVG flag: ⇧⌘A runs inside an update
-    /// of the app entity, so reading it again here would double-lease and abort.
-    pub(crate) fn attach_images(
-        &mut self,
-        svg_previews: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let paths = crate::composer_media::choose_images(svg_previews, window, cx);
+    /// and for ⇧⌘A.
+    pub(crate) fn attach_images(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_take_pictures(cx) {
+            return;
+        }
+        let paths = crate::composer_media::choose_images(self.svg_previews(cx), window, cx);
         cx.spawn_in(window, async move |this, cx| match paths.await {
             Ok(Some(paths)) => {
                 this.update_in(cx, |this, window, cx| this.take_paths(paths, window, cx))
@@ -792,8 +789,7 @@ impl Composer {
                         move |window, cx| {
                             popover.update(cx, |s, cx| s.dismiss(window, cx));
                             if let Some(c) = c1.upgrade() {
-                                let svg = c.read(cx).svg_previews(cx);
-                                c.update(cx, |c, cx| c.attach_images(svg, window, cx));
+                                c.update(cx, |c, cx| c.attach_images(window, cx));
                             }
                         },
                     ))

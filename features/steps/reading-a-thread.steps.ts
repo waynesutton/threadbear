@@ -16,7 +16,9 @@ Then('the scheduled follow-up details are {word}', async function (this: Threadb
 });
 
 When('I show the scheduled follow-up details', async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'click', tipPrefix: 'Show the whole message' });
+  // Folded, it's a pill (rows/note.rs), opened by its row as the other pills are.
+  const row = await this.until('the scheduled follow-up', (d) => d.transcript.rows.find((r) => r.kind === 'user' && r.text.includes('Finish verification')));
+  await this.app.do({ cmd: 'expand', row: row.id });
 });
 
 When('I hide the scheduled follow-up details', async function (this: ThreadbearWorld) {

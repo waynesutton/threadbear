@@ -11,6 +11,7 @@ mod images;
 mod lab_review;
 pub(crate) mod list;
 pub(crate) mod markdown;
+mod note;
 mod parts;
 mod review_note;
 pub(crate) use markdown::reading_style;
@@ -90,6 +91,9 @@ pub(crate) struct RowsState {
     /// Each gap row's words as last drawn, by row id, for `dump` (work.rs).
     #[cfg(feature = "automation")]
     pub(crate) gap_labels: std::rc::Rc<std::cell::RefCell<HashMap<String, Bounds<Pixels>>>>,
+    /// Each system note's opened box as last measured, by row id, for its
+    /// spring open and closed (note.rs).
+    pub(crate) note_heights: HashMap<String, std::rc::Rc<std::cell::Cell<f32>>>,
 }
 
 /// Where a thread was reading, kept across opening other threads (the pane is
@@ -296,6 +300,9 @@ impl ThreadPane {
                 div().into_any_element()
             }
             RowContent::Note(note) if row.in_group => self.grouped_note_row(ix, &row, note, cx),
+            RowContent::Note(note) if row.content.is_linked_note() => {
+                self.linked_note_row(ix, &row, note, cx)
+            }
             RowContent::Note(note) => self.note_row(ix, &row, note, cx),
             RowContent::Error { message, kind } => self.error_row(message, *kind, cx),
             RowContent::Group(group) => self.group_row(ix, &row, group, cx),
@@ -1162,8 +1169,16 @@ impl ThreadPane {
             .into_any_element()
     }
 
-    /// A quiet centred system note.
-    fn note_row(&mut self, ix: usize, row: &Row, note: &str, cx: &mut Context<Self>) -> AnyElement {
+    /// A note with a link in it (the saved plan's), as a quiet centred line
+    /// whose link can be clicked. Every other note is a pill (`rows/note.rs`),
+    /// which would show the link's Markdown and not open it.
+    fn linked_note_row(
+        &mut self,
+        ix: usize,
+        row: &Row,
+        note: &str,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let quiet = style::quiet_text(cx);
         // A block as wide as the column, centred line by line. It used to be
         // a flex row centring a text box with no width of its own, so a long
@@ -1176,30 +1191,20 @@ impl ThreadPane {
             .line_height(px(17.))
             .text_color(quiet)
             .text_center();
-        // A note with a link in it (the saved plan's) keeps the link, so a
-        // click opens it in the pane as a reply's does (`noteText`).
-        if row.content.is_linked_note() {
-            let doc = self.markdown_state(&row.id, note, cx);
-            let style = self
-                .reading_style(cx)
-                .with_foreground(quiet)
-                .with_paragraph_gap(gpui_kit::rems(0.));
-            let text = crate::reply_links::link_aware(
-                self.linked_text(&doc, &row.id, cx).style(style),
-                ix,
-                row,
-                &self.summary.id,
-                cx,
-            );
-            return row_wrap(row, content.child(text));
-        }
-        let content = content.child(note.to_owned());
-        // A line naming something that acts by itself (the quiet inbox)
-        // says what it is on hover.
-        match row.content.note_tip() {
-            Some(tip) => row_wrap(row, content.id(SharedString::from(row.id.clone())).tip(tip)),
-            None => row_wrap(row, content),
-        }
+        // A click opens it in the pane as a reply's link does (`noteText`).
+        let doc = self.markdown_state(&row.id, note, cx);
+        let style = self
+            .reading_style(cx)
+            .with_foreground(quiet)
+            .with_paragraph_gap(gpui_kit::rems(0.));
+        let text = crate::reply_links::link_aware(
+            self.linked_text(&doc, &row.id, cx).style(style),
+            ix,
+            row,
+            &self.summary.id,
+            cx,
+        );
+        row_wrap(row, content.child(text))
     }
 
     /// A failed turn's message in its pink box, and what to do about it when

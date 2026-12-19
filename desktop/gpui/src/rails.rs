@@ -21,6 +21,7 @@ use std::time::Instant;
 use threadbear_core::juice;
 use threadbear_core::rail_order;
 use threadbear_core::shortcuts::ShortcutCommand;
+use threadbear_core::task_badge::Tone;
 use threadbear_core::updates::NextVersion;
 
 /// The left bar's width: room for a name under each icon (set when the
@@ -74,7 +75,13 @@ pub(crate) struct RailButton {
     /// Drawn instead of `symbol`: a patch panel's own icon and origin badge.
     pub(crate) face: Option<AnyElement>,
     pub(crate) tip: String,
+    /// What a screen reader (and automation) calls it, when the tip says
+    /// more than its name: Tasks' tip carries its counts.
+    pub(crate) aria: Option<String>,
     pub(crate) badge: Option<usize>,
+    /// The count's colour, for Tasks' (`task_badge.rs`). None is the
+    /// rail's usual grey outline.
+    pub(crate) tone: Option<Tone>,
     pub(crate) dot: bool,
     pub(crate) quiet_dot: bool,
     /// Small accent blue star in the bottom-right corner when something inside
@@ -166,7 +173,9 @@ impl RailButton {
             label: None,
             face: None,
             tip: title.into(),
+            aria: None,
             badge: None,
+            tone: None,
             dot: false,
             quiet_dot: false,
             star: false,
@@ -421,6 +430,24 @@ fn star(named: bool, cx: &App) -> Div {
         )
 }
 
+/// A count pill's fill, ring and ink. Amber and red fill it, ringed in the
+/// bar's colour to cut it from the icon; grey keeps the outline.
+fn badge_colors(tone: Option<Tone>, cx: &App) -> (Hsla, Hsla, Hsla) {
+    let background = cx.theme().background;
+    match tone {
+        Some(tone @ (Tone::Amber | Tone::Red)) => (
+            crate::task_badge::tone_color(tone, cx),
+            background,
+            if tone == Tone::Red {
+                gpui_kit::white()
+            } else {
+                gpui_kit::black()
+            },
+        ),
+        _ => (background, style::hairline(cx), style::secondary_text(cx)),
+    }
+}
+
 /// `ActivityButton`: an icon, the hover square, a lit square for the view on
 /// show, and a count or a dot in the corner.
 fn rail_button(
@@ -432,15 +459,14 @@ fn rail_button(
     let hover_fill = style::sidebar_hover(cx);
     let active_fill = style::primary_opacity(cx, 0.08);
     let background = cx.theme().background;
-    let separator = style::hairline(cx);
     let dot_color = if button.dot {
         style::accent(cx)
     } else {
         secondary
     };
     let color = if button.active { fg } else { secondary };
-    let (tip_text, label): (SharedString, SharedString) =
-        (button.tip.clone().into(), button.tip.into());
+    let label: SharedString = button.aria.unwrap_or_else(|| button.tip.clone()).into();
+    let tip_text: SharedString = button.tip.into();
     let tip_for_tooltip = tip_text;
     let badge_key = button.id.clone();
     let tapped = button.id.clone();
@@ -504,7 +530,8 @@ fn rail_button(
             Toggled::False
         })
         .aria_label(label)
-        .tip(tip_for_tooltip)
+        // None while its own popover is open, which the tip would cover.
+        .when(!tip_for_tooltip.is_empty(), |s| s.tip(tip_for_tooltip))
         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
             if !cx.reduce_motion() {
                 TAPS.with(|t| t.borrow_mut().insert(tapped.clone(), Instant::now()));
@@ -555,6 +582,7 @@ fn rail_button(
                     .into_any_element()
             },
         );
+        let (fill, ring, ink) = badge_colors(button.tone, cx);
         let pill = div()
             .absolute()
             .top(px(-2.))
@@ -566,12 +594,12 @@ fn rail_button(
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(background)
+            .bg(fill)
             .border_1()
-            .border_color(separator)
+            .border_color(ring)
             .text_size(px(9.))
             .font_weight(FontWeight::SEMIBOLD)
-            .text_color(secondary)
+            .text_color(ink)
             .child(text);
         icon = match badge_pop {
             // Turning up: it grows from a fifth of its size about its middle,
@@ -670,9 +698,9 @@ impl Threadbear {
             .w_full()
             .flex_none()
             .h(px(crate::header::HEADER_HEIGHT))
-            .on_mouse_down(MouseButton::Left, |e: &MouseDownEvent, window, _| {
+            .on_mouse_down(MouseButton::Left, |e: &MouseDownEvent, window, cx| {
                 if e.click_count == 2 {
-                    window.zoom_window();
+                    threadbear_dock::platform::toggle_zoom(window, cx);
                 } else {
                     window.start_window_move();
                 }
@@ -764,10 +792,13 @@ impl Threadbear {
                 "Tasks",
                 mode == SidebarMode::Tasks,
             );
-            button.tip = self.shortcut_tip("Tasks", ShortcutCommand::ShowTasks);
+            self.dress_tasks_button(&mut button);
+            // Empty while its popover is open, so it stays empty then.
+            if !button.tip.is_empty() {
+                button.tip = self.shortcut_tip(&button.tip, ShortcutCommand::ShowTasks);
+            }
             button.hint = self.shortcut_display(ShortcutCommand::ShowTasks);
-            button.dot = self.has_unread_tasks();
-            views.push(view_slot(
+            let (rank, tasks) = view_slot(
                 &order,
                 "tasks",
                 button,
@@ -776,7 +807,8 @@ impl Threadbear {
                     this.show_one_tasks(window, cx);
                 },
                 cx,
-            ));
+            );
+            views.push((rank, self.with_task_badge_popover(tasks, cx)));
         }
         if self.schedules_supported {
             let mut button = view_button(
@@ -1333,7 +1365,8 @@ impl Threadbear {
             json!({ "title": "Threads", "badge": self.inbox_count(cx), "active": mode == SidebarMode::Inbox }),
         ];
         if self.task_workspace_on() {
-            activity.push(json!({"title":if self.one_tasks() { "Tasks" } else { "Workspace" },"active":mode==SidebarMode::Tasks,"dot":self.has_unread_tasks()}));
+            let badge = self.task_badge_summary(&self.task_badge_rules());
+            activity.push(json!({"title":if self.one_tasks() { "Tasks" } else { "Workspace" },"active":mode==SidebarMode::Tasks,"dot":self.has_unread_tasks(),"badge":badge.total,"tone":badge.tone}));
         }
         if self.schedules_supported {
             activity.push(json!({ "title": "Scheduled", "badge": self.scheduled.active_count(), "active": mode == SidebarMode::Scheduled }));

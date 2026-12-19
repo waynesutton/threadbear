@@ -35,7 +35,7 @@ It was all this one file once. Work made on that comes across by itself in `tb l
 
 | File | Sections |
 | --- | --- |
-| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 160, tasksMerged experiment), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
+| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 172, tasksMerged experiment), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
 | [connection.md](protocol/connection.md) | Auth, Requests (app to runner), Warm start, Models and effort across providers, Notifications (runner to app) |
 | [types.md](protocol/types.md) | Types |
 | [events.md](protocol/events.md) | Events, Design reviews, Marks: the canvas, Reviews on the phone, Reply buttons |
@@ -43,18 +43,18 @@ It was all this one file once. Work made on that comes across by itself in `tb l
 | [updates.md](protocol/updates.md) | Runner updates, Mike's releases, Your changes to the old app, Restarts, App restarts, Handovers, Stopped background work, Stuck background jobs, Background wait loops, Waiting on its own shells, A thread's CLI, Frozen CLIs, A dialog on a Mac's screen |
 | [settings.md](protocol/settings.md) | ACP agents, Settings and models, Standing instructions, Shared memory, Explain, Usage history, Pools |
 | [hibernation.md](protocol/hibernation.md) | Hibernate in words, Or if inbox empties |
-| [threads.md](protocol/threads.md) | New threads from a disconnected phone, Pictures in a message, Videos from the phone, Send fast once, Queued calls, Plan first, Slash commands, Context breakdown, Editing a message, Who started a thread, Who archived a thread, Search, Asking for a thread, Searching Agent Archive, What Mike last asked, What Mike first asked (taken out), Loose ends, Nested threads, A quiet inbox, Inbox guess, Secrets |
+| [threads.md](protocol/threads.md) | New threads from a disconnected phone, Pictures in a message, Videos from the phone, Send fast once, Queued calls, Plan first, Slash commands, A council, Context breakdown, Editing a message, Who started a thread, Who archived a thread, Search, Asking for a thread, Searching Agent Archive, What Mike last asked, What Mike first asked (taken out), Loose ends, Nested threads, A quiet inbox, Inbox guess, Secrets |
 | [patches.md](protocol/patches.md) | Patches, The Convex panel, The Git panel, Plans as files, Skills |
 | [trust.md](protocol/trust.md) | Trusting a repo's patches, What changed, Trusting a folder's Claude Code hooks, Git used for worktrees and deployment |
 | [panels.md](protocol/panels.md) | Highlights, Worktrees, Showing panels, The Browser panel, Profile page, Pull requests, Connectors, Shared MCP connections, Gateway approvals, Outside agents, Bears, Tables, Webhooks, Prints |
-| [projects.md](protocol/projects.md) | Projects, Tasks, Schedules, Recipes, Habits |
+| [projects.md](protocol/projects.md) | Projects, Tasks, Adding tasks from a shortcut, Schedules, Recipes, Habits |
 | [runners.md](protocol/runners.md) | Other runners' threads, Personal cloud runner, Other runners' threads through the backend, Asking another runner, Sharing |
 | [moves.md](protocol/moves.md) | Moving a thread to another runner, Sync, Devices |
-| [keys.md](protocol/keys.md) | Runner keys, Virtual runners |
+| [keys.md](protocol/keys.md) | Runner keys, Virtual runners, Archive text |
 | [boxes.md](protocol/boxes.md) | Box keys, Box mode, Sandboxed threads (taken out) |
 | [tools.md](protocol/tools.md) | Tools for agents, Agent plugins, Clearer completion |
 | [outside.md](protocol/outside.md) | Outside content, Switching the hold off, A linked runner.json, and what the watcher runs, What the watcher runs, pinned, The hold's states |
-| [task-workspace.md](protocol/task-workspace.md) | Ready tasks (taskReady experiment, desktop), Who adds what, Closing an agent's subtask, Offers on the done card, Closing with the thread, On the phone and the website, Task management by agents, Follow-up suggestions |
+| [task-workspace.md](protocol/task-workspace.md) | Ready tasks (taskReady experiment, desktop), Who adds what, Closing an agent's subtask, No task offers, Closing with the thread, On the phone and the website, The Tasks badge, Task management by agents, Follow-up suggestions |
 | [trust-shared.md](protocol/trust-shared.md) | What a trusted patch shares |
 <!-- /sections -->
 
@@ -171,12 +171,12 @@ timestamps. Project references include both runner and project identity.
 The four agent tools are `list_tasks`, `create_task`, `update_task` and
 `delete_task` (with `undo:true` to restore).
 
-### One Tasks board and extras (API 160, tasksMerged experiment)
+### One Tasks board and extras (API 172, tasksMerged experiment)
 
 This copy's Tasks moving onto project tasks (prds/tasks-merge.md). Tasks
 themselves are project tasks (docs/protocol/task-workspace.md); these RPCs add
 the board and what project tasks don't carry. Each needs the `tasksMerged`
-experiment and backend API 160, else it fails with a message saying which.
+experiment and backend API 172, else it fails with a message saying which.
 
 - `tasks.board {}` returns `{columns, order, defaultView, copied}`. `copied` is
   true once the old Tasks were copied in: from then on this is the one Tasks,

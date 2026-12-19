@@ -40,7 +40,8 @@ Feature: One Tasks board with my columns
   @projects.tasks @task-workspace
   Scenario: With One Tasks off the status groups stay
     When I click "Tasks" in the activity bar
-    And I press the control "Show task columns"
+    And I press the control "Lay tasks out as a list, columns or a calendar"
+    And I choose "Columns" in the menu
     Then the thread has 0 task controls named "Edit the Backlog column"
 
   @projects.tasks @task-workspace @tasks-merged

@@ -207,6 +207,20 @@ export const ACCESS: Record<string, Access> = {
   listWebhooks: 'owner',
   revokeWebhook: 'owner',
   appendMessages: 'own',
+  // The archive's text files (archive.ts): a runner's own threads only, and a
+  // runner key only once the owner allows it (allowTextUploads). Never a box's.
+  textUploadUrl: 'own',
+  addText: 'own',
+  dropText: 'own',
+  textMarks: 'own',
+  textUsage: 'own',
+  nums: 'own',
+  textThread: 'own',
+  discardText: 'own',
+  allowTextUploads: 'owner',
+  // The archive's limits (API 152): the owner's alone to see and set.
+  textLimits: 'owner',
+  setLimits: 'owner',
   messageHeads: 'own',
   setProjects: 'own',
   publishPrint: 'own',

@@ -519,7 +519,7 @@ impl Threadbear {
             TaskKey::Status => self.task_column_rows(&task),
             TaskKey::Priority => task_priority_rows(&task),
             TaskKey::Due => task_due_rows(&task),
-            TaskKey::ClearDue => return self.set_task_due(&task, None, cx),
+            TaskKey::ClearDue => return self.set_task_due_value(&task, None, cx),
             TaskKey::Delete => return self.drop_task(&task, cx),
             TaskKey::Favorite => return self.toggle_task_favorite(&task.id, cx),
             TaskKey::Rename => {
@@ -766,7 +766,7 @@ impl Threadbear {
                 let fields = Map::from_iter([("priority".into(), json!(wire))]);
                 self.patch_project_task(&task, move |t| t.priority = priority, fields, cx);
             }
-            CardAction::Due(due) => self.set_task_due(&task, due, cx),
+            CardAction::Due(due) => self.set_task_due_value(&task, due, cx),
             CardAction::PickDue => self.pick_task_due(&task, window, cx),
             CardAction::Favorite => self.toggle_task_favorite(&task.id, cx),
             CardAction::SendToThread => {
@@ -825,7 +825,12 @@ impl Threadbear {
         }
     }
 
-    fn set_task_due(&mut self, task: &ProjectTask, due: Option<String>, cx: &mut Context<Self>) {
+    fn set_task_due_value(
+        &mut self,
+        task: &ProjectTask,
+        due: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         if due == task.due {
             return;
         }
@@ -844,7 +849,7 @@ impl Threadbear {
             move |day, time, cx| {
                 app.update(cx, |app, cx| {
                     if let Some(task) = app.task_for(&pid, &id) {
-                        app.set_task_due(&task, Some(due_value(day, time)), cx);
+                        app.set_task_due_value(&task, Some(due_value(day, time)), cx);
                     }
                 })
                 .ok();

@@ -61,6 +61,7 @@ test('store skills in an ACP thread: in the picker, and /name is words for the a
     clock: { now: () => 1 },
     log: { warn() {} },
     patchTrust: {},
+    councilOn: () => false,
   };
   const { commands } = await commandsPart.listCommands.call(runner as never, 'oc', '/work', 'auto');
   const skills = commands.filter((c) => c.source === 'skill');
