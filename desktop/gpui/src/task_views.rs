@@ -238,7 +238,9 @@ impl Threadbear {
             return Lens::View(Box::new(view.clone()));
         }
         match &self.tasks.page.filter {
-            Filter::All => Lens::All,
+            // fork: tasks. Favorites is every task; the star narrows it
+            // (task_lens_matches, render_all_tasks).
+            Filter::All | Filter::Favorites => Lens::All,
             Filter::View(id) => self
                 .find_task_view(id)
                 .map_or(Lens::All, |v| Lens::View(Box::new(v.clone()))),
@@ -249,12 +251,13 @@ impl Threadbear {
 
     /// Whether a task shows under the left bar's pick, before the switches.
     pub(crate) fn task_lens_matches(&self, task: &ProjectTask) -> bool {
-        self.task_lens().matches(
-            task,
-            self.task_status(task),
-            &Clock::local(crate::now_ms()),
-            &self.task_badge_rules(),
-        )
+        (self.tasks.page.filter != Filter::Favorites || self.is_favorite_task(&task.id))
+            && self.task_lens().matches(
+                task,
+                self.task_status(task),
+                &Clock::local(crate::now_ms()),
+                &self.task_badge_rules(),
+            )
     }
 
     /// Picking a view that's gone, or one in the back/forward history,

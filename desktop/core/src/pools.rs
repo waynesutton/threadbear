@@ -198,7 +198,7 @@ pub fn new_id(title: &str, taken: &[String]) -> String {
         .unwrap_or(base)
 }
 
-/// Sets or clears a pool's per-provider default model override (API 169).
+/// Sets or clears a pool's per-provider default model override (API 172).
 pub fn set_default_model(pool: &mut Pool, provider: &str, model: Option<&str>) {
     match model.map(str::trim).filter(|s| !s.is_empty()) {
         Some(m) => {
@@ -211,7 +211,7 @@ pub fn set_default_model(pool: &mut Pool, provider: &str, model: Option<&str>) {
     }
 }
 
-/// Sets or clears a pool's per-provider default effort override (API 169).
+/// Sets or clears a pool's per-provider default effort override (API 172).
 pub fn set_default_effort(pool: &mut Pool, provider: &str, effort: Option<&str>) {
     match effort.map(str::trim).filter(|s| !s.is_empty()) {
         Some(e) => {
@@ -224,7 +224,7 @@ pub fn set_default_effort(pool: &mut Pool, provider: &str, effort: Option<&str>)
     }
 }
 
-/// Sets whether a pool stays locked to its configured default models (API 169).
+/// Sets whether a pool stays locked to its configured default models (API 172).
 pub fn set_lock_models(pool: &mut Pool, locked: bool) {
     pool.lock_models = locked;
 }

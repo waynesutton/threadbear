@@ -612,14 +612,14 @@ Failover tries the same provider (main, then backup), other main providers, then
 reset-based selection within each tier stays unchanged. Unhinted new threads prefer main providers; explicit choices may use backups.
 See the [Usage display](../guide.md#accounts) for the desktop fill and tooltip.
 
-From API 169, a pool also takes optional per-provider model overrides:
+From API 172, a pool also takes optional per-provider model overrides:
 `defaultModels?: Partial<Record<Provider, string>>`,
 `defaultEfforts?: Partial<Record<Provider, EffortLevel>>`, and
 `lockModels?: boolean` (empty maps and `false` are omitted).
 Model precedence for new threads, schedules, bears and cross-provider failover is:
 explicit `model`/`effort` (when `lockModels` is off) -> pool `defaultModels[provider]` / `defaultEfforts[provider]` -> global `defaults.models[provider]` / `defaults.efforts[provider]` -> account CLI default.
 When `lockModels` is `true`, new threads, schedules, bears, thread model changes and failover stay on the pool's configured default model for each provider instead of stepping up to another model.
-Shared pools and usage-pool heartbeats carry these fields from API 169; older backends strip them on write and refuse explicit edits with an update message. Older runners ignore the fields.
+Shared pools and usage-pool heartbeats carry these fields from API 172; older backends strip them on write and refuse explicit edits with an update message. Older runners ignore the fields.
 
 A pool is a named, ordered list of logins, of any provider. Mike picks a
 pool and a model; the runner picks which login runs each turn, and moves a

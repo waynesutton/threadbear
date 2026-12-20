@@ -193,8 +193,8 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 172 in this copy's backend: Mike's 81 to 153, then this copy's own 154 to
-// 172 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 176 in this copy's backend: Mike's 81 to 156, then this copy's own 157 to
+// 176 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board;
@@ -253,7 +253,7 @@ export const NOTE_CARD_API_VERSION = 149;
 export const TASK_WORKSPACE_API_VERSION = 141;
 export const TASK_DELETE_API_VERSION = 146;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 169: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 172: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
 const POOL_MODEL_DEFAULTS_API_VERSION = 172;
 const HELD_CREATE_API_VERSION = 135;
@@ -1093,7 +1093,7 @@ export type SyncDeps = {
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // fork: Bearbot. A phone's rename or archive of a project (a `project`
-  // command, API 173), applied as Mike's own save. Absent in tests and on a box.
+  // command, API 176), applied as Mike's own save. Absent in tests and on a box.
   updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
@@ -3623,7 +3623,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 167).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 170).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
@@ -7309,7 +7309,7 @@ export class ConvexSync {
         return undefined;
       }
       case 'project': {
-        // fork: Bearbot. phone:updateProject (API 173): only the title and
+        // fork: Bearbot. phone:updateProject (API 176): only the title and
         // archived, each checked again here as the backend isn't trusted to
         // have. The projects mirror follows with its next batch.
         if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");

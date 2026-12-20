@@ -840,12 +840,7 @@ impl Threadbear {
             );
             views.push((
                 rank,
-                self.with_left_bar_menu(
-                    el,
-                    "rail-scheduled-wrap",
-                    Some(LeftButton::Scheduled),
-                    cx,
-                ),
+                self.with_left_bar_menu(el, "rail-scheduled-wrap", Some(LeftButton::Scheduled), cx),
             ));
         }
         if self.projects_supported && shows(self, LeftButton::Projects, cx) {

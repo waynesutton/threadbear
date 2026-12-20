@@ -4257,7 +4257,7 @@ test('asking another runner: a deny from anywhere declines it, and no answer in 
   assert.equal((await second).status, 'expired');
 });
 
-// fork: Bearbot. phone:updateProject (API 173) arrives as a `project` command.
+// fork: Bearbot. phone:updateProject (API 176) arrives as a `project` command.
 test('a project command renames or archives a project, and takes nothing else', async () => {
   const { sync, calls, push, applied } = setupFull();
   sync.start();
@@ -5397,8 +5397,8 @@ test('backup pool fields and shared member writes are gated on backend API 111',
   }
 });
 
-test('pool model defaults and lockModels are gated on backend API 169', async () => {
-  for (const apiVersion of [168, 169]) {
+test('pool model defaults and lockModels are gated on backend API 172', async () => {
+  for (const apiVersion of [171, 172]) {
     const { h, sync, calls } = setup({ answer: (fn) => (fn === 'sync:heartbeat' ? { apiVersion } : null) });
     h.cfg.pools = [
       {
@@ -5417,11 +5417,11 @@ test('pool model defaults and lockModels are gated on backend API 169', async ()
     const runner = calls.filter((c) => c.fn === 'sync:heartbeat').at(-1)!.args.runner as {
       usagePools?: { defaultModels?: unknown; defaultEfforts?: unknown; lockModels?: unknown }[];
     };
-    assert.deepEqual(runner.usagePools?.[0]?.defaultModels, apiVersion >= 169 ? { claude: 'haiku' } : undefined);
-    assert.deepEqual(runner.usagePools?.[0]?.defaultEfforts, apiVersion >= 169 ? { claude: 'low' } : undefined);
-    assert.equal(runner.usagePools?.[0]?.lockModels, apiVersion >= 169 ? true : undefined);
+    assert.deepEqual(runner.usagePools?.[0]?.defaultModels, apiVersion >= 172 ? { claude: 'haiku' } : undefined);
+    assert.deepEqual(runner.usagePools?.[0]?.defaultEfforts, apiVersion >= 172 ? { claude: 'low' } : undefined);
+    assert.equal(runner.usagePools?.[0]?.lockModels, apiVersion >= 172 ? true : undefined);
     const backend = sync.poolBackend();
-    assert.equal(backend.modelDefaults, apiVersion >= 169);
+    assert.equal(backend.modelDefaults, apiVersion >= 172);
     await backend.save([
       {
         id: 'quick',
@@ -5437,9 +5437,9 @@ test('pool model defaults and lockModels are gated on backend API 169', async ()
       defaultEfforts?: unknown;
       lockModels?: unknown;
     }[];
-    assert.deepEqual(saved[0]?.defaultModels, apiVersion >= 169 ? { claude: 'haiku' } : undefined);
-    assert.deepEqual(saved[0]?.defaultEfforts, apiVersion >= 169 ? { claude: 'low' } : undefined);
-    assert.equal(saved[0]?.lockModels, apiVersion >= 169 ? true : undefined);
+    assert.deepEqual(saved[0]?.defaultModels, apiVersion >= 172 ? { claude: 'haiku' } : undefined);
+    assert.deepEqual(saved[0]?.defaultEfforts, apiVersion >= 172 ? { claude: 'low' } : undefined);
+    assert.equal(saved[0]?.lockModels, apiVersion >= 172 ? true : undefined);
     await sync.stop();
   }
 });
