@@ -102,6 +102,7 @@ mod inbox_priority;
 mod input_probe;
 mod installed;
 mod key_hints;
+mod left_bar;
 mod librarian;
 mod librarian_look;
 mod linear_import;
@@ -200,6 +201,7 @@ mod task_pills;
 mod task_ready;
 mod task_receipts;
 mod task_row_menu;
+mod task_views;
 mod task_workspace;
 // fork: tasks
 mod task_fork;

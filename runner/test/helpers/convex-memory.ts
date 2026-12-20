@@ -1,6 +1,7 @@
 import { matchesScheduleAuthority, storedScheduleAuthority } from '../../src/schedule-authority.ts';
 import * as projectTaskLimits from '../../src/project-task-limits.ts';
 import * as printName from '../../src/print-name.ts';
+import * as taskChanges from '../../src/task-changes.ts';
 // The backend's functions (convex/*.ts) run against an in-memory database,
 // so a test can call a mutation's handler the way a runner or phone would
 // and look at what it left. Each module is loaded from its source with the
@@ -91,6 +92,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '../runner/src/artifact-tables.ts': artifactTables,
   '../../../runner/src/artifact-tables': artifactTables,
   '../runner/src/project-task-limits': projectTaskLimits,
+  '../runner/src/task-changes': taskChanges,
   '../runner/src/archive-format': archiveFormat,
   '../runner/src/print-name': printName,
   'convex/values': { v, ConvexError },
@@ -106,6 +108,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   './_generated/server': { env: new Proxy({}, { get: (_, k) => process.env[String(k)] }), mutation: (x: unknown) => x, query: (x: unknown) => x, internalMutation: (x: unknown) => x, internalQuery: (x: unknown) => x, action: (x: unknown) => x, internalAction: (x: unknown) => x, httpAction: (x: unknown) => x },
   './_generated/api': { internal: fnRef(['internal']), api: fnRef(['api']), components: fnRef(['components']) },
+  'htmlparser2': rootRequire('htmlparser2'),
   '@convex-dev/state-machines': stateMachines,
   '@convex-dev/static-hosting': { registerStaticRoutes: () => undefined },
 };

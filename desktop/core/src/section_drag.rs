@@ -1,5 +1,4 @@
-// Reordering a sidebar's sections by dragging their headings (the Threads
-// sidebar's, and the Tasks sidebar's Projects and Tags):
+// Reordering the Threads sidebar's sections by dragging their headings:
 // the default order (Starred at the top), normalising a saved order,
 // moving one section among the visible ones while keeping hidden ones in
 // place, and tracking which compact slot the pointer targets during a drag
@@ -14,9 +13,6 @@ pub const DEFAULT_SECTION_ORDER: [&str; 5] =
 
 /// Prefix for per-project sections pinned into the Threads sidebar.
 pub const PROJECT_SECTION_PREFIX: &str = "project:";
-
-/// Default order of the Tasks sidebar's sections, below its fixed views.
-pub const TASK_SECTION_ORDER: [&str; 2] = ["projects", "tags"];
 
 /// Pointer movement (in points) before a press on a heading becomes a drag
 /// instead of a click to fold or unfold.
@@ -54,15 +50,8 @@ pub fn section_key_by_name(name: &str) -> Option<&'static str> {
     DEFAULT_SECTION_ORDER.into_iter().find(|key| *key == lower)
 }
 
-/// The Tasks sidebar's section key for a key or title ("Tags").
-pub fn task_section_key_by_name(name: &str) -> Option<&'static str> {
-    let lower = name.trim().to_lowercase();
-    TASK_SECTION_ORDER.into_iter().find(|key| *key == lower)
-}
-
-/// Normalises a saved order for any list of known keys, such as
-/// `TASK_SECTION_ORDER`: each known key once in its saved order, then any
-/// missing ones in their default order.
+/// Normalises a saved order for any list of known keys: each known key once
+/// in its saved order, then any missing ones in their default order.
 pub fn normalize_order(saved: Option<&[String]>, defaults: &[&'static str]) -> Vec<&'static str> {
     let mut out = Vec::with_capacity(defaults.len());
     for raw in saved.unwrap_or_default() {
@@ -321,17 +310,13 @@ mod tests {
     }
 
     #[test]
-    fn task_sections_keep_a_saved_order_and_add_new_ones() {
+    fn any_order_keeps_a_saved_order_and_adds_new_ones() {
+        let known = ["projects", "tags"];
+        assert_eq!(normalize_order(None, &known), ["projects", "tags"]);
         assert_eq!(
-            normalize_order(None, &TASK_SECTION_ORDER),
-            ["projects", "tags"]
-        );
-        assert_eq!(
-            normalize_order(Some(&s(&["tags", "inbox", "tags"])), &TASK_SECTION_ORDER),
+            normalize_order(Some(&s(&["tags", "inbox", "tags"])), &known),
             ["tags", "projects"]
         );
-        assert_eq!(task_section_key_by_name("Tags"), Some("tags"));
-        assert_eq!(task_section_key_by_name("Inbox"), None);
     }
 
     #[test]

@@ -2,11 +2,13 @@
 // title and its Open Graph and Twitter card tags. Plain functions with no
 // Convex imports, so runner/test/unit/share-card.test.ts can run them.
 
-export function withCard(html: string, card: { title: string; description: string; image?: string }, url: URL, type: 'article' | 'profile' | 'website' = 'article'): string {
+type Card = { title: string; description: string; image?: string; imageType?: 'image/png'; width?: number; height?: number };
+
+export function previewTags(card: Card, url: URL, type: 'article' | 'profile' | 'website' = 'article'): string {
   const e = escapeHtml;
   const canonical = url.origin + url.pathname;
   const imageUrl = card.image ?? `${url.origin}/icon.png`;
-  const tags = [
+  return [
     `<link rel="canonical" href="${e(canonical)}" />`,
     `<meta property="og:type" content="${type}" />`,
     `<meta property="og:site_name" content="Threadbear" />`,
@@ -15,6 +17,9 @@ export function withCard(html: string, card: { title: string; description: strin
     card.description ? `<meta property="og:description" content="${e(card.description)}" />` : '',
     card.description ? `<meta name="description" content="${e(card.description)}" />` : '',
     `<meta property="og:image" content="${e(imageUrl)}" />`,
+    card.imageType ? `<meta property="og:image:type" content="${card.imageType}" />` : '',
+    card.width ? `<meta property="og:image:width" content="${card.width}" />` : '',
+    card.height ? `<meta property="og:image:height" content="${card.height}" />` : '',
     `<meta name="twitter:card" content="${card.image ? 'summary_large_image' : 'summary'}" />`,
     `<meta name="twitter:title" content="${e(card.title)}" />`,
     card.description ? `<meta name="twitter:description" content="${e(card.description)}" />` : '',
@@ -22,7 +27,10 @@ export function withCard(html: string, card: { title: string; description: strin
   ]
     .filter(Boolean)
     .join('\n    ');
-  const head = `<title>${e(card.title)} · Threadbear</title>\n    ${tags}`;
+}
+
+export function withCard(html: string, card: Card, url: URL, type: 'article' | 'profile' | 'website' = 'article'): string {
+  const head = `<title>${escapeHtml(card.title)} · Threadbear</title>\n    ${previewTags(card, url, type)}`;
   // A function, not the string itself: as a replacement string, a `$'`,
   // `$&` or `` $` `` in the thread's title or reply would paste pieces of
   // the page into the tags (found on a fork, 14 Nov 2026).

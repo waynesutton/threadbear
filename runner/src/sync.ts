@@ -34,7 +34,6 @@ import { ConvexClient } from 'convex/browser';
 import { UNREAD_DECLARATION, mayDropTables, parseArtifactTables, type ArtifactTableSpec } from './artifact-tables.ts';
 import { phonePicture } from './project-icons.ts';
 import { RunnerStats, type MachineStats } from './runner-stats.ts';
-import { screenInfoOf, type ScreenInfo } from './screen.ts';
 import { draftFromPhone, mergePhoneMarks, phoneReview, reviewStills } from './phone-reviews.ts';
 import type { HostedPage } from './live-pages-store.ts';
 import { imagesInEvent, PAGE_TYPE, pastedImagesInEvent, readReplyImage, readShareImage, readShareMedia, replyImagesInEvent, type ReplyImage, type ShareImage } from './share-images.ts';
@@ -46,7 +45,7 @@ import type { AddTextAnswer, DropAnswer, ArchiveTextBackend, TextThreadAnswer } 
 import type { ArchiveLimits } from './archive-limits.ts';
 import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isPermissionMode, isProvider, remoteCreateModeOf, sentByAgent } from './protocol.ts';
 import { askRuleOf, literal, unliteral, type AskViews } from './rule-cards.ts';
-import type { Account, ArchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadStartedBy, ThreadSummary } from './protocol.ts';
+import type { Account, ArchiveVerdict, UnarchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadStartedBy, ThreadSummary } from './protocol.ts';
 import { REMOTE_ALLOW_REFUSED, remoteAllowRefused, remoteCardShowsAll, summaryField } from './tools.ts';
 import type { Notification } from './runner.ts';
 import type { ScheduleBackend, StoredSchedule } from './schedules.ts';
@@ -200,7 +199,7 @@ type SyncConfig = {
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 173;
+export const BACKEND_API_VERSION = 176;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -226,6 +225,13 @@ const SPEND_LIMIT_API_VERSION = 139;
 // API 152: the archive's text limit, re-sends and kept marks (ARCHIVE_LIMITS_API_VERSION).
 // API 153: phone:createTask's autoFields, kept on the row as `autoFill` for
 // this runner's model to fill in (project-tasks-store.ts heard).
+// API 154: thread numbers for the archive's index segments (archive:nums, ARCHIVE_NUMS_API_VERSION).
+// API 155: phone:updateTask, a task changed from the phone's Tasks screen
+// (project-tasks-store.ts heard takes the row as it comes).
+// API 156: an unarchive can carry Quiet inbox's "Should've shown me" verdict,
+// which the website's and the phones' note button sends (the `update`
+// command below) and relay.ts sends on to another runner's thread
+// (SHOULD_HAVE_SHOWN_API there).
 // From this one the backend takes the archive's text files (archive:textUploadUrl,
 // the /archive/upload route, archive:addText; archive-upload.ts). Older, nothing uploads.
 const ARCHIVE_TEXT_API_VERSION = 151;
@@ -235,6 +241,10 @@ const ARCHIVE_TEXT_API_VERSION = 151;
 // mark (dropText `keep`). Sent only to a backend of 152 or later, which an
 // older one would refuse as arguments it doesn't know.
 const ARCHIVE_LIMITS_API_VERSION = 152;
+// API 154: archive:nums, the numbers the index segments key threads by
+// (archive-build.ts). Against an older backend no segment is built, and
+// tb status says why; nothing else changes.
+const ARCHIVE_NUMS_API_VERSION = 154;
 const TASK_BADGE_API_VERSION = 148;
 // From this one a note row (role "note") carries `noteCard`, so the phones
 // and the website draw its pill as the Mac does; before it the validator
@@ -245,16 +255,16 @@ export const TASK_DELETE_API_VERSION = 146;
 export const ARTIFACT_LIST_API_VERSION = 137;
 // API 169: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 169;
+const POOL_MODEL_DEFAULTS_API_VERSION = 172;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 167;
+const CLOUD_REPOS_API_VERSION = 170;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141, then 149 when his took 142 to 144).
-export const COMPLETION_API_VERSION = 158;
+export const COMPLETION_API_VERSION = 161;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -304,13 +314,6 @@ export const MOBILE_PICKER_API_VERSION = 107;
 export const LIVE_REQUEST_API_VERSION = 108;
 // A logins call older than this is refused (the clocks' drift included).
 const SHARE_STALE_MS = 5 * 60_000;
-// Runner screens (experiment runnerScreens, screen.ts): the heartbeat's
-// `screen`, and the screen.set and screen.token calls.
-export const SCREEN_API_VERSION = 132;
-// The heartbeat's screen carries the port it's served on (screen.ts).
-export const SCREEN_PORT_API_VERSION = 133;
-// A screen call older than this is refused, like a logins one.
-const SCREEN_STALE_MS = 5 * 60_000;
 // From this one sync:removeThreads takes the runner's id and leaves a row
 // that's another runner's alone (a thread moved away), whatever the key.
 export const REMOVE_OWN_ROWS_API_VERSION = 92;
@@ -328,7 +331,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec), then 146 when his took 142 to 144.
-export const WEBHOOKS_API_VERSION = 155;
+export const WEBHOOKS_API_VERSION = 158;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -339,14 +342,14 @@ export const WEBHOOKS_API_VERSION = 155;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec), then 145 when his took 142 to 144.
-const PRINTS_API_VERSION = 154;
+const PRINTS_API_VERSION = 157;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
-const PRINT_NAMES_API_VERSION = 168;
+const PRINT_NAMES_API_VERSION = 171;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
-const PRINT_OG_API_VERSION = 170;
+const PRINT_OG_API_VERSION = 173;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -988,7 +991,8 @@ export type CommandHost = {
     title?: string;
     snoozedUntil?: string | null;
     archived?: boolean;
-    verdict?: ArchiveVerdict;
+    // With archived: false, only 'shouldHaveShown' (runner.ts, threads.update).
+    verdict?: ArchiveVerdict | UnarchiveVerdict;
     starred?: boolean;
     // A login, pool, model or effort change from the main Mac (API 77) or phone (API 107).
     accountId?: string;
@@ -1034,13 +1038,6 @@ export type CommandHost = {
   // is refused). Never on a box.
   loginsSealKey?: () => string;
   loginsShare?: (logins: { email: unknown; box: unknown }[], sentAt: number) => Promise<unknown>;
-  // Settings > Runners' Screen switch and open button on the main Mac, for
-  // this runner (screen.ts): its new state, and its password sealed to the
-  // main Mac's key with where the screen is. Absent where there's no screen.
-  // A screen.set older than the newest applied (sentAt, its createdAt)
-  // changes nothing (screen.ts).
-  screenSet?: (on: boolean, sentAt: number) => Promise<unknown>;
-  screenToken?: (key: string) => unknown;
   // The phone's Reviews sheet (API 86).
   listReviews?: (threadId: string) => unknown;
   getReview?: (threadId: string, reviewId: string) => unknown;
@@ -1113,9 +1110,6 @@ export type SyncDeps = {
     on?(): boolean;
     setClosing(threadId: string, taskId: string, on: boolean): void;
   };
-  // This Mac's own screen (screen.ts), for the heartbeat; undefined where
-  // there can't be one.
-  screen?: () => ScreenInfo | undefined;
   // Called when a sync flush fails because of a transport/network error, so
   // the runner knows connectivity was disrupted.
   onNetworkError?: () => void;
@@ -3592,6 +3586,8 @@ export class ConvexSync {
       discard: async (storageIds) => {
         await post('mutation', 'archive:discardText', { storageIds });
       },
+      runnerId,
+      ...(this.backendApiVersion >= ARCHIVE_NUMS_API_VERSION ? { nums: async (threadIds: string[]) => (await post('mutation', 'archive:nums', { threadIds })) as { threadId: string; num: number }[] } : {}),
     };
   }
 
@@ -6073,7 +6069,6 @@ export class ConvexSync {
         this.sentBadge = JSON.stringify(badge ?? null);
         return badge ? { taskBadge: badge } : {};
       })(),
-      ...this.screenField(),
       ...followProblem,
       ...updateFailed,
       // A box's machine (boxes.ts exchange's machineId): a box's backend is
@@ -6140,29 +6135,6 @@ export class ConvexSync {
       this.scheduleFlush();
     }
     this.heartbeatTimer = this.deps.clock.setTimeout(() => this.heartbeat(), HEARTBEAT_MS);
-  }
-
-  // This Mac's screen for the heartbeat, its message through the scrubber.
-  private screenField(): { screen?: ScreenInfo } {
-    if ((this.backendApiVersion ?? 0) < SCREEN_API_VERSION || this.deps.box) return {};
-    let screen: ScreenInfo | undefined;
-    try {
-      screen = this.deps.screen?.();
-    } catch (e) {
-      this.deps.log.debug('screen state unreadable', { error: String(e) });
-      return {};
-    }
-    if (!screen) return {};
-    const { port, ...rest } = screen;
-    const sent = (this.backendApiVersion ?? 0) >= SCREEN_PORT_API_VERSION && port !== undefined ? { ...rest, port } : rest;
-    return { screen: sent.message ? { ...sent, message: this.scrubber.safeText(sent.message).slice(0, 200) } : sent };
-  }
-
-  /** A heartbeat now, as something it carries has changed (screen.ts). */
-  beatNow(): void {
-    if (!this.running || this.superseded || !this.backendHeard) return;
-    this.heartbeatTimer?.cancel();
-    this.heartbeat();
   }
 
   // Box mode: the box key was turned down, which only happens once a newer
@@ -6468,12 +6440,11 @@ export class ConvexSync {
         if (this.deps.key?.startsWith('tbr_')) return [];
         const rows = await call('query', 'sync:runnersList', {});
         return Array.isArray(rows)
-          ? (rows as { runnerId: string; name: string; lastSeenAt: number; icon?: string; version?: string; release?: string; startedAt?: string; draining?: boolean; screen?: unknown }[]).map((r) => ({
+          ? (rows as { runnerId: string; name: string; lastSeenAt: number; icon?: string; version?: string; release?: string; startedAt?: string; draining?: boolean }[]).map((r) => ({
               id: r.runnerId,
               name: r.name,
               lastSeenAt: r.lastSeenAt,
               ...(r.icon ? { icon: r.icon } : {}),
-              ...(screenInfoOf(r.screen) ? { screen: screenInfoOf(r.screen) } : {}),
               ...(r.version ? { version: r.version } : {}),
               ...(r.release ? { release: r.release } : {}),
               ...(r.startedAt ? { startedAt: r.startedAt } : {}),
@@ -7033,7 +7004,7 @@ export class ConvexSync {
           // A verdict still rides along if sent (backend API 42), though no app sends one now.
           const verdict = ARCHIVE_VERDICTS.includes(a.verdict as ArchiveVerdict) ? { verdict: a.verdict as ArchiveVerdict } : {};
           // `by: "agent"`: an agent on the main Mac archived it (relay.ts).
-          await host.update({ threadId: id, archived: true, ...verdict, ...(a.by === 'agent' ? { archivedBy: 'agent' as const } : {}) });
+          await host.update({ threadId: id, archived: true, ...verdict, ...(a.by === 'agent' ? { archivedBy: 'agent' as const } : {}), ...noteWhy(a.why) });
         }
         else if (typeof a.trackOffer === 'string') {
           // A "Track: " row ticked on an older phone or website build: task
@@ -7046,7 +7017,13 @@ export class ConvexSync {
           this.deps.doneTasks.setClosing(id, c.taskId, c.on);
           return { threadId: id };
         }
-        else if (a.unarchive) await host.update({ threadId: id, archived: false });
+        // An agent's (update_thread on the main Mac) says so, and which thread.
+        // Quiet inbox's "Should've shown me" from a note's button on the
+        // website or a phone (backend API 156) rides along as the Mac's does.
+        else if (a.unarchive) {
+          const wrong = a.verdict === 'shouldHaveShown' ? { verdict: 'shouldHaveShown' as const } : {};
+          await host.update({ threadId: id, archived: false, ...wrong, ...(a.by === 'agent' ? { byAgent: true } : {}), ...noteWhy(a.why) });
+        }
         else if (a.markSeen) await host.markSeen(id);
         else if (typeof a.star === 'boolean') await host.update({ threadId: id, starred: a.star });
         else if (typeof a.title === 'string') await host.update({ threadId: id, title: a.title });
@@ -7187,22 +7164,6 @@ export class ConvexSync {
           if (!host.loginsShare) throw new Error("This runner can't take another Mac's logins.");
           if (!Array.isArray(params.logins)) throw new Error('Which logins?');
           return { result: await host.loginsShare(params.logins as { email: unknown; box: unknown }[], c.createdAt) };
-        }
-        // Settings > Runners' Screen switch and open button on the main Mac
-        // (screen.ts): only a command the owner key queued (from: "mac"),
-        // and only fresh, as an old "on" could start a screen switched off
-        // since. The password goes sealed to the key it gave, never clear.
-        if (a.method === 'screen.set' || a.method === 'screen.token') {
-          if (a.from !== 'mac') throw new Error("Only the main Mac changes or opens this runner's screen.");
-          if (this.deps.clock.now() - c.createdAt > SCREEN_STALE_MS) throw new Error('That was sent a while ago; ask again.');
-          if (a.method === 'screen.set') {
-            if (!host.screenSet) throw new Error("This runner can't share its screen.");
-            if (typeof params.on !== 'boolean') throw new Error('on: true or false');
-            return { result: { screen: await host.screenSet(params.on, c.createdAt) } };
-          }
-          if (!host.screenToken) throw new Error("This runner can't share its screen.");
-          if (typeof params.key !== 'string') throw new Error('Which key?');
-          return { result: host.screenToken(params.key) };
         }
         if (a.method === 'accounts.yearToken') {
           if (!host.yearToken) throw new Error("This runner can't make tokens from another Mac.");
@@ -7368,6 +7329,11 @@ export class ConvexSync {
 }
 
 // A deployment on Convex cloud, whose plans have the Free limits convex-use.ts warns about.
+// A command's `why` for the note an archive or unarchive leaves (convex/relay.ts keeps it).
+function noteWhy(why: unknown): { why?: string } {
+  return typeof why === 'string' && why.trim() ? { why: why.trim().slice(0, 300) } : {};
+}
+
 export function isConvexCloud(url: string | undefined): boolean {
   try {
     return url !== undefined && /\.convex\.cloud$/.test(new URL(url).hostname);

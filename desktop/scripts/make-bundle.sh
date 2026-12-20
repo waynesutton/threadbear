@@ -73,9 +73,6 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
          app's name, as its helper is a child of it, and won't without these. -->
     <key>NSMicrophoneUsageDescription</key><string>Voice listens to what you say to a thread, or dictate with the Fn keys, and turns it into text on this Mac.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Voice turns what you say into text on this Mac.</string>
-    <!-- Asked the first time a web link's menu lists Chrome's windows
-         (desktop/gpui/src/open_gate.rs, chrome_window_listing). -->
-    <key>NSAppleEventsUsageDescription</key><string>Threadbear lists your Chrome windows so a link can open in the one you pick.</string>
     <!-- threadbear://thread/<id> opens a thread (desktop/gpui/src/deep_links.rs),
          as the Swift app's app/Resources/Info.plist claims it too. -->
     <key>CFBundleURLTypes</key>

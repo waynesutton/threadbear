@@ -167,7 +167,7 @@ export function storeNames(cli: SlashCommand[]): SlashCommand[] {
   });
 }
 
-const COUNCIL_COMMAND: SlashCommand = { name: 'council', description: 'Put a design question to models from three labs, each working alone, and get one answer', argumentHint: '<question>', source: 'threadbear' };
+const COUNCIL_COMMAND: SlashCommand = { name: 'council', description: 'Put a design question to models from three labs, each working alone, and get one answer', argumentHint: '<question> | finish | stop', source: 'threadbear' };
 
 // The picker's list for a thread: Threadbear's own first, then the CLI's.
 // `council`: with /council, while its experiment is on.

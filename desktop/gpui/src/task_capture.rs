@@ -865,14 +865,18 @@ impl TaskCapture {
             .filter(|p| self.is_auto(*p))
             .collect();
         if !self.modal {
-            match &app.read(cx).tasks.page.filter {
-                Filter::Project(id) => {
-                    projects.push(id.clone());
+            match app.read(cx).task_lens() {
+                crate::task_views::Lens::Project(id) => {
+                    projects.push(id);
                     auto.retain(|p| *p != Picker::Project);
                 }
-                Filter::Tag(tag) => {
-                    tags.push(tag.clone());
-                    auto.retain(|p| *p != Picker::Tags);
+                // A tag's view gives the task its tag, as the Tags rows did.
+                crate::task_views::Lens::View(view) => {
+                    let field = threadbear_core::task_views::Field::Tag;
+                    if let Some(tag) = view.filter.find_only_value(field) {
+                        tags.push(tag.to_owned());
+                        auto.retain(|p| *p != Picker::Tags);
+                    }
                 }
                 _ => {}
             }
@@ -946,13 +950,11 @@ impl TaskCapture {
                                 // fork: tasks. Stays put, for the next one.
                                 if !this.modal && home.is_none() {
                                     app.tasks.page.collapsed.remove("status:Backlog");
-                                    let pressing = app.task_badge_rules();
-                                    if !app.tasks.page.filter.matches(
-                                        &task,
-                                        app.task_status(&task),
-                                        &pressing,
-                                    ) {
+                                    if !app.task_lens_matches(&task) {
                                         app.tasks.page.filter = Filter::All;
+                                        // Another list showing is a step:
+                                        // Back goes to the one it was on.
+                                        app.note_navigation();
                                     }
                                     app.open_workspace_task(&task.id, window, cx);
                                 }
