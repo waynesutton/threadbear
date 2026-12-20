@@ -1226,6 +1226,7 @@ impl Threadbear {
             TaskMenuAction::GroupTasks(group) => self.choose_task_order(None, Some(group), cx),
             TaskMenuAction::View(action) => self.run_view_action(action, window, cx),
             TaskMenuAction::LayTasksOut(layout) => {
+                self.tasks.fork.needs_tabs.remove(&None);
                 self.settings.saved.task_layout = Some(layout);
                 self.save_settings_soon(cx);
                 // fork: tasks. The website opens on the list or the board; it
@@ -1421,6 +1422,13 @@ impl Threadbear {
             .into_iter()
             .cloned()
             .collect();
+        if self.project_needs_active(project_id) {
+            return shown
+                .iter()
+                .filter(|t| self.task_status(t) == Status::NeedsYou)
+                .map(|t| t.id.clone())
+                .collect();
+        }
         let done_open = self.tasks.done_open.contains(project_id);
         grouped(&shown, |id| self.task_thread_live(id))
             .into_iter()
@@ -1667,6 +1675,14 @@ impl Threadbear {
                 .w_full()
                 .child(page_heading("Tasks", detail, Some(controls), cx));
 
+        if self.tasks.fork.board.is_some() {
+            let count = shown_tasks
+                .iter()
+                .filter(|t| self.task_status(t) == Status::NeedsYou)
+                .count();
+            section = section.child(self.render_needs_tabs(Some(project_id), count, cx));
+        }
+
         if !lists.is_empty() {
             section = section.child(self.render_task_list_pills(
                 project_id,
@@ -1691,6 +1707,19 @@ impl Threadbear {
             section = section.child(self.render_page_task_undo(&undo, cx));
         }
 
+        if self.project_needs_active(project_id) {
+            return section
+                .child(
+                    self.render_needs_rows(
+                        Some(project_id),
+                        shown_tasks
+                            .iter()
+                            .filter(|t| self.task_status(t) == Status::NeedsYou),
+                        cx,
+                    ),
+                )
+                .into_any_element();
+        }
         let groups = grouped(&shown_tasks, |id| self.task_thread_live(id));
         let done_open = self.tasks.done_open.contains(project_id);
         let owned_groups: Vec<(Status, Vec<(ProjectTask, usize, Status)>)> = groups
@@ -1800,6 +1829,7 @@ impl Threadbear {
                     "Show tasks as a table",
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.tasks.fork.needs_tabs.remove(&Some(pid_list.clone()));
                     this.tasks
                         .view_mode
                         .insert(pid_list.clone(), TaskViewMode::List);
@@ -1829,6 +1859,7 @@ impl Threadbear {
                     "Show tasks as columns",
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.tasks.fork.needs_tabs.remove(&Some(pid_board.clone()));
                     this.tasks
                         .view_mode
                         .insert(pid_board.clone(), TaskViewMode::Board);

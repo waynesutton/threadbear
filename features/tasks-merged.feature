@@ -96,3 +96,33 @@ Feature: One Tasks board with my columns
     And the board's first columns are "Backlog, On Deck"
     When I press ⌘7
     Then the sidebar shows the "inbox" view
+
+  @projects.tasks @task-workspace @tasks-merged @needs-tab
+  Scenario: Needs you lists decisions without moving their cards
+    When I click "Tasks" in the activity bar
+    Then the thread has 1 task control named "Show only tasks that need you"
+    When I press the control "Show only tasks that need you"
+    Then the thread has 1 task control named "Open task Pick a sidebar layout for tasks"
+    And the thread has 0 task controls named "Open task Relay keys"
+    When I press the control "Show all tasks in this view"
+    Then the board's first columns are "Backlog, On Deck"
+
+  @projects.tasks @task-workspace @tasks-merged @needs-tab
+  Scenario: A project can show just its decisions
+    When I open the project "Threadbear"
+    Then the thread has 1 task control named "Show only tasks that need you"
+    When I press the control "Show only tasks that need you"
+    Then the thread has 1 task control named "Open task Pick a sidebar layout for tasks"
+    When I press the control "Show all tasks in this view"
+    Then the Tasks group "Waiting" lists "Relay keys"
+    When I press the control "Show only tasks that need you"
+    And I press the control "Open task Pick a sidebar layout for tasks"
+    Then the selected task in Tasks is "Pick a sidebar layout for tasks"
+
+  @projects.tasks @task-workspace @tasks-merged @needs-tab
+  Scenario: The link opens the waiting conversation directly
+    When I click "Tasks" in the activity bar
+    Then the thread has 1 task control named "Show only tasks that need you"
+    When I press the control "Show only tasks that need you"
+    And I press the control "Open thread: Make uploads resume after a crash"
+    Then the open thread is "Make uploads resume after a crash"

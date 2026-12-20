@@ -23,6 +23,7 @@ pub(crate) struct ForkTasks {
     pub(crate) board: Option<Board>,
     /// The old Tasks were copied in (`tasks.list` says so too).
     pub(crate) copied: bool,
+    pub(crate) needs_tabs: std::collections::HashSet<Option<String>>,
     pub(crate) extras: HashMap<String, crate::task_fork::Extra>,
     pub(crate) page: crate::task_fork::ForkPage,
     renaming: Option<(String, Entity<InputState>, Subscription)>,
@@ -146,47 +147,9 @@ impl Threadbear {
         let board = self.tasks.fork.board.as_ref()?;
         let accent = style::accent(cx);
         let soft = style::hover_fill(cx);
-        // The Needs you strip goes above the columns, not beside them.
-        let mut rows = v_flex()
+        let rows = v_flex()
             .w_full()
             .when(board_view, |el| el.flex_1().min_h_0());
-        // Live status stays Mike's: work a thread needs you for is listed on
-        // top as well as in its column, so nothing jumps columns.
-        let needs: Vec<&(&ProjectTask, Status)> = tasks
-            .iter()
-            .filter(|(_, s)| *s == Status::NeedsYou)
-            .collect();
-        if !needs.is_empty() && board_view {
-            let mut strip = h_flex()
-                .gap(px(8.))
-                .flex_wrap()
-                .w_full()
-                .mb(px(10.))
-                .px(px(10.))
-                .py(px(7.))
-                .rounded(px(8.))
-                .bg(style::chip_fill(cx))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child("Needs you"));
-            for (task, _) in &needs {
-                let tid = task.id.clone();
-                strip = strip.child(
-                    tipped(
-                        div()
-                            .id(SharedString::from(format!("needs-{}", task.id)))
-                            .cursor_pointer()
-                            .underline()
-                            .child(task.title.clone()),
-                        "Open this task",
-                    )
-                    .on_click(cx.listener(
-                        move |this, _: &ClickEvent, window, cx| {
-                            this.open_workspace_task(&tid, window, cx)
-                        },
-                    )),
-                );
-            }
-            rows = rows.child(strip);
-        }
         let mut columns = if board_view {
             h_flex().items_start().gap(px(14.))
         } else {

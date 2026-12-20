@@ -1,6 +1,7 @@
 //! The Tasks experiment. All views share the project drawer and its revisioned writes.
 mod calendar;
 mod list;
+mod needs;
 
 use crate::app::Threadbear;
 use crate::highlights::{tipped, tipped_as};
@@ -1227,16 +1228,18 @@ impl Threadbear {
                                 "open",
                                 "Tasks here that aren't done or dropped",
                             ))
-                            .child(count(
-                                "tasks-need-you",
-                                counts.needs_you,
-                                if counts.needs_you == 1 {
-                                    "needs you"
-                                } else {
-                                    "need you"
-                                },
-                                "Open tasks here waiting on you",
-                            ))
+                            .when(self.tasks.fork.board.is_none(), |el| {
+                                el.child(count(
+                                    "tasks-need-you",
+                                    counts.needs_you,
+                                    if counts.needs_you == 1 {
+                                        "needs you"
+                                    } else {
+                                        "need you"
+                                    },
+                                    "Open tasks here waiting on you",
+                                ))
+                            })
                             .child(count(
                                 "tasks-added",
                                 counts.added_this_week,
@@ -1324,6 +1327,38 @@ impl Threadbear {
             .map(IntoElement::into_any_element)
     }
 
+    fn render_tasks_top(
+        &self,
+        count: usize,
+        band: Option<AnyElement>,
+        tab_bar: Option<AnyElement>,
+        quick: Entity<crate::task_capture::TaskCapture>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let tools = self.render_task_tools(cx);
+        // The draft's chips and name in place of the bear and the add box.
+        match (self.render_view_draft(count, cx), band) {
+            (Some(draft), _) => draft,
+            (None, band) => v_flex()
+                .flex_none()
+                .w_full()
+                .children(band)
+                .children(tab_bar.map(|bar| div().px(px(16.)).child(bar)))
+                .child(
+                    h_flex()
+                        .flex_none()
+                        .w_full()
+                        .items_start()
+                        .gap(px(8.))
+                        .px(px(16.))
+                        .pb(px(10.))
+                        .child(div().min_w_0().flex_1().child(quick))
+                        .child(tools),
+                )
+                .into_any_element(),
+        }
+    }
+
     pub(crate) fn render_all_tasks(
         &mut self,
         window: &mut Window,
@@ -1336,7 +1371,10 @@ impl Threadbear {
         let fork_focus = self.prepare_task_fork(window, cx);
         self.settle_task_filter();
         let layout = self.task_layout();
-        let board = layout == TaskLayout::Columns;
+        let drafting = self.tasks.page.edit.find_draft().is_some();
+        let tabs = !drafting && self.tasks.fork.board.is_some();
+        let needs = tabs && self.tasks.fork.needs_tabs.contains(&None);
+        let board = !needs && layout == TaskLayout::Columns;
         let (show, sort) = (self.task_show(), self.task_sort());
         let group = if board {
             TaskGroup::Status
@@ -1352,8 +1390,9 @@ impl Threadbear {
                 cx.new(|cx| crate::task_capture::TaskCapture::new(app, false, window, cx))
             })
             .clone();
-        let drafting = self.tasks.page.edit.find_draft().is_some();
-        let ready = (!drafting).then(|| self.render_ready_tasks(cx)).flatten();
+        let ready = (!drafting && !needs)
+            .then(|| self.render_ready_tasks(cx))
+            .flatten();
         let pressing = self.task_badge_rules();
         let lens = self.task_lens();
         let clock = threadbear_core::task_views::Clock::local(crate::now_ms());
@@ -1376,7 +1415,6 @@ impl Threadbear {
             .last_undo
             .clone()
             .map(|undo| self.render_page_task_undo(&undo, cx));
-        let tools = self.render_task_tools(cx);
         let all: Vec<_> = self
             .tasks
             .by_project
@@ -1384,17 +1422,34 @@ impl Threadbear {
             .flatten()
             .map(|t| (t, self.task_status(t)))
             .collect();
-        let matching: Vec<_> = all
+        let mut matching: Vec<_> = all
             .iter()
             .copied()
-            .filter(|(t, s)| lens.matches(t, *s, &clock, &pressing) && !self.is_ready_task(t))
+            .filter(|(t, s)| lens.matches(t, *s, &clock, &pressing))
             // fork: tasks
             .filter(|(t, _)| {
                 self.task_search_shows(t, cx)
                     && (self.tasks.page.filter != Filter::Favorites || self.is_favorite_task(&t.id))
             })
             .collect();
-        let hidden = if show.closed {
+        let tab_bar = tabs.then(|| {
+            let count = matching
+                .iter()
+                .filter(|(t, s)| {
+                    *s == Status::NeedsYou
+                        && (show.agent_added || t.by.as_deref().is_none_or(|by| by == "you"))
+                })
+                .count();
+            self.render_needs_tabs(None, count, cx)
+        });
+        matching.retain(|(t, s)| {
+            if needs {
+                *s == Status::NeedsYou
+            } else {
+                !self.is_ready_task(t)
+            }
+        });
+        let hidden = if needs || show.closed {
             0
         } else {
             matching.iter().filter(|(t, _)| t.state.closed()).count()
@@ -1406,27 +1461,8 @@ impl Threadbear {
             .map(|p| (p.id.clone(), p.title.clone()))
             .collect();
         let lines = task_view::lines(&matching, &all, show, sort);
-        // The draft's chips and name in place of the bear and the add box.
-        let top = match (self.render_view_draft(lines.len(), cx), band) {
-            (Some(draft), _) => draft,
-            (None, band) => v_flex()
-                .flex_none()
-                .w_full()
-                .children(band)
-                .child(
-                    h_flex()
-                        .flex_none()
-                        .w_full()
-                        .items_start()
-                        .gap(px(8.))
-                        .px(px(16.))
-                        .pb(px(10.))
-                        .child(div().min_w_0().flex_1().child(quick))
-                        .child(tools),
-                )
-                .into_any_element(),
-        };
-        let calendar = (layout == TaskLayout::Calendar)
+        let top = self.render_tasks_top(lines.len(), band, tab_bar, quick, cx);
+        let calendar = (!needs && layout == TaskLayout::Calendar)
             .then(|| self.render_task_calendar(&matching, &all, &lines, (sort, show), cx));
         let empty = lines.is_empty();
         let fork_tasks: Vec<(&ProjectTask, Status)> =
@@ -1446,7 +1482,13 @@ impl Threadbear {
             v_flex().w_full()
         };
         let mut groups = h_flex().flex_none().items_start().gap(px(14.));
-        if calendar.is_some() {
+        if needs {
+            rows = rows.child(self.render_needs_rows(
+                None,
+                fork_tasks.iter().map(|(task, _)| *task),
+                cx,
+            ));
+        } else if calendar.is_some() {
             // The month is drawn in place of these rows.
         } else if empty && hidden == 0 && ready.is_none() {
             rows = rows.child(
@@ -1510,7 +1552,11 @@ impl Threadbear {
             })
             .child(
                 div()
-                    .id("workspace-list")
+                    .id(if needs {
+                        "workspace-needs"
+                    } else {
+                        "workspace-list"
+                    })
                     .min_h_0()
                     .flex_1()
                     .w_full()

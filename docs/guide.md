@@ -2005,6 +2005,13 @@ opens them in Tasks, in your **Pressing** view. The blue dot
 still means a task is ready for you; beside a number it moves to the
 button's lower corner as a star. The choice is kept on that computer.
 
+On desktop, choose **Needs you** in Tasks or on a project's Tasks page.
+Each row shows the task number, title and any linked projects. Click the
+task to open its details or a thread title to jump to that conversation.
+If several threads need a reply, each has a link. If none do, the row links
+to the latest available thread. **All tasks** returns to your previous layout.
+Switching tabs keeps your search and leaves the cards in their columns.
+
 On desktop, the icons beside the add box
 change the list, and the app remembers what you pick: sort by newest or
 oldest added, recently changed, priority or due date; group by status,

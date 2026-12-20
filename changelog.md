@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Give Needs you its own tab in desktop Tasks and Projects. Each row shows its projects and links to the conversations waiting for a reply.
+
 - Bring in the 18 Dec release. Keep typed due times and board columns alongside the new Tasks menu. Moving a thread to another computer now resets it to Ask before edits. Claude shells no longer run in a sandbox forced by Threadbear.
 
 - Check the local gateway name in the Connectors timeout message and use the current refresh button in tests.
