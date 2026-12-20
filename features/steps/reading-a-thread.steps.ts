@@ -22,7 +22,9 @@ When('I show the scheduled follow-up details', async function (this: ThreadbearW
 });
 
 When('I hide the scheduled follow-up details', async function (this: ThreadbearWorld) {
-  await this.app.do({ cmd: 'click', tipPrefix: 'Fold to one line' });
+  // Open, it's a note's box (Mike's release of 20 Dec), closed by its row.
+  const row = await this.until('the scheduled follow-up', (d) => d.transcript.rows.find((r) => r.kind === 'user' && r.text.includes('Finish verification')));
+  await this.app.do({ cmd: 'collapse', row: row.id });
 });
 
 Then('my message {string} comes before the reply {string}', async function (this: ThreadbearWorld, mine: string, reply: string) {
