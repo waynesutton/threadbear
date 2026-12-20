@@ -1416,7 +1416,8 @@ async function dispatch(client, method, p) {
   }
   // As runner/src/main.ts: this copy's Tasks names its own id on create and
   // activity, Mike's Tasks workspace never does.
-  const isProjectTaskCall = method === 'tasks.list' && typeof p?.projectId === 'string'
+  const isProjectTaskCall = method === 'tasks.parseView'
+    || method === 'tasks.list' && typeof p?.projectId === 'string'
     || ((method === 'tasks.create' || method === 'tasks.activity') && typeof p?.id !== 'string')
     || ((method === 'tasks.update' || method === 'tasks.delete') && typeof p?.taskId === 'string');
   if (method.startsWith('tasks.') && !isProjectTaskCall) {
