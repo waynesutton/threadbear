@@ -7391,6 +7391,7 @@ dependencies = [
  "libc",
  "markdown",
  "memchr",
+ "proptest",
  "qrcodegen",
  "ring",
  "roxmltree 0.21.2",

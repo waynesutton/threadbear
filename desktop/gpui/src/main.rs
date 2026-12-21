@@ -65,6 +65,7 @@ mod composer_spelling;
 mod composer_url;
 mod confetti;
 mod connectors_panel;
+mod council_bar;
 mod crash_reporting;
 mod deep_links;
 mod ding;
@@ -201,6 +202,7 @@ mod task_pills;
 mod task_ready;
 mod task_receipts;
 mod task_row_menu;
+mod task_view_dialog;
 mod task_views;
 mod task_workspace;
 // fork: tasks

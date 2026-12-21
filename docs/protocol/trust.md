@@ -907,7 +907,7 @@ access none of this changes anything.
 | `xcode` | a folder with an `.xcodeproj` or `.xcworkspace` | `xcode.simulator`, an `image` panel drawn by `panels.render` |
 | `git` | the Git panel experiment on (`gitPanel`), and a folder with a `.git` (a folder, or a worktree's or submodule's file), found from the thread's folder up to home, else from each project folder's | `git.git`, a `url` panel the runner serves itself (The Git panel, below), with a badge of staged files plus commits to push; and the `prompt` actions `git.commit-staged-push` and `git.sync`, shown only when there's something to do |
 | `worktree` | a thread with a worktree of its own (see Worktrees) | no panel: the action `worktree.land`, "Land", which runs `tb land` |
-| `council` | a thread whose council is running, or one waiting on the user with a choice while the `council` experiment is on (threads.md, "A council") | no panel: while one runs, the prompt actions `council.finish`, "Finish now", and `council.stop`, "Stop council", which send `/council finish` and `/council stop`; on a card with a choice, `council.ask`, "Ask the council", whose message asks the thread's agent to put the open question to the council |
+| `council` | a thread waiting on the user with a choice while the `council` experiment is on, with no council running (threads.md, "A council") | no panel: on a card with a choice, `council.ask`, "Ask the council", whose message asks the thread's agent to put the open question to the council |
 
 A client shows what it can: a `url` panel in a web view, an `image` panel by asking `panels.render` now and then while it's on screen, a `list` panel the same way (when it's shown and every 15 seconds while it is), and an unknown `kind` as a page if it has a `url`.
 
