@@ -43,6 +43,13 @@ const log = (m) => {
   if (logFile) fs.appendFileSync(logFile, `${JSON.stringify(m)}\n`);
 };
 const send = (m) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...m })}\n`);
+if (env.FAKE_CURSOR_DISCOVERY) {
+  if (process.argv[2] === 'models') {
+    console.log('fake/one-medium - Cursor One 1M');
+    process.exit(0);
+  }
+  if (process.argv.includes('--trust') !== path.basename(process.cwd()).startsWith('threadbear-acp-job-')) process.exit(1);
+}
 const AGENT = env.FAKE_ACP_NAME ?? 'OpenCode';
 let nextOwn = 0; // from 0, as OpenCode's are
 const waiting = new Map();
@@ -86,7 +93,7 @@ const configOptions = () =>
         { id: 'reasoning_effort', name: 'Reasoning Effort', category: 'thought_level', type: 'select', currentValue: effort, options: [{ value: 'xhigh' }, { value: 'high' }, { value: 'medium' }, { value: 'low' }] },
       ]
     : [
-        { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: 'fake/one', name: 'Fake One' }, { value: 'fake/two', name: 'Fake Two' }, ...(env.FAKE_ACP_EXIT_ON_TWO ? [{ value: 'fake/three', name: 'Fake Three' }] : [])] },
+        { id: 'model', name: 'Model', category: 'model', type: 'select', currentValue: model, options: [{ value: env.FAKE_CURSOR_DISCOVERY ? 'fake/one[context=300k,effort=medium,fast=false]' : 'fake/one', name: 'Fake One' }, { value: 'fake/two', name: 'Fake Two' }, ...(env.FAKE_ACP_EXIT_ON_TWO ? [{ value: 'fake/three', name: 'Fake Three' }] : [])] },
         ...opencodeEffortOption(),
         { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: mode, options: [{ value: 'build', name: 'build' }, { value: 'plan', name: 'plan' }, { value: 'ask', name: 'ask' }, { value: 'agent', name: 'agent' }] },
       ];

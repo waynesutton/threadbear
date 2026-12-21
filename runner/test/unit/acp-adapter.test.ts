@@ -545,6 +545,14 @@ test('Stop cancels the turn and answers an open card as cancelled', async () => 
   assert.deepEqual((r.log().find((l) => l.answered) as { answered: unknown }).answered, { outcome: { outcome: 'cancelled' } });
 });
 
+test('Cursor trusts only discovery and keeps session IDs under CLI labels', async () => {
+  const env = { FAKE_ACP_NAME: 'Cursor', FAKE_CURSOR_DISCOVERY: '1' };
+  const r = rig({ agent: ACP_AGENTS.cursor, env });
+  const models = await r.adapter.models(r.account);
+  assert.deepEqual(models.map((m) => [m.id, m.title]), [['fake/one[context=300k,effort=medium,fast=false]', 'Cursor One 300K'], ['fake/two', 'Fake Two']]);
+  await turn(r, r.start(), 'hello');
+});
+
 test('models come from session/new', async () => {
   const r = rig();
   const models = await r.adapter.models(r.account);

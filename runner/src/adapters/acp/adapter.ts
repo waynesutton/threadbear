@@ -5,7 +5,8 @@
 // hook its args load: grok-guard.ts), and each request is answered from the
 // thread's permission mode at that moment. So Ask, Auto and Plan never run a
 // tool unguarded, and leaving Full takes effect at once, with no new process.
-import { spawn } from 'node:child_process';
+import { promisify, stripVTControlCharacters } from 'node:util';
+import { execFile, spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -192,6 +193,8 @@ export const LIMITS_POLL_MS = 10 * 60_000;
 // a file that runs as code. A command's rule is the exact command in that
 // folder (codex/approvals.ts).
 export const EDIT_RULE = 'acp:edit';
+
+const execFileAsync = promisify(execFile);
 
 type ConfigOption = { id?: string; category?: string; type?: string; currentValue?: unknown; options?: unknown[] };
 // Grok's `models` also says each model's effort levels and its default one;
@@ -408,6 +411,7 @@ export class AcpAdapter implements AgentAdapter {
           if (plan) this.lastPlan = plan;
         }
         const choices = modelChoices(r?.configOptions, r?.models);
+        if (this.provider === 'cursor' && choices.length) return this.cursorTitles(account, choices, signal);
         if (!r?.sessionId || !choices.length || choices.some((c) => c.effortLevels?.length)) return choices;
         if (providerInfo(this.provider).effort === 'none') return choices;
         const modelOpt = r.configOptions?.find((o) => o.category === 'model');
@@ -467,8 +471,42 @@ export class AcpAdapter implements AgentAdapter {
         if (this.provider === 'opencode') onChoices?.(result, unchecked);
         return result;
       },
-      { deadlineMs: MODELS_DEADLINE_MS, signal },
+      { deadlineMs: MODELS_DEADLINE_MS, signal, modelProbe: true },
     );
+  }
+
+  // Cursor rejects CLI aliases in session/set_config_option. Use them only
+  // for display, keeping the exact parameterized values from session/new.
+  private async cursorTitles(account: Account, choices: ModelChoice[], signal?: AbortSignal): Promise<ModelChoice[]> {
+    const binary = this.binary();
+    const cwd = jobFolder();
+    try {
+      const { stdout } = await execFileAsync(binary, ['models'], {
+        cwd, env: this.env(account, binary), signal, timeout: 5000, maxBuffer: 512 * 1024,
+      });
+      const titles = new Map<string, string>();
+      for (const line of stripVTControlCharacters(stdout).split(/\r?\n/)) {
+        const match = /^(\S+) - (.+)$/.exec(line.trim());
+        if (match) titles.set(match[1], match[2]);
+      }
+      return choices.map((choice) => {
+        const [base, params] = choice.id.split('[');
+        const options = new URLSearchParams(params?.replace(/\]$/, '').replaceAll(',', '&'));
+        const effort = options.get('effort') ?? options.get('reasoning') ?? options.get('reasoning_effort');
+        const alias = base + (effort ? '-' + effort : '') + (options.get('fast') === 'true' ? '-fast' : '');
+        const title = titles.get(choice.id) ?? titles.get(alias) ?? titles.get(base);
+        if (!title) return choice;
+        // CLI aliases can advertise a different context from the session.
+        const context = options.get('context');
+        return { ...choice, title: context ? title.replace(/\b\d+(?:\.\d+)?[km]\b/i, context.toUpperCase()) : title };
+      });
+    } catch {
+      signal?.throwIfAborted();
+      this.deps.log.warn('Cursor model titles unavailable', { accountId: account.id });
+      return choices;
+    } finally {
+      removeQuietly(cwd);
+    }
   }
 
   // A login's limits from the agent's own request (Grok's _x.ai/billing):
@@ -563,7 +601,7 @@ export class AcpAdapter implements AgentAdapter {
     account: Account,
     label: string,
     job: (p: AcpProcess, session: SessionResult | undefined, commands: (ms: number) => Promise<string[]>) => Promise<T>,
-    o: { session?: boolean; noTools?: boolean; deadlineMs?: number; signal?: AbortSignal } = {},
+    o: { modelProbe?: boolean; session?: boolean; noTools?: boolean; deadlineMs?: number; signal?: AbortSignal } = {},
   ): Promise<T> {
     o.signal?.throwIfAborted();
     const { deps } = this;
@@ -571,7 +609,11 @@ export class AcpAdapter implements AgentAdapter {
     const cwd = jobFolder();
     let p: AcpProcess;
     try {
-      p = new AcpProcess({ binary: bin, args: deps.agent.args({ dataDir: deps.dataDir, binary: bin, ...(o.noTools ? { noTools: true } : {}) }), env: this.env(account, bin), cwd, registry: deps.registry, log: deps.log, label, timings: deps.timings });
+      const args = deps.agent.args({ dataDir: deps.dataDir, binary: bin, ...(o.noTools ? { noTools: true } : {}) });
+      // Only the private, empty model probe has no user there to accept
+      // workspace trust. Never pass this to a thread or a user's folder.
+      if (this.provider === 'cursor' && o.modelProbe) args.push('--trust');
+      p = new AcpProcess({ binary: bin, args, env: this.env(account, bin), cwd, registry: deps.registry, log: deps.log, label, timings: deps.timings });
     } catch (e) {
       removeQuietly(cwd);
       throw e;

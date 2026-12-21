@@ -880,6 +880,10 @@ same checks as waiting for a thread. The first match stops the remaining checks.
   (`opencode upgrade`, `agent update`, `grok update`) only when you press Update in the app, and each
   live thread on one has a listener on `127.0.0.1` on a port the system picks,
   serving that thread's Threadbear tools, needing a random token made for it.
+  To list Cursor models, the runner starts `agent acp --trust` in a new
+  empty temporary folder and runs `agent models` for display names in
+  another. The trust flag applies only to discovery. Threads still use
+  Cursor's normal workspace trust checks.
   Grok is started with `--plugin-dir <data dir>/grok-guard/threadbear-<random>`:
   a folder the runner makes for each start (and removes after a week),
   holding a PreToolUse hook that runs `guard-ask.mjs` (`guard-deny.mjs` for a

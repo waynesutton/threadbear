@@ -1,5 +1,7 @@
 # Files
 
+- `runner/src/adapters/acp/adapter.ts` pairs Cursor model names with session IDs. `runner/test/unit/acp-adapter.test.ts` and `runner/test/helpers/fake-acp-agent.mjs` check workspace trust and model selection.
+
 - `desktop/gpui/src/task_workspace/needs.rs` draws the Needs you tabs and rows in Tasks and Projects and selects linked conversations. `features/tasks-merged.feature` covers switching tabs and opening a thread.
 
 - `convex/sync.ts` removes task activity and board extras on permanent deletion. `mock-runner/server.mjs` routes task IDs to the same project task operations in desktop tests.

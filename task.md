@@ -32,6 +32,8 @@ Status and gap list: prds/prints-status.md
 
 ## Completed
 
+- [x] 2026-12-21 23:31 UTC. Restore Cursor model discovery and verify switching models in a temporary session.
+
 - [x] 2026-12-20 21:11 UTC. Add the Needs you tab to desktop Tasks and Projects. Verify task details, thread links and returning to the board.
 
 - [x] 2026-12-18 07:30 UTC. Integrate the 18 Dec release in the worktree, move fork APIs to 147–165 and verify all 27 Tasks scenarios.
