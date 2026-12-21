@@ -99,7 +99,7 @@ export const claimReminder = mutation({
   },
 });
 
-// ---- API 175: photos, the Linear link, and the one-time copy.
+// ---- API 177: photos, the Linear link, and the one-time copy.
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 const MAX_IMAGES = 20;
 async function checkImage(ctx: Ctx, storageId: Id<'_storage'>) {

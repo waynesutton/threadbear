@@ -194,13 +194,13 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 176 in this copy's backend: Mike's 81 to 156, then this copy's own 157 to
+// 178 in this copy's backend: Mike's 81 to 158, then this copy's own 159 to
 // 176 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 176;
+export const BACKEND_API_VERSION = 178;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -257,18 +257,18 @@ export const NOTE_CARD_API_VERSION = 149;
 export const TASK_WORKSPACE_API_VERSION = 141;
 export const TASK_DELETE_API_VERSION = 146;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 172: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 174: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 172;
+const POOL_MODEL_DEFAULTS_API_VERSION = 174;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 170;
+const CLOUD_REPOS_API_VERSION = 172;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141, then 149 when his took 142 to 144).
-export const COMPLETION_API_VERSION = 161;
+export const COMPLETION_API_VERSION = 163;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -335,7 +335,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec), then 146 when his took 142 to 144.
-export const WEBHOOKS_API_VERSION = 158;
+export const WEBHOOKS_API_VERSION = 160;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -346,14 +346,14 @@ export const WEBHOOKS_API_VERSION = 158;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec), then 145 when his took 142 to 144.
-const PRINTS_API_VERSION = 157;
+const PRINTS_API_VERSION = 159;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
-const PRINT_NAMES_API_VERSION = 171;
+const PRINT_NAMES_API_VERSION = 173;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
-const PRINT_OG_API_VERSION = 173;
+const PRINT_OG_API_VERSION = 175;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -1120,7 +1120,7 @@ export type SyncDeps = {
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // fork: Bearbot. A phone's rename or archive of a project (a `project`
-  // command, API 176), applied as Mike's own save. Absent in tests and on a box.
+  // command, API 178), applied as Mike's own save. Absent in tests and on a box.
   updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
@@ -3682,7 +3682,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 170).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 172).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
@@ -7368,7 +7368,7 @@ export class ConvexSync {
         return undefined;
       }
       case 'project': {
-        // fork: Bearbot. phone:updateProject (API 176): only the title and
+        // fork: Bearbot. phone:updateProject (API 178): only the title and
         // archived, each checked again here as the backend isn't trusted to
         // have. The projects mirror follows with its next batch.
         if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");

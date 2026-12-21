@@ -84,7 +84,7 @@ function harness(o: { tools?: Record<string, Handler>; tasks?: NativeTask[]; con
   const l = new LinearTasks({
     call: () => call,
     connected: () => o.connected ?? true,
-    apiVersion: () => o.api ?? 166,
+    apiVersion: () => o.api ?? 168,
     tasksOn: () => true,
     tasks: async (op, args) => {
       if (op === 'get') return rows.get(String(args?.id)) ?? null;

@@ -35,7 +35,7 @@ It was all this one file once. Work made on that comes across by itself in `tb l
 
 | File | Sections |
 | --- | --- |
-| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 175), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
+| this page | Ordering and reconnects, Older and newer clients, Native Tasks (experiment, backend API 100; Doing and saved orders 101), Tasks RPC contract, One Tasks board and extras (API 177), Tasks columns and thread launch (API 103), Tasks issue fields, sub-tasks, links and activity (API 104), Task favorites (API 108), Tasks and Linear (API 107) |
 | [connection.md](protocol/connection.md) | Auth, Requests (app to runner), Warm start, Models and effort across providers, Notifications (runner to app) |
 | [types.md](protocol/types.md) | Types |
 | [events.md](protocol/events.md) | Events, Design reviews, Marks: the canvas, Reviews on the phone, Reply buttons |
@@ -171,11 +171,11 @@ timestamps. Project references include both runner and project identity.
 The four agent tools are `list_tasks`, `create_task`, `update_task` and
 `delete_task` (with `undo:true` to restore).
 
-### One Tasks board and extras (API 175)
+### One Tasks board and extras (API 177)
 
 This copy's Tasks moving onto project tasks (prds/tasks-merge.md). Tasks
 themselves are project tasks (docs/protocol/task-workspace.md); these RPCs add
-the board and what project tasks don't carry. Each needs backend API 175, else
+the board and what project tasks don't carry. Each needs backend API 177, else
 it fails with a message saying so.
 
 - `tasks.board {}` returns `{columns, order, defaultView, copied}`. `copied` is
