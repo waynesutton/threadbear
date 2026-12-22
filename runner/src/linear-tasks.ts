@@ -632,7 +632,7 @@ export class LinearTasks {
     const run = (async () => {
       const synced = (await this.deps.linear('synced', {})) as { id: string; issueId: string; identifier: string; teamId: string; issueUpdatedAt?: string }[];
       if (!synced.length) return { checked: 0, changed: 0 };
-      const claim = (await this.deps.linear('claimSweep', force ? { force: true } : {})) as { since: number | null } | null;
+      const claim = (await this.deps.linear('claimSweep', force ? { force: true } : {})) as { since: number | null; at?: number } | null;
       if (!claim) return undefined;
       let due = synced;
       if (claim.since !== null) {
@@ -660,10 +660,17 @@ export class LinearTasks {
         due = synced.filter((s) => changed.has(s.issueId));
       } else due = synced.slice(0, 50);
       let changedCount = 0;
+      let failed = 0;
       for (let i = 0; i < due.length; i += AT_ONCE) {
         const out = await Promise.allSettled(due.slice(i, i + AT_ONCE).map((s) => this.refreshOne(s.id, { issueId: s.issueId, identifier: s.identifier, sync: true })));
-        for (const o of out) if (o.status === 'fulfilled' && ((o.value as { changed?: string[] }).changed?.length ?? 0) > 0) changedCount++;
+        for (const o of out) {
+          if (o.status === 'rejected') failed++;
+          else if (((o.value as { changed?: string[] }).changed?.length ?? 0) > 0) changedCount++;
+        }
       }
+      // Only a sweep that read everything moves the time the next one asks from.
+      if (failed) this.deps.log?.warn(`linear: ${failed} of ${due.length} issues couldn't be read, trying again next sync`);
+      else await this.deps.linear('sweepDone', { at: claim.at });
       return { checked: due.length, changed: changedCount };
     })();
     this.sweeping = run;

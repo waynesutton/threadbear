@@ -3,6 +3,8 @@
 // Convex functions in memory.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { call, load, memoryBackend, outcome } from '../helpers/convex-memory.ts';
 import { tmpDir } from '../helpers/tmp.ts';
 import { FakeClock } from '../../src/clock.ts';
@@ -83,7 +85,7 @@ test('Linear sends once, syncs only what changed there, and copies a comment onc
   assert.deepEqual(said.map((x) => x.body), ['From Linear, Ana: Hello']);
 
   assert.equal(((await linear('synced')) as unknown[]).length, 1);
-  assert.deepEqual(await linear('claimSweep'), { since: null });
+  assert.equal(((await linear('claimSweep')) as { since: number | null }).since, null);
   assert.equal(await linear('claimSweep'), null);
   await linear('missing', { id: t.id, issueId: 'iss-1' });
   assert.equal(((await linear('synced')) as unknown[]).length, 0);
@@ -159,4 +161,23 @@ test('board settings and Scheduled dueItems read and write on taskBoard', async 
   const { items } = b.fork.dueItems();
   assert.equal(items.find((i) => i.title === 'Loose')!.project, null);
   assert.deepEqual(items.find((i) => i.dueDate)!.project, { runnerId: 'mac', id: 'p1' });
+});
+
+test('a failed Linear sweep keeps the time the next one asks from', async () => {
+  const b = await setup();
+  const { linear } = b.fork.linear();
+  const file = path.join(b.home, 'task-linear-sweep.json');
+  const old = Date.now() - 24 * 3600_000;
+  // One from before `done` was kept may have failed, so everything is read again.
+  fs.writeFileSync(file, JSON.stringify({ at: old }));
+  const first = (await linear('claimSweep', {})) as { since: number | null; at: number };
+  assert.equal(first.since, null);
+  assert.equal(await linear('claimSweep', {}), null, 'not before the next interval');
+  await linear('sweepDone', { at: first.at });
+  const at = (done: number) => fs.writeFileSync(file, JSON.stringify({ at: old, done }));
+  at(first.at);
+  assert.equal(((await linear('claimSweep', {})) as { since: number }).since, first.at);
+  // That one never said it was done.
+  at((JSON.parse(fs.readFileSync(file, 'utf8')) as { done: number }).done);
+  assert.equal(((await linear('claimSweep', {})) as { since: number }).since, first.at);
 });

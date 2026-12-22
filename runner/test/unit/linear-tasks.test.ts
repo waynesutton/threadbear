@@ -51,7 +51,7 @@ function harness(o: { tools?: Record<string, Handler>; tasks?: NativeTask[]; con
   const calls: { name: string; args: Record<string, unknown> }[] = [];
   const backend: { op: string; args: Record<string, unknown> }[] = [];
   const rows = new Map((o.tasks ?? [task(), task({ id: 'sub-1', title: 'First step', status: 'done', parentId: 'task-1', position: 1 }), task({ id: 'sub-2', title: 'Second step', parentId: 'task-1', position: 2 })]).map((t) => [t.id, t]));
-  let sweepClaim: { since: number | null } | null = { since: null };
+  let sweepClaim: { since: number | null; at?: number } | null = { since: null };
   const tools: Record<string, Handler> = {
     linear__GetCurrentUser: () => ({ user: { id: 'u', organization: { id: 'ws', name: 'Acme', url: 'https://linear.app/acme' } } }),
     linear__ListTeams: () => ({ teams: [TEAM], page: page() }),
@@ -275,6 +275,20 @@ test('the sweep asks each team once what changed, and reads only those issues', 
   assert.deepEqual(list[0]!.args.filter, { updatedAt: { $after: '2026-11-19' } });
   assert.equal(list[0]!.args.orderBy, 'updatedAt');
   assert.equal(h.calls.filter((c) => c.name === 'linear__RetrieveEntities').length, 2, 'the issue, then its comments');
+});
+
+test('only a sweep that read everything counts as done', async () => {
+  const claimed = Date.parse('2026-11-20T11:00:00Z');
+  const done = async (tools: Record<string, Handler>) => {
+    const h = harness({ tools });
+    h.setClaim({ since: Date.parse('2026-11-20T09:00:00Z'), at: claimed });
+    await h.l.sweep().catch(() => undefined);
+    return h.backend.filter((b) => b.op === 'sweepDone').map((b) => b.args);
+  };
+  const list = () => ({ issues: [{ id: issue().id, updatedAt: '2026-11-20T09:30:00Z' }], page: page() });
+  assert.deepEqual(await done({ linear__ListIssues: list }), [{ at: claimed }]);
+  assert.deepEqual(await done({ linear__ListIssues: () => new Error('offline') }), []);
+  assert.deepEqual(await done({ linear__ListIssues: list, linear__RetrieveEntities: () => new Error('offline') }), []);
 });
 
 test('the sweep does nothing between intervals, or with no synced tasks', async () => {

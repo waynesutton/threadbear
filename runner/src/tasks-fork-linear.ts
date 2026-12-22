@@ -190,6 +190,14 @@ export function mergedLinear(deps: MergedLinearDeps): Pick<LinearDeps, 'tasks' |
     if (!t) throw new Error('Task no longer exists');
     return t;
   };
+  const sweepTimes = (): { at?: number; done?: number } => {
+    try {
+      const { at, done } = JSON.parse(fs.readFileSync(sweepFile, 'utf8')) as { at?: unknown; done?: unknown };
+      return { ...(typeof at === 'number' ? { at } : {}), ...(typeof done === 'number' ? { done } : {}) };
+    } catch {
+      return {}; // The first sweep.
+    }
+  };
   const extrasOf = async (id: string) => (await deps.extras()).find((x) => x.taskId === id);
   const edit = (id: string, e: TaskEdit) => deps.store.update(id, { ...e, by: 'agent' });
   const fields = (s: Snap) => ({
@@ -423,18 +431,19 @@ export function mergedLinear(deps: MergedLinearDeps): Pick<LinearDeps, 'tasks' |
       });
     },
     // This runner is the only one with these tasks, so when it last looked is a file of its own.
+    // `at` is the last try, `done` the last that worked: changes are asked for
+    // since `done`, so a sweep that failed leaves nothing out of the next one.
     claimSweep: async (p) => {
-      let last: number | undefined;
-      try {
-        const at = (JSON.parse(fs.readFileSync(sweepFile, 'utf8')) as { at?: unknown }).at;
-        if (typeof at === 'number') last = at;
-      } catch {
-        // The first sweep.
-      }
+      const { at: last, done } = sweepTimes();
       const every = SYNC_MS[(await deps.syncEvery().catch(() => undefined)) ?? '1h'] ?? SYNC_MS['1h']!;
       if (last !== undefined && now() - last < (p.force === true ? 60_000 : every)) return null;
-      fs.writeFileSync(sweepFile, JSON.stringify({ at: now() }), { mode: 0o600 });
-      return { since: last ?? null };
+      const at = now();
+      fs.writeFileSync(sweepFile, JSON.stringify({ at, ...(done === undefined ? {} : { done }) }), { mode: 0o600 });
+      return { since: done ?? null, at };
+    },
+    sweepDone: async (p) => {
+      if (typeof p.at === 'number') fs.writeFileSync(sweepFile, JSON.stringify({ at: sweepTimes().at ?? p.at, done: p.at }), { mode: 0o600 });
+      return null;
     },
   };
 

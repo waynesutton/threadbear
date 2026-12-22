@@ -404,7 +404,8 @@ due date and web links. `tasksLinear:settle` takes the answer only for its own
 
 **Sync** reads Linear only for tasks with `sync` on. The runner wakes every 10
 minutes; `tasksLinear:claimSweep` hands the sweep to one Mac once `syncEvery`
-has passed, with the time of the last one. The sweep makes one `ListIssues`
+has passed, with the time of the last one that read everything (a failed
+sweep's changes are asked for again). The sweep makes one `ListIssues`
 per team, newest change first, until it reaches one older than that, and reads
 again (`RetrieveEntities`, with comments) only issues that changed. `tasksLinear:apply` ignores an
 answer no newer than `issueUpdatedAt`, always updates the chip, and with sync
