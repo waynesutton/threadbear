@@ -42,7 +42,7 @@ export function gatewayCaller(opts: { mcpUrl: string; headers: () => Promise<Rec
   };
 }
 
-type RpcMessage = { result?: { content?: { type: string; text?: string }[]; isError?: boolean }; error?: { message?: string } };
+type RpcMessage = { result?: { content?: { type: string; text?: string }[]; structuredContent?: unknown; isError?: boolean }; error?: { message?: string } };
 
 export function parseRpc(body: string): RpcMessage {
   const t = body.trim();

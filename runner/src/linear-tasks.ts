@@ -82,7 +82,10 @@ export function linearCaller(opts: { mcpUrl: string; headers: () => Promise<Reco
     const text = (msg.result?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text ?? '').join('\n');
     if (msg.result?.isError) throw new LinearError(text);
     const waiting = waitingFor(text);
-    return waiting ? { waiting } : { text };
+    if (waiting) return { waiting };
+    // Linear's data comes in structuredContent; its text is written for a model to read.
+    const data = obj(msg.result?.structuredContent);
+    return { text: data ? JSON.stringify(data) : text };
   };
 }
 export class LinearError extends Error {

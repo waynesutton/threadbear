@@ -345,3 +345,20 @@ test('the caller falls back on the main login when the Threadbear one is missing
   assert.deepEqual(r, { waiting: { id: 'ap_9', url: 'http://127.0.0.1:8795/approvals/ap_9' } });
   assert.deepEqual(seen, ['Bearer main']);
 });
+
+test('the caller reads Linear data from structuredContent, not its text', async () => {
+  const data = { teams: [{ id: 't1', name: 'Engineering' }] };
+  let result: unknown = { content: [{ type: 'text', text: 'Found 1 team: Engineering' }], structuredContent: data };
+  const call = linearCaller({
+    mcpUrl: 'http://127.0.0.1:8795/mcp',
+    headers: async () => ({}),
+    fetch: (async () => new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result }))) as typeof fetch,
+  });
+  const r = await call('linear__ListTeams', {});
+  assert.ok('text' in r);
+  assert.deepEqual(JSON.parse(r.text), data);
+  result = { content: [{ type: 'text', text: JSON.stringify(data) }] };
+  assert.deepEqual(await call('linear__ListTeams', {}), { text: JSON.stringify(data) });
+  result = { isError: true, content: [{ type: 'text', text: 'Team not found' }], structuredContent: data };
+  await assert.rejects(call('linear__ListTeams', {}), /Team not found/);
+});
