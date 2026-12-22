@@ -1,4 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { Given, Then, When } from '@cucumber/cucumber';
+import { pane, section } from '../support/pane.ts';
+import { tempFolder } from '../support/temp.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
 // Lists in the scenarios use " | ", as menu titles and lines can have commas.
@@ -53,6 +57,29 @@ When('I pin the new thread to the login {string}', async function (this: Threadb
 
 When('I choose the folder {string} for the new thread', async function (this: ThreadbearWorld, cwd: string) {
   await this.app.do({ cmd: 'options', cwd });
+});
+
+Then('Highlights has a {string} project', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`the project "${title}" in Highlights`, (d) => section(d, title)?.key.startsWith('project:'));
+});
+
+When('I open Files beside the new thread', async function (this: ThreadbearWorld) {
+  await this.until('the Files button', (d) => d.rails?.right.some((b) => b.title === 'Files'));
+  await this.app.do({ cmd: 'panel', id: 'threadbear.files' });
+});
+
+When('I choose a folder holding {string} for the new thread', async function (this: ThreadbearWorld, name: string) {
+  const folder = tempFolder('tb-new-thread-');
+  fs.writeFileSync(path.join(folder, name), 'made by the scenario\n');
+  await this.app.do({ cmd: 'options', cwd: folder });
+});
+
+Then('Files beside the new thread lists {string}', async function (this: ThreadbearWorld, name: string) {
+  await this.until(`${name} in Files`, (d) => !d.selection && pane(d)?.folder?.endsWith(`: ${name}`));
+});
+
+Then('Files beside the new thread doesn\'t list {string}', async function (this: ThreadbearWorld, name: string) {
+  await this.until(`no ${name} in Files`, (d) => !d.selection && pane(d)?.section === 'threadbear.files' && !pane(d)?.folder?.includes(name));
 });
 
 Given('the runner takes its time to start threads', async function (this: ThreadbearWorld) {

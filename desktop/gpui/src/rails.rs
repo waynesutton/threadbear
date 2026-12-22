@@ -1331,16 +1331,17 @@ impl Threadbear {
 
     /// The column down the right (`PanelRail`): Highlights at the top, a
     /// button per panel, Files, and Patches at the foot. Only while a thread
-    /// is open.
+    /// is open, or a new one's folder is picked (draft_pane.rs): then just
+    /// Highlights, Files and Prints.
     pub(crate) fn render_right_rail(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         // On a plain project page (no coordinator), only the panels it borrows
         // (`pane_thread`), with no Highlights or Files. A coordinator home has
         // a real thread and shows Highlights and Files for the project.
         let project_page = self.is_plain_project_page(cx);
-        let thread = self.pane_thread(cx);
-        let Some(thread) = thread else {
+        let Some(thread) = self.side_thread(cx) else {
             return div().into_any_element();
         };
+        let drafting = threadbear_core::draft_pane::is_draft(&thread.id);
         let dock = self.dock.read(cx);
         let showing = |panel: &str| dock.is_showing(panel);
         let highlights_shown = showing(shell::HIGHLIGHTS);
@@ -1419,7 +1420,10 @@ impl Threadbear {
         }
         // BrowserBear's pages for this thread, while it's on this Mac: their
         // count, and the accent dot while one's handed to Mike.
-        if let Some((pages, yours)) = self.browser_rail(&thread.id, cx).filter(|_| !project_page) {
+        if let Some((pages, yours)) = self
+            .browser_rail(&thread.id, cx)
+            .filter(|_| !project_page && !drafting)
+        {
             let mut b = RailButton::new(
                 "rail-browser",
                 "globe",
@@ -1474,7 +1478,7 @@ impl Threadbear {
             ));
         }
         // Bears & Tables (bears_panel.rs), while bears are on.
-        if self.shows_bears_rail(&thread) {
+        if !drafting && self.shows_bears_rail(&thread) {
             let b = RailButton::new(
                 "rail-bears",
                 "pawprint",
@@ -1602,7 +1606,8 @@ impl Threadbear {
                 .is_none_or(|button| self.left_bar_shows(button, cx))
         });
         let mut right = vec![];
-        if let Some(thread) = self.pane_thread(cx) {
+        if let Some(thread) = self.side_thread(cx) {
+            let drafting = threadbear_core::draft_pane::is_draft(&thread.id);
             let project_page = self.is_plain_project_page(cx);
             let dock = self.dock.read(cx);
             let showing = |p: &str| dock.is_showing(p);
@@ -1622,8 +1627,9 @@ impl Threadbear {
                     );
                 }
             }
-            if let Some((pages, yours)) =
-                self.browser_rail(&thread.id, cx).filter(|_| !project_page)
+            if let Some((pages, yours)) = self
+                .browser_rail(&thread.id, cx)
+                .filter(|_| !project_page && !drafting)
             {
                 right.push(json!({ "title": "Browser", "badge": pages, "dot": yours, "active": showing(shell::BROWSER) }));
             }
@@ -1637,7 +1643,7 @@ impl Threadbear {
             if self.shows_prints_rail(&thread) {
                 right.push(json!({ "title": "Prints", "badge": threadbear_core::prints::rows::all(&self.prints.list).len(), "active": showing(shell::PRINTS) }));
             }
-            if self.shows_bears_rail(&thread) {
+            if !drafting && self.shows_bears_rail(&thread) {
                 right.push(json!({ "title": "Bears & Tables", "active": showing(shell::BEARS) }));
             }
             if thread.patches.as_ref().is_some_and(|p| !p.is_empty()) {

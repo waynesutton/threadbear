@@ -1569,7 +1569,8 @@ Whichever tab you are on in the main panel's group, clicking a thread in
 the list switches that tab to it (or brings its tab to the front if it is
 already open), and switching between tabs highlights that tab's thread in
 the list and switches Highlights, Files, and the right sidebar rail to
-that tab's thread (or clears them on an empty New thread tab). Thread tabs stay open across switches, drag and split like any
+that tab's thread (or, on an empty New thread tab, to the folder it will
+start in). Thread tabs stay open across switches, drag and split like any
 other panel, close with ×, and Move to Main Panel, on the right-click menu,
 brings one back to the main panel. Open as Tab and New Tab are in the new
 desktop app only.
@@ -1821,6 +1822,14 @@ has made and shared, so you can find it without scrolling back through
 the conversation. It fills in by itself as the agent works. Its icon is
 the pin at the top of the right-hand edge, which gets a dot while the
 last reply has things for you to do.
+
+Beside a new thread, before you've sent anything, it shows what goes with
+the folder you've picked: the folder itself (click it to see what's in it, in
+Files), its project's brief, and up to five threads already open in that
+folder. Pick a project and it's that one's brief; pick only a folder and it's
+the project the folder belongs to. Files beside it lists the same folder, so
+you can open and read things before you start. Both follow along when you
+pick another folder.
 
 From the top, and only when there's something to show:
 

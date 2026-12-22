@@ -133,7 +133,7 @@ impl NewThreadState {
     }
 }
 
-fn home_dir() -> String {
+pub(crate) fn home_dir() -> String {
     std::env::var("HOME").unwrap_or_default()
 }
 

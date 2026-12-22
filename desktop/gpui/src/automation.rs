@@ -2067,19 +2067,20 @@ fn shell_step(
         }
         "panel" => {
             app.update(cx, |t, cx| {
-                let Some(thread) = t.pane_thread(cx) else {
+                let Some(thread) = t.side_thread(cx) else {
                     return Err("no thread selected".to_string());
                 };
                 if let Some(id) = cmd["id"].as_str() {
                     let mut ids: Vec<String> =
                         vec![shell::HIGHLIGHTS.to_string(), shell::FILES.to_string()];
-                    if t.browser_rail(&thread.id, cx).is_some() {
+                    let drafting = threadbear_core::draft_pane::is_draft(&thread.id);
+                    if !drafting && t.browser_rail(&thread.id, cx).is_some() {
                         ids.push(shell::BROWSER.to_string());
                     }
                     if t.shows_prints_rail(&thread) {
                         ids.push(shell::PRINTS.to_string());
                     }
-                    if t.shows_bears_rail(&thread) {
+                    if !drafting && t.shows_bears_rail(&thread) {
                         ids.push(shell::BEARS.to_string());
                     }
                     ids.extend(
@@ -2108,7 +2109,7 @@ fn shell_step(
             })?;
             // What the pane shows, straight away rather than at the next frame, and
             // only now that the app isn't held, because the pane reads it.
-            if let (Some(id), Some(thread)) = (cmd["id"].as_str(), app.read(cx).pane_thread(cx)) {
+            if let (Some(id), Some(thread)) = (cmd["id"].as_str(), app.read(cx).side_thread(cx)) {
                 let side = app.read(cx).side.clone();
                 side.update(cx, |pane, cx| pane.choose_section(&thread.id, id, cx));
             }

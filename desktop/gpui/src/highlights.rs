@@ -24,6 +24,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 use threadbear_client::runner::Client;
+use threadbear_core::draft_pane::is_draft;
 use threadbear_core::highlights::{
     self as core, fold, Highlight, HighlightKind, HighlightSections, Panel, ProjectInfo,
     ProjectRow, Schedule, ThreadHighlights,
@@ -648,9 +649,10 @@ impl SidePane {
 
     /// The thread on show (`app.paneThread`): the window's selected one, or
     /// on a project's page the one it borrows the project's panels from
-    /// (projects.rs, `pane_thread`).
+    /// (projects.rs, `pane_thread`). Beside a new thread, a stand-in for the
+    /// folder it will start in (draft_pane.rs), which the runner doesn't know.
     pub(crate) fn thread(&self, cx: &App) -> Option<ThreadSummary> {
-        self.app.upgrade()?.read(cx).pane_thread(cx)
+        self.app.upgrade()?.read(cx).side_thread(cx)
     }
 
     /// The runner's list came (or came back): projects and schedules read again.
@@ -711,6 +713,8 @@ impl SidePane {
         let t = app.read(cx);
         let Some(thread) = t.pane_thread(cx) else {
             self.seen = None;
+            // Left open, it would come up over a new thread in that project.
+            self.project_why = None;
             return;
         };
         let key = (thread.id, thread.last_seq, thread.highlights_at);
@@ -782,7 +786,7 @@ impl SidePane {
         delay: Duration,
         cx: &mut Context<Self>,
     ) {
-        if self.highlights_unsupported {
+        if self.highlights_unsupported || is_draft(&id) {
             return;
         }
         *self.wanted.entry(id.clone()).or_default() += 1;
@@ -925,6 +929,13 @@ impl SidePane {
     /// in the right-hand rail in the Swift app.
     pub(crate) fn section_ids(thread: &ThreadSummary) -> Vec<String> {
         let mut ids = vec![HIGHLIGHTS.to_owned()];
+        if is_draft(&thread.id) {
+            ids.push(FILES.to_owned());
+            if !thread.is_remote() {
+                ids.push(PRINTS.to_owned());
+            }
+            return ids;
+        }
         ids.extend(thread.panels().into_iter().map(|p| p.id));
         ids.push(BROWSER.to_owned());
         ids.push(FILES.to_owned());
@@ -955,6 +966,9 @@ impl SidePane {
     /// Saves `thread_id`'s chosen section while keeping its saved file/folder
     /// panels intact (pane_store.rs).
     fn remember_section(&mut self, thread_id: &str) {
+        if is_draft(thread_id) {
+            return;
+        }
         let section = self.chosen.get(thread_id).cloned();
         if self
             .places
@@ -2972,60 +2986,7 @@ impl SidePane {
                 let (shown, _) =
                     HighlightSections::capped(&started, core::SUBAGENT_LIMIT, flags.all_started);
                 for row in shown {
-                    let color = match row.state {
-                        core::StartedState::NeedsYou => Some(p.accent),
-                        core::StartedState::Failed => Some(p.status_failed),
-                        _ => None,
-                    };
-                    let (id, title) = (row.thread.id.clone(), row.thread.title.clone());
-                    let (open_id, menu_id) = (id.clone(), id.clone());
-                    let pr = PaneRow::new(SharedString::from(format!("hl-started-{id}")), title)
-                        .icon(core::started_icon(row.state))
-                        .tinted(color)
-                        .detail(Some(core::started_detail(row, &clock)))
-                        .tip("Open this thread")
-                        .on_click(move |this, window, cx| {
-                            let id = open_id.clone();
-                            if let Some(app) = this.app.upgrade() {
-                                app.update(cx, |t, cx| t.open(id, window, cx));
-                            }
-                        })
-                        // Open, Open in New Panel or Open in New Tab
-                        // (`startedRow`'s menu).
-                        .on_menu(move |this, pos, window, cx| {
-                            let in_panel = this
-                                .app
-                                .upgrade()
-                                .is_some_and(|a| a.read(cx).has_thread_panel(&menu_id, cx));
-                            let mut items = vec![
-                                MenuItem::action(
-                                    "Open",
-                                    "arrow.up.forward",
-                                    MenuAction::OpenThread {
-                                        id: menu_id.clone(),
-                                    },
-                                ),
-                                MenuItem::action(
-                                    "Open in New Panel",
-                                    "rectangle.split.2x1",
-                                    MenuAction::OpenThreadInPanel {
-                                        id: menu_id.clone(),
-                                    },
-                                ),
-                            ];
-                            // Hidden once the thread has a panel of its own.
-                            if !in_panel {
-                                items.push(MenuItem::action(
-                                    "Open in New Tab",
-                                    "plus.square.on.square",
-                                    MenuAction::OpenThreadInTab {
-                                        id: menu_id.clone(),
-                                    },
-                                ));
-                            }
-                            this.open_menu(items, pos, window, cx);
-                        });
-                    list = list.child(pr.render(p, cx));
+                    list = list.child(self.thread_row("started", row, &clock, p, cx));
                 }
                 if started.len() > core::SUBAGENT_LIMIT {
                     list =
@@ -3263,6 +3224,69 @@ impl SidePane {
                 ),
             }
         })
+    }
+
+    /// One thread, with where it's up to: a click opens it, its menu offers
+    /// Open, Open in New Panel or Open in New Tab (`startedRow`).
+    pub(crate) fn thread_row(
+        &self,
+        group: &str,
+        row: &core::StartedRow,
+        clock: &threadbear_core::chrono::DateTime<threadbear_core::chrono::Local>,
+        p: Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let color = match row.state {
+            core::StartedState::NeedsYou => Some(p.accent),
+            core::StartedState::Failed => Some(p.status_failed),
+            _ => None,
+        };
+        let id = row.thread.id.clone();
+        let (open_id, menu_id) = (id.clone(), id.clone());
+        PaneRow::new(
+            SharedString::from(format!("hl-{group}-{id}")),
+            row.thread.title.clone(),
+        )
+        .icon(core::started_icon(row.state))
+        .tinted(color)
+        .detail(Some(core::started_detail(row, clock)))
+        .tip("Open this thread")
+        .on_click(move |this, window, cx| {
+            let id = open_id.clone();
+            if let Some(app) = this.app.upgrade() {
+                app.update(cx, |t, cx| t.open(id, window, cx));
+            }
+        })
+        .on_menu(move |this, pos, window, cx| {
+            let in_panel = this
+                .app
+                .upgrade()
+                .is_some_and(|a| a.read(cx).has_thread_panel(&menu_id, cx));
+            let id = menu_id.clone();
+            let mut items = vec![
+                MenuItem::action(
+                    "Open",
+                    "arrow.up.forward",
+                    MenuAction::OpenThread { id: id.clone() },
+                ),
+                MenuItem::action(
+                    "Open in New Panel",
+                    "rectangle.split.2x1",
+                    MenuAction::OpenThreadInPanel { id: id.clone() },
+                ),
+            ];
+            // Hidden once the thread has a panel of its own.
+            if !in_panel {
+                items.push(MenuItem::action(
+                    "Open in New Tab",
+                    "plus.square.on.square",
+                    MenuAction::OpenThreadInTab { id },
+                ));
+            }
+            this.open_menu(items, pos, window, cx);
+        })
+        .render(p, cx)
+        .into_any_element()
     }
 
     fn show_all_row(
@@ -3643,11 +3667,18 @@ impl SidePane {
         }
         // The folder showing is the one kept up to date (folders.rs).
         self.keep_folder_current(cx);
-        let Some(thread) = self.thread(cx) else {
-            self.drawn.insert(section.to_owned(), "none".into());
-            // Its menu was the thread's, gone with it (⌘N): kept, it would
-            // come back over the thread later as if just opened.
+        let thread = self.thread(cx);
+        // Its menu was the thread's, gone with it (⌘N): kept, it would
+        // come back over the thread later as if just opened.
+        if thread.is_none() {
             self.menu = None;
+        }
+        // A new thread has a folder to show, but no patches or browser yet.
+        let has_it = |t: &ThreadSummary| {
+            !is_draft(&t.id) || Self::section_ids(t).iter().any(|id| id == section)
+        };
+        let Some(thread) = thread.filter(has_it) else {
+            self.drawn.insert(section.to_owned(), "none".into());
             let note = match section {
                 HIGHLIGHTS => "Pick a thread to see its Highlights.",
                 FILES => "Pick a thread to see its Files.",
@@ -3696,6 +3727,10 @@ impl SidePane {
             (self.render_preview(&thread, &preview, window, cx), drew)
         } else {
             match section.as_str() {
+                HIGHLIGHTS if is_draft(&thread.id) => (
+                    self.render_draft_highlights(&thread, window, cx),
+                    "highlights".to_owned(),
+                ),
                 HIGHLIGHTS => (
                     self.render_highlights(&thread, window, cx),
                     "highlights".to_owned(),
@@ -3950,6 +3985,7 @@ impl SidePane {
             return Value::Object(pane);
         }
         match section {
+            HIGHLIGHTS if is_draft(&thread.id) => self.fill_draft_dump(&mut pane, thread, cx),
             HIGHLIGHTS => self.fill_highlights_dump(&mut pane, thread, cx),
             PATCHES => self.fill_patches_dump(&mut pane, thread),
             FILES => {}

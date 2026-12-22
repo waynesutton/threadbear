@@ -91,6 +91,39 @@ Feature: The new-thread page
     Then a thread called "Why did last night's backup fail" opens
     And the row "Why did last night's backup fail" says it's in "Photo sync"
 
+  @thread.newpage @thread.newpage.sidebar
+  Scenario: The right sidebar shows the new thread's folder and its project
+    When I start a new thread
+    And I choose the folder "/Users/alex/dev/walkies" for the new thread
+    Then the right rail has a "Highlights" button
+    And the right rail has a "Files" button
+    And the "Folder" highlight "walkies" is listed
+    And Highlights has a "Walkies" project
+
+  @thread.newpage @thread.newpage.sidebar
+  Scenario: A project's New Thread shows that project beside it
+    When I start a new thread in the project "p_7a2c41f0"
+    Then the "Folder" highlight "photo-sync" is listed
+    And Highlights has a "Photo sync" project
+
+  @thread.newpage @thread.newpage.sidebar
+  Scenario: Choosing another folder changes what's beside the new thread
+    When I start a new thread in the project "p_7a2c41f0"
+    Then the "Folder" highlight "photo-sync" is listed
+    When I start a new thread
+    And I choose the folder "/Users/alex/code/threadbear" for the new thread
+    Then the "Folder" highlight "threadbear" is listed
+
+  @thread.newpage @thread.newpage.sidebar
+  Scenario: Files lists the new thread's folder before it starts
+    When I start a new thread
+    And I choose a folder holding "plan.md" for the new thread
+    And I open Files beside the new thread
+    Then Files beside the new thread lists "plan.md"
+    When I start a new thread in the project "p_7a2c41f0"
+    And I open Files beside the new thread
+    Then Files beside the new thread doesn't list "plan.md"
+
   @thread.newpage
   Scenario: A narrow new thread keeps other pools in the pool menu
     When I start a new thread

@@ -70,6 +70,7 @@ mod crash_reporting;
 mod deep_links;
 mod ding;
 mod draft_boxes;
+mod draft_pane;
 mod drafts;
 mod due_calendar;
 mod event_watch;

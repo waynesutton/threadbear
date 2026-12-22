@@ -3592,7 +3592,7 @@ impl Threadbear {
     /// showing hidden panels.
     pub(crate) fn reopen_file_panel(&mut self, panel: &str, cx: &mut Context<Self>) {
         if !self.side.read(cx).file_panels.contains_key(panel) {
-            if let (Some(path), Some(thread)) = (core::file_panel_path(panel), self.pane_thread(cx))
+            if let (Some(path), Some(thread)) = (core::file_panel_path(panel), self.side_thread(cx))
             {
                 self.side.update(cx, |s, cx| {
                     s.open_file_state(path, None, None, false, &thread, cx);
@@ -3622,7 +3622,7 @@ impl Threadbear {
             .threads
             .get(&meta.thread_id)
             .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread(cx))
+            .or_else(|| self.side_thread(cx))
         else {
             return;
         };
@@ -3693,7 +3693,7 @@ impl Threadbear {
             .threads
             .get(&meta.thread_id)
             .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread(cx))
+            .or_else(|| self.side_thread(cx))
         else {
             return;
         };
@@ -3758,7 +3758,7 @@ impl Threadbear {
             .threads
             .get(&thread_id)
             .map(|t| (**t).clone())
-            .or_else(|| self.pane_thread(cx))
+            .or_else(|| self.side_thread(cx))
         else {
             return;
         };
@@ -3913,7 +3913,7 @@ impl Threadbear {
     pub(crate) fn file_panel_tip(&self, panel: &str, cx: &App) -> Option<String> {
         let path = core::file_panel_path(panel)?;
         let cwd = self
-            .pane_thread(cx)
+            .side_thread(cx)
             .map(|t| self.effective_cwd_for_thread(&t));
         let rel = core::text::folder(path, cwd.as_deref(), &home_dir());
         let name = core::last_component(path);

@@ -2818,7 +2818,7 @@ impl Threadbear {
         // On a project's page, the panels it borrows from one of its threads.
         // What the tour and the intros watch for (tour.rs).
         self.tour_watch(window, cx);
-        let has_rail = self.pane_thread(cx).is_some();
+        let has_rail = self.side_thread(cx).is_some();
         let rail = has_rail.then(|| self.render_right_rail(cx));
         let root = div()
             .id("threadbear-shell")

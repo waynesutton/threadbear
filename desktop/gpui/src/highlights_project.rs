@@ -384,13 +384,16 @@ impl SidePane {
             head = head.child(label);
         }
 
-        head.child(
-            div()
-                .pt(px(top_pad))
-                .pb(px(bottom_pad))
-                .child(why_button(row, p, cx)),
-        )
-        .into_any_element()
+        // Picked for a new thread, there's no why, and nothing to take it out of.
+        if row.membership.by != threadbear_core::draft_pane::PICKED {
+            head = head.child(
+                div()
+                    .pt(px(top_pad))
+                    .pb(px(bottom_pad))
+                    .child(why_button(row, p, cx)),
+            );
+        }
+        head.into_any_element()
     }
 
     fn render_project_brief_card(

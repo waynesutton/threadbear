@@ -357,6 +357,8 @@ pub mod fold {
     pub const LINKS: &str = "links";
     pub const RUNS: &str = "runs";
     pub const CHANGES: &str = "changes";
+    /// Beside a new thread (draft_pane.rs).
+    pub const THREADS_HERE: &str = "threadsHere";
 
     pub fn project(id: &str) -> String {
         format!("project:{id}")
