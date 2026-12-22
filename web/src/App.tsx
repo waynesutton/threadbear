@@ -641,7 +641,10 @@ function Dock({ token, thread: t, cardSeq, onArchive, archiving, linkTo }: { tok
   // phone:carryOn, on a runner that isn't one thread's box.
   const me = useQuery(api.phone.me, { token });
   const runners = useLiveQuery(api.phone.runners, canCarryOn(me?.apiVersion) ? { token } : 'skip');
-  const carryOnOk = canCarryOn(me?.apiVersion) && mayCarryOnFrom(runners, t.runnerId);
+  // fork: phone:runners leaves cloud boxes out here, so a runner it doesn't
+  // list may be one, and phone:carryOn would refuse it (as on the iPhone).
+  const runnerListed = !!runners?.some((r) => r.runnerId === t.runnerId);
+  const carryOnOk = canCarryOn(me?.apiVersion) && runnerListed && mayCarryOnFrom(runners, t.runnerId);
   const asks = !busy(t) && !t.pendingApproval ? (t.asks ?? []) : [];
   const by = picks.card === t.asksSeq ? picks.by : {};
   const paged = isPaged(asks);

@@ -244,10 +244,9 @@ pub fn try_symbol(name: &str) -> Option<Icon> {
     let lucide = match name {
         "star" => IconName::Star,
         "star.fill" => return Some(Icon::default().data(STAR_FILLED)),
-        // A Tasks badge's colour in its menus, tinted by the menu.
-        "circle.fill" => return Some(Icon::default().data(br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="6" fill="black"/></svg>"#)),
         "bear.plus" => return Some(Icon::default().data(BEAR_PLUS)),
         "bubble.left.fill" => return Some(Icon::default().data(BUBBLE_FILLED)),
+        // Bear Colour's swatches and a Tasks badge's colour in its menus, tinted by the menu.
         "circle.fill" => return Some(Icon::default().data(CIRCLE_FILLED)),
         "circle.lefthalf.filled" => return Some(Icon::default().data(CIRCLE_HALF)),
         // Bears (bears.rs): the head bear's crown, any other's paw, Bear

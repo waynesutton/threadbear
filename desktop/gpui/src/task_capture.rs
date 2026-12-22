@@ -29,8 +29,8 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use threadbear_core::project_tasks::{Priority, ProjectTask, Status, WorkKind};
 use threadbear_core::task_capture::{
-    captured_task_with_details, due_label, guess_project, priority_for_key, rank_choices,
-    suggested_projects, today, DuePreset, NaiveDate, ProjectWords, PRIORITY_ROWS,
+    captured_task, captured_task_with_details, due_label, guess_project, priority_for_key,
+    rank_choices, suggested_projects, today, DuePreset, NaiveDate, ProjectWords, PRIORITY_ROWS,
 };
 
 // The row supplies the space above Save and the dialog supplies it below.

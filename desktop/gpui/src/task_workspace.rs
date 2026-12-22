@@ -1559,6 +1559,26 @@ impl Threadbear {
             .map(IntoElement::into_any_element)
     }
 
+    /// The Undo and the amber line from a change go once another list is
+    /// picked.
+    fn drop_stale_task_notes(&mut self) {
+        let page = &mut self.tasks.page;
+        if page
+            .undo
+            .as_ref()
+            .is_some_and(|u| u.shown_on != page.filter)
+        {
+            page.undo = None;
+        }
+        if page
+            .view_note
+            .as_ref()
+            .is_some_and(|(on, _)| *on != page.filter)
+        {
+            page.view_note = None;
+        }
+    }
+
     pub(crate) fn render_all_tasks(
         &mut self,
         window: &mut Window,
@@ -1589,27 +1609,8 @@ impl Threadbear {
                 cx.new(|cx| crate::task_capture::TaskCapture::new(app, false, window, cx))
             })
             .clone();
-        // The Undo and the amber line from a change go once another list is
-        // picked.
+        self.drop_stale_task_notes();
         let filter = self.tasks.page.filter.clone();
-        if self
-            .tasks
-            .page
-            .undo
-            .as_ref()
-            .is_some_and(|u| u.shown_on != filter)
-        {
-            self.tasks.page.undo = None;
-        }
-        if self
-            .tasks
-            .page
-            .view_note
-            .as_ref()
-            .is_some_and(|(on, _)| *on != filter)
-        {
-            self.tasks.page.view_note = None;
-        }
         let ready = (!needs).then(|| self.render_ready_tasks(cx)).flatten();
         let lens = self.task_lens();
         let clock = threadbear_core::task_views::Clock::local(crate::now_ms());
