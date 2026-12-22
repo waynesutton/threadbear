@@ -233,7 +233,8 @@ Feature: Tasks across projects
     When I press the control "Put the views back as they were before that change"
     Then the thread has 0 task controls named "Show High, no date in Tasks"
     And the thread has 1 task control named "Open task Relay keys"
-    And the thread has 1 task control named "The green bear ticking a checklist on a clipboard with a big pencil"
+    # fork: the bear is off unless asked for, so All tasks shows by its chips going.
+    And the thread has 0 task controls named "Add a condition"
 
   @projects.tasks @task-workspace
   Scenario: A sentence it can't read keeps the box up and says why, or I pick filters by hand
@@ -538,10 +539,11 @@ Feature: Tasks across projects
 
   # The top of the page: the bear for All tasks; a compact one for the rest,
   # with chips on every view (Pressing is an ordinary one).
+  # fork: the bear is off unless it's asked for in Settings.
   @projects.tasks @task-workspace
-  Scenario: All tasks shows the bear, a view its chips, a project neither
+  Scenario: A view shows its chips, All tasks and a project don't
     When I click "Tasks" in the activity bar
-    Then the thread has 1 task control named "The green bear ticking a checklist on a clipboard with a big pencil"
+    Then the thread has 0 task controls named "The green bear ticking a checklist on a clipboard with a big pencil"
     And the thread has 0 task controls named "Add a condition"
     When I press the control "Show Backlog in Tasks"
     Then the thread has 0 task controls named "The green bear ticking a checklist on a clipboard with a big pencil"
