@@ -5,23 +5,24 @@ import { LinearTasks, LinearError, describe as describeIssue, issueKey, issueRow
 import type { NativeTask } from '../../src/tasks-fork-linear.ts';
 
 // docs/protocol.md, "Tasks and Linear". Shapes are Linear's MCP answers
-// through the Connectors gateway (20 Nov 2026), with made-up data.
+// through the Connectors gateway (21 Dec 2026), with made-up data.
 
-const TEAM = { id: 'team-1', key: 'ENG', name: 'Engineering', displayName: 'Engineering' };
+const TEAM = { id: 'team-1', key: 'ENG', name: 'Engineering' };
+const found = (...entities: unknown[]) => ({ entities });
+const page = (hasMore = false) => ({ offset: 0, count: 1, hasMore });
 const issue = (over: Record<string, unknown> = {}) => ({
-  id: 'ENG-7',
-  uuid: '11111111-2222-3333-4444-555555555555',
+  id: '11111111-2222-3333-4444-555555555555',
+  identifier: 'ENG-7',
   title: 'Fix the thing',
   url: 'https://linear.app/acme/issue/ENG-7/fix-the-thing',
-  priority: { value: 2, name: 'High' },
+  priority: 'High',
   dueDate: '2026-12-01',
   status: 'Todo',
   statusType: 'unstarted',
   updatedAt: '2026-11-20T10:00:00.000Z',
-  team: 'Engineering',
-  teamId: 'team-1',
-  projectId: 'proj-uuid',
-  project: 'Launch',
+  team: TEAM,
+  project: { id: 'proj-uuid', name: 'Launch', identifier: 'P-ENG-1' },
+  parentIssue: null,
   ...over,
 });
 const task = (over: Partial<NativeTask> = {}): NativeTask => ({
@@ -52,14 +53,13 @@ function harness(o: { tools?: Record<string, Handler>; tasks?: NativeTask[]; con
   const rows = new Map((o.tasks ?? [task(), task({ id: 'sub-1', title: 'First step', status: 'done', parentId: 'task-1', position: 1 }), task({ id: 'sub-2', title: 'Second step', parentId: 'task-1', position: 2 })]).map((t) => [t.id, t]));
   let sweepClaim: { since: number | null } | null = { since: null };
   const tools: Record<string, Handler> = {
-    linear__get_workspace: () => ({ id: 'ws', name: 'Acme', url: 'https://linear.app/acme' }),
-    linear__list_teams: () => ({ teams: [TEAM], hasNextPage: false }),
-    linear__list_projects: () => ({ projects: [{ id: 'P-ENG-1', uuid: 'proj-uuid', name: 'Launch', status: { name: 'Building', type: 'started' } }, { id: 'P-ENG-2', uuid: 'old-uuid', name: 'Old', status: { name: 'Done', type: 'completed' } }], hasNextPage: false }),
-    linear__list_issues: () => ({ issues: [], hasNextPage: false }),
-    linear__get_issue: () => issue(),
-    linear__list_comments: () => ({ comments: [{ id: 'c1', body: 'Looks good', author: { id: 'u', name: 'Sam' }, createdAt: '2026-11-20T11:00:00Z' }], hasNextPage: false }),
-    linear__prepare_file_upload: (a) => ({ assetUrl: `https://uploads.linear.app/ws/${String(a.filename)}`, uploadRequest: { method: 'PUT', url: 'https://storage.googleapis.com/signed', headers: { 'content-type': String(a.contentType), 'x-goog-content-length-range': `${a.size},${a.size}` } } }),
-    linear__save_issue: () => ({ id: 'ENG-7', url: 'https://linear.app/acme/issue/ENG-7/fix-the-thing' }),
+    linear__GetCurrentUser: () => ({ user: { id: 'u', organization: { id: 'ws', name: 'Acme', url: 'https://linear.app/acme' } } }),
+    linear__ListTeams: () => ({ teams: [TEAM], page: page() }),
+    linear__ListProjects: () => ({ projects: [{ id: 'proj-uuid', identifier: 'P-ENG-1', name: 'Launch', status: { id: 's', name: 'Building' }, statusType: 'started' }, { id: 'old-uuid', identifier: 'P-ENG-2', name: 'Old', status: { id: 'd', name: 'Done' }, statusType: 'completed' }], page: page() }),
+    linear__ListIssues: () => ({ issues: [], page: page() }),
+    linear__RetrieveEntities: () => found(issue({ comments: { page: page(), items: [{ id: 'c1', body: 'Looks good', author: { id: 'u', name: 'Sam' }, createdAt: '2026-11-20T11:00:00Z', replies: [{ id: 'c2', body: 'Agreed', author: { id: 'v', name: 'Kim' }, createdAt: '2026-11-20T12:00:00Z' }] }] } })),
+    linear__PrepareFileUpload: (a) => ({ assetUrl: `https://uploads.linear.app/ws/${String(a.filename)}`, uploadRequest: { method: 'PUT', url: 'https://storage.googleapis.com/signed', headers: { 'content-type': String(a.contentType), 'x-goog-content-length-range': `${a.size},${a.size}` } } }),
+    linear__CreateIssue: () => ({ issue: { id: issue().id, identifier: 'ENG-7' } }),
     ...o.tools,
   };
   const call = async (name: string, args: Record<string, unknown>): Promise<CallResult> => {
@@ -95,7 +95,7 @@ function harness(o: { tools?: Record<string, Handler>; tasks?: NativeTask[]; con
       backend.push({ op, args });
       if (op === 'claim') return { uploads: [] };
       if (op === 'linkedIssues') return [];
-      if (op === 'synced') return [{ id: 'task-1', issueId: issue().uuid, identifier: 'ENG-7', teamId: 'team-1' }];
+      if (op === 'synced') return [{ id: 'task-1', issueId: issue().id, identifier: 'ENG-7', teamId: 'team-1' }];
       if (op === 'claimSweep') return sweepClaim;
       if (op === 'apply') return { changed: ['changed status to Done'] };
       return null;
@@ -130,11 +130,15 @@ test('priorities, issue keys, rows and held calls are read the way Linear writes
   assert.equal(issueKey('https://linear.app/acme/issue/MKT-825/guide-for-hosting'), 'MKT-825');
   assert.equal(issueKey('fix the thing'), undefined);
   const row = issueRow(issue())!;
-  assert.equal(row.issueId, issue().uuid);
+  assert.equal(row.issueId, issue().id);
   assert.equal(row.identifier, 'ENG-7');
   assert.equal(row.priority, 2);
   assert.equal(row.projectId, 'proj-uuid');
-  assert.equal(issueRow({ id: 'ENG-7' }), undefined);
+  assert.equal(row.teamId, 'team-1');
+  assert.equal(row.team, 'Engineering');
+  assert.equal(issueRow({ issue: issue({ priority: 'No priority', statusType: 'duplicate' }) })!.priority, 0);
+  assert.equal(issueRow(issue({ statusType: 'duplicate' }))!.statusType, 'canceled');
+  assert.equal(issueRow({ identifier: 'ENG-7' }), undefined);
   assert.deepEqual(waitingFor('Waiting for Wayne to approve this at http://127.0.0.1:8795/approvals/ap_abc123 (it expires in 24 hours).'), { id: 'ap_abc123', url: 'http://127.0.0.1:8795/approvals/ap_abc123' });
   assert.equal(waitingFor('{"id":"ENG-7"}'), undefined);
   assert.ok(new LinearError('{"error":"invalid_request","message":"Could not find referenced Issue."}').notFound);
@@ -171,12 +175,11 @@ test('a send claims the task, uploads the ticked pictures, then makes one issue'
   assert.equal(h.puts.length, 1);
   assert.equal(h.puts[0]!.headers['x-goog-content-length-range'], '4,4');
   assert.ok(h.backend.some((b) => b.op === 'uploaded' && b.args.storageId === 'st_a'));
-  const save = h.calls.find((c) => c.name === 'linear__save_issue')!;
-  assert.equal(save.args.id, undefined);
-  assert.equal(save.args.team, 'team-1');
-  assert.equal(save.args.project, 'proj-uuid');
+  const save = h.calls.find((c) => c.name === 'linear__CreateIssue')!;
+  assert.deepEqual(save.args.team, { id: 'team-1' });
+  assert.deepEqual(save.args.project, { id: 'proj-uuid' });
   assert.equal(save.args.priority, 2);
-  assert.equal(save.args.dueDate, '2026-12-01');
+  assert.deepEqual(save.args.dueDate, { date: '2026-12-01' });
   assert.deepEqual(save.args.links, [{ url: 'https://example.com/spec', title: 'Spec' }]);
   assert.match(String(save.args.description), /!\[shot\.png\]\(https:\/\/uploads\.linear\.app\/ws\/shot\.png\)/);
   assert.match(String(save.args.description), /- \[x\] First step\n- \[ \] Second step/);
@@ -201,16 +204,16 @@ test('done, deleted and already linked tasks are not sent', async () => {
 test('a send that already made its issue links that issue instead of making another', async () => {
   const h = harness({
     tools: {
-      // Fuzzy search: one unrelated hit, then the real one.
-      linear__list_issues: () => ({ issues: [{ id: 'ENG-1', uuid: 'u1' }, { id: 'ENG-7', uuid: issue().uuid }] }),
-      linear__get_issue: (a) => (a.id === 'ENG-1' ? issue({ id: 'ENG-1', uuid: 'u1', description: 'Something else' }) : issue({ description: `Notes\n\n---\nSent from Threadbear · ${marker('task-1')}` })),
+      // The first holds a longer id that starts the same, then the real one.
+      linear__ListIssues: () => ({ issues: [issue({ id: 'u1', identifier: 'ENG-1', description: `Sent from Threadbear · ${marker('task-10')}` }), issue({ description: `Notes\n\n---\nSent from Threadbear · ${marker('task-1')}` })], page: page() }),
     },
   });
   await h.l.send({ taskId: 'task-1', teamId: 'team-1' });
   const s = await settled(h);
   assert.equal(s.args.found, true);
+  assert.deepEqual(h.calls.find((c) => c.name === 'linear__ListIssues')!.args.filter, { description: { $contains: 'Threadbear task task-1' } });
   assert.equal((s.args.issue as { identifier: string }).identifier, 'ENG-7');
-  assert.ok(!h.calls.some((c) => c.name === 'linear__save_issue'));
+  assert.ok(!h.calls.some((c) => c.name === 'linear__CreateIssue'));
 });
 
 test('one picture that fails is left out and the issue is still made', async () => {
@@ -225,8 +228,8 @@ test('a create held for approval waits on it, then settles', async () => {
   let held = 2;
   const h = harness({
     tools: {
-      linear__save_issue: () => ({ waiting: { id: 'ap_1', url: 'http://127.0.0.1:8795/approvals/ap_1' } }),
-      connectors__await_approval: () => (held-- > 0 ? { waiting: { id: 'ap_1', url: 'http://127.0.0.1:8795/approvals/ap_1' } } : { id: 'ENG-7' }),
+      linear__CreateIssue: () => ({ waiting: { id: 'ap_1', url: 'http://127.0.0.1:8795/approvals/ap_1' } }),
+      connectors__await_approval: () => (held-- > 0 ? { waiting: { id: 'ap_1', url: 'http://127.0.0.1:8795/approvals/ap_1' } } : { id: issue().id, identifier: 'ENG-7' }),
     },
   });
   await h.l.send({ taskId: 'task-1', teamId: 'team-1' });
@@ -237,33 +240,41 @@ test('a create held for approval waits on it, then settles', async () => {
 });
 
 test('an error during a send settles the claim as failed', async () => {
-  const h = harness({ tools: { linear__save_issue: () => new LinearError('{"message":"Team is archived"}') } });
+  const h = harness({ tools: { linear__CreateIssue: () => new LinearError('{"message":"Team is archived"}') } });
   await h.l.send({ taskId: 'task-1', teamId: 'team-1' });
   const s = await settled(h);
   assert.equal(s.args.error, 'Team is archived');
 });
 
 test('refresh copies the issue and its comments, and a gone issue stops sync', async () => {
-  const linked = task({ linear: { state: 'linked', identifier: 'ENG-7', issueId: issue().uuid, requestId: 'r', claimedAt: 1, teamId: 'team-1', teamName: 'E', sync: true } });
+  const linked = task({ linear: { state: 'linked', identifier: 'ENG-7', issueId: issue().id, requestId: 'r', claimedAt: 1, teamId: 'team-1', teamName: 'E', sync: true } });
   const h = harness({ tasks: [linked] });
   await h.l.refresh({ taskId: 'task-1' });
   const apply = h.backend.find((b) => b.op === 'apply')!;
   assert.equal((apply.args.issue as { statusType: string }).statusType, 'unstarted');
-  assert.deepEqual(apply.args.comments, [{ id: 'c1', body: 'Looks good', author: 'Sam', createdAt: '2026-11-20T11:00:00Z' }]);
-  const gone = harness({ tasks: [linked], tools: { linear__get_issue: () => new LinearError('{"message":"Could not find referenced Issue."}') } });
+  assert.deepEqual(apply.args.comments, [{ id: 'c1', body: 'Looks good', author: 'Sam', createdAt: '2026-11-20T11:00:00Z' }, { id: 'c2', body: 'Agreed', author: 'Kim', createdAt: '2026-11-20T12:00:00Z' }]);
+  const gone = harness({ tasks: [linked], tools: { linear__RetrieveEntities: () => found() } });
   assert.deepEqual(await gone.l.refresh({ taskId: 'task-1' }), { changed: [], missing: true });
   assert.ok(gone.backend.some((b) => b.op === 'missing'));
+  const trashed = harness({ tasks: [linked], tools: { linear__RetrieveEntities: () => found({ ...issue(), trashed: true }) } });
+  assert.deepEqual(await trashed.l.refresh({ taskId: 'task-1' }), { changed: [], missing: true });
+  // An answer it can't read isn't an issue that's gone: sync stays on.
+  const odd = harness({ tasks: [linked], tools: { linear__RetrieveEntities: () => ({ nope: true }) } });
+  await assert.rejects(odd.l.refresh({ taskId: 'task-1' }), /no issue in it/);
+  assert.ok(!odd.backend.some((b) => b.op === 'missing'));
 });
 
 test('the sweep asks each team once what changed, and reads only those issues', async () => {
-  const h = harness({ tools: { linear__list_issues: () => ({ issues: [{ id: 'ENG-7', uuid: issue().uuid, updatedAt: 'x' }, { id: 'ENG-9', uuid: 'other' }] }) } });
+  const h = harness({ tools: { linear__ListIssues: () => ({ issues: [{ id: 'other', updatedAt: '2026-11-20T10:00:00Z' }, { id: issue().id, updatedAt: '2026-11-20T09:30:00Z' }, { id: 'older', updatedAt: '2026-11-19T12:00:00Z' }], page: page(true) }) } });
   h.setClaim({ since: Date.parse('2026-11-20T09:00:00Z') });
   const r = await h.l.sweep();
   assert.deepEqual(r, { checked: 1, changed: 1 });
-  const list = h.calls.filter((c) => c.name === 'linear__list_issues');
+  const list = h.calls.filter((c) => c.name === 'linear__ListIssues');
   assert.equal(list.length, 1);
-  assert.equal(list[0]!.args.updatedAt, '2026-11-20T08:59:00.000Z');
-  assert.equal(h.calls.filter((c) => c.name === 'linear__get_issue').length, 1);
+  // Linear filters by day; one older than the last sweep ends it, page or no page.
+  assert.deepEqual(list[0]!.args.filter, { updatedAt: { $after: '2026-11-19' } });
+  assert.equal(list[0]!.args.orderBy, 'updatedAt');
+  assert.equal(h.calls.filter((c) => c.name === 'linear__RetrieveEntities').length, 2, 'the issue, then its comments');
 });
 
 test('the sweep does nothing between intervals, or with no synced tasks', async () => {
@@ -281,25 +292,30 @@ test('the sweep does nothing between intervals, or with no synced tasks', async 
 });
 
 test('search marks issues that already have a task, and a pasted key goes straight to it', async () => {
-  const h = harness({ tools: { linear__list_issues: () => ({ issues: [issue(), issue({ id: 'ENG-8', uuid: 'done-uuid', statusType: 'completed' })], hasNextPage: true, cursor: 'c2' }) } });
+  const h = harness({ tools: { linear__ListIssues: () => ({ issues: [issue()], page: page(true) }) } });
   const r = await h.l.search({ query: 'thing' });
   assert.equal(r.issues.length, 1);
-  assert.equal(r.cursor, 'c2');
-  assert.equal(h.calls.at(-1)!.args.assignee, 'me');
+  assert.equal(r.cursor, '1');
+  const asked = h.calls.at(-1)!.args;
+  assert.deepEqual(asked.filter, { $or: [{ title: { $contains: 'thing' } }, { description: { $contains: 'thing' } }], assignee: { $is: 'current' }, statusType: { $not: ['completed', 'canceled', 'duplicate'] } });
+  await h.l.search({ query: 'thing', cursor: r.cursor });
+  assert.equal(h.calls.at(-1)!.args.skip, 1);
   const k = harness();
   const byKey = await k.l.search({ query: 'https://linear.app/acme/issue/ENG-7/x' });
   assert.equal(byKey.issues[0]!.identifier, 'ENG-7');
-  assert.ok(!k.calls.some((c) => c.name === 'linear__list_issues'));
+  assert.ok(!k.calls.some((c) => c.name === 'linear__ListIssues'));
 });
 
 test('import brings the issue, its description and comments, and sub-issues when asked', async () => {
-  const h = harness({ tools: { linear__list_issues: () => ({ issues: [issue({ id: 'ENG-8', uuid: 'child-uuid', title: 'Child' })] }), linear__get_issue: (a) => (a.id === 'ENG-8' ? issue({ id: 'ENG-8', uuid: 'child-uuid', title: 'Child', description: 'kid' }) : issue({ description: 'From Linear' })) } });
+  const child = issue({ id: 'child-uuid', identifier: 'ENG-8', title: 'Child', description: 'kid' });
+  const parent = issue({ description: 'From Linear', subIssues: { page: page(), items: [child] }, comments: [{ id: 'c1', body: 'Looks good', author: { name: 'Sam' }, createdAt: '2026-11-20T11:00:00Z' }] });
+  const h = harness({ tools: { linear__RetrieveEntities: (a) => found((a.entities as { id: string }[])[0]!.id === 'ENG-8' ? child : parent) } });
   await h.l.import({ issues: ['ENG-7'], project: null, includeSubIssues: true });
   const imp = h.backend.find((b) => b.op === 'importIssues')!;
   const items = imp.args.issues as { issue: { identifier: string }; description: string; parentIssueId?: string; comments: unknown[] }[];
   assert.deepEqual(items.map((i) => i.issue.identifier), ['ENG-7', 'ENG-8']);
   assert.equal(items[0]!.description, 'From Linear');
-  assert.equal(items[1]!.parentIssueId, issue().uuid);
+  assert.equal(items[1]!.parentIssueId, issue().id);
   assert.equal(items[0]!.comments.length, 1);
   assert.equal(imp.args.sync, true);
 });
@@ -308,7 +324,7 @@ test('link takes a key or URL and never writes to Linear', async () => {
   const h = harness();
   assert.deepEqual(await h.l.link({ taskId: 'task-1', issue: 'eng-7' }), { identifier: 'ENG-7' });
   assert.ok(h.backend.some((b) => b.op === 'link'));
-  assert.ok(!h.calls.some((c) => c.name === 'linear__save_issue'));
+  assert.ok(!h.calls.some((c) => c.name === 'linear__CreateIssue'));
   await assert.rejects(h.l.link({ taskId: 'task-1', issue: 'not a key' }), /Paste an issue key/);
 });
 
@@ -325,7 +341,7 @@ test('the caller falls back on the main login when the Threadbear one is missing
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [{ type: 'text', text: 'Waiting for Wayne to approve this at http://127.0.0.1:8795/approvals/ap_9.' }] } }));
     }) as typeof fetch,
   });
-  const r = await call('linear__save_issue', {});
+  const r = await call('linear__CreateIssue', {});
   assert.deepEqual(r, { waiting: { id: 'ap_9', url: 'http://127.0.0.1:8795/approvals/ap_9' } });
   assert.deepEqual(seen, ['Bearer main']);
 });

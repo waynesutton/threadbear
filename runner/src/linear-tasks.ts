@@ -24,7 +24,13 @@ const SWEEP_TICK_MS = 10 * 60_000;
 const AT_ONCE = 3;
 const MAX_IMAGES = 10;
 const IMAGE_LIMIT = 10 * 1024 * 1024;
-const ISSUE_FIELDS = ['id', 'uuid', 'title', 'url', 'priority', 'dueDate', 'status', 'statusType', 'updatedAt', 'team', 'teamId', 'project', 'projectId', 'parentId'];
+// Linear's MCP tools took new names and shapes on 21 Dec 2026 (ListIssues for
+// list_issues, fields picked with `select`, pages by `skip`, 50 at most).
+const PAGE = 50;
+type Select = { [field: string]: true | { limit?: number; select?: Select } };
+const ISSUE_FIELDS: Select = { id: true, identifier: true, title: true, url: true, priority: true, dueDate: true, status: true, statusType: true, updatedAt: true, team: true, project: true, parentIssue: true, trashed: true };
+const COMMENT_FIELDS: Select = { id: true, body: true, author: true, createdAt: true };
+const OPEN = { $not: ['completed', 'canceled', 'duplicate'] };
 
 export type CallResult = { text: string } | { waiting: { id: string; url: string } };
 export type LinearCall = (name: string, args: Record<string, unknown>, timeoutMs?: number) => Promise<CallResult>;
@@ -110,52 +116,73 @@ function parseJson(text: string): Json {
   }
   throw new Error("Linear's answer wasn't JSON");
 }
+const obj = (v: unknown): Json | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : undefined);
+const PRIORITIES: Record<string, number> = { urgent: 1, high: 2, medium: 3, low: 4 };
 export function issueRow(raw: Json): IssueRow | undefined {
-  const issue = (raw.issue && typeof raw.issue === 'object' ? raw.issue : raw) as Json;
-  const identifier = str(issue.identifier) ?? str(issue.id);
-  const issueId = str(issue.uuid) ?? (str(issue.id) && /^[0-9a-f-]{36}$/.test(str(issue.id)!) ? str(issue.id) : undefined);
+  const issue = obj(raw.issue) ?? raw;
+  const identifier = str(issue.identifier);
+  const issueId = str(issue.id);
   const url = str(issue.url);
   if (!identifier || !issueId || !url) return undefined;
-  const p = issue.priority;
-  const priority = typeof p === 'number' ? p : p && typeof p === 'object' && typeof (p as Json).value === 'number' ? ((p as Json).value as number) : 0;
-  const status = issue.status && typeof issue.status === 'object' ? (str((issue.status as Json).name) ?? '') : (str(issue.status) ?? '');
-  const statusType = str(issue.statusType) ?? (issue.status && typeof issue.status === 'object' ? str((issue.status as Json).type) : undefined) ?? 'unstarted';
-  const team = issue.team && typeof issue.team === 'object' ? (str((issue.team as Json).name) ?? '') : (str(issue.team) ?? '');
-  const project = issue.project && typeof issue.project === 'object' ? str((issue.project as Json).name) : str(issue.project);
+  const team = obj(issue.team);
+  const project = obj(issue.project);
+  const parentId = str(obj(issue.parentIssue)?.id);
+  const statusType = str(issue.statusType) ?? 'unstarted';
   return {
     issueId,
     identifier,
     url,
     title: str(issue.title) ?? identifier,
-    priority,
+    priority: PRIORITIES[(str(issue.priority) ?? '').toLowerCase()] ?? 0,
     dueDate: str(issue.dueDate) ?? null,
-    status,
-    statusType,
+    status: str(issue.status) ?? '',
+    // A duplicate is closed without being done, as a canceled one is.
+    statusType: statusType === 'duplicate' ? 'canceled' : statusType,
     updatedAt: str(issue.updatedAt) ?? new Date(0).toISOString(),
-    teamId: str(issue.teamId) ?? '',
-    team,
-    ...(str(issue.projectId) ? { projectId: str(issue.projectId)! } : {}),
-    ...(project ? { project } : {}),
-    ...(str(issue.parentId) ? { parentId: str(issue.parentId)! } : {}),
+    teamId: str(team?.id) ?? '',
+    team: str(team?.name) ?? '',
+    ...(str(project?.id) ? { projectId: str(project?.id)! } : {}),
+    ...(str(project?.name) ? { project: str(project?.name)! } : {}),
+    ...(parentId ? { parentId } : {}),
   };
 }
 const snapOf = (r: IssueRow): IssueSnap => ({ issueId: r.issueId, identifier: r.identifier, url: r.url, title: r.title, priority: r.priority, dueDate: r.dueDate, status: r.status, statusType: r.statusType, updatedAt: r.updatedAt });
 export type CommentSnap = { id: string; body: string; author: string; createdAt: string };
+// A list field is a plain array, or { page, items } when Linear windows it.
+function listOf(v: unknown): Json[] {
+  const list: unknown = Array.isArray(v) ? v : obj(v)?.items;
+  return Array.isArray(list) ? (list as unknown[]).flatMap((x): Json[] => { const o = obj(x); return o ? [o] : []; }) : [];
+}
+// An issue's comments and their replies, oldest first.
 function commentsOf(raw: Json): CommentSnap[] {
-  const list = Array.isArray(raw.comments) ? (raw.comments as Json[]) : [];
-  return list.flatMap((c) => {
-    const id = str(c.id);
-    const body = str(c.body);
-    if (!id || !body) return [];
-    const author = c.author && typeof c.author === 'object' ? (str((c.author as Json).name) ?? 'Someone') : 'Someone';
-    return [{ id, body, author, createdAt: str(c.createdAt) ?? new Date().toISOString() }];
-  });
+  const all = listOf(raw.comments).flatMap((c) => [c, ...listOf(c.replies)]);
+  return all
+    .flatMap((c) => {
+      const id = str(c.id);
+      const body = str(c.body);
+      if (!id || !body) return [];
+      return [{ id, body, author: str(obj(c.author)?.name) ?? 'Someone', createdAt: str(c.createdAt) ?? new Date().toISOString() }];
+    })
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 // An issue key or URL as typed: ENG-123, or https://linear.app/x/issue/ENG-123/...
 export function issueKey(input: string): string | undefined {
   const t = input.trim();
   const m = /linear\.app\/[^/]+\/issue\/([A-Za-z][A-Za-z0-9]*-\d+)/.exec(t) ?? /^([A-Za-z][A-Za-z0-9]*-\d+)$/.exec(t);
   return m ? m[1]!.toUpperCase() : undefined;
+}
+
+// The issue a create made, from its answer: its key, or its id, in whatever
+// wrapping Linear gives it, or the key in a plain sentence.
+function madeIssue(text: string): string | undefined {
+  let made: Json | undefined;
+  try {
+    made = obj(JSON.parse(text));
+  } catch {
+    // plain text
+  }
+  const issue = obj(made?.issue) ?? made;
+  return issueKey(str(issue?.identifier) ?? '') ?? issueKey(str(issue?.url) ?? '') ?? str(issue?.id) ?? /\b([A-Z][A-Z0-9]*-\d+)\b/.exec(text)?.[1];
 }
 
 export const priorityNumber = (p: TaskPriority | null | undefined) => (p === 'urgent' ? 1 : p === 'high' ? 2 : p === 'normal' ? 3 : p === 'low' ? 4 : 0);
@@ -236,6 +263,12 @@ export class LinearTasks {
     if ('waiting' in r) throw new Error('Connectors is asking before this Linear call; approve it in Connectors and try again.');
     return parseJson(r.text);
   }
+  // One page of a List tool. `rows` is the field its rows come in.
+  private async page(name: string, rows: 'teams' | 'projects' | 'issues', args: Record<string, unknown>, skip = 0): Promise<{ rows: Json[]; next?: number }> {
+    const r = await this.json(name, { limit: PAGE, ...args, ...(skip ? { skip } : {}) });
+    const found = listOf(r[rows]);
+    return { rows: found, ...(obj(r.page)?.hasMore === true && found.length ? { next: skip + found.length } : {}) };
+  }
   private async cached<T>(key: string, refresh: boolean, load: () => Promise<T>): Promise<T> {
     const hit = this.cache.get(key);
     if (!refresh && hit && this.now() - hit.at < CACHE_MS) return hit.value as T;
@@ -247,17 +280,18 @@ export class LinearTasks {
   // linear.options: the workspace and its teams, for the send sheet and picker.
   async options(p: { refresh?: boolean } = {}) {
     return this.cached('options', p.refresh === true, async () => {
-      const ws = await this.json('linear__get_workspace', {});
+      const me = await this.json('linear__GetCurrentUser', { select: { organization: { select: { name: true, url: true } } } });
+      const ws = obj(obj(me.user)?.organization) ?? {};
       const teams: Team[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < 4; page++) {
-        const r = await this.json('linear__list_teams', { limit: 250, ...(cursor ? { cursor } : {}) });
-        for (const t of (Array.isArray(r.teams) ? r.teams : []) as Json[]) {
+      let skip: number | undefined = 0;
+      for (let n = 0; n < 20 && skip !== undefined; n++) {
+        const r: { rows: Json[]; next?: number } = await this.page('linear__ListTeams', 'teams', { select: { id: true, key: true, name: true } }, skip);
+        for (const t of r.rows) {
           const id = str(t.id);
-          if (id) teams.push({ id, key: str(t.key) ?? '', name: str(t.name) ?? '', displayName: str(t.displayName) ?? str(t.name) ?? '' });
+          // Linear names a sub-team with its parent: "Engineering › AI".
+          if (id) teams.push({ id, key: str(t.key) ?? '', name: str(t.name) ?? '', displayName: str(t.name) ?? '' });
         }
-        cursor = r.hasNextPage ? str(r.cursor) : undefined;
-        if (!cursor) break;
+        skip = r.next;
       }
       teams.sort((a, b) => a.displayName.localeCompare(b.displayName));
       return { workspace: { name: str(ws.name) ?? 'Linear', url: str(ws.url) ?? '' }, teams };
@@ -269,17 +303,16 @@ export class LinearTasks {
     const teamId = p.teamId;
     return this.cached(`projects:${teamId}`, p.refresh === true, async () => {
       const projects: Project[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < 6; page++) {
-        const r = await this.json('linear__list_projects', { team: teamId, limit: 50, fields: ['id', 'uuid', 'name', 'status'], ...(cursor ? { cursor } : {}) });
-        for (const x of (Array.isArray(r.projects) ? r.projects : []) as Json[]) {
-          const uuid = str(x.uuid);
-          const type = x.status && typeof x.status === 'object' ? str((x.status as Json).type) : undefined;
-          if (!uuid || type === 'completed' || type === 'canceled') continue;
-          projects.push({ id: uuid, identifier: str(x.id) ?? '', name: str(x.name) ?? '', status: (x.status && typeof x.status === 'object' ? str((x.status as Json).name) : undefined) ?? '' });
+      let skip: number | undefined = 0;
+      for (let n = 0; n < 6 && skip !== undefined; n++) {
+        const r: { rows: Json[]; next?: number } = await this.page('linear__ListProjects', 'projects', { view: { type: 'Team', teamId }, select: { id: true, identifier: true, name: true, status: true, statusType: true } }, skip);
+        for (const x of r.rows) {
+          const id = str(x.id);
+          const type = str(x.statusType);
+          if (!id || type === 'completed' || type === 'canceled') continue;
+          projects.push({ id, identifier: str(x.identifier) ?? '', name: str(x.name) ?? '', status: str(obj(x.status)?.name) ?? str(x.status) ?? '' });
         }
-        cursor = r.hasNextPage ? str(r.cursor) : undefined;
-        if (!cursor) break;
+        skip = r.next;
       }
       projects.sort((a, b) => a.name.localeCompare(b.name));
       return { projects };
@@ -352,14 +385,16 @@ export class LinearTasks {
 
   // An issue an earlier try of this send made, found by its marker line.
   private async findSent(taskId: string, teamId: string): Promise<IssueRow | undefined> {
-    const r = await this.json('linear__list_issues', { query: marker(taskId), team: teamId, limit: 10, includeArchived: true, fields: ['id', 'uuid'] });
-    for (const x of (Array.isArray(r.issues) ? r.issues : []) as Json[]) {
-      const key = str(x.id);
-      if (!key) continue;
-      // Linear's search is fuzzy: only an exact marker in the full description counts.
-      const full = await this.json('linear__get_issue', { id: key, fields: [...ISSUE_FIELDS, 'description'] });
-      if (str(full.description)?.includes(marker(taskId))) return issueRow(full);
-    }
+    const r = await this.page('linear__ListIssues', 'issues', {
+      view: { type: 'Team', teamId, facet: 'all' },
+      filter: { description: { $contains: marker(taskId) } },
+      archiveMode: 'all',
+      limit: 10,
+      select: { ...ISSUE_FIELDS, description: true },
+    });
+    // "contains" also finds task-10 for task-1: the id has to end there.
+    const line = new RegExp(`${marker(taskId).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w-])`);
+    for (const x of r.rows) if (x.trashed !== true && line.test(str(x.description) ?? '')) return issueRow(x);
     return undefined;
   }
   private async upload(picture: Picture): Promise<string> {
@@ -372,7 +407,7 @@ export class LinearTasks {
     const ext = contentType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
     const filename = `${picture.title.replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'picture'}${/\.\w{2,4}$/.test(picture.title) ? '' : `.${ext}`}`;
     // Prepare, then PUT straight away: the signed URL lasts 60 seconds.
-    const prep = await this.json('linear__prepare_file_upload', { filename, contentType, size: bytes.byteLength });
+    const prep = await this.json('linear__PrepareFileUpload', { filename, contentType, size: bytes.byteLength });
     const req = prep.uploadRequest as { url?: unknown; method?: unknown; headers?: unknown } | undefined;
     const assetUrl = str(prep.assetUrl);
     const url = str(req?.url);
@@ -409,16 +444,16 @@ export class LinearTasks {
     const links = webLinks(task.links);
     const due = task.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(task.dueDate) ? task.dueDate : undefined;
     const args = {
-      team: o.team.id,
+      team: { id: o.team.id },
       title: o.title,
       description,
-      ...(o.project ? { project: o.project.id } : {}),
+      ...(o.project ? { project: { id: o.project.id } } : {}),
       ...(priorityNumber(task.priority) ? { priority: priorityNumber(task.priority) } : {}),
-      ...(due ? { dueDate: due } : {}),
+      ...(due ? { dueDate: { date: due } } : {}),
       ...(links.length ? { links } : {}),
     };
     const call = this.gate();
-    let r = await call('linear__save_issue', args, CALL_MS);
+    let r = await call('linear__CreateIssue', args, CALL_MS);
     if ('waiting' in r) {
       await this.deps.linear('waiting', { id: task.id, requestId: o.requestId, url: r.waiting.url });
       const until = this.now() + APPROVAL_MS;
@@ -426,24 +461,30 @@ export class LinearTasks {
       while ('waiting' in r && this.now() < until) r = await call('connectors__await_approval', { id: approval }, CALL_MS);
       if ('waiting' in r) throw new Error('Nobody approved the Linear call within a day');
     }
-    const made = parseJson(r.text);
-    const key = issueKey(str(made.identifier) ?? str(made.id) ?? str((made.issue as Json | undefined)?.identifier) ?? '') ?? issueKey(str(made.url) ?? str((made.issue as Json | undefined)?.url) ?? '') ?? /\b([A-Z][A-Z0-9]*-\d+)\b/.exec(r.text)?.[1];
     // The full issue, so the task has the same fields a sync would give it.
-    const full = key ? issueRow(await this.json('linear__get_issue', { id: key, fields: ISSUE_FIELDS })) : issueRow(made);
+    const ref = madeIssue(r.text);
+    const full = ref ? issueRow(await this.issue(ref)) : undefined;
     if (!full) throw new Error('Linear made the issue but its answer didn’t say which');
     await settle({ issue: snapOf(full) });
     if (failed) this.deps.log?.warn(`linear: ${failed} picture${failed === 1 ? '' : 's'} left out of ${full.identifier}`);
     return undefined;
   }
 
+  // One issue by key or id. Linear answers an empty list for one it hasn't got.
+  private async issue(id: string, extra: Select = {}): Promise<Json> {
+    const r = await this.json('linear__RetrieveEntities', { entities: [{ type: 'Issue', id }], selectByType: { Issue: { ...ISSUE_FIELDS, ...extra } } });
+    if (!Array.isArray(r.entities)) throw new Error('Linear’s answer had no issue in it');
+    const found = listOf(r.entities)[0];
+    if (!found || found.trashed === true) throw new LinearError('Issue not found');
+    return found;
+  }
   private async fetchIssue(key: string) {
-    const raw = await this.json('linear__get_issue', { id: key, fields: ISSUE_FIELDS });
-    const row = issueRow(raw);
+    const row = issueRow(await this.issue(key));
     if (!row) throw new Error('Linear’s answer had no issue in it');
     return row;
   }
   private async comments(issue: string): Promise<CommentSnap[]> {
-    return commentsOf(await this.json('linear__list_comments', { issueId: issue, limit: 100, orderBy: 'createdAt' }));
+    return commentsOf(await this.issue(issue, { comments: { limit: 100, select: { ...COMMENT_FIELDS, replies: { select: COMMENT_FIELDS } } } }));
   }
   // Brings one task up to date with its issue (linear.refresh, and the sweep).
   async refresh(p: { taskId?: unknown }) {
@@ -470,23 +511,24 @@ export class LinearTasks {
 
   // linear.search: issues for the Add from Linear picker.
   async search(p: { query?: unknown; teamId?: unknown; projectId?: unknown; assignedToMe?: unknown; openOnly?: unknown; cursor?: unknown }) {
-    const args: Record<string, unknown> = { limit: 50, fields: ISSUE_FIELDS };
+    const filter: Record<string, unknown> = {};
     if (typeof p.query === 'string' && p.query.trim()) {
       const key = issueKey(p.query);
       if (key) {
         const row = await this.fetchIssue(key).catch(() => undefined);
         return this.marked(row ? [row] : [], undefined);
       }
-      args.query = p.query.trim().slice(0, 200);
+      const text = { $contains: p.query.trim().slice(0, 200) };
+      filter.$or = [{ title: text }, { description: text }];
     }
-    if (typeof p.teamId === 'string' && p.teamId) args.team = p.teamId;
-    if (typeof p.projectId === 'string' && p.projectId) args.project = p.projectId;
-    if (p.assignedToMe !== false) args.assignee = 'me';
-    if (typeof p.cursor === 'string' && p.cursor) args.cursor = p.cursor;
-    const r = await this.json('linear__list_issues', args);
-    let rows = ((Array.isArray(r.issues) ? r.issues : []) as Json[]).map(issueRow).filter((x): x is IssueRow => Boolean(x));
-    if (p.openOnly !== false) rows = rows.filter((x) => x.statusType !== 'completed' && x.statusType !== 'canceled');
-    return this.marked(rows, r.hasNextPage ? str(r.cursor) : undefined);
+    if (typeof p.projectId === 'string' && p.projectId) filter.project = { $is: p.projectId };
+    if (p.assignedToMe !== false) filter.assignee = { $is: 'current' };
+    if (p.openOnly !== false) filter.statusType = OPEN;
+    const view = typeof p.teamId === 'string' && p.teamId ? { type: 'Team', teamId: p.teamId, facet: 'all' } : { type: 'All' };
+    const skip = typeof p.cursor === 'string' && /^\d{1,6}$/.test(p.cursor) ? Number(p.cursor) : 0;
+    const r = await this.page('linear__ListIssues', 'issues', { view, filter, orderBy: 'updatedAt', select: ISSUE_FIELDS }, skip);
+    const rows = r.rows.map(issueRow).filter((x): x is IssueRow => Boolean(x));
+    return this.marked(rows, r.next === undefined ? undefined : String(r.next));
   }
   private async marked(rows: IssueRow[], cursor: string | undefined) {
     const linked = rows.length ? ((await this.deps.linear('linkedIssues', { issueIds: rows.map((x) => x.issueId) })) as { issueId: string; taskId: string; title: string }[]) : [];
@@ -509,7 +551,7 @@ export class LinearTasks {
     const add = async (row: IssueRow, parentIssueId?: string) => {
       if (seen.has(row.issueId)) return;
       seen.add(row.issueId);
-      const full = await this.json('linear__get_issue', { id: row.identifier, fields: ['id', 'description'] });
+      const full = await this.issue(row.identifier, { description: true });
       items.push({
         issue: snapOf(row),
         description: str(full.description) ?? '',
@@ -524,9 +566,9 @@ export class LinearTasks {
       const row = await this.fetchIssue(key);
       await add(row);
       if (p.includeSubIssues === true) {
-        const r = await this.json('linear__list_issues', { parentId: row.identifier, limit: 50, fields: ISSUE_FIELDS });
-        for (const x of (Array.isArray(r.issues) ? r.issues : []) as Json[]) {
-          const child = issueRow(x);
+        const full = await this.issue(row.identifier, { subIssues: { limit: 50, select: ISSUE_FIELDS } });
+        for (const x of listOf(full.subIssues)) {
+          const child = x.trashed === true ? undefined : issueRow(x);
           if (child) await add(child, row.issueId);
         }
       }
@@ -569,7 +611,7 @@ export class LinearTasks {
     return this.deps.linear('unlink', { id: p.taskId });
   }
 
-  // ---- the sync sweep: one list_issues per team asks what changed since the
+  // ---- the sync sweep: one ListIssues per team asks what changed since the
   // last sweep; only those issues are read again. Nothing runs without synced tasks.
   start() {
     this.stop();
@@ -591,17 +633,25 @@ export class LinearTasks {
       if (!claim) return undefined;
       let due = synced;
       if (claim.since !== null) {
-        const since = new Date(claim.since - 60_000).toISOString();
+        const since = claim.since - 60_000;
+        // Linear filters by day, so ask from the day before (its day may not
+        // be ours) and stop at the first issue older than the last sweep.
+        const day = new Date(since - 24 * 3600_000).toISOString().slice(0, 10);
         const changed = new Set<string>();
         const byTeam = new Map<string, number>();
         for (const s of synced) byTeam.set(s.teamId, (byTeam.get(s.teamId) ?? 0) + 1);
         for (const teamId of byTeam.keys()) {
-          let cursor: string | undefined;
-          for (let page = 0; page < 4; page++) {
-            const r = await this.json('linear__list_issues', { team: teamId, updatedAt: since, includeArchived: true, limit: 250, fields: ['id', 'uuid', 'updatedAt'], ...(cursor ? { cursor } : {}) });
-            for (const x of (Array.isArray(r.issues) ? r.issues : []) as Json[]) if (str(x.uuid)) changed.add(str(x.uuid)!);
-            cursor = r.hasNextPage ? str(r.cursor) : undefined;
-            if (!cursor) break;
+          let skip: number | undefined = 0;
+          for (let n = 0; n < 20 && skip !== undefined; n++) {
+            const r: { rows: Json[]; next?: number } = await this.page(
+              'linear__ListIssues',
+              'issues',
+              { view: { type: 'Team', teamId, facet: 'all' }, filter: { updatedAt: { $after: day } }, archiveMode: 'all', orderBy: 'updatedAt', orderDirection: 'DESC', select: { id: true, updatedAt: true } },
+              skip,
+            );
+            const fresh = r.rows.filter((x) => !(Date.parse(str(x.updatedAt) ?? '') < since));
+            for (const x of fresh) if (str(x.id)) changed.add(str(x.id)!);
+            skip = fresh.length === r.rows.length ? r.next : undefined;
           }
         }
         due = synced.filter((s) => changed.has(s.issueId));

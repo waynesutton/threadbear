@@ -356,10 +356,9 @@ gateway's own `threadbear` agent (`runner/src/linear-tasks.ts`). Its token is
 in the Keychain (`security … -s connectors -a threadbear`), read by the main
 login's `headers.sh threadbear`; `runner.json` `connectors.linearHeadersHelper`
 overrides the command. The gateway's `policy.json` limits that agent to
-`linear__list_teams`, `list_projects`, `list_issues`, `get_issue`,
-`list_comments`, `get_workspace`, `prepare_file_upload` and a create-only
-`save_issue` (a `save_issue` with `id`, an update, asks; everything else is
-denied). Without that agent the runner uses the main login, whose creates are
+`linear__ListTeams`, `ListProjects`, `ListIssues`, `RetrieveEntities`,
+`GetCurrentUser`, `PrepareFileUpload` and `CreateIssue` (Linear's names since
+21 Dec 2026; changing an issue is `UpdateIssue`, denied like everything else). Without that agent the runner uses the main login, whose creates are
 held for approval: it reports `waitingUrl` and waits on
 `connectors__await_approval` for up to a day. No model is involved.
 
@@ -393,26 +392,26 @@ lastSweepAt?, defaults: [{ projectKey, teamId, projectId? }] }`.
 
 **Sending** claims the task (`tasksLinear:claim` refuses a done, deleted or
 linked task, or one another claim under 10 minutes old holds), checks the
-project is still open in the team, then searches the team's issues for the
-marker line `Threadbear task <id>` and reads each hit's full description (the
-search is fuzzy). A hit is linked rather than made again. Otherwise it uploads
-the ticked pictures one at a time (`prepare_file_upload`, then a PUT with the
+project is still open in the team, then asks for the team's issues whose
+description contains the marker line `Threadbear task <id>`, and checks the id
+ends there. A hit is linked rather than made again. Otherwise it uploads
+the ticked pictures one at a time (`PrepareFileUpload`, then a PUT with the
 signed headers as given, no redirects), recording each in `uploads`, and calls
-`save_issue` with the team, project, title, description (note, sub-tasks as a
+`CreateIssue` with the team, project, title, description (note, sub-tasks as a
 checklist, pictures, the marker), priority (urgent 1, high 2, normal 3, low 4),
 due date and web links. `tasksLinear:settle` takes the answer only for its own
 `requestId`, and refuses an issue another task already has.
 
 **Sync** reads Linear only for tasks with `sync` on. The runner wakes every 10
 minutes; `tasksLinear:claimSweep` hands the sweep to one Mac once `syncEvery`
-has passed, with the time of the last one. The sweep makes one `list_issues`
-per team with `updatedAt` since then, and reads again (`get_issue`,
-`list_comments`) only issues that changed. `tasksLinear:apply` ignores an
+has passed, with the time of the last one. The sweep makes one `ListIssues`
+per team, newest change first, until it reaches one older than that, and reads
+again (`RetrieveEntities`, with comments) only issues that changed. `tasksLinear:apply` ignores an
 answer no newer than `issueUpdatedAt`, always updates the chip, and with sync
 on copies a field only when it differs from `last`: title, priority (0 clears
 it), due date (clearing it clears the time) and status (`triage`/`backlog` to
 backlog, `unstarted` to todo, `started` to doing, `completed` to done,
-`canceled` to the Canceled column when the board has one). New comments come in
+`canceled` or `duplicate` to the Canceled column when the board has one). New comments come in
 once, by `externalId`. A missing issue sets `missing` and turns sync off.
 Opening a task, Refresh and turning sync on refresh it at once.
 
