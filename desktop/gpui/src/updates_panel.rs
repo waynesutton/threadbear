@@ -725,10 +725,7 @@ impl Threadbear {
                     false,
                     false,
                     cx,
-                    |t, _, cx| {
-                        t.updates_panel.popover = false;
-                        t.restart_to_update(cx);
-                    },
+                    Threadbear::restart_to_update,
                 ))
             }
             // A failed build isn't tried again until main moves, so the
@@ -762,11 +759,13 @@ impl Threadbear {
             .border_color(border)
             .shadow_lg()
             .when_some(focus, |s, f| s.track_focus(&f))
-            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, _, cx| {
+            .on_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
                 match ev.keystroke.key.as_str() {
-                    "enter" if this.updater.staged.is_some() => {
-                        this.updates_panel.popover = false;
-                        this.restart_to_update(cx);
+                    "enter"
+                        if this.updater.staged.is_some() && !ev.keystroke.modifiers.modified() =>
+                    {
+                        cx.stop_propagation();
+                        this.restart_to_update(window, cx);
                     }
                     "escape" => {
                         this.updates_panel.popover = false;
@@ -842,7 +841,7 @@ impl Threadbear {
                         false,
                         false,
                         cx,
-                        |t, _, cx| t.restart_to_update(cx),
+                        Threadbear::restart_to_update,
                     ))
                     .into_any_element(),
             );

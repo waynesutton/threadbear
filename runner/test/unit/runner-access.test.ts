@@ -147,7 +147,7 @@ test('every function in convex/sync.ts, relay.ts, mcp.ts, moves.ts, webhooks.ts,
     if (KEYLESS.includes(name)) continue;
     // A public one: mcp.ts has an internal startThread too.
     const body = parts.find((p) => new RegExp(`^export const ${name} = (?:mutation|query|action)\\(`).test(p))!;
-    // An action has no database, so it asks the gate through a query (boxes.ts actionAuth).
+    // An action has no database, so it asks the gate through a query (lib.ts actionAuth).
     // An options argument may follow (a box's housekeeping, lib.ts runnerAuth).
     assert.match(body, new RegExp(`(runnerAuth|actionAuth)\\(ctx, key, '${name}'(, \\{[^}]*\\})?\\)`), `${name} asks runnerAuth as '${name}'`);
     assert.doesNotMatch(body, /checkRunnerKey/, `${name} doesn't use the old check`);

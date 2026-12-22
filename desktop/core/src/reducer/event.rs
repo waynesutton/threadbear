@@ -112,6 +112,23 @@ fn lossy_strings(c: &Object, key: &str) -> Vec<String> {
     lossy(c, key, |v| v.as_str().map(str::to_owned))
 }
 
+/// `nextNotes`, kept in step with `next` by position: anything that isn't a
+/// string is "", a short list is padded with "" and a long one cut, so an
+/// old runner (no field) or a bad one never moves a reason onto the wrong row.
+fn next_notes(notes: Option<&Value>, rows: usize) -> Vec<String> {
+    let mut notes: Vec<String> = notes
+        .and_then(Value::as_array)
+        .map(|notes| {
+            notes
+                .iter()
+                .map(|n| n.as_str().map(str::trim).unwrap_or_default().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    notes.resize(rows, String::new());
+    notes
+}
+
 // ---- Models the rows carry ----
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -1916,6 +1933,9 @@ pub struct TurnCompletion {
     pub next_pick: Option<String>,
     /// Recommended follow-up index into `next` when `next_pick` is "one".
     pub next_suggested: Option<usize>,
+    /// Why the agent suggests each follow-up (`nextNotes`), one per row of
+    /// `next`, "" for a row with none: padded or cut to `next`'s length.
+    pub next_notes: Vec<String>,
     /// On the turn that answered another lab's findings: the ledger
     /// (`review`, docs/protocol/needs-you.md "Review by another lab").
     pub review: Option<LabReview>,
@@ -1943,6 +1963,7 @@ impl TurnCompletion {
                 .filter(|i| (0..next.len() as i64).contains(i))
                 .map(|i| i as usize)
         });
+        let next_notes = next_notes(c.get("nextNotes"), next.len());
         TurnCompletion {
             turn_id: string(c, "turnId").unwrap_or_default(),
             outcome: c
@@ -1976,6 +1997,7 @@ impl TurnCompletion {
             next_pick,
             next_suggested,
             completion: c.get("completion").and_then(CompletionSummary::decode),
+            next_notes,
             review: c.get("review").and_then(LabReview::decode),
         }
     }
@@ -2388,6 +2410,12 @@ pub enum EventPayload {
         item_id: String,
         text: String,
     },
+    /// The agent's harness saying its login ran out, in place of the
+    /// message it streamed as (Antigravity's "⚠ Third-party quota
+    /// reached…"): never shown, as the pool's "Out of …" note says it.
+    UsageBanner {
+        item_id: String,
+    },
     ToolCall(ToolCall),
     ToolResult(ToolResult),
     EditDiff(EditDiff),
@@ -2417,7 +2445,13 @@ pub enum EventPayload {
         woke_by: Vec<BackgroundTask>,
     },
     TurnCompleted(TurnCompletion),
-    SystemNote(String),
+    /// `started_thread`: the thread a done card's follow-up was started in
+    /// (`startedThreadId`, `threads.carryOn`), named only on this runner's
+    /// own events.
+    SystemNote {
+        text: String,
+        started_thread: Option<String>,
+    },
     Error(String),
     ActionRun(ActionRun),
     /// The ticks on the card of asks that came with the turn.completed at
@@ -2610,6 +2644,9 @@ fn decode_payload(type_: &str, c: &Object) -> Result<EventPayload, ()> {
                 text: f.text,
             }
         }
+        "usage.banner" => EventPayload::UsageBanner {
+            item_id: TextFields::decode(c).item_id,
+        },
         "tool.call" => EventPayload::ToolCall(ToolCall::decode(c)),
         "tool.result" => EventPayload::ToolResult(ToolResult::decode(c)),
         "edit.diff" => EventPayload::EditDiff(EditDiff::decode(c)),
@@ -2667,7 +2704,10 @@ fn decode_payload(type_: &str, c: &Object) -> Result<EventPayload, ()> {
             EventPayload::TurnStarted { woke_by }
         }
         "turn.completed" => EventPayload::TurnCompleted(TurnCompletion::decode(c)),
-        "system.note" => EventPayload::SystemNote(TextFields::decode(c).text),
+        "system.note" => EventPayload::SystemNote {
+            text: TextFields::decode(c).text,
+            started_thread: string(c, "startedThreadId").filter(|id| !id.is_empty()),
+        },
         "error" => {
             let f = TextFields::decode(c);
             EventPayload::Error(

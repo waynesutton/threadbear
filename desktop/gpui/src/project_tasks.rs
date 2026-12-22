@@ -143,8 +143,6 @@ pub(crate) struct TasksState {
     pub(crate) page: crate::task_workspace::Workspace,
     /// fork: tasks. The board's columns and task extras (task_columns.rs).
     pub(crate) fork: crate::task_columns::ForkTasks,
-    /// The Tasks button's right-click popover (`task_badge.rs`).
-    pub(crate) badge_popover: Option<FocusHandle>,
     // Secondary project views never duplicate the authoritative storage groups.
     pub(crate) memberships: std::cell::OnceCell<HashMap<String, Vec<ProjectTask>>>,
     pub(crate) by_project: HashMap<String, Vec<ProjectTask>>,
@@ -316,6 +314,7 @@ impl Threadbear {
                         );
                         if this.tasks.workspace {
                             this.make_starter_views_once(cx);
+                            this.send_unsynced_task_views(cx);
                             // fork: tasks
                             this.load_task_fork(cx);
                             this.open_waiting_task(cx);
@@ -1232,18 +1231,7 @@ impl Threadbear {
             TaskMenuAction::SortTasks(sort) => self.choose_task_order(Some(sort), None, cx),
             TaskMenuAction::GroupTasks(group) => self.choose_task_order(None, Some(group), cx),
             TaskMenuAction::View(action) => self.run_view_action(action, window, cx),
-            TaskMenuAction::LayTasksOut(layout) => {
-                self.tasks.fork.needs_tabs.remove(&None);
-                self.settings.saved.task_layout = Some(layout);
-                self.save_settings_soon(cx);
-                // fork: tasks. The website opens on the list or the board; it
-                // has no calendar, so that pick stays on this Mac.
-                if layout != threadbear_core::task_calendar::TaskLayout::Calendar {
-                    let board = layout == threadbear_core::task_calendar::TaskLayout::Columns;
-                    self.remember_task_view(board, cx);
-                }
-                cx.notify();
-            }
+            TaskMenuAction::LayTasksOut(layout) => self.choose_task_layout(layout, cx),
             TaskMenuAction::ToggleShown(shown) => {
                 let saved = &mut self.settings.saved;
                 let switch = match shown {

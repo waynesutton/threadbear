@@ -313,6 +313,8 @@ pub(crate) struct MenuRow {
     shortcut: Option<String>,
     /// Status text read with the title and kept visible on the right.
     detail: Option<&'static str>,
+    /// Its icon's own colour (a Tasks badge's dot).
+    tint: Option<Hsla>,
 }
 
 impl MenuRow {
@@ -328,6 +330,14 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
+        }
+    }
+    /// A line with no icon, only its words and tick (a chip's op menu).
+    pub(crate) fn plain(title: impl Into<String>, action: MenuAction) -> Self {
+        Self {
+            symbol: None,
+            ..Self::item(title, "", action)
         }
     }
     pub(crate) fn checked(mut self, checked: bool) -> Self {
@@ -348,6 +358,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
     fn is_heading(&self) -> bool {
@@ -368,6 +379,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
     pub(crate) fn with_shortcut(mut self, shortcut: Option<String>) -> Self {
@@ -409,7 +421,12 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
+    }
+    pub(crate) fn with_tint(mut self, tint: Hsla) -> Self {
+        self.tint = Some(tint);
+        self
     }
     pub(crate) fn submenu(
         title: impl Into<String>,
@@ -427,6 +444,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
     /// A line of the new-thread box's Runs on menu: `star` marks the default
@@ -455,6 +473,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
     /// A folder on the runner a new thread will start on (Runs on's Folder).
@@ -470,6 +489,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
     /// Other… under it, to type a path on that Mac.
@@ -485,6 +505,7 @@ impl MenuRow {
             trailing: None,
             shortcut: None,
             detail: None,
+            tint: None,
         }
     }
 }
@@ -2258,6 +2279,12 @@ impl Threadbear {
         cx.notify();
     }
 
+    /// The popup menu open now, for a caller that wants to hear it close
+    /// (a Tasks view's unfinished chip goes with its menu).
+    pub(crate) fn find_open_menu_view(&self) -> Option<Entity<PopupMenu>> {
+        self.sidebar.menu.as_ref().map(|m| m.view.clone())
+    }
+
     pub(crate) fn open_row_menu(
         &mut self,
         id: String,
@@ -2900,7 +2927,7 @@ impl Threadbear {
         self.sidebar.menu.as_ref().map(|m| {
             deferred(
                 anchored()
-                    .position(m.position)
+                    .position(self.dashed_menu_at().unwrap_or(m.position))
                     .snap_to_window_with_margin(px(8.))
                     .child(div().occlude().child(m.view.clone())),
             )
@@ -5560,6 +5587,9 @@ pub(crate) fn fill_menu(
                     fill_menu(sub, &children, entity2.clone(), thread2.clone(), window, cx)
                 },
             );
+            if let Some(tint) = row.tint {
+                menu = menu.last_icon_color(tint);
+            }
             continue;
         }
         let action = row.action.clone();
@@ -5579,6 +5609,9 @@ pub(crate) fn fill_menu(
             });
         if let Some(symbol) = symbol {
             item = item.icon(symbol);
+        }
+        if let Some(tint) = row.tint {
+            item = item.icon_color(tint);
         }
         if let Some(detail) = row.detail {
             item = item.detail(detail);

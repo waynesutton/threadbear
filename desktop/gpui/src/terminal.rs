@@ -192,13 +192,70 @@ pub(crate) fn has_focus(window: &Window, cx: &App) -> bool {
 /// quitting ends every shell: a program running in it, or words at its
 /// prompt (core's `holds_a_restart`). Asked once a second (app_update.rs).
 pub(crate) fn holds_a_restart(cx: &App) -> bool {
+    unapproved_terminal_busy(&[], cx)
+}
+
+pub(crate) fn unapproved_terminal_busy(approved: &[TerminalWork], cx: &App) -> bool {
     let Some(terminals) = terminals(cx) else {
         return false;
     };
-    terminals.read(cx).all().any(|s| {
-        let s = s.read(cx);
-        rules::holds_a_restart(s.running(), s.shell_alone_in_front(), &s.line)
-    })
+    terminals
+        .read(cx)
+        .all()
+        .any(|s| !approved.contains(&TerminalWork::of(s, cx)) && s.read(cx).holds_restart())
+}
+
+/// Approval belongs to this shell and the input it had when listed.
+/// Never copy keystrokes or program output into the warning.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TerminalWork {
+    id: EntityId,
+    input: u64,
+}
+
+impl TerminalWork {
+    fn of(session: &Entity<Session>, cx: &App) -> Self {
+        Self {
+            id: session.entity_id(),
+            input: session.read(cx).input_revision,
+        }
+    }
+}
+
+/// A snapshot for the restart warning. A thread can lose its shell and
+/// start another under the same key while the dialog is open.
+#[derive(Clone)]
+pub(crate) struct BusyTerminal {
+    pub work: TerminalWork,
+    pub target: Target,
+}
+
+pub(crate) fn busy_terminals(cx: &App) -> Vec<BusyTerminal> {
+    let Some(terminals) = terminals(cx) else {
+        return Vec::new();
+    };
+    terminals
+        .read(cx)
+        .all()
+        .filter_map(|s| {
+            let session = s.read(cx);
+            session.holds_restart().then(|| BusyTerminal {
+                work: TerminalWork::of(s, cx),
+                target: session.target.clone(),
+            })
+        })
+        .collect()
+}
+
+/// Show the existing shell, even if hidden. Never start a replacement.
+pub(crate) fn inspect_terminal(
+    app: &mut Threadbear,
+    busy: &BusyTerminal,
+    window: &mut Window,
+    cx: &mut Context<Threadbear>,
+) {
+    // fork: the exact tab or split pane, in a thread's or a project's shells.
+    open_shell(app, &busy.target.key, busy.work.id, window, cx);
 }
 
 /// One shell tab currently running a foreground program, for the Updates panel
@@ -3298,6 +3355,8 @@ pub(crate) struct Session {
     pub(crate) title: String,
     /// What's on its prompt, as far as keys and play icons say.
     pub(crate) line: Line,
+    input_revision: u64,
+    last_submit: Option<Instant>,
     pub(crate) focus: FocusHandle,
     pub(crate) size: GridSize,
     pub(crate) drawn_at: Option<DrawnAt>,
@@ -3433,6 +3492,8 @@ impl Session {
             failed: None,
             title: String::new(),
             line: Line::Empty,
+            input_revision: 0,
+            last_submit: None,
             focus: cx.focus_handle(),
             size,
             drawn_at: None,
@@ -3567,6 +3628,18 @@ impl Session {
         self.shared.sender.get()
     }
 
+    /// Only user input invalidates a confirmation. A terminal automatically
+    /// replying to a program's colour query doesn't count.
+    fn send_input(&mut self, bytes: Vec<u8>) {
+        // Activation can lag behind the handover. Never forward a late
+        // key or paste to a process the outgoing app is about to end.
+        if crate::handover::handed_over() {
+            return;
+        }
+        self.input_revision += 1;
+        self.write(bytes);
+    }
+
     pub(crate) fn write(&self, bytes: Vec<u8>) {
         if bytes.is_empty() {
             return;
@@ -3613,6 +3686,19 @@ impl Session {
     fn process(&self) -> Option<(i32, Born)> {
         let (pid, born) = (self.pid?, self.born?);
         self.running().then_some((pid, born))
+    }
+
+    fn holds_restart(&self) -> bool {
+        // Return clears the tracked line before the PTY has processed it.
+        // Give the command a restart polling interval to take the foreground.
+        let just_submitted = self
+            .last_submit
+            .is_some_and(|at| at.elapsed() < Duration::from_secs(1));
+        rules::holds_a_restart(
+            self.running(),
+            !just_submitted && self.marked.is_empty() && self.shell_alone_in_front(),
+            &self.line,
+        )
     }
 
     fn running(&self) -> bool {
@@ -3684,13 +3770,14 @@ impl Session {
     /// when the shell has asked for them), so a newline in it runs nothing.
     fn put(&mut self, command: &str, cx: &mut Context<Self>) {
         self.scroll_to_bottom();
-        self.write(rules::paste_bytes(command, true));
+        self.send_input(rules::paste_bytes(command, true));
         self.set_line(Line::Put(command.to_owned()), cx);
     }
 
     /// Runs what's at the prompt, as Return pressed there would.
     fn press_return(&mut self, cx: &mut Context<Self>) {
-        self.write(b"\r".to_vec());
+        self.last_submit = Some(Instant::now());
+        self.send_input(b"\r".to_vec());
         self.set_line(Line::Empty, cx);
     }
 
@@ -3837,6 +3924,9 @@ impl Session {
                 {
                     self.mark_here();
                 }
+                if k.key == "enter" && self.line != Line::Empty {
+                    self.last_submit = Some(Instant::now());
+                }
                 self.note_key(&k.key, m);
                 self.typed(bytes, cx);
                 cx.stop_propagation();
@@ -3879,7 +3969,7 @@ impl Session {
                 term.scroll_display(Scroll::Bottom);
             }
         }
-        self.write(bytes);
+        self.send_input(bytes);
         self.blink_shown = true;
         self.blink_kept = true;
         cx.notify();
@@ -3909,6 +3999,7 @@ impl Session {
     }
 
     pub(crate) fn set_marked(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.input_revision += 1;
         self.marked = text.to_owned();
         cx.notify();
     }
@@ -4182,7 +4273,7 @@ impl Session {
     }
 
     fn report(
-        &self,
+        &mut self,
         button: rules::MouseButton,
         pressed: bool,
         motion: bool,
@@ -4194,7 +4285,7 @@ impl Session {
         if let Some(bytes) = rules::mouse_report(
             button, pressed, motion, col, row, m.shift, m.alt, m.control, sgr,
         ) {
-            self.write(bytes);
+            self.send_input(bytes);
         }
     }
 
@@ -4378,7 +4469,7 @@ impl Session {
                 (false, true) => "\x1bOB",
                 (false, false) => "\x1b[B",
             };
-            self.write(
+            self.send_input(
                 arrow
                     .repeat(lines.unsigned_abs().min(20) as usize)
                     .into_bytes(),
