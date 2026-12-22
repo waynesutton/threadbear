@@ -32,9 +32,10 @@ Feature: One Tasks board with my columns
   # A sideways swipe used to go Back or Forward and leave the columns still.
   @projects.tasks @task-workspace @tasks-merged
   Scenario: Swiping sideways over the board reaches the columns past its edge
+    Given the window is the size GitHub's Mac runner gives it
     When I click "Tasks" in the activity bar
     Then the board's first columns are "Backlog, On Deck"
-    When I swipe the window 600 points left
+    When I swipe the board 600 points left from the "Backlog" column
     Then the swipe was the board's, not the window's
 
   @projects.tasks @task-workspace

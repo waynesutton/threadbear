@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { okValue } from '../support/driver.ts';
 import type { ThreadbearWorld } from '../support/world.ts';
 
-type Label = { label: string };
+type Label = { label: string; x: number; y: number };
 
 // The columns as drawn, left to right, by their menus' names. Only those on
 // screen are listed, so a spec names the first few.
@@ -62,6 +62,18 @@ When('I press C on the Tasks page', async function (this: ThreadbearWorld) {
     return labels.some((l) => /^Edit the .+ column$/.test(l.label));
   });
   await this.app.do({ cmd: 'menu-key', key: 'c' });
+});
+
+// Below a column's heading, so over the board however tall the page's top is:
+// the middle of a small window is the tabs above it.
+When('I swipe the board {int} points left from the {string} column', async function (this: ThreadbearWorld, points: number, column: string) {
+  let heading: Label | undefined;
+  await this.until(`the ${column} column drawn`, async () => {
+    const labels = JSON.parse(await this.app.do({ cmd: 'labels' })) as Label[];
+    heading = labels.find((l) => l.label === `Edit the ${column} column`);
+    return heading !== undefined;
+  });
+  this.lastAnswer = await this.app.do({ cmd: 'page-swipe', dx: -points, dy: 0, lift: true, x: heading!.x, y: heading!.y + 60 });
 });
 
 Then("the swipe was the board's, not the window's", function (this: ThreadbearWorld) {
