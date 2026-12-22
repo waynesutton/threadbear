@@ -15,7 +15,7 @@
 // The phone starts a thread on one (API 141, phone:startCloudThread) from a
 // repo the main Mac listed (cloudRepos), so no Mac need be awake.
 import { ConvexError, v, type Infer } from 'convex/values';
-import { action, internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
+import { action, internalAction, internalMutation, internalQuery, mutation, query, type ActionCtx, type MutationCtx, type QueryCtx } from './_generated/server';
 import type { Doc, Id } from './_generated/dataModel';
 import { internal } from './_generated/api';
 import { box as boxMachine, boxTokenGrant as grantMachine, cloudToken as tokenMachine, command as commandMachine, machines, queued } from './machines';
