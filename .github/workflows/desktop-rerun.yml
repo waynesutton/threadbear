@@ -15,10 +15,6 @@ permissions:
   contents: read
   actions: write
 
-concurrency:
-  group: desktop-rerun
-  cancel-in-progress: true
-
 jobs:
   rerun:
     # Only the first attempt: later ones are this job's own, or by hand.
@@ -28,6 +24,12 @@ jobs:
       && github.event.workflow_run.run_attempt == 1
       && github.event.workflow_run.conclusion != 'success'
     name: Ask again
+    # On the job, not the workflow: each new attempt that ends starts this
+    # workflow again, and that one, though skipped above, cancelled the job
+    # still asking (21 and 22 Dec). A skipped job never joins the group.
+    concurrency:
+      group: desktop-rerun
+      cancel-in-progress: true
     runs-on: ubuntu-24.04
     timeout-minutes: 350
     steps:
