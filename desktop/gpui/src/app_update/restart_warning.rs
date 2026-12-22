@@ -9,7 +9,6 @@ use gpui_kit::component::dialog::DialogEntrance;
 use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, WindowExt as _};
 use gpui_kit::prelude::*;
 use gpui_kit::*;
-use threadbear_core::terminal::TerminalKey;
 
 impl Threadbear {
     pub(crate) fn restart_to_update(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -64,10 +63,7 @@ impl Threadbear {
         let mut rows: Vec<_> = busy
             .into_iter()
             .map(|session| {
-                let title = match &session.target.key {
-                    TerminalKey::Home => "Home".to_owned(),
-                    TerminalKey::Thread(id) => self.thread_title(id),
-                };
+                let title = self.terminal_location(&session.target.key);
                 (title, session)
             })
             .collect();

@@ -26,7 +26,7 @@ function imageFile(file: unknown): { bytes: Uint8Array; mediaType: string } {
   return image;
 }
 
-const TASK_EXTRAS_API = 177;
+const TASK_EXTRAS_API = 185;
 
 type Deps = {
   home: string;

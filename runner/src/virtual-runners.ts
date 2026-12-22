@@ -36,7 +36,7 @@ export type VirtualRunnerDeps = {
   // The login a new thread with only a pool would start on (Runner's pool pick).
   poolLogin?(poolId: string): Account | undefined;
   claudePath(): string;
-  // A backend that keeps the repos the phone may start a cloud thread in (API 172).
+  // A backend that keeps the repos the phone may start a cloud thread in (API 180).
   reposOn?(): boolean;
   // Folders this Mac's projects use: the phone's repos besides those of its cloud threads.
   projectFolders?(): string[];

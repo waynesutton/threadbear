@@ -1697,7 +1697,7 @@ export const appSchema = defineSchema({
     updatedAt: v.string(),
     // A short link its user asked for (/p/<name>, API 142), beside the slug.
     name: v.optional(v.string()),
-    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 175).
+    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 183).
     ogImageStorageId: v.optional(v.id('_storage')),
     ogImageMediaType: v.optional(v.string()),
   })

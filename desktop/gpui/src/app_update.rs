@@ -1424,6 +1424,30 @@ impl Threadbear {
         }
     }
 
+    /// What a terminal belongs to, in words: its thread, its project (and
+    /// which folder, when it has several), or Home.
+    fn terminal_location(&self, key: &threadbear_core::terminal::TerminalKey) -> String {
+        use threadbear_core::terminal::TerminalKey;
+        match key {
+            TerminalKey::Thread(id) => self.thread_title(id),
+            TerminalKey::Project { id, folder } => {
+                let folder_name = std::path::Path::new(folder)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .filter(|n| !n.is_empty())
+                    .unwrap_or(folder.as_str());
+                match self.projects.list.iter().find(|p| p.id == *id) {
+                    Some(project) if project.folders.len() > 1 => {
+                        format!("{} ({folder_name})", project.title)
+                    }
+                    Some(project) => project.title.clone(),
+                    None => folder_name.to_owned(),
+                }
+            }
+            TerminalKey::Home => "Home".to_owned(),
+        }
+    }
+
     /// Active terminal tabs currently running a foreground program, labelled
     /// with their thread or project title and sorted deterministically.
     pub(crate) fn running_terminals(
@@ -1433,28 +1457,11 @@ impl Threadbear {
         crate::terminal::ActiveShell,
         threadbear_core::terminal::RunningTerminal,
     )> {
-        use threadbear_core::terminal::{RunningTerminal, TerminalKey};
+        use threadbear_core::terminal::RunningTerminal;
         let mut out: Vec<_> = crate::terminal::active_shells(cx)
             .into_iter()
             .map(|shell| {
-                let location = match &shell.key {
-                    TerminalKey::Thread(id) => self.thread_title(id),
-                    TerminalKey::Project { id, folder } => {
-                        let folder_name = std::path::Path::new(folder)
-                            .file_name()
-                            .and_then(|n| n.to_str())
-                            .filter(|n| !n.is_empty())
-                            .unwrap_or(folder.as_str());
-                        match self.projects.list.iter().find(|p| p.id == *id) {
-                            Some(project) if project.folders.len() > 1 => {
-                                format!("{} ({folder_name})", project.title)
-                            }
-                            Some(project) => project.title.clone(),
-                            None => folder_name.to_owned(),
-                        }
-                    }
-                    TerminalKey::Home => "Home".to_owned(),
-                };
+                let location = self.terminal_location(&shell.key);
                 let info = RunningTerminal {
                     location,
                     tab: shell.tab_title.clone(),

@@ -562,12 +562,12 @@ impl Threadbear {
             .view()
             .and_then(TaskView::layout)
             .or(self.settings.saved.task_layout)
-            .unwrap_or_else(|| {
-                match self.tasks.fork.board.as_ref().map(|b| b.default_view) {
+            .unwrap_or_else(
+                || match self.tasks.fork.board.as_ref().map(|b| b.default_view) {
                     Some(threadbear_core::task_board::BoardView::Board) => TaskLayout::Columns,
                     _ => TaskLayout::List,
-                }
-            })
+                },
+            )
     }
 
     fn task_sort_menu(&self) -> Vec<MenuRow> {

@@ -31,7 +31,7 @@ export type TaskExtrasItem = {
 export const BOARD_HOME = 'building';
 const MAX_BOARD_COLUMNS = 20;
 export const MAX_COLUMN_NAME = 40;
-export const TASKS_WEB_API = 177;
+export const TASKS_WEB_API = 185;
 
 export const DEFAULT_COLUMNS: BoardColumn[] = [
   { id: 'backlog', name: 'Backlog', state: 'todo', list: 'Backlog' },
