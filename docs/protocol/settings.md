@@ -1090,7 +1090,7 @@ thread to another login when the one it's on runs out of room.
   and any turn ends the wait. The thread's summary has
   `waitingForNetwork: { since }` while it waits, kept in `thread.json`
   so it survives a restart. Other failures never retry by themselves.
-  ACP connection errors count too; `netFailover` moves a pool thread to a reachable provider (runner/src/experiments/netFailover.md).
+  ACP connection errors count too. A pool thread whose own API is still out of reach after two minutes moves to a reachable login of another provider in its pool (`netFailover` in runner/src/runner/network.ts).
 - **Moves in the transcript.** Each move and wait is a `system.note`:
   "Moved to mike@example.org: mike@example.net hit its 5-hour limit,
   back at 6:10 pm." or "Every login in Claude is out of room. Carrying on

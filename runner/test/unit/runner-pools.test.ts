@@ -2372,23 +2372,23 @@ test('spill: with no Claude login left, a mixed pool moves the thread to Codex a
   assert.equal(h.adapter.sessions.length, 1, 'no Claude session since');
 });
 
-// netFailover (Wayne, 3 Dec): Cursor's API went overnight and a pool thread
-// sat stopped while Claude was fine. With the experiment on, a thread whose
+// Net failover (Wayne, 3 Dec; standard since 21 Dec): Cursor's API went
+// overnight and a pool thread sat stopped while Claude was fine. A thread whose
 // own API stays out of reach for two minutes moves to a reachable login of
-// another provider in its pool and carries on; off, it only waits.
+// another provider in its pool and carries on; with none reachable, it only waits.
 const netDown = (s: Parameters<typeof limit>[0]) => s.result('failed', undefined, "API Error: Can't reach the API server (ENOTFOUND)", { errorKind: 'network' });
 
-function netPool(experiments: Record<string, boolean>, up: Partial<Record<Provider, boolean>>) {
+function netPool(up: Partial<Record<Provider, boolean>>) {
   const pools: Pool[] = [{ id: 'mixed', title: 'Mixed', accountIds: ['claude-3', 'codex-main'] }];
   const probes: Provider[] = [];
-  const h = poolHarness({ pools, experiments, reachable: async (p) => (probes.push(p), up[p] ?? false) });
+  const h = poolHarness({ pools, reachable: async (p) => (probes.push(p), up[p] ?? false) });
   h.cfg.defaults.models = { codex: 'gpt-6-luna' };
   h.setUsage('claude-3', room(80));
   return { ...h, probes };
 }
 
-test('netFailover: an API out of reach for two minutes moves a pool thread to a reachable provider and carries on', async () => {
-  const h = netPool({ netFailover: true }, { claude: false, codex: true });
+test('net failover: an API out of reach for two minutes moves a pool thread to a reachable provider and carries on', async () => {
+  const h = netPool({ claude: false, codex: true });
   const { thread } = h.runner.create({ text: 'x' });
   assert.equal(thread.provider, 'claude');
   h.adapter.last.init();
@@ -2416,23 +2416,20 @@ test('netFailover: an API out of reach for two minutes moves a pool thread to a 
   assert.ok(h.codex.last.sent[0].text.endsWith(CARRY_ON_NET_MOVED));
 });
 
-test('netFailover: off, or with no other provider reachable, the thread only waits on its own API', async () => {
-  for (const [experiments, up] of [[{}, { codex: true }], [{ netFailover: true }, {}]] as const) {
-    const h = netPool(experiments, up);
-    const { thread } = h.runner.create({ text: 'x' });
-    h.adapter.last.init();
-    netDown(h.adapter.last);
+test('net failover: with no other provider reachable, the thread only waits on its own API', async () => {
+  const h = netPool({});
+  const { thread } = h.runner.create({ text: 'x' });
+  h.adapter.last.init();
+  netDown(h.adapter.last);
+  await tick();
+  for (let i = 0; i < 8; i++) {
+    h.clock.advance(60_000);
     await tick();
-    for (let i = 0; i < 8; i++) {
-      h.clock.advance(60_000);
-      await tick();
-    }
-    const t = h.runner.get(thread.id);
-    assert.equal(t.provider, 'claude', JSON.stringify(experiments));
-    assert.ok(t.waitingForNetwork, 'still waiting');
-    assert.equal(h.codex.sessions.length, 0);
-    if (!experiments.netFailover) assert.ok(!h.probes.includes('codex'), 'nothing else probed with it off');
   }
+  const t = h.runner.get(thread.id);
+  assert.equal(t.provider, 'claude');
+  assert.ok(t.waitingForNetwork, 'still waiting');
+  assert.equal(h.codex.sessions.length, 0);
 });
 
 // ------------------------------------------------------- update and pools.*

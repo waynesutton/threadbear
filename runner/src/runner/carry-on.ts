@@ -81,7 +81,7 @@ export const CARRY_ON_RESTART = 'The runner stopped mid-turn and is back. Contin
 // and he may have moved on.
 export const STOPPED_CARRY_ON_MAX_AGE_MS = 12 * 3_600_000;
 export const CARRY_ON_NETWORK = "The connection to the API dropped partway through that turn and is back now. Carry on from where you left off.";
-// The netFailover experiment: the thread's own provider stayed out of reach
+// Switching login when an API stays down: the thread's own provider stayed out of reach
 // for NET_SWITCH_AFTER_MS while another login in its pool could be reached,
 // so it moved there (Wayne, 3 Dec: Cursor's API went overnight and a pool
 // thread sat stopped though Claude was fine).

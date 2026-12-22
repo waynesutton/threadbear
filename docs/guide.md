@@ -180,9 +180,12 @@ At the right of the row:
 - **Waiting for connection** (on the Mac and the iPhone): its turn failed
   because your internet, or its provider's API, went.
   It carries on by itself once the connection is back, so there's no need
-  to tell it to continue. With the `netFailover` experiment on, a thread in
-  a pool whose provider's API is still down two minutes later moves to a
-  login of another provider in the pool that answers, and carries on there. A thread cut off mid-turn because the Mac or
+  to tell it to continue. A thread in a pool whose provider's API is still
+  down two minutes later moves to a login of another provider in the pool
+  that answers, and carries on there. Logins of the same provider aren't
+  tried, as they share the API that's down. A thread pinned to one login,
+  or on a model you picked yourself, only waits. If your own internet is
+  down, no API answers and nothing moves. A thread cut off mid-turn because the Mac or
   Threadbear restarted carries on by itself too, once it's back up.
   Threadbear asks the agent to check what already happened before trying
   again. If it can't tell whether an action went through and a duplicate

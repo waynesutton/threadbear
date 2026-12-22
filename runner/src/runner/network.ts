@@ -7,7 +7,6 @@ import type { RunnerPart } from './part.ts';
 import type { Account } from '../protocol.ts';
 import type { ThreadState } from '../runner.ts';
 import { runningSession } from '../cli-session.ts';
-import { experimentOn } from '../experiments.ts';
 import { loginOk, nextLogin } from '../pools.ts';
 import { providerName } from '../providers.ts';
 import { CARRY_ON_NETWORK, CARRY_ON_NET_MOVED, NET_PROBE_FIRST_MS, NET_PROBE_MAX_MS, NET_SWITCH_AFTER_MS } from './carry-on.ts';
@@ -116,11 +115,10 @@ export const networkPart = {
         if (this.netWait(st, { kind: 'tick', now }).state.kind !== 'waiting') continue;
         waiting.push(st);
       }
-      // netFailover: a pool thread whose own API has been out of reach a
-      // while may move to a login of another provider, so those get probed too.
-      const switching = experimentOn(this.cfg.home, 'netFailover');
+      // A pool thread whose own API has been out of reach a while may move
+      // to a login of another provider, so those get probed too.
       const elsewhere = new Map<ThreadState, Account[]>();
-      if (switching) for (const st of waiting) {
+      for (const st of waiting) {
         const others = this.netFailoverLogins(st);
         if (others.length) elsewhere.set(st, others);
       }
