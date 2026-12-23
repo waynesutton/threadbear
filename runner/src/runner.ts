@@ -2644,7 +2644,7 @@ export class Runner {
   }
 
   // What a thread on this provider gets when it names no model: the pool's
-  // per-provider override (API 182), else the runner's default for that
+  // per-provider override (API 190), else the runner's default for that
   // provider, or for Claude the older single default. Undefined means the
   // account's own.
   defaultModelFor(provider: Provider, pool?: Pool): string | undefined {

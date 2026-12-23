@@ -470,7 +470,7 @@ export async function storageInUse(ctx: QueryCtx | MutationCtx, storageId: Id<'_
   }
   // A box's save of its thread (boxes.ts boxSaved).
   if (await ctx.db.query('boxes').withIndex('by_save', (q) => q.eq('save.storageId', storageId)).first()) return true;
-  // A published print's Open Graph preview image (API 183).
+  // A published print's Open Graph preview image (API 191).
   if (await ctx.db.query('prints').withIndex('by_ogImageStorageId', (q) => q.eq('ogImageStorageId', storageId)).first()) return true;
   // Until limitsMigration has written commandFiles for commands made before
   // it, those are looked through the old way, up to a few MB: past that the

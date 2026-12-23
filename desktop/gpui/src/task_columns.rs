@@ -13,7 +13,7 @@ use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
-use threadbear_core::project_tasks::{ProjectTask, Status};
+use threadbear_core::project_tasks::{ProjectTask, Standing};
 use threadbear_core::task_board::{order_before, Board, BoardColumn, BoardView, BOARD_HOME};
 
 #[derive(Default)]
@@ -140,7 +140,7 @@ impl Threadbear {
     /// Mike's own groups.
     pub(crate) fn render_fork_columns(
         &self,
-        tasks: &[(&ProjectTask, Status)],
+        tasks: &[(&ProjectTask, Standing)],
         board_view: bool,
         cx: &Context<Self>,
     ) -> Option<AnyElement> {
@@ -158,7 +158,7 @@ impl Threadbear {
         let ordered = board.ordered();
         let last = ordered.len().saturating_sub(1);
         for (i, column) in ordered.into_iter().enumerate() {
-            let mut in_column: Vec<&(&ProjectTask, Status)> = tasks
+            let mut in_column: Vec<&(&ProjectTask, Standing)> = tasks
                 .iter()
                 .filter(|(t, _)| board.column_of(t.state, t.list.as_deref()) == column.id)
                 .collect();
@@ -180,7 +180,7 @@ impl Threadbear {
                     this.move_task_to_column(&drag.project_id, &drag.task_id, &col, None, cx)
                 }))
                 .child(title);
-            for (task, status) in in_column {
+            for (task, standing) in in_column {
                 let drag = CardDrag {
                     project_id: task.project_id.clone(),
                     task_id: task.id.clone(),
@@ -223,7 +223,7 @@ impl Threadbear {
                                 this.open_card_menu(&menu_task, ev.position, window, cx)
                             }),
                         )
-                        .child(self.render_workspace_task(task, *status, cx)),
+                        .child(self.render_workspace_task(task, *standing, cx)),
                 );
             }
             columns = columns.child(section);

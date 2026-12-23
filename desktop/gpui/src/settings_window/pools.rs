@@ -750,7 +750,7 @@ impl SettingsWindow {
     }
 
     /// Per-provider model & effort overrides plus the optional model lock for
-    /// the selected pool (Option A, API 182).
+    /// the selected pool (Option A, API 190).
     fn pool_models_section(
         &self,
         pool: &Pool,

@@ -1460,7 +1460,7 @@ impl Threadbear {
         if self.project_needs_active(project_id) {
             return shown
                 .iter()
-                .filter(|t| self.task_status(t) == Status::NeedsYou)
+                .filter(|t| self.task_standing(t).needs_you)
                 .map(|t| t.id.clone())
                 .collect();
         }
@@ -1715,7 +1715,7 @@ impl Threadbear {
         if self.tasks.fork.board.is_some() {
             let count = shown_tasks
                 .iter()
-                .filter(|t| self.task_status(t) == Status::NeedsYou)
+                .filter(|t| self.task_standing(t).needs_you)
                 .count();
             section = section.child(self.render_needs_tabs(Some(project_id), count, cx));
         }
@@ -1751,7 +1751,7 @@ impl Threadbear {
                         Some(project_id),
                         shown_tasks
                             .iter()
-                            .filter(|t| self.task_status(t) == Status::NeedsYou),
+                            .filter(|t| self.task_standing(t).needs_you),
                         cx,
                     ),
                 )

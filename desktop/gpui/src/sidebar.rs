@@ -427,6 +427,7 @@ impl MenuRow {
             checked,
             enabled: true,
             children: vec![],
+            heads: None,
             separator: false,
             trailing: None,
             shortcut: None,

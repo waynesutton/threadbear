@@ -1474,7 +1474,9 @@ pub(crate) fn automation(
                 .chain([DUE_KEY])
                 .find(|k| *k == raw)
                 .ok_or_else(|| {
-                    format!("scheduleSection must be one of active, paused, done, tasks, not {raw:?}")
+                    format!(
+                        "scheduleSection must be one of active, paused, done, tasks, not {raw:?}"
+                    )
                 })?;
             app.update(cx, |t, cx| {
                 if name == "expand" {

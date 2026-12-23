@@ -825,10 +825,8 @@ impl Threadbear {
             .position(|b| *b == LeftButton::Updates)
             .unwrap_or(LeftButton::ALL.len());
         let (views, foot) = LeftButton::ALL.split_at(foot_at);
-        let views = 1
-            + shown(views)
-            + usize::from(self.skills_shown())
-            + usize::from(self.notes_shown());
+        let views =
+            1 + shown(views) + usize::from(self.skills_shown()) + usize::from(self.notes_shown());
         let foot = 1 + usize::from(self.setup_shows_icon()) + shown(foot);
         (views, foot)
     }
@@ -1123,7 +1121,14 @@ impl Threadbear {
         } else {
             "Quilt".to_owned()
         };
-        let el = rail_button(button, |this, _, cx| this.show_quilt(cx), cx);
+        // fork: dragged up and down like the other views.
+        let (_, el) = view_slot(
+            &self.rail_order(),
+            "quilt",
+            button,
+            |this, _, cx| this.show_quilt(cx),
+            cx,
+        );
         self.with_left_bar_menu(el, "rail-quilt-wrap", Some(LeftButton::Quilt), cx)
     }
 
@@ -1185,7 +1190,10 @@ impl Threadbear {
         button.tip = self.plugins_tip();
         button.hint = self.shortcut_display(ShortcutCommand::ShowPlugins);
         button.dot = self.plugins_needing_you() > 0;
-        let el = rail_button(
+        // fork: dragged up and down like the other views.
+        let (_, el) = view_slot(
+            &self.rail_order(),
+            "plugins",
             button,
             |this, window, cx| {
                 this.unfold_threads(cx);

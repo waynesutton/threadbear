@@ -930,7 +930,7 @@ impl ThreadPane {
         if self.summary.is_remote() {
             return None;
         }
-        let Some(LinkTarget::File(Some(file))) = self.link_target(url) else {
+        let Some(LinkTarget::File(Some(file))) = self.link_target(url, cx) else {
             return None;
         };
         policy::local_metadata(Path::new(&file.path)).ok()?;

@@ -4,7 +4,7 @@
 
 /// Every view's key in the saved order, with its name on the bar, in the
 /// order they come in.
-pub const VIEWS: [(&str, &str); 9] = [
+pub const VIEWS: [(&str, &str); 11] = [
     ("threads", "Threads"),
     ("tasks", "Tasks"),
     ("scheduled", "Scheduled"),
@@ -14,6 +14,8 @@ pub const VIEWS: [(&str, &str); 9] = [
     ("notes", "Notes"),
     ("recipes", "Recipes"),
     ("livePages", crate::live_pages::TITLE),
+    ("quilt", crate::quilt::TITLE),
+    ("plugins", crate::plugins_page::TITLE),
 ];
 
 /// The whole order from a saved one: known keys once each, and a view the
@@ -93,7 +95,9 @@ mod tests {
                 "librarian",
                 "skills",
                 "recipes",
-                "livePages"
+                "livePages",
+                "quilt",
+                "plugins"
             ]
         );
     }

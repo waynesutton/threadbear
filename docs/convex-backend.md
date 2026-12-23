@@ -387,7 +387,7 @@ phone names must be one that has heartbeated (or `"any"`), else
   runner `phone:runners` marks `parseView: true`; another is refused with
   `badArgs`.
 - `phone:updateProject({ token, runnerId, projectId, title?, archived? })`
-  (API 186, this copy's) → commandId: renames a project, or archives or
+  (API 194, this copy's) → commandId: renames a project, or archives or
   restores it, from the phone. Queued as a `project` command for the
   project's own runner, which applies it as the Mac app's save does
   (`projects.update`, as Mike's); the mirror follows with the next projects

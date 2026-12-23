@@ -37,7 +37,7 @@ export const BEARS_HELP = `  tb bears [--archived] [--json]   the bears (experim
   tb bears refresh-rules [bear]   refresh memory rules and built-in tidies, preserving your persona
   tb bears ask <bear> "text"      hands this thread's question to a bear; its reply comes back here`;
 
-export const BEAR_FLAGS = ['json', 'archived', 'does', 'personality', 'face', 'model', 'effort', 'icon', 'notes', 'color', 'ask', 'auto', 'plan', 'full', 'pool', 'runner'];
+export const BEAR_FLAGS = ['json', 'archived', 'does', 'personality', 'face', 'model', 'effort', 'icon', 'notes', 'color', 'ask', 'auto', 'plan', 'full', 'pool', 'runner'] as const;
 
 function line(b: Bear): string {
   const tags = [b.head ? 'head bear' : '', b.state.pinned !== undefined ? 'pinned' : '', b.away ? `away until ${b.state.awayUntil}` : '', b.archived ? 'archived' : ''].filter(Boolean);
@@ -198,7 +198,7 @@ export const WEBHOOKS_HELP = `  tb webhooks [--json]            the webhooks (ex
                                   one. The URL is shown once: keep it like a password
   tb webhooks revoke <id|all>     ends a webhook (or every one) on its next call`;
 
-export const WEBHOOK_FLAGS = ['json', 'bear', 'cwd', 'thread', 'auto', 'ask', 'batch'];
+export const WEBHOOK_FLAGS = ['json', 'bear', 'cwd', 'thread', 'auto', 'ask', 'batch'] as const;
 
 type Hook = { id: string; name: string; target: { kind: 'thread'; threadId: string } | { kind: 'folder'; cwd: string; permissionMode: string }; batchSeconds: number; lastUsedAt?: number };
 
@@ -241,7 +241,7 @@ export const TABLES_HELP = `  tb tables [--archived] [--json]  the tables of bea
                                   --parent it's a part of that project
   tb tables seat <table> [--add "A,B"] [--unseat "C"] [--max N]   who sits at it, and the reply cap`;
 
-export const TABLE_FLAGS = ['json', 'archived', 'bears', 'goal', 'parent', 'max', 'add', 'unseat'];
+export const TABLE_FLAGS = ['json', 'archived', 'bears', 'goal', 'parent', 'max', 'add', 'unseat'] as const;
 
 type TableRow = { id: string; title: string; folders: string[]; parentId?: string; table?: { bears: string[]; maxTurns?: number } };
 

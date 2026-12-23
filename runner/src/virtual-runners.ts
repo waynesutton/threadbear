@@ -38,7 +38,7 @@ export type VirtualRunnerDeps = {
   // The pool a folder keeps its threads on (Pool.keepThreads).
   keptPool?(cwd: string): Pool | undefined;
   claudePath(): string;
-  // A backend that keeps the repos the phone may start a cloud thread in (API 180).
+  // A backend that keeps the repos the phone may start a cloud thread in (API 188).
   reposOn?(): boolean;
   // Folders this Mac's projects use: the phone's repos besides those of its cloud threads.
   projectFolders?(): string[];

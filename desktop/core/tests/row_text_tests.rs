@@ -1214,7 +1214,6 @@ fn testOriginIsReadAndCarriedToTheRow() {
             edit_of: None,
             review: None,
             mode: None,
-            review: None,
             reply: None
         }
     );
