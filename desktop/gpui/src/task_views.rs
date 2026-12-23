@@ -1053,6 +1053,18 @@ impl Threadbear {
         self.tasks.page.pending.menu += 1;
     }
 
+    /// `keep_pending` for a press on the chip itself: its open menu stays
+    /// under it till it closes. Counted on without this, the menu jumped back
+    /// to where the ＋ was, over the chip, and took the click's release (only
+    /// on a Retina screen, by half a point; 23 Dec).
+    fn keep_pending_in_place(&mut self) {
+        let following = self.tasks.page.pending.follow == Some(self.tasks.page.pending.menu);
+        self.keep_pending();
+        if following {
+            self.tasks.page.pending.follow = Some(self.tasks.page.pending.menu);
+        }
+    }
+
     /// Another view picked, or Undo: what was pending goes.
     pub(crate) fn drop_pending(&mut self) {
         self.tasks.page.pending.clear();
@@ -2161,7 +2173,7 @@ impl Threadbear {
         let mine = self.is_chip_unsaved(chip);
         let keep_mine = move |this: &mut Self| {
             if mine && this.tasks.page.pending.days.is_none() {
-                this.keep_pending();
+                this.keep_pending_in_place();
             }
         };
         let keep = cx.listener(move |this, _: &MouseDownEvent, _, _| keep_mine(this));

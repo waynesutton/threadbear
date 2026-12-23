@@ -153,6 +153,13 @@ When('I press the control {string} and let go above it', async function (this: T
   await this.app.do({ cmd: 'point', x: at.x, y: at.y, toX: at.x, toY: at.y - 100 });
 });
 
+When('I press the control {string} near its foot', async function (this: ThreadbearWorld, name: string) {
+  const labels = JSON.parse(await this.app.do({ cmd: 'labels' })) as Label[];
+  const at = labels.find((item) => item.label === name);
+  assert.ok(at, `no "${name}" on screen`);
+  await this.app.do({ cmd: 'point', x: at.x, y: at.y + 8 });
+});
+
 // A condition by its chip's ×, with <today> and the like as the chip says
 // that day: "25 Dec", and the year when it isn't this one.
 Then('the view has the condition {string}', async function (this: ThreadbearWorld, condition: string) {

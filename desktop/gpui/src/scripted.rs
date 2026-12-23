@@ -133,6 +133,36 @@ mod unseen_windows {
     }
 }
 
+/// The modifier keys held on the Mac's own keyboard, answered as none: a
+/// window asks AppKit as it opens, so a script's clicks were ⌘ or Fn clicks
+/// while the person at the Mac held one, and dragging a link selected its
+/// words instead (23 Dec). A script's own modifiers come with its events.
+#[cfg(target_os = "macos")]
+mod real_keys {
+    use objc2::runtime::{AnyClass, Imp, Sel};
+    use objc2::{sel, ClassType as _};
+    use objc2_app_kit::NSEvent;
+
+    extern "C-unwind" fn none(_class: &AnyClass, _sel: Sel) -> usize {
+        0
+    }
+
+    pub(super) fn install() {
+        let Some(method) = NSEvent::class().class_method(sel!(modifierFlags)) else {
+            return;
+        };
+        // SAFETY: the same signature as the method it replaces (a class
+        // method taking nothing and returning an NSUInteger of flags), set
+        // once at launch on the main thread before any window exists.
+        unsafe {
+            method.set_implementation(std::mem::transmute::<
+                extern "C-unwind" fn(&AnyClass, Sel) -> usize,
+                Imp,
+            >(none))
+        };
+    }
+}
+
 /// The opted-in visible window's label: a strip along its top, in a child
 /// window of its own so the app's `shot` (its own drawing of the main
 /// window) never has it, and clicks go through it.
@@ -247,6 +277,7 @@ pub(crate) fn guard() {
     #[cfg(target_os = "macos")]
     if unseen() {
         unseen_windows::install();
+        real_keys::install();
     }
 }
 

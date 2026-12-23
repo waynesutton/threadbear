@@ -483,6 +483,23 @@ Feature: Tasks across projects
     Then the view has the condition "Due date is after <today>"
     And the thread has 0 task controls named "Open task Compare SQLite and plain files"
 
+  # Its open list jumped over the chip as it was pressed, and took the click.
+  @projects.tasks @task-workspace
+  Scenario: A new condition's op opens its menu while its list is open
+    When I click "Tasks" in the activity bar
+    And I press the control "Show Backlog in Tasks"
+    # One already there, so the next chip is drawn where its ＋ was.
+    And I press the control "Add a condition"
+    And I choose "Due date" in the menu
+    And I press the control "Due date is: choose how it compares"
+    And I choose "Is on" in the menu
+    And I press the control "Pick the date for today"
+    And I press the control "Add a condition"
+    And I choose "Due date" in the menu
+    Then the menu lists "Overdue"
+    When I press the control "Due date is: choose how it compares" near its foot
+    Then the menu lists "Is before"
+
   @projects.tasks @task-workspace
   Scenario: Closing the calendar without picking leaves the chip as it was
     When I click "Tasks" in the activity bar
