@@ -4524,7 +4524,7 @@ Skills and MCP servers both come from a read-only copy of the folder Threadbear 
 
 ### The Plugins page
 
-While the **Plugins** experiment is on (Settings > Advanced > Experiments), plugins can also add buttons and side panels to your threads, and **Plugins** in the left bar (⌘7) has a page for them:
+While the **Plugins** experiment is on (Settings > Advanced > Experiments), plugins can also add buttons and side panels to your threads, and **Plugins** in the left bar has a page for them:
 
 - **Suggested** lists the ones your repos suggest. Pick one to see what it adds, what it can reach and what it can't, then **Turn on**: it's on for that repo. Nothing runs before that. One with Full access (below) is only added, turned off, and you trust it on its own page.
 - **Installed** lists the ones you've added, and **Add a folder** adds another. One that runs commands or reads git has to be told which projects it's on for. Each has a switch, its projects, its versions with **Go back**, and **Remove**.
