@@ -62,7 +62,7 @@ const ICON_CHOICES: [&str; 28] = [
 /// has no logins yet.
 #[derive(Default)]
 pub(crate) struct PoolsDraft {
-    list: Vec<Pool>,
+    pub(super) list: Vec<Pool>,
     /// The runner's list this was last reset to, to follow its changes.
     base: Vec<Pool>,
     selected: Option<String>,
@@ -269,7 +269,12 @@ impl SettingsWindow {
                     cx,
                     move |this, _, cx| {
                         let folder = folder_owned.clone();
-                        this.change_pool(&id, cx, move |p| p.folders.retain(|f| f != &folder));
+                        this.change_pool(&id, cx, move |p| {
+                            p.folders.retain(|f| f != &folder);
+                            // The switch goes with the last folder, so a
+                            // folder added later starts with it off.
+                            p.keep_threads &= !p.folders.is_empty();
+                        });
                     },
                 );
                 let label = h_flex()
@@ -304,6 +309,36 @@ impl SettingsWindow {
                 div().into_any_element(),
                 cx,
             ));
+            if !pool.folders.is_empty() {
+                let id = pool.id.clone();
+                let me = cx.entity().downgrade();
+                let keep = self.switch_owned(
+                    "settings-pool-keep-threads".to_owned(),
+                    pool.keep_threads,
+                    if pool.keep_threads {
+                        format!("Let these folders' threads leave {}", pool.title)
+                    } else {
+                        format!("Never run these folders' threads outside {}", pool.title)
+                    },
+                    cx,
+                    move |_, on, cx| {
+                        let (me, id) = (me.clone(), id.clone());
+                        cx.defer(move |cx| {
+                            me.update(cx, |this, cx| {
+                                this.change_pool(&id, cx, move |p| p.keep_threads = on)
+                            })
+                            .ok();
+                        });
+                    },
+                );
+                let label = v_flex().child("Keep their threads on this pool").child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(secondary)
+                        .child("They wait when it runs out, and can't be moved to another pool."),
+                );
+                rows.push(row_with(label.into_any_element(), keep, cx));
+            }
             sections.push(section(
                 "settings-pool-folders",
                 "Folders",

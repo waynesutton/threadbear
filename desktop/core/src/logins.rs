@@ -146,15 +146,19 @@ pub struct Pool {
     /// Folders whose threads start in this pool (`Pools.forFolder`).
     #[serde(default, deserialize_with = "crate::wire::list")]
     pub folders: Vec<String>,
-    /// Per-provider default model overrides for this pool (API 182).
+    /// Per-provider default model overrides for this pool (API 190).
     #[serde(default, deserialize_with = "crate::wire::map")]
     pub default_models: HashMap<String, String>,
-    /// Per-provider default effort overrides for this pool (API 182).
+    /// Per-provider default effort overrides for this pool (API 190).
     #[serde(default, deserialize_with = "crate::wire::map")]
     pub default_efforts: HashMap<String, String>,
-    /// When true, threads, schedules and failover stay on this pool's default models only (API 182).
+    /// When true, threads, schedules and failover stay on this pool's default models only (API 190).
     #[serde(default, deserialize_with = "crate::wire::field")]
     pub lock_models: bool,
+    /// Its folders' threads run on its logins only: they wait when it runs
+    /// out, and the runner refuses to move them (`Pool.keepThreads`).
+    #[serde(default, deserialize_with = "crate::wire::field")]
+    pub keep_threads: bool,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -223,6 +227,16 @@ pub struct RunnerLogins {
 }
 
 impl RunnerLogins {
+    /// Only what a thread kept on `pool` can run on: that pool and its
+    /// logins, so the picker offers nothing the runner would refuse.
+    pub fn only_pool(mut self, pool: &str) -> RunnerLogins {
+        self.pools.retain(|p| p.id == pool);
+        if let Some(kept) = self.pools.first() {
+            self.accounts.retain(|a| kept.account_ids.contains(&a.id));
+        }
+        self
+    }
+
     pub fn login_command(&self, provider: &str) -> &str {
         self.login_commands
             .get(provider)
@@ -409,7 +423,7 @@ impl RunnerLogins {
         self.pools.iter().find(|p| p.id == id)
     }
 
-    /// The default model for `provider`, checking `pool`'s per-provider override first (API 182).
+    /// The default model for `provider`, checking `pool`'s per-provider override first (API 190).
     pub fn default_model_for<'a>(
         &'a self,
         provider: &str,
@@ -421,7 +435,7 @@ impl RunnerLogins {
             .or_else(|| self.defaults.model_for(provider))
     }
 
-    /// The default effort for `provider`, checking `pool`'s per-provider override first (API 182).
+    /// The default effort for `provider`, checking `pool`'s per-provider override first (API 190).
     pub fn default_effort_for<'a>(
         &'a self,
         provider: &str,

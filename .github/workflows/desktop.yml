@@ -39,7 +39,6 @@ on:
       - runner/src/rpc-auth.ts
       - runner/src/reviews.ts
       - runner/src/samples.ts
-      - runner/src/wake-when.ts
       - runner/src/well-formed-json.ts
       - web/src/sections.ts
       - web/src/format.ts
@@ -58,7 +57,6 @@ on:
       - runner/src/rpc-auth.ts
       - runner/src/reviews.ts
       - runner/src/samples.ts
-      - runner/src/wake-when.ts
       - runner/src/well-formed-json.ts
       - web/src/sections.ts
       - web/src/format.ts
@@ -103,11 +101,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Linux's behaviour specs are split in two (TB_SHARD, features/cucumber.mjs):
+        # Linux's behaviour specs are split (TB_SHARD, features/cucumber.mjs):
         # run whole they took 28 to 31 minutes and then passed the 45 (17 Nov),
         # about 620 scenarios at three seconds each. The second job only builds
         # the app and runs its half, so a share is about 16 minutes. Split
-        # further, with a third job, rather than raising the limit.
+        # further rather than raising the limit: in three since 22 Dec, when
+        # the suite had grown to 998 scenarios. A half took 26 to 42 minutes
+        # by how fast a machine GitHub gave it, and a slow one with a stalled
+        # package mirror passed the hour in its release build with every spec
+        # passed (run 51014164416).
         # Mac and Windows the same since 20 Nov: their whole runs took 40
         # minutes after 15 of Rust tests, and Mac's passed the 60 while
         # building the release app, so no run on main finished and the land

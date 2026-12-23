@@ -150,15 +150,15 @@ test('adoption waits for a backend that can store configured backup choices', as
   }
 });
 
-test('saving and adopting pool model defaults wait for backend API 182', async () => {
+test('saving and adopting pool model defaults wait for backend API 190', async () => {
   const b = fakeBackend();
   const withDefaults: Pool = { ...MAC_POOLS[0]!, defaultModels: { claude: 'haiku' }, lockModels: true };
   const mac = follower(MAC, 'laptop', [withDefaults]);
   try {
     mac.sp.attach(b.backend);
     await settle();
-    assert.equal(b.calls.length, 0, 'adoption holds back until backend supports API 182');
-    await assert.rejects(mac.sp.save([withDefaults]), /backend API 182/);
+    assert.equal(b.calls.length, 0, 'adoption holds back until backend supports API 190');
+    await assert.rejects(mac.sp.save([withDefaults]), /backend API 190/);
     assert.equal(b.calls.length, 0);
     Object.defineProperty(b.backend, 'modelDefaults', { value: true });
     mac.sp.attach(b.backend);
@@ -169,4 +169,18 @@ test('saving and adopting pool model defaults wait for backend API 182', async (
     mac.sp.stop();
     fs.rmSync(mac.dir, { recursive: true, force: true });
   }
+});
+
+test("a pool that keeps its folders' threads stays local until the backend can say so", async () => {
+  const local: Pool[] = [{ id: 'client', title: 'Client', accountIds: ['claude-1'], folders: ['~/clients'], keepThreads: true }];
+  const b = fakeBackend();
+  const old = follower(MAC, 'laptop', local);
+  old.sp.attach(b.backend);
+  await settle();
+  assert.deepEqual(b.calls, []);
+  assert.equal(old.sp.pools(MAC), undefined, "runner.json's stay in force");
+  const now = follower(MAC, 'laptop', local);
+  now.sp.attach({ ...b.backend, keeps: true });
+  await settle();
+  assert.deepEqual(now.sp.pools(MAC), local);
 });

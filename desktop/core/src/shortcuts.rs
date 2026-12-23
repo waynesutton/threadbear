@@ -205,6 +205,8 @@ pub enum ShortcutCommand {
     /// ⌘9, the Live pages page, after this copy's Skills, Notes, Tasks and
     /// Recipes on ⌘5 to ⌘8 (Mike's is ⌘6). The GPUI app's own.
     ShowLivePages,
+    /// ⌘7, the Plugins page, while the runner has it. The GPUI app's own.
+    ShowPlugins,
     ShowHibernating,
     ShowArchived,
     /// ⌘5: the skills store over the main panel (skills_page.rs), while
@@ -254,7 +256,7 @@ pub enum ShortcutCommand {
 }
 
 impl ShortcutCommand {
-    pub const ALL: [ShortcutCommand; 42] = [
+    pub const ALL: [ShortcutCommand; 43] = [
         Self::NewThread,
         Self::NewTask,
         Self::NewTab,
@@ -275,6 +277,7 @@ impl ShortcutCommand {
         Self::ShowProjects,
         Self::ShowLibrarian,
         Self::ShowLivePages,
+        Self::ShowPlugins,
         Self::ShowHibernating,
         Self::ShowArchived,
         Self::ShowSkills,
@@ -321,6 +324,7 @@ impl ShortcutCommand {
             Self::ShowProjects => "showProjects",
             Self::ShowLibrarian => "showLibrarian",
             Self::ShowLivePages => "showLivePages",
+            Self::ShowPlugins => "showPlugins",
             Self::ShowHibernating => "showHibernating",
             Self::ShowArchived => "showArchived",
             Self::ShowSkills => "showSkills",
@@ -372,6 +376,7 @@ impl ShortcutCommand {
             Self::ShowProjects => "Show Projects",
             Self::ShowLibrarian => "Show Librarian",
             Self::ShowLivePages => "Show Live Pages",
+            Self::ShowPlugins => "Show Plugins",
             Self::ShowHibernating => "Show Hibernating",
             Self::ShowArchived => "Show Archived",
             Self::ShowSkills => "Show Skills",
@@ -432,6 +437,8 @@ impl ShortcutCommand {
             Self::ShowScheduled => Some(ShortcutKey::new("2")),
             Self::ShowProjects => Some(ShortcutKey::new("3")),
             Self::ShowLibrarian => Some(ShortcutKey::new("4")),
+            // Mike's ⌘7; this copy has Tasks there, and no number is left.
+            Self::ShowPlugins => None,
             Self::ShowSkills => Some(ShortcutKey::new("5")),
             Self::ShowNotes => Some(ShortcutKey::new("6")),
             Self::ShowTasks => Some(ShortcutKey::new("7")),
@@ -642,7 +649,7 @@ mod tests {
             unique.len(),
             "two commands can't start on one key"
         );
-        assert_eq!(ShortcutCommand::ALL.len(), 42);
+        assert_eq!(ShortcutCommand::ALL.len(), 43);
         assert_eq!(
             ShortcutCommand::NewTask.default_key(),
             Some(key("cmd+shift+n"))
@@ -654,6 +661,14 @@ mod tests {
         assert_eq!(
             ShortcutCommand::from_name("showLivePages"),
             Some(ShortcutCommand::ShowLivePages)
+        );
+        assert_eq!(
+            ShortcutCommand::ShowPlugins.default_key(),
+            Some(key("cmd+7"))
+        );
+        assert_eq!(
+            ShortcutCommand::from_name("showPlugins"),
+            Some(ShortcutCommand::ShowPlugins)
         );
         assert_eq!(
             ShortcutCommand::ShowRecipes.default_key(),

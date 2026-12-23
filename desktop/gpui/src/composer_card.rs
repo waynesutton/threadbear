@@ -178,6 +178,8 @@ struct TranscriptCardRenderCtx {
     cwd: String,
     hides_done_archive: bool,
     is_archived: bool,
+    /// Waiting for a person: its card says so instead of Done.
+    person_waiting: bool,
     link_cards: std::cell::RefCell<HashMap<(String, String), AnyElement>>,
     /// Amber actions for the card being drawn, worked out before the draw:
     /// the pane is mid-update then, so `open_card` can't read it.
@@ -279,6 +281,25 @@ impl Composer {
             return None;
         }
         threadbear_core::sidebar::work_wait_row(thread, &threadbear_core::chrono::Local::now())
+    }
+
+    /// The line under the card's title while it waits on its own work.
+    fn own_work_line(&self, cx: &App) -> Option<String> {
+        let app = self.app.upgrade()?;
+        let thread = app.read(cx).threads.get(self.thread_id.as_ref()?)?;
+        let line = &thread.own_work()?.line;
+        (!line.is_empty()).then(|| line.clone())
+    }
+
+    /// Whether the thread's hibernating until a person writes.
+    fn person_waiting(&self, cx: &App) -> bool {
+        if let Some(ctx) = &self.card.render_ctx {
+            return ctx.person_waiting;
+        }
+        let Some(pane) = self.pane.upgrade() else {
+            return false;
+        };
+        pane.read(cx).person_wait().is_some()
     }
 
     /// The done card's title: Done (or the agent's completion heading), or
@@ -1197,10 +1218,7 @@ impl Composer {
             return None;
         };
         self.sync_card(&card, cx);
-        if self.done_card_empty(&card, cx) {
-            return None;
-        }
-        if !self.card.offscreen {
+        if !self.card.offscreen || (card.is_done() && self.person_waiting(cx)) {
             return None;
         }
         // Keep arrival state aligned even when opening a thread scrolled up
@@ -1233,6 +1251,7 @@ impl Composer {
         cwd: String,
         hides_done_archive: bool,
         is_archived: bool,
+        person_waiting: bool,
         link_cards: HashMap<(String, String), AnyElement>,
         tasks: std::sync::Arc<HashMap<u64, crate::task_pills::Pill>>,
         window: &mut Window,
@@ -1255,6 +1274,7 @@ impl Composer {
             cwd,
             hides_done_archive,
             is_archived,
+            person_waiting,
             link_cards: std::cell::RefCell::new(link_cards),
             amber,
             tasks,
@@ -1302,10 +1322,10 @@ impl Composer {
     /// of the transcript viewport: shows its status, follow-up/still-open
     /// count, a Jump ↓ pill back to the card, and the Archive button.
     fn render_sticky_done_bar(&self, card: &AsksCard, cx: &mut Context<Self>) -> AnyElement {
-        let subtitle = sticky_done_subtitle(card);
+        let subtitle = sticky_done_subtitle(card, self.own_work_line(cx).is_some());
         let accent = style::accent(cx);
         let pane = self.pane.clone();
-        let archive = (!card.still_running() && !self.done_heading_dropped(cx))
+        let archive = (!card.still_running())
             .then(|| self.render_done_archive("sticky-done-archive", card.completion.is_some(), cx))
             .flatten();
         let left = if card.still_running() {
@@ -1365,7 +1385,7 @@ impl Composer {
                             .child(sub),
                     )
                 })
-        } else if !self.done_heading_dropped(cx) {
+        } else {
             h_flex()
                 .flex_1()
                 .min_w_0()
@@ -1393,24 +1413,6 @@ impl Composer {
                             .truncate()
                             .text_size(px(style::size::SMALL))
                             .text_color(style::secondary_label(cx))
-                            .child(sub),
-                    )
-                })
-        } else {
-            h_flex()
-                .flex_1()
-                .min_w_0()
-                .items_center()
-                .gap(px(6.))
-                .when_some(subtitle, |row, sub| {
-                    row.child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_size(px(style::size::LABEL))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(style::label_text(cx))
                             .child(sub),
                     )
                 })
@@ -1584,24 +1586,6 @@ impl Composer {
         Some((summary.hides_done_archive(), summary.is_archived()))
     }
 
-    /// A watch replaces the Done heading and archive button while it waits,
-    /// and with no follow-ups or loose ends its done card has nothing to
-    /// show at all. Waiting on its own work, it still says what for.
-    fn done_heading_dropped(&self, cx: &App) -> bool {
-        self.thread_flags(cx)
-            .is_some_and(|(hides_done_archive, _)| hides_done_archive)
-            && self.waiting_on_work(cx).is_none()
-    }
-
-    fn done_card_empty(&self, card: &AsksCard, cx: &App) -> bool {
-        card.is_done()
-            && !card.still_running()
-            && card.next.is_empty()
-            && card.completion.is_none()
-            && card.loose_ends.as_ref().is_none_or(|ends| ends.is_empty())
-            && self.done_heading_dropped(cx)
-    }
-
     /// Whether this composer is currently drawing an open Done card with its
     /// Archive / Back to Inbox button (for key-hint automation dump).
     #[cfg(feature = "automation")]
@@ -1609,7 +1593,11 @@ impl Composer {
         let Some(card) = self.open_card(cx) else {
             return false;
         };
-        card.is_done() && !card.still_running() && !self.done_heading_dropped(cx)
+        card.is_done()
+            && !card.still_running()
+            && self
+                .thread_flags(cx)
+                .is_some_and(|(hides_done_archive, _)| !hides_done_archive)
     }
 
     /// `amber`: the clearerCompletion card's amber edge (completion_button).
@@ -1710,7 +1698,9 @@ impl Composer {
         // Done and was archived with nothing landed). Otherwise the agent's
         // completion heading, or Done. Not while its background work runs:
         // the still-running block stands in for it.
-        if !card.still_running() && !self.done_heading_dropped(cx) {
+        // Waiting for a person, the card above says what for and it isn't
+        // done (rows/person_wait.rs): only its follow-ups are left here.
+        if !card.still_running() && !self.person_waiting(cx) {
             let heading = self.done_heading(tick, card, cx);
             let archive = self.render_done_archive("done-archive", card.completion.is_some(), cx);
             column = column.child(
@@ -1750,9 +1740,17 @@ impl Composer {
                 ));
             }
         }
+        // Work it started and is waiting on (an upload): how often that's
+        // looked at. Its check's next run isn't when the thread is back, so
+        // it isn't under "Coming back" (22 Dec 2026).
+        let work = self.own_work_line(cx);
+        if let Some(line) = &work {
+            column = column.child(small_label(line.clone(), cx));
+        }
         // What's still open (doneText): a booked check-in alone goes under
         // "Coming back", as it doesn't stop an archive.
-        if let Some(ends) = &card.loose_ends {
+        let shown_ends = card_ends(card, work.is_some());
+        if let Some(ends) = &shown_ends {
             if !ends.is_empty() {
                 let open = ends.iter().any(|e| !e.is_booked());
                 column = column.child(small_label(
@@ -1971,8 +1969,7 @@ impl Composer {
 
     /// The thread follow-up `index` was started in: from the note the
     /// runner leaves on the thread (so after a restart too), else from the
-    /// reply to this app's own `threads.carryOn` (another runner's note
-    /// comes through the backend without the thread's id).
+    /// reply to this app's own `threads.carryOn`.
     fn follow_up_started(&self, card: &AsksCard, index: usize) -> Option<String> {
         match self.card.carried.get(&(index as i64)) {
             Some(CarriedOn::Started(id)) => Some(id.clone()),
@@ -3287,6 +3284,7 @@ impl AskHost for Composer {
                     .border(gpui_kit::px(0.5))
                     .border_color(style::hairline(cx))
                     .bg(style::chip_fill(cx))
+                    .children(self.pictures.get(&id).map(|c| c.place.tracker()))
                     .when_some(path, |d, path| {
                         d.child(
                             img(crate::rows::markdown::file_picture(&path.to_string_lossy()))
@@ -3748,15 +3746,11 @@ impl Composer {
                     .read(cx)
                     .ask_link_words(&link.title, &target, cx)
             });
-        if self.done_card_empty(&card, cx) {
-            return None;
-        }
         let waiting = self.waiting_on_work(cx).map(|(words, _)| words);
-        let dropped = self.done_heading_dropped(cx);
         if card.is_done() && self.card.collapsed {
             if card.still_running() {
                 lines.push("Still running (collapsed)".to_owned());
-            } else if !dropped {
+            } else {
                 lines.push(format!(
                     "{} (collapsed)",
                     waiting.unwrap_or_else(|| "Done".to_owned())
@@ -3768,8 +3762,11 @@ impl Composer {
                 lines.push("Still running".to_owned());
             } else if let Some(words) = waiting {
                 lines.push(words);
-            } else if card.completion.is_none() && !dropped {
+            } else if card.completion.is_none() {
                 lines.push("Done".to_owned());
+            }
+            if let Some(line) = self.own_work_line(cx) {
+                lines.push(line);
             }
             // What closes with the thread, ticked unless he unticked it.
             for (_, number, title, on) in self.task_close_rows(cx) {
@@ -3811,9 +3808,10 @@ impl Composer {
                         threadbear_core::chips::link_words(why)
                     ));
                 }
-                // Started in a new thread from its ⋯ menu.
+                // Started in a new thread from its ⋯ menu, in the row's own
+                // words, which the parity run looks for.
                 if let Some(id) = self.follow_up_started(&card, i) {
-                    lines.push(format!("    new thread: {id}"));
+                    lines.push(format!("    Started in a new thread: {id}"));
                 } else if self.card.carried.contains_key(&(i as i64)) {
                     lines.push("    new thread: starting".to_owned());
                 }
@@ -3848,20 +3846,15 @@ impl Composer {
             return None;
         }
         let card = self.open_card(cx)?;
-        if self.done_card_empty(&card, cx) {
-            return None;
-        }
         if card.is_done() {
             let title = if card.still_running() {
                 Some("Still running".to_owned())
             } else if let Some((words, _)) = self.waiting_on_work(cx) {
                 Some(words)
-            } else if !self.done_heading_dropped(cx) {
-                Some("Done".to_owned())
             } else {
-                None
+                Some("Done".to_owned())
             };
-            let sub = sticky_done_subtitle(&card);
+            let sub = sticky_done_subtitle(&card, self.own_work_line(cx).is_some());
             return match (title, sub) {
                 (Some(title), Some(sub)) => Some(format!("{title}: {sub}")),
                 (Some(title), None) => Some(title),
@@ -3877,36 +3870,23 @@ impl Composer {
     }
 }
 
-/// Summary-based check matching `Composer::done_heading_dropped`, safe to call
-/// from `ThreadPane` without borrowing `Composer`.
-pub(crate) fn done_heading_dropped_for(summary: &threadbear_core::inbox::ThreadSummary) -> bool {
-    summary.hides_done_archive()
-        && (!summary.waiting_on_work()
-            || threadbear_core::sidebar::work_wait_row(
-                summary,
-                &threadbear_core::chrono::Local::now(),
-            )
-            .is_none())
-}
-
-/// Summary-based check matching `Composer::done_card_empty`, safe to call from
-/// `ThreadPane` without borrowing `Composer`.
-pub(crate) fn done_card_empty_for(
-    summary: &threadbear_core::inbox::ThreadSummary,
-    card: &AsksCard,
-) -> bool {
-    card.is_done()
-        && !card.still_running()
-        && card.next.is_empty()
-        && card.loose_ends.as_ref().is_none_or(|ends| ends.is_empty())
-        && done_heading_dropped_for(summary)
+/// The loose ends the card lists: without the check on the work it's waiting
+/// on while its heading says that (`waiting`).
+fn card_ends(card: &AsksCard, waiting: bool) -> Option<Vec<threadbear_core::reducer::LooseEnd>> {
+    let ends = card.loose_ends.as_ref()?;
+    Some(
+        ends.iter()
+            .filter(|e| !(waiting && e.work))
+            .cloned()
+            .collect(),
+    )
 }
 
 /// Short count subtitle for the sticky Done bar when the card is scrolled out
 /// of view (e.g. "3 follow-ups", "2 still open · 3 follow-ups").
-fn sticky_done_subtitle(card: &AsksCard) -> Option<String> {
+fn sticky_done_subtitle(card: &AsksCard, waiting: bool) -> Option<String> {
     let mut parts = Vec::new();
-    if let Some(ends) = &card.loose_ends {
+    if let Some(ends) = &card_ends(card, waiting) {
         if !ends.is_empty() {
             let open = ends.iter().filter(|e| !e.is_booked()).count();
             if open > 0 {
@@ -4653,14 +4633,14 @@ fn radio_circle(picked: bool, cx: &App) -> impl IntoElement {
 
 /// "Or carry on" and the like: small, secondary, on a 19 pt line 10 under
 /// what's above, in by the rows' inset.
-fn small_label(text: &'static str, cx: &App) -> impl IntoElement {
+fn small_label(text: impl Into<SharedString>, cx: &App) -> impl IntoElement {
     div()
         .mt(px(10.))
         .pl(px(metrics::ROW_INSET))
         .text_size(px(style::size::SMALL))
         .line_height(px(metrics::WHERE_LINE))
         .text_color(style::secondary_label(cx))
-        .child(text)
+        .child(text.into())
 }
 
 /// The chevron at a card's top right: folds it to its heading and back.

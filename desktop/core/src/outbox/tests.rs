@@ -66,6 +66,7 @@ fn user_message(thread: &str, seq: i64, text: &str) -> ThreadEvent {
             edit_of: None,
             review: None,
             mode: None,
+            reply: None,
         },
     )
 }

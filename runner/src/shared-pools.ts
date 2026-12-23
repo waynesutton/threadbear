@@ -19,6 +19,7 @@ export type PoolBackend = {
   readonly pins?: boolean;
   readonly backups?: boolean;
   readonly modelDefaults?: boolean;
+  readonly keeps?: boolean;
 };
 
 export type SharedPoolsDeps = {
@@ -90,6 +91,12 @@ export class SharedPools {
     return pools.length ? pools : undefined;
   }
 
+  // The same with the pools none of this runner's logins are in, for the
+  // folders they keep (Pool.keepThreads).
+  poolsWithLoginless(accounts: Account[]): Pool[] | undefined {
+    return this.list?.length ? fromShared(this.list, accounts, this.deps.runnerId, true) : undefined;
+  }
+
   // pools.save while attached: the new shared list, keeping what this
   // runner can't see (toShared).
   async save(pools: Pool[]): Promise<void> {
@@ -98,7 +105,10 @@ export class SharedPools {
       throw new Error('Backup choices need backend API 111. Update the backend before changing them.');
     }
     if (pools.some(hasModelDefaults) && !this.backend.modelDefaults) {
-      throw new Error('Pool model defaults need backend API 182. Update the backend before changing them.');
+      throw new Error('Pool model defaults need backend API 190. Update the backend before changing them.');
+    }
+    if (pools.some((p) => p.keepThreads) && !this.backend.keeps) {
+      throw new Error("Keeping a folder's threads on a pool needs backend API 171. Update the backend first.");
     }
     const accounts = this.deps.accounts();
     const local = this.deps.localPools();
@@ -148,6 +158,7 @@ export class SharedPools {
     // Keep a new config local until the backend can store its choices.
     if (local.some((p) => Object.keys(p.backup ?? {}).length) && !this.backend.backups) return;
     if (local.some(hasModelDefaults) && !this.backend.modelDefaults) return;
+    if (local.some((p) => p.keepThreads) && !this.backend.keeps) return;
     const accounts = this.deps.accounts();
     const used = new Set(local.flatMap((p) => p.accountIds));
     if (accounts.some((a) => used.has(a.id) && !a.email)) return;

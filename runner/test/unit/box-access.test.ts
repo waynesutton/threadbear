@@ -90,7 +90,7 @@ test("a box hears and takes its own thread's commands, never another thread's or
 
 test('every function a box key has no business with is refused, owner-only ones and all', async () => {
   const s = await setup();
-  const modules = [sync, relay, moves, boxes, mcp, webhooks, load('archive')];
+  const modules = [sync, relay, moves, boxes, mcp, webhooks, load('archive'), load('cloudHost')];
   // A gate named for a group of functions, and the one tried for it.
   const GROUPS: Record<string, [Record<string, { handler: (ctx: unknown, args: unknown) => Promise<unknown> }>, string, unknown]> = { nativeTasks: [taskExtras, 'board', { auth: { key: s.boxKey } }] };
   const refused: string[] = [];
@@ -98,7 +98,7 @@ test('every function a box key has no business with is refused, owner-only ones 
     const [mod, name, args] = GROUPS[fn] ?? [modules.find((m) => m[fn]), fn, { key: s.boxKey }];
     assert.ok(mod, `found ${fn}`);
     // Actions ask the gate through a query; the rest at their first line.
-    const ctx = ['setCloudToken', 'mintBootToken', 'startThread', 'putSegment'].includes(fn) ? s.a : s.ctx;
+    const ctx = ['setCloudToken', 'mintBootToken', 'startThread', 'putSegment', 'setUpCloud'].includes(fn) ? s.a : s.ctx;
     const err = await mod[name].handler(ctx, args).then(
       () => null,
       (e: { data?: { kind?: string; message?: string } }) => e,

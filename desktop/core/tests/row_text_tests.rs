@@ -1213,7 +1213,9 @@ fn testOriginIsReadAndCarriedToTheRow() {
             answers: vec![],
             edit_of: None,
             review: None,
-            mode: None
+            mode: None,
+            review: None,
+            reply: None
         }
     );
     let model = from_events(vec![e, user(2, "Thanks")]);
