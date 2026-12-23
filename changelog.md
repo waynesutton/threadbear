@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Bring in the 23 Dec release. Private Live pages check access before reading anything, connector settings stay closed to other people on a shared computer, and a cloud box asks before running a repo's patches. Pull requests take replies from their panel, Tasks filters by due date, and Needs you is a badge beside a task's status. Your board columns, Favorites, photos and Linear link stay. Plugins has no shortcut here, as Tasks keeps ⌘7.
+
 - Show the picked folder and its project in Highlights and Files beside a new thread, before the first message is sent.
 
 - Give Needs you its own tab in desktop Tasks and Projects. Each row shows its projects and links to the conversations waiting for a reply.
