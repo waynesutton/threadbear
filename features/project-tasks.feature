@@ -33,6 +33,13 @@ Feature: A project's own tasks and open questions
     And the project's Tasks say 4 open
 
   @projects.tasks
+  Scenario: A task's circle can be ticked in a window as small as GitHub's Mac gives
+    Given the window is the size GitHub's Mac runner gives it
+    When I open the project "Threadbear"
+    And I tick the task "Relay keys"
+    Then the Tasks group "Complete" is folded with 2
+
+  @projects.tasks
   Scenario: A task typed in New task is added to To do
     When I open the project "Threadbear"
     And I add the task "Write the tasks spec" on the project page

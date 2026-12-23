@@ -94,6 +94,9 @@ When('I tick the task {string}', async function (this: ThreadbearWorld, title: s
       return;
     }
     if (Date.now() > deadline) throw new Error(`Never saw the circle of the task "${title}"`);
+    // Only the row's top edge is above the fold, so its label shows and its
+    // circle doesn't (Mac CI, 23 Dec): a little further down.
+    await this.app.do({ cmd: 'project', scrollBy: 40 });
     await new Promise((resolve) => setTimeout(resolve, 120));
   }
 });
