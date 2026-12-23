@@ -3226,15 +3226,19 @@ impl SidePane {
                     .get(&meta.thread_id)
                     .map(|t| (**t).clone())
             })
-            .or_else(|| self.thread(cx))
+            // Opened with no thread (from Finder): before the pane's own, as a
+            // new thread's pane has one too, and the folder's view is looked
+            // up by the empty id it was opened with.
             .or_else(|| {
-                (!meta.remote && meta.thread_id.is_empty()).then(|| ThreadSummary {
-                    cwd: match &meta.current.target {
-                        Target::Folder(p) => p.clone(),
-                        _ => String::new(),
-                    },
-                    ..Default::default()
-                })
+                (!meta.remote && meta.thread_id.is_empty())
+                    .then(|| ThreadSummary {
+                        cwd: match &meta.current.target {
+                            Target::Folder(p) => p.clone(),
+                            _ => String::new(),
+                        },
+                        ..Default::default()
+                    })
+                    .or_else(|| self.thread(cx))
             })
     }
 
