@@ -115,8 +115,11 @@ Then('the background reaches the window edges at {int} percent zoom', async func
   // tab), and the bottom at the right, clear of the new thread page's
   // centred stats pill.
   assert.ok(redAt(picture, 0.6, 0.09), `the photo reaches below the title bar at ${percent}% zoom`);
-  assert.ok(redAt(picture, 0.975, 0.975), `the photo reaches the bottom at ${percent}% zoom`);
-  assert.ok(redAt(picture, 0.975, 0.15), `the photo reaches the right edge at ${percent}% zoom`);
+  // The page ends at the right rail where there is one, as on the new thread
+  // page: just inside the rail there, the window's edge elsewhere.
+  const right = (await this.app.dump()).rails?.right.length ? 0.94 : 0.975;
+  assert.ok(redAt(picture, right, 0.975), `the photo reaches the bottom at ${percent}% zoom`);
+  assert.ok(redAt(picture, right, 0.15), `the photo reaches the right edge at ${percent}% zoom`);
 });
 
 type ScheduledLook = { hidden: string[]; hiddenNumbers: string[] };
