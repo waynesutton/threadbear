@@ -12,7 +12,7 @@ import { useInbox } from '../inbox';
 import { errorText } from '../command';
 import { Pop } from '../menu';
 import { go, threadPath } from '../route';
-import { cleanTitle, isClosed, statusOf, TASK_TITLE_MAX, threadLive } from '../project-tasks';
+import { cleanTitle, isClosed, shownOf, TASK_TITLE_MAX, threadLive } from '../project-tasks';
 import * as Icon from '../icons';
 import {
   addColumn,
@@ -159,13 +159,13 @@ function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFi
   const selectedTask = live.find((t) => t.id === selected);
   const openCount = shown.filter((t) => !isClosed(t.state)).length;
 
-  const liveStatus = (t: WorkspaceTask) =>
-    statusOf(t, (id) => {
+  const needsYou = (t: WorkspaceTask) =>
+    shownOf(t, (id) => {
       const r = threadById.get(id);
       return r ? threadLive(r) : undefined;
-    });
+    }).needsYou;
 
-  const needsYouTasks = shown.filter((t) => !isClosed(t.state) && liveStatus(t) === 'needsYou');
+  const needsYouTasks = shown.filter(needsYou);
 
   const patchTask = async (t: WorkspaceTask, patch: TaskPatch): Promise<boolean> => {
     setProblem('');
@@ -585,7 +585,7 @@ function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFi
                 <div className="tasks-fork-cards">
                   {colTasks.map((t) => {
                     const ex = extrasMap.get(t.id);
-                    const status = liveStatus(t);
+                    const needs = needsYou(t);
                     const overdue = isOverdue(t.due, t.state);
                     const done = isClosed(t.state);
                     return (
@@ -650,8 +650,8 @@ function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFi
                         </div>
                         <div className="tasks-fork-card-meta">
                           <span className="muted">#{t.number}</span>
-                          {status === 'needsYou' && !done ? <span className="tasks-fork-badge needs">Needs you</span> : null}
-                          {status === 'doing' && !done && t.threadIds.some((id) => { const r = threadById.get(id); return r && threadLive(r) === 'running'; }) ? (
+                          {needs ? <span className="tasks-fork-badge needs">Needs you</span> : null}
+                          {!needs && !done && t.threadIds.some((id) => { const r = threadById.get(id); return r && threadLive(r) === 'running'; }) ? (
                             <span className="tasks-fork-badge running">Running</span>
                           ) : null}
                           {t.priority ? <span className={`tasks-fork-badge prio-${t.priority}`}>{t.priority}</span> : null}

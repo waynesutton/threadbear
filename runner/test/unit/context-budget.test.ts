@@ -52,6 +52,7 @@ function tools(provider: 'claude' | 'codex', oneReply: boolean): ToolDefinition[
     memory: () => stub(),
     tasks: () => ({ on: () => true, workspace: () => true }) as never,
     archive: () => stub(),
+    pages: () => stub(), // fork: the Print tools
     council: true,
   });
   // As threadbearMcpServer hands them to the SDK.
