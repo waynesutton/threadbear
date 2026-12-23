@@ -78,14 +78,16 @@ export const ogImageFile = internalQuery({
 // The published prints, newest first, without their HTML: for the cards in
 // replies and a list, on the phone and the website. At most 200 (the most
 // a runner can publish), so the read is bounded.
+// runnerId says which runner made each: ids come from titles, so two runners
+// can have the same one. A phone copes without it, so no API number.
 export const list = query({
   args: { token: v.string() },
-  returns: v.array(v.object({ id: v.string(), slug: v.string(), title: v.string(), kind: v.string(), version: v.number(), summary: v.string(), updatedAt: v.string() })),
+  returns: v.array(v.object({ runnerId: v.string(), id: v.string(), slug: v.string(), title: v.string(), kind: v.string(), version: v.number(), summary: v.string(), updatedAt: v.string() })),
   handler: async (ctx, { token }) => {
     await checkPhoneToken(ctx, token);
     const rows = await ctx.db.query('prints').take(400);
     return rows
-      .map(({ id, slug, title, kind, version, summary, updatedAt }) => ({ id, slug, title, kind, version, summary, updatedAt }))
+      .map(({ runnerId, id, slug, title, kind, version, summary, updatedAt }) => ({ runnerId, id, slug, title, kind, version, summary, updatedAt }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   },
 });

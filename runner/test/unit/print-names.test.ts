@@ -2,6 +2,7 @@
 // convex/prints.ts view, against an in-memory database.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { call, load, memoryBackend, outcome } from '../helpers/convex-memory.ts';
 
 const OWNER = 'owner-key';
@@ -72,4 +73,16 @@ test('only the print\'s own runner names it', async () => {
   await s.publish('cafes');
   assert.equal(await outcome(s.name('cafes', 'cafebyaura', 'wrong-key')), 'auth');
   assert.equal(await s.view('cafebyaura'), 'gone');
+});
+
+test('the phone list says which runner made each print, when two share an id', async () => {
+  const s = await setup();
+  const token = 'phone-token';
+  const now = Date.now();
+  await s.ctx.db.insert('tokens', { hash: createHash('sha256').update(token).digest('hex'), name: 'phone', kind: 'phone', expiresAt: now + 60_000, createdAt: now });
+  await s.publish('plan');
+  await call(s.ctx, sync.publishPrint, { key: OWNER, runnerId: 'book', print: { id: 'pg_plan', slug: 'random_link_other_abcdef', title: 'Plan', kind: 'doc', version: 1, summary: '', html: '<p>hi</p>', updatedAt: '2026-12-06T20:00:00Z' } });
+  const rows = (await call(s.ctx, prints.list, { token })) as { runnerId: string; id: string }[];
+  assert.deepEqual(rows.map((r) => [r.runnerId, r.id]), [['book', 'pg_plan'], ['m5', 'pg_plan']]);
+  assert.equal(Object.hasOwn(rows[0]!, 'html'), false);
 });
