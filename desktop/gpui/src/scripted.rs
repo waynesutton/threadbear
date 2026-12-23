@@ -163,6 +163,35 @@ mod real_keys {
     }
 }
 
+/// `-[NSApplication activateIgnoringOtherApps:]` does nothing: an unseen app
+/// that came to the front took the keys from the person at the Mac, with
+/// nothing on screen to say so. Each scripted file drop did it, as GPUI
+/// brings an app forward for one (Wayne, 23 Dec).
+#[cfg(target_os = "macos")]
+mod stay_back {
+    use objc2::runtime::{Bool, Imp, Sel};
+    use objc2::{sel, ClassType as _};
+    use objc2_app_kit::NSApplication;
+
+    extern "C-unwind" fn stay(_app: &NSApplication, _sel: Sel, _ignoring: Bool) {}
+
+    pub(super) fn install() {
+        let Some(method) = NSApplication::class().instance_method(sel!(activateIgnoringOtherApps:))
+        else {
+            return;
+        };
+        // SAFETY: the same signature as the method it replaces (one BOOL,
+        // returning nothing), set once at launch on the main thread before
+        // anything asks to come forward.
+        unsafe {
+            method.set_implementation(std::mem::transmute::<
+                extern "C-unwind" fn(&NSApplication, Sel, Bool),
+                Imp,
+            >(stay))
+        };
+    }
+}
+
 /// The opted-in visible window's label: a strip along its top, in a child
 /// window of its own so the app's `shot` (its own drawing of the main
 /// window) never has it, and clicks go through it.
@@ -278,6 +307,7 @@ pub(crate) fn guard() {
     if unseen() {
         unseen_windows::install();
         real_keys::install();
+        stay_back::install();
     }
 }
 
