@@ -50,7 +50,7 @@ const SIZES = {
 // CSS name: the function in style.rs that picks it for dark and light.
 const COLOURS = {
   text: 'label_text', secondary: 'secondary_text', faint: 'faint_text', quiet: 'quiet_text', icon: 'pane_icon', 'icon-faint': 'faint_icon', link: 'link_text',
-  hairline: 'hairline', hover: 'hover_fill', 'row-hover': 'sidebar_hover',
+  hairline: 'hairline', hover: 'hover_fill', 'row-hover': 'stock_sidebar_hover',
   card: 'card_background', 'card-border': 'card_border', 'code-fill': 'code_background', 'inline-code': 'inline_code_background',
   'composer-fill': 'composer_fill', 'chip-fill': 'chip_fill', accent: 'control_accent', 'needs-you': 'needs_you_text',
   added: 'added_text', removed: 'removed_text', failed: 'status_failed', warning: 'status_warning', progress: 'status_progress', done: 'tick_green',

@@ -411,7 +411,7 @@ export class AcpAdapter implements AgentAdapter {
           if (plan) this.lastPlan = plan;
         }
         const choices = modelChoices(r?.configOptions, r?.models);
-        if (this.provider === 'cursor' && choices.length) return this.cursorTitles(account, choices, signal);
+        if (this.provider === 'cursor' && choices.some((c) => c.id.includes('['))) return this.cursorTitles(account, choices, signal);
         if (!r?.sessionId || !choices.length || choices.some((c) => c.effortLevels?.length)) return choices;
         if (providerInfo(this.provider).effort === 'none') return choices;
         const modelOpt = r.configOptions?.find((o) => o.category === 'model');
@@ -477,6 +477,7 @@ export class AcpAdapter implements AgentAdapter {
 
   // Cursor rejects CLI aliases in session/set_config_option. Use them only
   // for display, keeping the exact parameterized values from session/new.
+  // Asked only when an id carries parameters: a plain one has its own name.
   private async cursorTitles(account: Account, choices: ModelChoice[], signal?: AbortSignal): Promise<ModelChoice[]> {
     const binary = this.binary();
     const cwd = jobFolder();

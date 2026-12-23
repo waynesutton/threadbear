@@ -313,6 +313,24 @@ fn theme_or(cx: &App, colour: impl Fn(&crate::palettes::Palette) -> u32, stock: 
     themed(cx).map_or(stock, |p| hex(colour(p)))
 }
 
+/// A named theme's colour, or None on Stock. Asked for first, so the stock
+/// pair stays a function's last line, where the mock kit reads it
+/// (shared/mock-kit/tokens.mjs).
+fn theme_colour(cx: &App, colour: impl Fn(&crate::palettes::Palette) -> u32) -> Option<Hsla> {
+    themed(cx).map(|p| hex(colour(p)))
+}
+
+/// The same for a colour the system's Increase Contrast goes over.
+fn theme_text(cx: &App, colour: impl Fn(&crate::palettes::Palette) -> u32) -> Option<Hsla> {
+    if cx
+        .try_global::<SystemContrast>()
+        .is_some_and(|contrast| contrast.enabled)
+    {
+        return None;
+    }
+    theme_colour(cx, colour)
+}
+
 /// Adds the named themes to the kit's registry. Once, at launch, before a
 /// saved theme is put on.
 pub(crate) fn register_palettes(cx: &mut App) {
@@ -1267,11 +1285,10 @@ pub fn card_background(cx: &App) -> Hsla {
 }
 
 pub fn card_border(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        3,
-        theme_or(cx, |p| p.border, pick(cx, white(0.12), black(0.12))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.border) {
+        return colour;
+    }
+    contrast_colour(cx, 3, pick(cx, white(0.12), black(0.12)))
 }
 
 pub fn code_background(cx: &App) -> Hsla {
@@ -1320,27 +1337,24 @@ pub fn list_checkbox(
 }
 
 pub fn hairline(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        3,
-        theme_or(cx, |p| p.hairline, pick(cx, white(0.1), black(0.1))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.hairline) {
+        return colour;
+    }
+    contrast_colour(cx, 3, pick(cx, white(0.1), black(0.1)))
 }
 
 pub fn faint_text(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        1,
-        theme_or(cx, |p| p.text_meta, pick(cx, white(0.36), black(0.45))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text_meta) {
+        return colour;
+    }
+    contrast_colour(cx, 1, pick(cx, white(0.36), black(0.45)))
 }
 
 pub fn quiet_text(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        1,
-        theme_or(cx, |p| p.text_secondary, pick(cx, white(0.55), black(0.6))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text_secondary) {
+        return colour;
+    }
+    contrast_colour(cx, 1, pick(cx, white(0.55), black(0.6)))
 }
 
 pub fn button_fill(cx: &App) -> Hsla {
@@ -1482,49 +1496,44 @@ fn contrast_ratio(a: Rgba, b: Rgba) -> f32 {
 
 /// NSColor.labelColor: body text.
 pub fn label_text(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        0,
-        theme_or(cx, |p| p.text, pick(cx, white(0.85), black(0.85))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text) {
+        return colour;
+    }
+    contrast_colour(cx, 0, pick(cx, white(0.85), black(0.85)))
 }
 
 /// NSColor.secondaryLabelColor: a table's headers, quoted text.
 pub fn secondary_label(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        1,
-        theme_or(cx, |p| p.text_secondary, pick(cx, white(0.55), black(0.5))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text_secondary) {
+        return colour;
+    }
+    contrast_colour(cx, 1, pick(cx, white(0.55), black(0.5)))
 }
 
 /// NSColor.tertiaryLabelColor, and `Theme.faintIcon`'s dark value: work line
 /// icons and chevrons, the "⏎" on the Allow button.
 pub fn tertiary_label(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        2,
-        theme_or(cx, |p| p.text_meta, pick(cx, white(0.25), black(0.25))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text_meta) {
+        return colour;
+    }
+    contrast_colour(cx, 2, pick(cx, white(0.25), black(0.25)))
 }
 
 /// `Theme.faintIcon`: work line icons and chevrons.
 pub fn faint_icon(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        2,
-        theme_or(cx, |p| p.icon_muted, pick(cx, white(0.25), black(0.36))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.icon_muted) {
+        return colour;
+    }
+    contrast_colour(cx, 2, pick(cx, white(0.25), black(0.36)))
 }
 
 /// The pane's row icons (`Theme.faintIcon`): a notch brighter here, as
 /// Lucide's thin strokes read fainter than SF Symbols.
 pub fn pane_icon(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        1,
-        theme_or(cx, |p| p.icon, pick(cx, white(0.4), black(0.42))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.icon) {
+        return colour;
+    }
+    contrast_colour(cx, 1, pick(cx, white(0.4), black(0.42)))
 }
 
 /// `Theme.answerRowsFill`.
@@ -1589,14 +1598,13 @@ pub fn accent_hard_to_see(cx: &App) -> bool {
 /// own colour, 12 Nov; this was the accent's blue before and read deeper than
 /// the Swift app's links).
 pub fn link_text(cx: &App) -> Hsla {
-    theme_or(
+    if let Some(colour) = theme_colour(cx, |p| p.link) {
+        return colour;
+    }
+    pick(
         cx,
-        |p| p.link,
-        pick(
-            cx,
-            srgb(0.255, 0.612, 1.0, 1.0),
-            srgb(0.0, 0.408, 0.855, 1.0),
-        ),
+        srgb(0.255, 0.612, 1.0, 1.0),
+        srgb(0.0, 0.408, 0.855, 1.0),
     )
 }
 
@@ -1670,19 +1678,17 @@ pub fn diff_removed_gutter(cx: &App) -> Hsla {
 }
 
 pub fn added_text(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.added_text,
-        pick(cx, srgb(0.42, 0.84, 0.5, 1.), srgb(0.1, 0.55, 0.22, 1.)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.added_text) {
+        return colour;
+    }
+    pick(cx, srgb(0.42, 0.84, 0.5, 1.), srgb(0.1, 0.55, 0.22, 1.))
 }
 
 pub fn removed_text(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.removed_text,
-        pick(cx, srgb(1., 0.45, 0.45, 1.), srgb(0.8, 0.15, 0.15, 1.)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.removed_text) {
+        return colour;
+    }
+    pick(cx, srgb(1., 0.45, 0.45, 1.), srgb(0.8, 0.15, 0.15, 1.))
 }
 
 /// `Theme.failed`: "Failed" and a failed tool's icon.
@@ -1696,11 +1702,10 @@ pub fn failed_text(cx: &App) -> Hsla {
 
 /// `Theme.needsYou` and NSColor.systemOrange.
 pub fn needs_you_text(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.warning,
-        pick(cx, srgb(1., 0.62, 0.04, 1.), srgb(0.7, 0.33, 0., 1.)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.warning) {
+        return colour;
+    }
+    pick(cx, srgb(1., 0.62, 0.04, 1.), srgb(0.7, 0.33, 0., 1.))
 }
 
 /// The blue Tasks badge's, NSColor.systemBlue: fixed, never the accent
@@ -1745,7 +1750,11 @@ pub fn primary_opacity(cx: &App, alpha: f32) -> Hsla {
 
 /// A row under the pointer (SidebarMetrics.hover).
 pub fn sidebar_hover(cx: &App) -> Hsla {
-    theme_or(cx, |p| p.hover, primary_opacity(cx, 0.03))
+    theme_or(cx, |p| p.hover, stock_sidebar_hover(cx))
+}
+
+fn stock_sidebar_hover(cx: &App) -> Hsla {
+    primary_opacity(cx, 0.03)
 }
 
 /// The open thread's row, brighter than a hover so the two read apart.
@@ -1772,11 +1781,10 @@ pub fn sidebar_selection(cx: &App, active: bool) -> Hsla {
 /// deuteranope. Each mark has its own shape too. An error's words keep
 /// `failed`'s red: they're read, not told apart at a glance.
 pub fn status_failed(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.error,
-        pick(cx, rgb_hsla(0xe0457b), rgb_hsla(0xc42a63)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.error) {
+        return colour;
+    }
+    pick(cx, rgb_hsla(0xe0457b), rgb_hsla(0xc42a63))
 }
 
 /// A system note's colour, by what it's about (rows/note.rs): its icon, and
@@ -1815,21 +1823,19 @@ pub fn note_tint(kind: threadbear_core::reducer::NoteKind, warning: bool, cx: &A
 
 /// A list row's `warning`: Okabe-Ito's yellow, a darker gold on light.
 pub fn status_warning(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.warning,
-        pick(cx, rgb_hsla(0xf0e442), rgb_hsla(0x8f7a00)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.warning) {
+        return colour;
+    }
+    pick(cx, rgb_hsla(0xf0e442), rgb_hsla(0x8f7a00))
 }
 
 /// Working and done: Okabe-Ito's sky blue (its blue on light), so neither
 /// leans on the accent, which can be any colour, red included.
 pub fn status_progress(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.accent,
-        pick(cx, rgb_hsla(0x56b4e9), rgb_hsla(0x0072b2)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.accent) {
+        return colour;
+    }
+    pick(cx, rgb_hsla(0x56b4e9), rgb_hsla(0x0072b2))
 }
 
 /// Theme.failed.
@@ -1843,11 +1849,10 @@ pub fn failed(cx: &App) -> Hsla {
 
 /// `.secondary` text (secondaryLabelColor).
 pub fn secondary_text(cx: &App) -> Hsla {
-    contrast_colour(
-        cx,
-        1,
-        theme_or(cx, |p| p.text_secondary, pick(cx, white(0.55), black(0.5))),
-    )
+    if let Some(colour) = theme_text(cx, |p| p.text_secondary) {
+        return colour;
+    }
+    contrast_colour(cx, 1, pick(cx, white(0.55), black(0.5)))
 }
 
 /// `SidebarMetrics.corner`: the rails' lit square.
@@ -1864,11 +1869,10 @@ pub fn warning_fill(cx: &App) -> Hsla {
 
 /// The tick on the end-of-inbox note (`Color.green`).
 pub fn tick_green(cx: &App) -> Hsla {
-    theme_or(
-        cx,
-        |p| p.success,
-        pick(cx, srgb(0.2, 0.83, 0.4, 1.), srgb(0.2, 0.7, 0.3, 1.)),
-    )
+    if let Some(colour) = theme_colour(cx, |p| p.success) {
+        return colour;
+    }
+    pick(cx, srgb(0.2, 0.83, 0.4, 1.), srgb(0.2, 0.7, 0.3, 1.))
 }
 
 /// The app's own menus that are popovers rather than the kit's PopupMenu
