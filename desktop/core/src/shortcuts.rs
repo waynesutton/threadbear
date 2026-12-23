@@ -662,10 +662,9 @@ mod tests {
             ShortcutCommand::from_name("showLivePages"),
             Some(ShortcutCommand::ShowLivePages)
         );
-        assert_eq!(
-            ShortcutCommand::ShowPlugins.default_key(),
-            Some(key("cmd+7"))
-        );
+        // fork: ⌘7 is this copy's Tasks, so Plugins starts without a key.
+        assert_eq!(ShortcutCommand::ShowPlugins.default_key(), None);
+        assert_eq!(ShortcutCommand::ShowTasks.default_key(), Some(key("cmd+7")));
         assert_eq!(
             ShortcutCommand::from_name("showPlugins"),
             Some(ShortcutCommand::ShowPlugins)

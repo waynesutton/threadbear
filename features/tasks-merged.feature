@@ -114,7 +114,7 @@ Feature: One Tasks board with my columns
     When I press the control "Show only tasks that need you"
     Then the thread has 1 task control named "Open task Pick a sidebar layout for tasks"
     When I press the control "Show all tasks in this view"
-    Then the Tasks group "Waiting" lists "Relay keys"
+    Then the Tasks group "In progress" lists "Relay keys"
     When I press the control "Show only tasks that need you"
     And I press the control "Open task Pick a sidebar layout for tasks"
     Then the selected task in Tasks is "Pick a sidebar layout for tasks"
