@@ -73,6 +73,8 @@ pub enum MentionKind {
     /// Another thread, as a `thread:<id>` link, which opens in the app.
     Thread,
     Task,
+    /// A project, as a `project:<id>` link, which opens its page.
+    Project,
     /// A file on the runner's Mac that isn't a picture (a video, a PDF, a
     /// folder), as its full path in backticks: it isn't uploaded, the agent
     /// opens it where it is (`find_files`).
@@ -116,6 +118,7 @@ pub fn find_mentions(text: &str) -> Vec<Mention> {
     if !text.contains("notion.")
         && !text.contains("](thread:")
         && !text.contains("](task:")
+        && !text.contains("](project:")
         && !text.contains("github.com/")
     {
         return Vec::new();
@@ -187,6 +190,8 @@ pub fn find_mentions(text: &str) -> Vec<Mention> {
                     MentionKind::Thread
                 } else if url.starts_with("task:") {
                     MentionKind::Task
+                } else if url.starts_with("project:") {
+                    MentionKind::Project
                 } else if is_github_url(&url) {
                     // Only a PR's page on GitHub: its other pages stay links.
                     if crate::pull_requests::PrRef::parse(&url).is_none() {
@@ -225,13 +230,11 @@ fn destination(u: &[char], at: usize, stop: &[usize]) -> Option<(Range<usize>, u
             .all(|(o, c)| u.get(index + o) == Some(&c))
     };
     let mut k;
-    if has("thread:", begin) || has("task:", begin) {
-        k = begin
-            + if has("thread:", begin) {
-                "thread:".len()
-            } else {
-                "task:".len()
-            };
+    let ours = ["thread:", "task:", "project:"]
+        .into_iter()
+        .find(|scheme| has(scheme, begin));
+    if let Some(scheme) = ours {
+        k = begin + scheme.len();
         let id_start = k;
         while k < n && is_id_char(u[k]) {
             k += 1;

@@ -1,6 +1,6 @@
 Feature: Naming another thread with #
   As someone whose threads build on each other
-  I want to type # in the message box and pick one of my threads or pull requests
+  I want to type # in the message box and pick one of my threads, projects or pull requests
   So a link to it goes in my message, for the agent to read
 
   Background:
@@ -56,3 +56,16 @@ Feature: Naming another thread with #
     Then the thread picker is closed
     When I type "fixes #zzzz" in the composer, replacing what's there
     Then the thread picker is closed
+
+  @composer.threadpicker
+  Scenario: A project whose name starts with what I type comes first, and its sent chip opens its page
+    When I type "plan #photo" in the composer
+    Then the thread picker's pick is "Photo sync"
+    And the thread picker lists "Make uploads resume after a crash"
+    When I press Return
+    Then the composer's chips are "project: Photo sync"
+    And the composer says "plan [Photo sync](project:p_7a2c41f0) "
+    When I press Return
+    Then my message "plan" shows the chips "project: Photo sync"
+    When I press the control "Open the project Photo sync"
+    Then the project page "Photo sync" is open

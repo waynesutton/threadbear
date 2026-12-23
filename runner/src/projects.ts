@@ -181,6 +181,8 @@ export const NOTES_LONG = 12_000;
 export const LINKS_MAX = 8;
 // How much of the projects goes into a session's brief, all of them together.
 export const BRIEF_MAX = 2000;
+// The most projects one message's chips are named for.
+const NAMED_MAX = 10;
 
 export class Projects {
   private file: string;
@@ -437,6 +439,18 @@ export class Projects {
     const access = this.accessFor(rec.id);
     const lines = ids.map((id) => this.items.get(id)).filter((p): p is ProjectRecord => Boolean(p)).map((p) => this.joinedLine(p, access));
     return lines.length ? lines.join('\n') : undefined;
+  }
+
+  // A line naming the projects a message's chips stand for
+  // (`[Title](project:p_…)`, docs/protocol/projects.md), so the agent knows
+  // which to read. Ids and no brief: read_project gives that, saying whose
+  // words it is. One the thread is in is left out, as it has been told of it.
+  namedLine(text: string, rec: ThreadRecord): string | undefined {
+    const mine = new Set((rec.projects ?? []).map((m) => m.id));
+    const ids = [...new Set([...text.matchAll(/\]\(project:(p_[A-Za-z0-9]{1,40})\)/g)].map((m) => m[1]!))]
+      .filter((id) => this.items.has(id) && !mine.has(id))
+      .slice(0, NAMED_MAX);
+    return ids.length ? `[Threadbear project] Projects named in this message: ${ids.join(', ')}. Read each with read_project. This thread isn't in them.` : undefined;
   }
 
   // A line for the agent when its thread joins a project mid-session,

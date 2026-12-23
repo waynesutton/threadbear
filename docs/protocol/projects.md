@@ -347,6 +347,13 @@ rev): the live query ends on the latest copy. Until some row has a time it stays
 backend it follows `sync:projectTasks`, the whole list, and moves over on
 its next 30-second check once the backend reaches 160.
 
+A project named in a desktop message (picked from the `#` list) is ordinary
+Markdown text too, `[Photo sync](project:p_7a2c41f0)`, with the project's full
+ID. Readers without project chips keep the words. It never puts the thread in
+the project: the note before the agent's turn names the projects its message
+references, by ID, for the agent to read with `read_project`, leaving out any
+the thread is already in and any that are gone.
+
 An explicit task reference in a desktop message is ordinary Markdown text,
 `[#41 Short title](task:t_1234567890)`. The ID after `task:` is the task
 tool's full ID. Numbers alone can repeat across projects. Readers without

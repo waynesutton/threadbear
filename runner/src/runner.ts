@@ -4204,7 +4204,9 @@ export class Runner {
     // Projects the session hasn't been told about: one it was put in while
     // live, or since it last ran. A fresh session got them as instructions.
     // Kept for the next message when this one is a command.
+    const named = !command && !rec.outside ? this.projects?.namedLine(text, rec) : undefined;
     const tasks = !command && !rec.outside ? this.taskNews?.(rec.id, text) : undefined;
+    if (named) text = `${named}\n\n${text}`;
     if (tasks) text = tasks + '\n\n' + text;
     const news = command ? undefined : this.projectNews(rec);
     if (news) text = `${news}\n\n${text}`;

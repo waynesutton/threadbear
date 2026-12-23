@@ -22,6 +22,11 @@ pub fn task_reference(id: &str, number: u64, title: &str) -> String {
     mention_link("task", id, &format!("#{number} {title}"))
 }
 
+/// A project as the link its chip is drawn from and the agent reads it by.
+pub fn project_reference(id: &str, title: &str) -> String {
+    mention_link("project", id, title)
+}
+
 /// A pull request as the link its chip is drawn from, its number among the
 /// words. With no title known, "<repo> #<n>".
 pub fn pr_reference(url: &str, title: &str) -> String {
@@ -280,6 +285,18 @@ mod tests {
         );
         assert_eq!(find_mentions(&link)[0].title, "#27 Check [one] ☃");
         assert!(find_mentions("PR #27 [bad](task:) [bad](task:x/y)").is_empty());
+    }
+
+    #[test]
+    fn a_project_reference_reads_back_as_its_chip() {
+        let link = project_reference("p_7a2c41f0", "Photo [sync]");
+        assert_eq!(link, r"[Photo \[sync\]](project:p_7a2c41f0)");
+        let found = find_mentions(&link);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, MentionKind::Project);
+        assert_eq!(found[0].title, "Photo [sync]");
+        assert_eq!(found[0].url, "project:p_7a2c41f0");
+        assert!(find_mentions("[bad](project:) [bad](project:a/b)").is_empty());
     }
 
     #[test]

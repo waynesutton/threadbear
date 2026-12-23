@@ -1,5 +1,5 @@
-// The # menu shares arrow navigation and selection between tasks, pull requests
-// and threads.
+// The # menu shares arrow navigation and selection between projects, tasks,
+// pull requests and threads.
 // Return or Tab puts the highlighted one in; Esc then Return sends a plain #27.
 use crate::composer::Composer;
 use crate::style::{self, size};
@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use threadbear_core::inbox::folder_name;
 use threadbear_core::inline_chips::draft_pieces;
 use threadbear_core::project_tasks::Status;
+use threadbear_core::projects::Project;
 use threadbear_core::pull_requests::PrState;
 use threadbear_core::slash::PaletteKey;
 use threadbear_core::thread_mentions::{self as mentions, Typed};
@@ -28,9 +29,11 @@ struct Choice {
     kind: ChoiceKind,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum ChoiceKind {
     Thread,
+    /// Whole, for its icon.
+    Project(Box<Project>),
     Task(Status),
     /// Its state once the runner has said.
     Pr(Option<PrState>),
@@ -49,6 +52,21 @@ fn pr_choice(known: &mentions::KnownPr) -> Choice {
         link: threadbear_core::inline_chips::pr_reference(&url, title) + " ",
         kind: ChoiceKind::Pr(known.state),
         id: known.id(),
+    }
+}
+
+fn project_choice(project: &Project) -> Choice {
+    let threads = match project.thread_count {
+        1 => "1 thread".to_owned(),
+        n => format!("{n} threads"),
+    };
+    let archived = if project.archived { ", archived" } else { "" };
+    Choice {
+        id: project.id.clone(),
+        title: project.title.clone(),
+        place: format!("Project · {threads}{archived}"),
+        link: threadbear_core::inline_chips::project_reference(&project.id, &project.title) + " ",
+        kind: ChoiceKind::Project(Box::new(project.clone())),
     }
 }
 
@@ -180,6 +198,12 @@ impl Composer {
         }
         let at = prs_at.min(found.len());
         found.splice(at..at, prs);
+        let (projects, leading) =
+            mentions::project_matches(&app.projects.list, &typed.query, self.thread_picker.pick());
+        let (first, rest) = projects.split_at(leading);
+        // The rest go where the pull requests do, ahead of them.
+        found.splice(at..at, rest.iter().map(|p| project_choice(p)));
+        found.splice(0..0, first.iter().map(|p| project_choice(p)));
         found.truncate(mentions::MAX_ROWS);
         (!found.is_empty()).then_some((typed, found))
     }
@@ -376,7 +400,8 @@ impl Composer {
             style::primary_opacity(cx, 0.05),
         );
         let text = if on { style::on_accent_text(cx) } else { fg };
-        let tip: SharedString = match thread.kind {
+        let tip: SharedString = match &thread.kind {
+            ChoiceKind::Project(_) => format!("Insert project {title} (Return)"),
             ChoiceKind::Task(_) => format!("Insert task {title} (Return)"),
             ChoiceKind::Pr(_) => format!("Insert pull request {title} (Return)"),
             ChoiceKind::Thread => format!("Put a link to \"{title}\" in the message (Return)"),
@@ -403,13 +428,16 @@ impl Composer {
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                 this.pick_reference(&picked, window, cx);
             }))
-            .child(match thread.kind {
-                ChoiceKind::Task(status) => crate::project_tasks::status_icon(status, cx),
+            .child(match &thread.kind {
+                ChoiceKind::Project(project) => {
+                    crate::projects::project_icon(Some(project), &project.title, 14., cx)
+                }
+                ChoiceKind::Task(status) => crate::project_tasks::status_icon(*status, cx),
                 ChoiceKind::Pr(state) => crate::icons::symbol("arrow.triangle.pull")
                     .flex_none()
                     .size(px(14.))
                     .text_color(match state {
-                        Some(state) if !on => crate::pr_view::state_colour(state, cx),
+                        Some(state) if !on => crate::pr_view::state_colour(*state, cx),
                         _ => text,
                     })
                     .into_any_element(),

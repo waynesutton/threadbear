@@ -482,6 +482,26 @@ test('a session hears about a project once: a live one at its next message, a fr
   assert.doesNotMatch(h.adapter.last.sent.at(-1)!.text, /Threadbear project/);
 });
 
+test("a project's chip in a message tells the agent which project to read", async () => {
+  const { h, projects, create, finish } = setup();
+  const named = projects.create({ title: 'Pantry', goals: 'A podcast player', by: 'mike' });
+  const own = projects.create({ title: 'Own', by: 'mike' });
+  const { thread } = create();
+  await finish(thread.id);
+  const text = `Compare with [Pantry](project:${named.id}), [Pantry](project:${named.id}) and [Gone](project:p_00000000)`;
+  h.runner.send(thread.id, text);
+  await tick();
+  assert.equal(h.adapter.last.sent.at(-1)!.text, `[Threadbear project] Projects named in this message: ${named.id}. Read each with read_project. This thread isn't in them.\n\n${text}`);
+  // Naming one is not joining it.
+  assert.equal(h.runner.get(thread.id).projects, undefined);
+  // One the thread is in, it has been told of already.
+  await finish(thread.id);
+  projects.changeMembership(thread.id, { add: [own.id], by: 'mike' });
+  h.runner.send(thread.id, `See [Own](project:${own.id})`);
+  await tick();
+  assert.doesNotMatch(h.adapter.last.sent.at(-1)!.text, /named in this message/);
+});
+
 test("New Thread on a project's page: the thread starts in the project, pinned, and its first session has the brief", async () => {
   const { h, repo, projects } = setup();
   const app = repo('dev/app');

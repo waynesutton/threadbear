@@ -144,6 +144,7 @@ fn mention_chip_body(title: &str, kind: MentionKind, selected: bool, cx: &App) -
     let symbol = match kind {
         MentionKind::Thread => "bubble.left",
         MentionKind::Task => "checklist",
+        MentionKind::Project => "square.stack",
         MentionKind::Card => "square.text.square",
         MentionKind::File => file_symbol(title),
         MentionKind::Pr => "arrow.triangle.pull",
@@ -584,6 +585,7 @@ impl Composer {
                         let kind = match chip.kind {
                             MentionKind::Thread => "thread",
                             MentionKind::Task => "task",
+                            MentionKind::Project => "project",
                             MentionKind::Card => "card",
                             MentionKind::File => "file",
                             MentionKind::Pr => "pr",

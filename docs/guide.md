@@ -1195,6 +1195,13 @@ threads show once you've typed something, after the rest. Up and
 Down move, Return, Tab or a click puts the thread in as its chip, and Esc
 closes the list. A Markdown heading or a search with no matches leaves it shut.
 
+Projects are in the same list once you type part of a name: `#photo` finds
+Photo sync. One whose name starts with what you typed comes first, above the
+threads, and archived ones come last. A bare `#` leaves projects out. The one
+you pick goes in as its chip, and the agent is told which project to read. It
+doesn't put the thread in that project. Once the message is sent, click the
+chip to open the project's page. Desktop app only.
+
 With **Tasks** on, the same list includes tasks. Type `#27` or part of a
 title like `#upload`, then press Return or Tab, or click a result. An exact
 number comes first. Check the project beside the status if two tasks have the

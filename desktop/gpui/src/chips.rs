@@ -250,6 +250,10 @@ pub(crate) enum ChipKind {
         title: String,
         id: String,
     },
+    Project {
+        title: String,
+        id: String,
+    },
     /// A file on the Mac that isn't uploaded, by its path (`find_files`).
     File {
         name: String,
@@ -267,6 +271,7 @@ impl ChipKind {
         match self {
             ChipKind::Picture(index) => format!("Picture {}", index + 1),
             ChipKind::Task { title, .. }
+            | ChipKind::Project { title, .. }
             | ChipKind::Card { title, .. }
             | ChipKind::Thread { title, .. } => title.clone(),
             ChipKind::File { name, .. } => name.clone(),
@@ -281,6 +286,7 @@ impl ChipKind {
             ChipKind::Picture(_) => "photo",
             ChipKind::Card { .. } => "square.text.square",
             ChipKind::Task { .. } => "checklist",
+            ChipKind::Project { .. } => "square.stack",
             ChipKind::Thread { .. } => "bubble.left",
             ChipKind::File { name, .. } => crate::composer_inline::file_symbol(name),
             ChipKind::Pr { .. } => "arrow.triangle.pull",
@@ -294,6 +300,7 @@ impl ChipKind {
             ChipKind::Picture(_) => "picture",
             ChipKind::Card { .. } => "card",
             ChipKind::Task { .. } => "task",
+            ChipKind::Project { .. } => "project",
             ChipKind::Thread { .. } => "thread",
             ChipKind::File { .. } => "file",
             ChipKind::Pr { .. } => "pr",
@@ -317,6 +324,10 @@ fn chip_kind(mention: &Mention) -> ChipKind {
         (MentionKind::Task, _) => ChipKind::Task {
             title: mention.title.clone(),
             id: mention.url.trim_start_matches("task:").to_owned(),
+        },
+        (MentionKind::Project, _) => ChipKind::Project {
+            title: mention.title.clone(),
+            id: mention.url.trim_start_matches("project:").to_owned(),
         },
         (MentionKind::File, _) => ChipKind::File {
             name: mention.title.clone(),
@@ -734,6 +745,19 @@ impl ThreadPane {
                 }
                 chip.cursor_default().tip("Task unavailable")
             }
+            ChipKind::Project { id, .. } => {
+                if let Some(tip) = project_tip(&id, cx) {
+                    // Named by what a click does, as a task's pill is.
+                    return chip
+                        .tip(tip.clone())
+                        .on_click(move |_, window, cx| open_project(&id, window, cx))
+                        .test_support()
+                        .role(Role::Link)
+                        .aria_label(tip)
+                        .into_any_element();
+                }
+                chip.cursor_default().tip("Project unavailable")
+            }
             ChipKind::Thread { id, .. } => {
                 let shown = card_shown(&key, QUICK)
                     .then(|| self.thread_card_for(&id, cx))
@@ -780,6 +804,28 @@ fn page_title(words: &str, url: &str) -> String {
         return words.to_owned();
     }
     address
+}
+
+// ---------------------------------------------------------------- projects
+
+/// What a project's chip says it does, or None for one that's gone (or is
+/// another person's), which has no page to open.
+fn project_tip(id: &str, cx: &App) -> Option<String> {
+    let app = the_app(cx)?;
+    let project = app.read(cx).project(id)?;
+    Some(format!("Open the project {}", project.title))
+}
+
+/// Opens a project's page once the click is over: the chip is drawn inside
+/// the app's own view, which can't be changed while it hears the click.
+fn open_project(id: &str, window: &mut Window, cx: &mut App) {
+    let Some(app) = the_app(cx) else {
+        return;
+    };
+    let id = id.to_owned();
+    window.defer(cx, move |_, cx| {
+        app.update(cx, |app, cx| app.open_project_page(&id, cx));
+    });
 }
 
 // ---------------------------------------------------------------- PRs
@@ -951,6 +997,22 @@ fn row_chip(
     cx: &mut App,
 ) -> AnyElement {
     let name = kind.label();
+    if let ChipKind::Project { id, .. } = &kind {
+        let Some(tip) = project_tip(id, cx) else {
+            return div().child(name).into_any_element();
+        };
+        let id = id.clone();
+        return chip_face(&key, &kind, retina, cx)
+            .tip(tip.clone())
+            .on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                open_project(&id, window, cx);
+            })
+            .test_support()
+            .role(Role::Link)
+            .aria_label(tip)
+            .into_any_element();
+    }
     let (delay, target) = match &kind {
         ChipKind::Pr { url, .. } => {
             crate::pr_pills::ask(url, cx);
@@ -958,9 +1020,10 @@ fn row_chip(
         }
         ChipKind::Thread { id, .. } => (QUICK, format!("thread:{id}")),
         ChipKind::Card { url, .. } => (SLOWER, url.clone()),
-        ChipKind::Picture(_) | ChipKind::Task { .. } | ChipKind::File { .. } => {
-            return div().child(name).into_any_element()
-        }
+        ChipKind::Picture(_)
+        | ChipKind::Task { .. }
+        | ChipKind::Project { .. }
+        | ChipKind::File { .. } => return div().child(name).into_any_element(),
     };
     let shown = card_shown(&key, delay)
         .then(|| match &kind {
@@ -1073,7 +1136,7 @@ pub(crate) fn peek_command(
                 ChipKind::Card { url, .. } => Some(format!("{}={url}", kind.label())),
                 ChipKind::File { path, .. } => Some(format!("{}={path}", kind.label())),
                 ChipKind::Pr { url, .. } => Some(format!("{}={url}", kind.label())),
-                ChipKind::Task { .. } | ChipKind::Thread { .. } => None,
+                ChipKind::Task { .. } | ChipKind::Project { .. } | ChipKind::Thread { .. } => None,
             })
             .collect();
         return Ok(json!(if lines.is_empty() {

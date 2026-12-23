@@ -111,15 +111,16 @@ function isNotionHost(host: string): boolean {
   return false;
 }
 
-// `(https://…notion.so/…)` or `(thread:<id>)` at `at`: index just past `)`,
+// `(https://…notion.so/…)`, `(thread:<id>)` or `(project:<id>)` at `at`: index just past `)`,
 // or -1. Mirrors desktop/core/src/chips.rs's linear-time scanner.
 function mentionDestinationEnd(text: string, at: number, stop?: Int32Array): number {
   const n = text.length;
   if (at >= n || text.charCodeAt(at) !== 0x28 /* ( */) return -1;
   const begin = at + 1;
   let k: number;
-  if (text.startsWith('thread:', begin)) {
-    k = begin + 7;
+  const ours = ['thread:', 'project:'].find((scheme) => text.startsWith(scheme, begin));
+  if (ours) {
+    k = begin + ours.length;
     const idStart = k;
     while (k < n && isIdChar(text.charCodeAt(k))) k++;
     if (k === idStart) return -1;
@@ -140,11 +141,11 @@ function unescapeMentionLabel(raw: string): string {
   return raw.replace(/\\([[\]])/g, '$1');
 }
 
-// Unwraps `[title](thread:<id>)` and `[title](https://…notion.so/…)` mention
+// Unwraps `[title](thread:<id>)`, `[title](project:<id>)` and `[title](https://…notion.so/…)` mention
 // chips to their unescaped title, in O(n) time.
 function unwrapMentions(text: string, maxChars?: number): string {
   const hasNotion = text.includes('notion.');
-  if (!hasNotion && !text.includes('](thread:')) return text;
+  if (!hasNotion && !text.includes('](thread:') && !text.includes('](project:')) return text;
   const n = text.length;
   let stop: Int32Array | undefined;
   if (hasNotion) {

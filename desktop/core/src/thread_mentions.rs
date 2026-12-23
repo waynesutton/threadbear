@@ -7,6 +7,7 @@
 // slash palette's (slash::PaletteKey).
 use crate::composer::PICTURE_MARK;
 use crate::inbox::{folder_name, ThreadSummary};
+use crate::projects::Project;
 use crate::pull_requests::{PrRef, PrState};
 use crate::slash::PaletteKey;
 use std::sync::Arc;
@@ -166,6 +167,42 @@ pub fn pr_matches(prs: Vec<KnownPr>, query: &str, keep: Option<&str>) -> Vec<Kno
         place <= MAX_PRS || keep == Some(p.id().as_str())
     });
     found
+}
+
+/// The most projects offered at once, so they don't bury the threads.
+pub const MAX_PROJECTS: usize = 5;
+
+/// The projects to offer for `query`, by title, and how many of them go
+/// before everything else: the ones whose title starts with what's typed, as
+/// "#threadbear" means the project and not one of the many threads in a
+/// folder of that name. None for a bare #, which is for threads, and a number
+/// is a task's or a PR's, so it never puts a project first. Archived ones come
+/// last. `keep`, the row Return would pick, isn't cut off.
+pub fn project_matches<'a>(
+    projects: &'a [Project],
+    query: &str,
+    keep: Option<&str>,
+) -> (Vec<&'a Project>, usize) {
+    let query = query.to_lowercase();
+    if query.is_empty() {
+        return (Vec::new(), 0);
+    }
+    let first = |p: &Project| {
+        !p.archived && !is_number(&query) && p.title.to_lowercase().starts_with(&query)
+    };
+    let mut found: Vec<&Project> = projects
+        .iter()
+        .filter(|p| p.title.to_lowercase().contains(&query))
+        .collect();
+    // Stable, so each group stays in the runner's order: latest first.
+    found.sort_by_key(|p| (!first(p), p.archived));
+    let mut place = 0;
+    found.retain(|p| {
+        place += 1;
+        place <= MAX_PROJECTS || keep == Some(p.id.as_str())
+    });
+    let leading = found.iter().filter(|p| first(p)).count();
+    (found, leading)
 }
 
 /// What a # lists, by the word before it.
@@ -427,6 +464,40 @@ mod tests {
         let kept = pr_matches(many, "app", Some(&last));
         assert_eq!(kept.len(), MAX_PRS + 1);
         assert_eq!(kept[MAX_PRS].id(), last, "the pick is never cut off");
+    }
+
+    #[test]
+    fn projects_match_by_title_and_lead_when_it_starts_with_whats_typed() {
+        let project = |id: &str, title: &str, archived: bool| Project {
+            id: id.into(),
+            title: title.into(),
+            archived,
+            ..Default::default()
+        };
+        let all = vec![
+            project("p_old", "Sync, the first try", true),
+            project("p_photo", "Photo sync", false),
+            project("p_sync", "Sync engine", false),
+            project("p_2026", "2026 plans", false),
+        ];
+        let found = |q: &str| {
+            let (found, leading) = project_matches(&all, q, None);
+            (
+                found.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(),
+                leading,
+            )
+        };
+        assert_eq!(found("SYNC"), (vec!["p_sync", "p_photo", "p_old"], 1));
+        assert_eq!(found("photo"), (vec!["p_photo"], 1));
+        assert_eq!(found("2026"), (vec!["p_2026"], 0), "a number is a task's");
+        assert_eq!(found(""), (vec![], 0), "a bare # is for threads");
+        assert_eq!(found("zzz"), (vec![], 0));
+        let many: Vec<_> = (0..9)
+            .map(|n| project(&format!("p_{n}"), "App", false))
+            .collect();
+        assert_eq!(project_matches(&many, "app", None).0.len(), MAX_PROJECTS);
+        let (kept, _) = project_matches(&many, "app", Some("p_8"));
+        assert_eq!(kept.last().map(|p| p.id.as_str()), Some("p_8"));
     }
 
     #[test]
