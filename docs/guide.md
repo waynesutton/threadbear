@@ -1220,6 +1220,8 @@ is only looked for in titles until it's six digits long), and archived
 threads show once you've typed something, after the rest. Up and
 Down move, Return, Tab or a click puts the thread in as its chip, and Esc
 closes the list. A Markdown heading or a search with no matches leaves it shut.
+The search can have spaces in it, as titles do: `#photo sync`. A space after
+a number (`#27 `) ends it.
 
 Projects are in the same list once you type part of a name: `#photo` finds
 Photo sync. One whose name starts with what you typed comes first, above the

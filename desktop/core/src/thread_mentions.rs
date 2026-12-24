@@ -18,7 +18,7 @@ pub const MAX_ROWS: usize = 50;
 /// A row's height: the title over its folder.
 pub const ROW_HEIGHT: f64 = 46.;
 
-/// The "#word" being typed just before the cursor: where its # is (a byte
+/// The "#words" being typed just before the cursor: where their # is (a byte
 /// offset into the text) and what's typed after it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Typed {
@@ -26,10 +26,12 @@ pub struct Typed {
     pub query: String,
 }
 
-/// The "#word" just before `cursor` (a byte offset): a # at the start or
-/// after a space or line break, then nothing up to the cursor that ends a
-/// word. None for "a#b", "##", a URL's "/#part", and once a space follows
-/// (so a Markdown heading, "# Title", doesn't open it).
+/// The "#words" just before `cursor` (a byte offset): a # at the start or
+/// after a space or line break, then everything up to the cursor, spaces and
+/// all, as titles have them ("#photo sync"). Prose after a # matches no
+/// title, so the list closes by itself. None for "a#b", "##", a URL's
+/// "/#part", a space straight after the # (a Markdown heading, "# Title"),
+/// and once a space follows a number: "#27 " is a finished task or PR.
 pub fn typed(text: &str, cursor: usize) -> Option<Typed> {
     if cursor == 0 || cursor > text.len() || !text.is_char_boundary(cursor) {
         return None;
@@ -38,7 +40,7 @@ pub fn typed(text: &str, cursor: usize) -> Option<Typed> {
     let (start, _) = before
         .char_indices()
         .rev()
-        .find(|(_, c)| ends_word(*c))
+        .find(|(_, c)| ends_query(*c))
         .filter(|(_, c)| *c == '#')?;
     if before[..start]
         .chars()
@@ -47,16 +49,22 @@ pub fn typed(text: &str, cursor: usize) -> Option<Typed> {
     {
         return None;
     }
+    let query = &before[start + 1..];
+    if let Some((first, _)) = query.split_once(char::is_whitespace) {
+        if first.is_empty() || is_number(first) {
+            return None;
+        }
+    }
     Some(Typed {
         start,
-        query: before[start + 1..].to_owned(),
+        query: query.to_owned(),
     })
 }
 
-/// What can't be in the word after the #: a space, a picture, a chip's link
-/// (its brackets), or a second #.
-fn ends_word(c: char) -> bool {
-    c.is_whitespace() || matches!(c, '#' | '[' | ']' | '(' | ')' | PICTURE_MARK)
+/// What can't be in the words after the #: a line break, a picture, a chip's
+/// link (its brackets), or a second #.
+fn ends_query(c: char) -> bool {
+    matches!(c, '\n' | '\r' | '#' | '[' | ']' | '(' | ')' | PICTURE_MARK)
 }
 
 /// The title a row shows: the thread's on one line.
@@ -371,8 +379,17 @@ mod tests {
         );
         assert_eq!(typed("é #x", 5), at(3, "x"), "bytes, as the box counts");
         assert_eq!(typed("a#b", 3), None, "inside a word");
-        assert_eq!(typed("# Heading", 9), None, "a space ends it");
-        assert_eq!(typed("#one two", 8), None);
+        assert_eq!(typed("# Heading", 9), None, "a heading");
+        assert_eq!(typed("#one two", 8), at(0, "one two"), "titles have spaces");
+        assert_eq!(
+            typed("see #one ", 9),
+            at(4, "one "),
+            "still open at the space"
+        );
+        assert_eq!(typed("#one two\nthree", 14), None, "a line break ends it");
+        assert_eq!(typed("#one #two x", 11), at(5, "two x"), "the nearest #");
+        assert_eq!(typed("#27 ", 4), None, "a number is done at its space");
+        assert_eq!(typed("#27 is done", 11), None);
         assert_eq!(typed("##", 2), None);
         assert_eq!(typed("https://x.dev/#part", 19), None);
         assert_eq!(typed("no hash", 7), None);
@@ -406,6 +423,12 @@ mod tests {
             "an id by its start only"
         );
         assert!(matches(&all, "zzz", None).is_empty());
+        assert_eq!(ids(&matches(&all, "storage ", None)), ["bbb-2"]);
+        assert_eq!(ids(&matches(&all, "storage pl", None)), ["bbb-2"]);
+        assert!(
+            matches(&all, "storage is full", None).is_empty(),
+            "prose after a # closes the list"
+        );
     }
 
     #[test]
@@ -489,6 +512,7 @@ mod tests {
         };
         assert_eq!(found("SYNC"), (vec!["p_sync", "p_photo", "p_old"], 1));
         assert_eq!(found("photo"), (vec!["p_photo"], 1));
+        assert_eq!(found("photo sy"), (vec!["p_photo"], 1));
         assert_eq!(found("2026"), (vec!["p_2026"], 0), "a number is a task's");
         assert_eq!(found(""), (vec![], 0), "a bare # is for threads");
         assert_eq!(found("zzz"), (vec![], 0));

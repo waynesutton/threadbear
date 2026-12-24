@@ -42,6 +42,22 @@ Feature: Naming another thread with #
     And the composer says "ask [Stop Keep Awake asking for my password](thread:demo_keep_awake) "
     And the thread picker is closed
 
+  # The first space used to close the list (Wayne, 24 Dec 2026).
+  @composer.threadpicker
+  Scenario: The search carries on past a space, and prose or a heading closes it
+    When I type "ask #keep " in the composer
+    Then the thread picker's threads are "Stop Keep Awake asking for my password"
+    When I type "awake ask" in the composer
+    Then the thread picker's threads are "Stop Keep Awake asking for my password"
+    When I press Return
+    Then the composer says "ask [Stop Keep Awake asking for my password](thread:demo_keep_awake) "
+    When I type "plan #photo sy" in the composer, replacing what's there
+    Then the thread picker's pick is "Photo sync"
+    When I type "#keep it short" in the composer, replacing what's there
+    Then the thread picker is closed
+    When I type "# keep" in the composer, replacing what's there
+    Then the thread picker is closed
+
   @composer.threadpicker
   Scenario: Clicking a thread in the picker puts it in as its chip
     When I type "#keep" in the composer
