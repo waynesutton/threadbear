@@ -955,7 +955,7 @@ export function privateArtifactGate(
   h1 { margin: 0 0 8px; font-size: 18px; font-weight: 650; }
   p { margin: 0; font-size: 14px; line-height: 1.5; color: #545b69; }
   .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 16px; }
-  .btn, a.primary { display: inline-block; height: 36px; line-height: 36px; padding: 0 14px; border-radius: 8px; background: #2d6cdf; color: #fff; text-decoration: none; font: inherit; font-size: 14px; font-weight: 600; border: 0; cursor: pointer; white-space: nowrap; }
+  .btn, a.primary { display: inline-block; height: 36px; padding: 0 14px; border-radius: 8px; background: #2d6cdf; color: #fff; text-decoration: none; font: inherit; line-height: 36px; font-size: 14px; font-weight: 600; border: 0; cursor: pointer; white-space: nowrap; }
   .btn:hover, a.primary:hover { background: #3776e8; }
   .btn:disabled { opacity: .6; cursor: default; }
   a.secondary { display: inline-block; height: 36px; line-height: 34px; padding: 0 14px; border-radius: 8px; background: transparent; color: #191d25; border: 1px solid #d7d9dc; text-decoration: none; font-size: 14px; font-weight: 600; }
