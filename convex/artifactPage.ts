@@ -646,7 +646,9 @@ export function artifactPage(
 export function privateArtifactGate(
   slug: string,
   extraHeaders?: Record<string, string>,
-  opts?: { publicFallbackUrl?: string },
+  // ownerOnly: a print's private link (/a/<name>), which has no access
+  // request, so a visitor is only offered the sign-in.
+  opts?: { publicFallbackUrl?: string; ownerOnly?: boolean },
 ): Response {
   const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   const safeSlug = escapeHtml(slug);
@@ -665,6 +667,7 @@ export function privateArtifactGate(
   const script = `(() => {
   const slug = ${JSON.stringify(slug)};
   const fallbackUrl = ${JSON.stringify(fallback)};
+  const ownerOnly = ${JSON.stringify(opts?.ownerOnly === true)};
   const requestPath = ${JSON.stringify(requestPath)};
   const statusPath = ${JSON.stringify(statusPath)};
   const signInUrl = 'threadbear://sign-in?page=' + slug + (fallbackUrl ? '&owner=1' : '');
@@ -727,6 +730,10 @@ export function privateArtifactGate(
     }
   };
   const showRequestGate = (note) => {
+    if (ownerOnly) {
+      show('Sign in to Threadbear', 'Pages at this address open only for their owner.', 'Sign in with Threadbear', signInUrl, true);
+      return;
+    }
     stopPolling();
     titleEl.textContent = 'This page is private';
     noteEl.textContent = note;

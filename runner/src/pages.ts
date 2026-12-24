@@ -17,6 +17,7 @@ import { ErrorCode, RpcError } from './protocol.ts';
 import { DOC_SOURCE, renderDoc } from './page-doc.ts';
 import { LIST_KINDS, moveCard, renderBoard, renderTodo, toggleItem, type ListKind } from './page-list.ts';
 import { DIAGRAM_SOURCE, renderDiagram } from './page-diagram.ts';
+import { PRIVATE_NAME_RULE, isPrivatePrintName } from './print-name.ts';
 
 export const MAX_VERSIONS = 10;
 export const MAX_HTML_BYTES = 1_000_000;
@@ -72,6 +73,10 @@ export type PageRecord = {
   // Set while it's published (docs/protocol.md, "Prints"): its link's
   // slug, made here, and the version last sent to the backend.
   published?: { slug: string; at: string; version: number };
+  // Its private link, /a/<name>, which only the user's own sign-in opens
+  // (API 198): the name, and the updatedAt of what was last sent. Kept on a
+  // deleted print until the backend has taken the link down.
+  privateLink?: { name: string; sent: string };
   // Set while it's deleted; gone for good DELETED_KEEP_MS later.
   deletedAt?: string;
   createdAt: string;
@@ -277,6 +282,13 @@ export class Pages {
     }
     const slug = p.published?.slug ?? crypto.randomBytes(16).toString('base64url');
     return this.replace({ ...p, published: { slug, at: new Date(this.now()).toISOString(), version: sentVersion ?? p.version } });
+  }
+
+  // Its private link and the updatedAt that was sent, or none. On a deleted
+  // print too: that's how its link is cleared once it's down.
+  setPrivateLink(id: string, link: { name: string; sent: string } | null): PageRecord {
+    const { privateLink: _was, ...rest } = this.must(id);
+    return this.replace(link ? { ...rest, privateLink: link } : rest);
   }
 
   // What publishing sends: the newest version's index.html. Refused for a
@@ -541,6 +553,9 @@ export type PagePublisher = {
   unpublish(id: string): Promise<void>;
   /** A short link for a published print, or null to clear it (sync:namePrint, API 192). */
   name?(id: string, name: string | null): Promise<void>;
+  /** A print's private link, /a/<name>, and taking it off (sync:setPrivatePrint and dropPrivatePrint, API 198). */
+  setPrivate?(print: { id: string; name: string; title: string; version: number; html: string; updatedAt: string }): Promise<void>;
+  dropPrivate?(id: string): Promise<void>;
 };
 
 export function printLink(site: string | undefined, slug: string): string | undefined {
@@ -594,6 +609,46 @@ export async function followPublished(pages: Pages, pub: PagePublisher, known: M
     known.delete(id);
     await pub.unpublish(id).catch(() => {});
   }
+}
+
+export function privateLink(site: string | undefined, name: string): string {
+  return `${site ? site.replace(/\/+$/, '') : ''}/a/${name}`;
+}
+
+// Sends a print's newest version to its private link, /a/<name>, which only
+// the user's own sign-in opens. It needn't be published, and isn't by this.
+export async function linkPrivately(pages: Pages, pub: PagePublisher, id: string, name: string): Promise<PageRecord> {
+  if (!pub.setPrivate) throw new PageError("This runner can't make a private link.");
+  if (!isPrivatePrintName(name)) throw new PageError(PRIVATE_NAME_RULE);
+  const p = pages.find(id);
+  const { html } = pages.publishable(p.id);
+  await pub.setPrivate({ id: p.id, name, title: p.title, version: p.version, html, updatedAt: p.updatedAt });
+  // What was sent, not what's newest now: a version made meanwhile still goes up.
+  return pages.setPrivateLink(p.id, { name, sent: p.updatedAt });
+}
+
+export async function unlinkPrivately(pages: Pages, pub: PagePublisher, id: string): Promise<PageRecord> {
+  if (!pub.dropPrivate) throw new PageError("This runner can't take a private link off.");
+  const p = pages.find(id);
+  await pub.dropPrivate(p.id);
+  return pages.setPrivateLink(p.id, null);
+}
+
+// After any change, and every few minutes for one that failed (offline, an
+// old backend): each private link gets its print's newest version, and a
+// deleted print's comes down. Returns what's still behind, for the log.
+export async function followPrivateLinks(pages: Pages, pub: PagePublisher): Promise<string[]> {
+  const failed: string[] = [];
+  for (const p of [...pages.list(), ...pages.list({ deleted: true })]) {
+    if (!p.privateLink || (!p.deletedAt && p.privateLink.sent === p.updatedAt)) continue;
+    try {
+      if (p.deletedAt) await unlinkPrivately(pages, pub, p.id);
+      else await linkPrivately(pages, pub, p.id, p.privateLink.name);
+    } catch (e) {
+      failed.push(`${p.id}: ${(e as Error).message}`);
+    }
+  }
+  return failed;
 }
 
 // docs/protocol.md, "Prints". `pages` is undefined while the experiment is

@@ -16,9 +16,12 @@ const listeners = new Set<() => void>();
 // A sign-in code being traded, so the page says so rather than "not signed in".
 let claiming = false;
 
-/** Only an artifact page path (with optional ?owner=1) may be a post-sign-in destination. */
+/** Only an artifact page path (with optional ?owner=1), or a print's private link (/a/<name>), may be a post-sign-in destination. */
 export function safeSignInNext(value: string | null | undefined): string | undefined {
-  return typeof value === 'string' && /^\/a\/[a-f0-9]{32}(\?owner=1)?$/.test(value) ? value : undefined;
+  if (typeof value !== 'string') return undefined;
+  if (/^\/a\/[a-f0-9]{32}(\?owner=1)?$/.test(value)) return value;
+  // The names isPrivatePrintName allows (runner/src/print-name.ts).
+  return /^\/a\/(?!(?:auth|data|card|access-request|access-status)$)[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$/.test(value) ? value : undefined;
 }
 
 /** What a sign-in link's fragment holds: a code to trade, an optional artifact path, an old token link, or nothing. */

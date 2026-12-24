@@ -206,7 +206,7 @@ type SyncConfig = {
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 197;
+export const BACKEND_API_VERSION = 198;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -425,6 +425,8 @@ const PRINTS_API_VERSION = 178;
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
 const PRINT_NAMES_API_VERSION = 192;
+// sync:setPrivatePrint keeps a print at /a/<name> for the user's own sign-in (this copy's).
+const PRIVATE_PRINTS_API_VERSION = 198;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
 const PRINT_OG_API_VERSION = 194;
@@ -3324,6 +3326,23 @@ export class ConvexSync {
     if (problem) throw new Error(problem);
     if ((this.backendApiVersion ?? 0) < PRINT_NAMES_API_VERSION) throw new Error('The backend is too old for short print links: it deploys with the runner\'s next update, so try again in a few minutes.');
     await this.backend('mutation', 'sync:namePrint', { key: this.deps.key, runnerId: this.runnerId, id, name });
+  }
+
+  private mustTakePrivatePrints(): void {
+    if (this.off) throw new Error('A private link needs your Convex backend, which is off on this runner.');
+    if (!this.ownerKey()) throw new Error('Only the main Mac can give a print a private link.');
+    if ((this.backendApiVersion ?? 0) < PRIVATE_PRINTS_API_VERSION) throw new Error('The backend is too old for private print links: it deploys with the runner\'s next update, so try again in a few minutes.');
+  }
+
+  /** A print's newest version at its private link, /a/<name> (sync:setPrivatePrint). */
+  async setPrivatePrint(print: { id: string; name: string; title: string; version: number; html: string; updatedAt: string }): Promise<void> {
+    this.mustTakePrivatePrints();
+    await this.backend('mutation', 'sync:setPrivatePrint', { key: this.deps.key, runnerId: this.runnerId, print });
+  }
+
+  async dropPrivatePrint(id: string): Promise<void> {
+    this.mustTakePrivatePrints();
+    await this.backend('mutation', 'sync:dropPrivatePrint', { key: this.deps.key, runnerId: this.runnerId, id });
   }
 
   async unpublishPrint(id: string): Promise<void> {

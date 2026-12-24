@@ -351,7 +351,7 @@ without taking over default apps, and `install-app.sh` and self-updates run
   agent is given, and `instructions.sig`, which says Settings saved it, and
   with the Prints experiment on, `pages/`, the prints agents make for you:
   `index.json` and the last 10 versions of each page's files, kept on this
-  Mac (diagrams include `source.mmd` and `diagram.svg`, rendered offline with the bundled Pele library); one you choose to Publish has its page sent to your Convex backend,
+  Mac (diagrams include `source.mmd` and `diagram.svg`, rendered offline with the bundled Pele library); one you choose to Publish, or give a private link (`/a/<name>`, opened only with your sign-in), has its page and each new version sent to your Convex backend,
   where anyone with its link can open it, until you unpublish or delete it). The
   answers you type into an agent's secret card are beside the data folder,
   not in it, in `.asked-Threadbear`, one owner-only file each with a small

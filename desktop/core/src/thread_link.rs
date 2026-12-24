@@ -183,6 +183,24 @@ pub fn is_artifact_slug(slug: &str) -> bool {
     slug.len() == 32 && slug.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Whether `name` is a print's private link, `/a/<name>`: 3 to 40 lowercase
+/// letters, digits and dashes, starting and ending with a letter or digit,
+/// and not a word the `/a/` routes use (`isPrivatePrintName`,
+/// runner/src/print-name.ts).
+pub fn is_private_print_name(name: &str) -> bool {
+    (3..=40).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && !is_artifact_slug(name)
+        && !matches!(
+            name,
+            "auth" | "data" | "card" | "access-request" | "access-status"
+        )
+}
+
 /// A `threadbear://sign-in[?page=<slug>[&owner=1]]` link: a private HTML page
 /// or the unsigned website asking Threadbear to pop a confirmation modal and
 /// open the user's own browser signed in on this Mac's own configured site.
@@ -190,7 +208,7 @@ pub fn is_artifact_slug(slug: &str) -> bool {
 /// credentials anywhere else.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct SignInLink {
-    /// Optional 32-hex artifact slug (`/a/<slug>`).
+    /// Optional 32-hex artifact slug, or a print's private name (`/a/<slug>`).
     pub page: Option<String>,
     /// True when returning to `?owner=1` on a public page with tables.
     pub owner: bool,
@@ -211,6 +229,10 @@ impl SignInLink {
     /// Short display text for the approval modal's Page row.
     pub fn display_page(&self) -> Option<String> {
         let slug = self.page.as_deref()?;
+        // A name is short, and worth reading before approving.
+        if !is_artifact_slug(slug) {
+            return Some(format!("/a/{slug}"));
+        }
         let short = format!("/a/{}\u{2026}{}", &slug[..4], &slug[slug.len() - 4..]);
         if self.owner {
             Some(format!("{short} (owner)"))
@@ -222,8 +244,8 @@ impl SignInLink {
 
 /// The browser sign-in request a link asks for, or None for any other link.
 /// Matches `threadbear://sign-in` (optional trailing `/`, no path segments).
-/// Only a valid 32-hex `page` slug and `owner=1` (when `page` is valid) are
-/// kept; everything else is dropped.
+/// Only a valid 32-hex `page` slug, `owner=1` with one, or a print's private
+/// name are kept; everything else is dropped.
 pub fn sign_in(url: &str) -> Option<SignInLink> {
     let (scheme, rest) = url.split_once(':')?;
     if !scheme.eq_ignore_ascii_case(SCHEME) {
@@ -250,12 +272,14 @@ pub fn sign_in(url: &str) -> Option<SignInLink> {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
         let value = crate::open_policy::percent_decode(value);
         match key {
-            "page" if is_artifact_slug(&value) => link.page = Some(value),
+            "page" if is_artifact_slug(&value) || is_private_print_name(&value) => {
+                link.page = Some(value)
+            }
             "owner" if value == "1" => link.owner = true,
             _ => {}
         }
     }
-    if link.page.is_none() {
+    if !link.page.as_deref().is_some_and(is_artifact_slug) {
         link.owner = false;
     }
     Some(link)
@@ -623,13 +647,28 @@ mod tests {
         for bad_page in [
             "../evil",
             "8FD09E30F5903A93471048C1C6C32D33",
-            "8fd09e30",
+            "8fd09e30-",
             "https://evil.example",
             "8fd09e30f5903a93471048c1c6c32d33/extra",
         ] {
             let parsed = sign_in(&format!("threadbear://sign-in?page={bad_page}&owner=1")).unwrap();
             assert_eq!(parsed.page, None, "{bad_page}");
             assert!(!parsed.owner, "{bad_page}");
+        }
+        // A print's private link comes back to its name.
+        let named = sign_in("threadbear://sign-in?page=weekly-plan&owner=1").unwrap();
+        assert_eq!(named.next_path().as_deref(), Some("/a/weekly-plan"));
+        assert_eq!(named.display_page().as_deref(), Some("/a/weekly-plan"));
+        assert_eq!(
+            sign_in("threadbear://sign-in?page=abc")
+                .unwrap()
+                .display_page()
+                .as_deref(),
+            Some("/a/abc")
+        );
+        for bad in ["auth", "data", "ab", "-abc", "abc-", "Weekly"] {
+            let parsed = sign_in(&format!("threadbear://sign-in?page={bad}")).unwrap();
+            assert_eq!(parsed.page, None, "{bad}");
         }
         let owner_only = sign_in("threadbear://sign-in?owner=1&host=evil.example").unwrap();
         assert_eq!(owner_only, SignInLink::default());

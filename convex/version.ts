@@ -1000,4 +1000,10 @@
 //    restores it from the phone, as a `project` command its runner applies.
 //    A runner takes that command only from 197; an older one fails it with
 //    "unknown command project".
-export const API_VERSION = 197;
+// 198: (this copy's) private print links. sync:setPrivatePrint keeps a
+//    print's newest version under a name its user chose (privatePrints), and
+//    sync:dropPrivatePrint takes it off, both owner key only. GET /a/<name>
+//    opens it with the same one-use ticket as a private hosted page (POST
+//    /a/auth), and answers the same sign-in page for any name without one. A
+//    runner sends private prints only from 198.
+export const API_VERSION = 198;

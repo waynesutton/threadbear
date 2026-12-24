@@ -14,6 +14,7 @@ import {
 import { checkPhoneToken, sha256 } from './lib';
 import { artifactAccessRequest } from './machines';
 import { utf8Bytes } from './runnerAccess';
+import { isPrivatePrintName } from '../runner/src/print-name';
 
 export const artifactVisibility = v.union(v.literal('private'), v.literal('public'));
 export type ArtifactVisibility = 'private' | 'public';
@@ -541,11 +542,15 @@ export async function issueViewTicket(
   }
   // Check the limits before looking up the page and count the sign-in once the
   // page is known to be there, so a made-up slug leaves no counter behind.
-  if (!ARTIFACT_SLUG.test(slug)) return { ok: false, status: 404 };
+  // A print's private name (/a/<name>, API 198) gets a ticket the same way.
+  const named = isPrivatePrintName(slug);
+  if (!named && !ARTIFACT_SLUG.test(slug)) return { ok: false, status: 404 };
   const limits = await viewLimits(tokenId, slug, source);
   const room = await ctx.runMutation(components.artifactData.lib.checkWrite, { limits });
   if (!room.ok) return { ok: false, status: 429, retryAfterMs: room.retryAfterMs };
-  const current = await bySlug(ctx, slug);
+  const current = named
+    ? await ctx.db.query('privatePrints').withIndex('by_name', (q) => q.eq('name', slug)).unique()
+    : await bySlug(ctx, slug);
   if (!current) return { ok: false, status: 404 };
   await ctx.runMutation(components.artifactData.lib.countWrite, { limits });
 

@@ -232,6 +232,8 @@ export const ACCESS: Record<string, Access> = {
   publishPrint: 'own',
   unpublishPrint: 'own',
   namePrint: 'own',
+  setPrivatePrint: 'owner',
+  dropPrivatePrint: 'owner',
   upsertProjects: 'own',
   projectIcons: 'own',
   iconUploadUrl: 'shared',

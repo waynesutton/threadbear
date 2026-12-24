@@ -438,6 +438,8 @@ anyone's); "any runner" is any good key. Anything not sorted is owner only.
 | `publishPrint` | its own | `runnerId` |
 | `unpublishPrint` | its own | `runnerId` |
 | `namePrint` | its own | `runnerId` |
+| `setPrivatePrint` | owner only | |
+| `dropPrivatePrint` | owner only | |
 | `projectIcons` | its own | `runnerId` |
 | `setProjectIcon` | its own | `runnerId`, and the file no other runner's row uses |
 | `iconUploadUrl` | any runner | a one-use URL, tied to the key that asked, that records the upload as its runner's; 300 an hour, 10 MB a file, 200 MB an hour |

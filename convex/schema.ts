@@ -1767,6 +1767,22 @@ export const appSchema = defineSchema({
     .index('by_name', ['name'])
     .index('by_ogImageStorageId', ['ogImageStorageId']),
 
+  // Prints with a private link, /a/<name> (API 198): the newest version of
+  // each, for the user's own signed-in browser. A table of its own, so no
+  // reader of published prints or hosted pages can hand one out: only
+  // prints.ts openPrivatePrint reads the HTML, against a one-use ticket.
+  privatePrints: defineTable({
+    runnerId: v.string(),
+    id: v.string(),
+    name: v.string(),
+    title: v.string(),
+    version: v.number(),
+    html: v.string(),
+    updatedAt: v.string(),
+  })
+    .index('by_runner_id', ['runnerId', 'id'])
+    .index('by_name', ['name']),
+
   // One-use pairing codes (API 80, tokens.ts): what the Mac's QR code
   // carries in place of a token. Only the code's SHA-256; the phone trades
   // the code for a token with tokens:claim within ten minutes, once.

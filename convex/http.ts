@@ -19,6 +19,7 @@ import { readPreviewText } from './livePagePreview';
 import { READ_SAMPLE } from './artifacts';
 import { steppingFor } from './stepping';
 import { validateRowData } from '../runner/src/artifact-tables';
+import { isPrivatePrintName } from '../runner/src/print-name';
 import {
   ARTIFACT_AUTH_PATH,
   ARTIFACT_PATH,
@@ -53,7 +54,7 @@ http.route({
     if (!token) return deny(401);
     const body = await cappedJson(request, 1024);
     if (body === 'tooBig') return deny(413);
-    const slug = typeof body?.slug === 'string' && ARTIFACT_SLUG.test(body.slug) ? body.slug : null;
+    const slug = typeof body?.slug === 'string' && (ARTIFACT_SLUG.test(body.slug) || isPrivatePrintName(body.slug)) ? body.slug : null;
     if (!slug) return deny(400);
     const issued = await ctx.runMutation(internal.sync.issueArtifactView, { token, slug, source: requestSource(request) });
     if (!issued.ok && issued.status === 429) {
@@ -101,11 +102,25 @@ async function servePreview(ctx: ActionCtx, url: URL, slug: string, legacy: bool
   } });
 }
 
+// A print's private link, /a/<name> (API 198). Without a ticket nothing is
+// looked up: a name that isn't there gets the same sign-in page as one that
+// is, and only a signed-in browser is told it's missing (by POST /a/auth).
+// There is no access request, preview image or data URL under a name: those
+// routes take a hosted page's random slug only, so they answer 404.
+async function servePrivatePrint(ctx: ActionCtx, request: Request, url: URL, name: string): Promise<Response> {
+  const ticket = readArtifactTicket(request.headers.get('cookie'));
+  const clearHeader = ticket ? { 'Set-Cookie': clearArtifactTicketCookie(name, isSecureRequest(request, url)) } : undefined;
+  const print = ticket ? await ctx.runMutation(internal.prints.openPrivatePrint, { name, ticket }) : null;
+  return print ? artifactPage(print.html, clearHeader, print.title) : privateArtifactGate(name, clearHeader, { ownerOnly: true });
+}
+
 http.route({
   pathPrefix: ARTIFACT_PATH,
   method: 'GET',
   handler: httpAction(async (ctx, request) => {
     const url = new URL(request.url);
+    const printName = url.pathname.slice(ARTIFACT_PATH.length);
+    if (isPrivatePrintName(printName)) return servePrivatePrint(ctx, request, url, printName);
     // Until the one-time backfill finishes, the old metadata lookup can
     // still read HTML. Ask viewers to retry instead.
     if (steppingFor('artifactBodies') && !await ctx.runQuery(internal.migrations.done, { name: 'artifactBodies' })) {

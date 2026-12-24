@@ -10,7 +10,7 @@ import './win32-hide.ts';
 import './trusted-fs.ts';
 import { onYearToken, useYearTokenHome } from './year-token.ts';
 import { YearTokenMaker } from './year-token-maker.ts';
-import { Pages, followPublished, pageMethods, type PageAsk, type PagePublisher } from './pages.ts';
+import { Pages, followPrivateLinks, followPublished, pageMethods, type PageAsk, type PagePublisher } from './pages.ts';
 import { realCopy } from './real-copy.ts';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -579,6 +579,8 @@ async function main(): Promise<void> {
     publish: (print, ogImage) => sync.publishPrint(print, ogImage),
     unpublish: (id) => sync.unpublishPrint(id),
     name: (id, name) => sync.namePrint(id, name),
+    setPrivate: (print) => sync.setPrivatePrint(print),
+    dropPrivate: (id) => sync.dropPrivatePrint(id),
   };
   const publishedKnown = new Map<string, string>();
   // What was published when the runner started, so one deleted later still comes down.
@@ -587,14 +589,29 @@ async function main(): Promise<void> {
     return store;
   };
   let following: Promise<void> = Promise.resolve();
+  // Prints with a private link (/a/<name>) follow their newest version too.
+  // Again every few minutes: one that failed while offline would otherwise
+  // show an old version until the print next changed.
+  const followPrivate = (store: Pages): void => {
+    following = following
+      .then(() => followPrivateLinks(store, printPublisher))
+      .then((failed) => void (failed.length && log.warn('private print links behind', { failed })))
+      .catch((e) => log.warn('private print links not followed', { error: String(e) }));
+  };
   const pagesFor = () =>
     experimentOn(cfg.home, 'pages')
       ? (pageStore ??= seeded(new Pages(cfg.home, Date.now, (pages) => {
           runner.publish({ method: 'pages.updated', params: { pages } });
           const store = pageStore;
-          if (store) following = following.then(() => followPublished(store, printPublisher, publishedKnown)).catch((e) => log.warn('published prints not followed', { error: String(e) }));
+          if (!store) return;
+          following = following.then(() => followPublished(store, printPublisher, publishedKnown)).catch((e) => log.warn('published prints not followed', { error: String(e) }));
+          followPrivate(store);
         })))
       : undefined;
+  setInterval(() => {
+    const store = pagesFor();
+    if (store) followPrivate(store);
+  }, 5 * 60_000).unref();
   // fork: tasks. Set below.
   let tasksFork: TasksFork | undefined;
   // Agent Archive's own MCP server and trusted Agent Plugins (agent-plugins.ts),

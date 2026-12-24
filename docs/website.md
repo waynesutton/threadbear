@@ -213,6 +213,11 @@ owner runner, deployment admins, and signed-in owner phones/browsers answering
 an access request can change visibility; only the owner runner and deployment
 admins can upload or remove artifacts.
 
+`GET /a/<name>` is a print's private link (docs/protocol/panels.md, "Private
+links"): the same sign-in and one-use ticket, but never public and with no
+access request. Every well-formed name without a ticket gets the same sign-in
+page, whether or not a print has it.
+
 For each page, one source can request 120 page loads or preview cards
 a minute and make another 120 status polls. A tab waiting for approval
 polls 20 times a minute. Visitors without a trusted address share larger

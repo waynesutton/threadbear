@@ -57,8 +57,8 @@ import { starterIn, type StartRequest } from './cross-runner.ts';
 import { SECRET_TIMEOUT_DEFAULT_MIN, SECRET_TIMEOUT_MAX_MIN } from './secrets.ts';
 import { cutSafely, firstLineSafely } from './safe-cut.ts';
 import { pickRunner } from './moves.ts';
-import { MAX_RECIPE, MAX_SUMMARY, MAX_TITLE, PAGE_KINDS, printLink, publishPage, unpublishPage, type PagePublisher, type PageRecord, type Pages } from './pages.ts';
-import { PRINT_NAME } from './print-name.ts';
+import { MAX_RECIPE, MAX_SUMMARY, MAX_TITLE, PAGE_KINDS, linkPrivately, printLink, privateLink, publishPage, unlinkPrivately, unpublishPage, type PagePublisher, type PageRecord, type Pages } from './pages.ts';
+import { PRINT_NAME, PRIVATE_NAME_RULE, isPrivatePrintName } from './print-name.ts';
 import { above, ceilingMode, LEAST, leavesPlan, LOWERED_SINCE, PLAN_EXIT_REFUSED, raises, type Authority } from './access.ts';
 import { listMemberships } from './task-activity.ts';
 import { ARCHIVE_OFF, QUOTED, type ArchiveToolControl } from './archive-search.ts';
@@ -1243,7 +1243,7 @@ export function buildThreadbearTools(
   // everyone with it on (context-budget.json).
   const noProgress = opts.progressPrints?.() === false;
   const pageLine = (p: PageRecord): string =>
-    `${p.id}  ${!p.kind || p.kind === 'page' ? 'print' : p.kind}  v${p.version}  "${p.title}"${p.live ? '  live' : ''}${p.deletedAt ? `  deleted ${p.deletedAt}` : ''}  ${p.projects.length ? `in ${p.projects.map((x) => x.id).join(', ')}` : 'no project'}  thread ${p.ownerThread.slice(0, 8)}  ${p.updatedAt}${p.editedBy === 'user' ? '  edited by the user' : ''}${p.published ? `  published${printLink(opts.printPublisher?.()?.site(), p.published.slug) ? ` at ${printLink(opts.printPublisher?.()?.site(), p.published.slug)}` : ''}` : ''}${p.summary ? `\n  ${p.summary}` : ''}`;
+    `${p.id}  ${!p.kind || p.kind === 'page' ? 'print' : p.kind}  v${p.version}  "${p.title}"${p.live ? '  live' : ''}${p.deletedAt ? `  deleted ${p.deletedAt}` : ''}  ${p.projects.length ? `in ${p.projects.map((x) => x.id).join(', ')}` : 'no project'}  thread ${p.ownerThread.slice(0, 8)}  ${p.updatedAt}${p.editedBy === 'user' ? '  edited by the user' : ''}${p.published ? `  published${printLink(opts.printPublisher?.()?.site(), p.published.slug) ? ` at ${printLink(opts.printPublisher?.()?.site(), p.published.slug)}` : ''}` : ''}${p.privateLink ? `  private link ${privateLink(opts.printPublisher?.()?.site(), p.privateLink.name)}${p.privateLink.sent === p.updatedAt ? '' : ' (newest version not up yet)'}` : ''}${p.summary ? `\n  ${p.summary}` : ''}`;
   const showPage = async (p: PageRecord, show: boolean | undefined): Promise<string> => {
     if (!show) return '';
     if (!control.pin) return ' This runner can\'t open it in the side pane.';
@@ -1423,16 +1423,25 @@ export function buildThreadbearTools(
         ),
         tool(
           'name_print_link',
-          "Gives a published Print a short link, /p/<name>, beside its random one, which keeps working. Only when the user asks for one, by the name they want: a short name is easy to guess. Asks the user first. A name is 3 to 40 lowercase letters, digits and dashes, and one print's at a time. name null takes the short link off. Unpublishing drops it.",
+          "Gives a published Print a short link, /p/<name>, beside its random one, which keeps working. Only when the user asks for one, by the name they want: a short name is easy to guess. Asks the user first. A name is 3 to 40 lowercase letters, digits and dashes, and one print's at a time. name null takes the short link off. Unpublishing drops it. With private: true it's /a/<name>, which opens only with the user's own sign-in, always at the newest version; never publish the print for that.",
           {
             id: z.string().min(1),
             name: z.string().regex(PRINT_NAME, 'a short link is 3 to 40 lowercase letters, digits and dashes, starting and ending with a letter or digit').nullable(),
+            private: z.boolean().optional(),
           },
-          handle(async ({ id, name }, extra) => {
+          handle(async ({ id, name, private: ownerOnly }, extra) => {
             const pub = opts.printPublisher?.();
             if (!pub?.name) throw new Error("This runner can't name a print's link.");
             const p = pageStore.find(id);
-            if (!p.published) throw new Error(`${p.id} isn't published: publish_print first.`);
+            if (ownerOnly) {
+              if (name === null) return `Took the private link off ${(await unlinkPrivately(pageStore, pub, p.id)).id}.`;
+              if (!isPrivatePrintName(name)) throw new Error(PRIVATE_NAME_RULE);
+              const url = privateLink(pub.site(), name);
+              await confirm('name_print_link', [`Give "${p.title}" the private link ${url}, which opens only when you're signed in`], { id: p.id, title: p.title, name, private: true }, extra?.signal);
+              await linkPrivately(pageStore, pub, p.id, name);
+              return `${p.id} opens at ${url}, only for the user, signed in. New versions go up by themselves.`;
+            }
+            if (!p.published) throw new Error(`${p.id} isn't published. For a link only the user can open, pass private: true; to share it with anyone, publish_print first.`);
             const site = pub.site();
             if (name === null) {
               await pub.name(p.id, null);

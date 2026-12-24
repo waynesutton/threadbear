@@ -97,7 +97,12 @@ test('a sign-in link carries an optional safe artifact page redirect and rejects
     next: `/a/${slug}?owner=1`,
     oldLink: false,
   });
+  assert.equal(readSignInHash(`#code=${code}&next=%2Fa%2Fweekly-plan`).next, '/a/weekly-plan');
   for (const bad of [
+    '/a/auth',
+    '/a/weekly-plan/data',
+    '/a/weekly-plan?owner=1',
+    '/a/../t/x',
     'https://evil.example/a/' + slug,
     '//evil.example/a/' + slug,
     '/t/some-thread',

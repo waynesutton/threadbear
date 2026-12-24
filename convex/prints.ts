@@ -2,9 +2,10 @@
 // anyone with a print's link, and the phone and website signed in as the
 // user. The runner writes them (sync.ts publishPrint).
 import { v } from 'convex/values';
-import { internalQuery, query, type QueryCtx } from './_generated/server';
+import { internalMutation, internalQuery, query, type QueryCtx } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 import { checkPhoneToken } from './lib';
+import { consumeViewTicket } from './artifacts';
 import { PRINT_NAME } from '../runner/src/print-name';
 
 const OG_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
@@ -89,5 +90,19 @@ export const list = query({
     return rows
       .map(({ runnerId, id, slug, title, kind, version, summary, updatedAt }) => ({ runnerId, id, slug, title, kind, version, summary, updatedAt }))
       .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  },
+});
+
+// A print's private link, /a/<name> (API 198), for the /a/ route in http.ts.
+// The ticket (POST /a/auth, 30 s, one use) is checked before the name is
+// looked up, and every refusal is the same null, so nobody without a sign-in
+// learns whether a name is there.
+export const openPrivatePrint = internalMutation({
+  args: { name: v.string(), ticket: v.string() },
+  returns: v.union(v.null(), v.object({ title: v.string(), html: v.string() })),
+  handler: async (ctx, { name, ticket }) => {
+    if (!(await consumeViewTicket(ctx, ticket, name))) return null;
+    const row = await ctx.db.query('privatePrints').withIndex('by_name', (q) => q.eq('name', name)).unique();
+    return row && { title: row.title, html: row.html };
   },
 });

@@ -12,7 +12,7 @@ import { cloudPlace, type CloudPlace } from './cloudControl';
 import { internal } from './_generated/api';
 import { mailReply, messageButton, NOTE_CARD_KINDS, noteCardSent, type NoteCardKind, projectTask, taskActivityItem, taskActivityPage, resetHint, runnerDefaults, screenKept, taskBadgeValidator, taskBadgesValidator, TASK_BADGES_MAX, TASK_BADGE_VIEW_MAX, agentFinishedValidator, AGENT_FINISHED_MAX, threadFields, updateFailedValidator, usagePool, usageResets, userPrefsPatch, userPrefsSnapshot, views } from './schema';
 import { API_VERSION } from './version';
-import { PRINT_NAME } from '../runner/src/print-name';
+import { PRINT_NAME, PRIVATE_NAME_RULE, isPrivatePrintName } from '../runner/src/print-name';
 import { badProjectTask, MAX_TASK_BYTES_PER_RUNNER, MAX_TASKS_PER_CALL, MAX_TASKS_PER_RUNNER, TASK_DOC_MAX, taskBytes } from '../runner/src/project-task-limits';
 import { endpointProblem } from './webPushEndpoint';
 import { artifactAccessRequest, clear, cloudHost, command, machines } from './machines';
@@ -3018,6 +3018,8 @@ const projectChange = v.object({ ...projectDoc.fields, notes: v.optional(v.strin
 // runner, since the website draws it for anyone with the link.
 export const PRINT_HTML_MAX = 700_000;
 const PRINTS_PER_RUNNER = 200;
+// Low, since counting them reads their HTML and one mutation reads 16 MiB.
+const PRIVATE_PRINTS_PER_RUNNER = 20;
 const PRINT_OG_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
 const printArg = v.object({
@@ -3115,6 +3117,51 @@ export const unpublishPrint = mutation({
     await ctx.db.delete('prints', row._id);
     // Its preview image goes with it, so an old link's card can't show it.
     if (row.ogImageStorageId) await freeStorage(ctx, caller, row.ogImageStorageId);
+    return null;
+  },
+});
+
+// A print's newest version under its private link, /a/<name> (API 198):
+// opened only with the user's own sign-in (prints.ts openPrivatePrint).
+// Sent again for each new version; another name moves the link. Owner key
+// only, as for hosted pages: another runner can't put a page at a name the
+// user trusts.
+export const setPrivatePrint = mutation({
+  args: {
+    key: v.string(),
+    runnerId: v.string(),
+    print: v.object({ id: v.string(), name: v.string(), title: v.string(), version: v.number(), html: v.string(), updatedAt: v.string() }),
+  },
+  returns: v.null(),
+  handler: async (ctx, { key, runnerId, print }) => {
+    await runnerAuth(ctx, key, 'setPrivatePrint');
+    const bad = (message: string) => new ConvexError({ kind: 'badPrint', message });
+    if (!/^pg_[a-z0-9_]{1,80}$/.test(print.id)) throw bad('not a print id');
+    if (!isPrivatePrintName(print.name)) throw bad(PRIVATE_NAME_RULE);
+    if (print.html.length > PRINT_HTML_MAX) throw bad(`the print is over ${PRINT_HTML_MAX} characters`);
+    if (/<script\b/i.test(print.html)) throw bad('a print with a script can not have a private link');
+    const named = await ctx.db.query('privatePrints').withIndex('by_name', (q) => q.eq('name', print.name)).unique();
+    if (named && (named.runnerId !== runnerId || named.id !== print.id)) throw bad('that private link is taken');
+    const doc = { runnerId, ...print, title: print.title.slice(0, 300) };
+    const row = await ctx.db.query('privatePrints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', print.id)).unique();
+    if (row) {
+      await ctx.db.replace('privatePrints', row._id, doc);
+      return null;
+    }
+    const have = await ctx.db.query('privatePrints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId)).take(PRIVATE_PRINTS_PER_RUNNER);
+    if (have.length >= PRIVATE_PRINTS_PER_RUNNER) throw bad(`at most ${PRIVATE_PRINTS_PER_RUNNER} prints can have a private link; take one off first`);
+    await ctx.db.insert('privatePrints', doc);
+    return null;
+  },
+});
+
+export const dropPrivatePrint = mutation({
+  args: { key: v.string(), runnerId: v.string(), id: v.string() },
+  returns: v.null(),
+  handler: async (ctx, { key, runnerId, id }) => {
+    await runnerAuth(ctx, key, 'dropPrivatePrint');
+    const row = await ctx.db.query('privatePrints').withIndex('by_runner_id', (q) => q.eq('runnerId', runnerId).eq('id', id)).unique();
+    if (row) await ctx.db.delete('privatePrints', row._id);
     return null;
   },
 });
