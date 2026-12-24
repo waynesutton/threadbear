@@ -132,11 +132,20 @@ impl SettingsWindow {
                         .child(e),
                 )
             });
-        let mut rows = vec![row_with(
-            state.into_any_element(),
-            buttons.into_any_element(),
-            cx,
-        )];
+        // Settings is a page beside the lists here, so it can be narrow: the
+        // buttons go under the words once they'd squeeze them.
+        let mut rows = vec![h_flex()
+            .flex_wrap()
+            .min_h(px(36.))
+            .px(px(super::ROW_INSET))
+            .py(px(6.))
+            .gap(px(12.))
+            .items_center()
+            .text_size(px(13.))
+            .line_height(px(17.))
+            .child(state.flex_1().flex_basis(px(220.)).min_w_0())
+            .child(buttons)
+            .into_any_element()];
         rows.extend(facts(&runner).into_iter().map(|(label, value)| {
             row_with(
                 div().child(label).into_any_element(),

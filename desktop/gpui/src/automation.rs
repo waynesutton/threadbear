@@ -655,7 +655,8 @@ fn step(
             // each frame it draws, and a covered window can go longer than
             // that without one, mid-move (Codex's review, 18 Nov).
             window.render_frame(cx);
-            Ok(json!({ "moving": app.read(cx).moving(cx) }))
+            let dialogs = dialogs_moved(window);
+            Ok(json!({ "moving": app.read(cx).moving(cx) || dialogs }))
         }
         "dump" => {
             // A window covered by another gets no frames from the system on a
@@ -2582,6 +2583,22 @@ fn dialogs_up(window: &Window) -> Vec<String> {
             parts.join(", ")
         })
         .collect()
+}
+
+/// Whether a dialog has come, gone or slid since `motion` last asked. One
+/// slides in as it opens, and a click aimed at its button a frame before
+/// missed (Settings is in this window, so its dialogs share its frames).
+fn dialogs_moved(window: &Window) -> bool {
+    thread_local! {
+        static LAST: std::cell::RefCell<Vec<Bounds<Pixels>>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+    let now: Vec<_> = window
+        .elements()
+        .into_iter()
+        .filter(|e| e.visible() && matches!(e.role(), Some(Role::AlertDialog | Role::Dialog)))
+        .map(|e| e.bounds())
+        .collect();
+    LAST.with_borrow_mut(|last| std::mem::replace(last, now.clone()) != now)
 }
 
 /// A click's reply, naming any dialog it brought up: a click can ask
