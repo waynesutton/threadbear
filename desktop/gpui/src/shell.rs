@@ -2085,7 +2085,7 @@ impl Threadbear {
         let mut rows: Vec<&ThreadSummary> = Vec::new();
         for section in sections
             .iter()
-            .filter(|s| matches!(s.key, "starred" | "inbox"))
+            .filter(|s| matches!(s.key.as_str(), "starred" | "inbox"))
         {
             for row in &section.rows {
                 rows.push(row);
@@ -2132,7 +2132,7 @@ impl Threadbear {
             .to_owned();
         let place = sections.iter().find_map(|s| {
             let at = s.rows.iter().position(|t| t.id == top)?;
-            Some((s.key, at))
+            Some((s.key.as_str(), at))
         });
         if let Some((key, at)) = place {
             let mut unfolded = self.folded.remove(key);

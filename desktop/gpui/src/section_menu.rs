@@ -47,7 +47,12 @@ impl Threadbear {
         let sections = self.shown_sections(cx, crate::now_ms());
         // A search's sections hold only what it found.
         let searching = !self.search.read(cx).value().trim().is_empty();
-        for key in self.sidebar.section_order.iter().copied() {
+        for key in self
+            .sidebar
+            .section_order
+            .iter()
+            .filter_map(|k| DEFAULT_SECTION_ORDER.into_iter().find(|d| d == k))
+        {
             let row = MenuRow::item(
                 section_title(key),
                 section_symbol(key),

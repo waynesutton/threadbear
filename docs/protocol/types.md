@@ -173,9 +173,9 @@ type Pool = {
   builtIn?: boolean     // from the code default, not runner.json
   backup?: Record<string, boolean> // per login id: true marks it a backup, false a main
                         // one (Grok and OpenCode logins default to backup); keep it when saving
-  defaultModels?: Partial<Record<Provider, string>> // per-provider default model override for this pool (API 190)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>> // per-provider default effort override for this pool (API 190)
-  lockModels?: boolean  // true keeps threads, schedules and failover on this pool's default models only (API 190)
+  defaultModels?: Partial<Record<Provider, string>> // per-provider default model override for this pool (API 193)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>> // per-provider default effort override for this pool (API 193)
+  lockModels?: boolean  // true keeps threads, schedules and failover on this pool's default models only (API 193)
 }
 
 type ThreadStatus =

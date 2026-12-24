@@ -71,7 +71,9 @@ export function useTasksMerged(token: string): { supported: boolean; hasWorkspac
   return { supported, hasWorkspace };
 }
 
-export function MergedTasksPage({ token, initialFilter = '' }: { token: string; initialFilter?: string }) {
+// `open`: what the address names after /tasks: a task, as an Inbox task links
+// to, else what to filter by.
+export function MergedTasksPage({ token, open = '' }: { token: string; open?: string }) {
   const enabled = useLiveQuery(api.phone.runners, { token })?.filter((r) => r.taskWorkspace);
   const [chosen, choose] = useState('');
   if (!enabled) return <div className="muted pad">Loading…</div>;
@@ -88,7 +90,7 @@ export function MergedTasksPage({ token, initialFilter = '' }: { token: string; 
           ))}
         </select>
       ) : null}
-      <RunnerBoard key={runner.runnerId} token={token} runnerId={runner.runnerId} initialFilter={initialFilter} />
+      <RunnerBoard key={`${runner.runnerId}:${open}`} token={token} runnerId={runner.runnerId} open={open} />
     </main>
   );
 }
@@ -103,7 +105,8 @@ type TaskPatch = {
   order?: number;
 };
 
-function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFilter: string }) {
+function RunnerBoard({ token, runnerId, open }: RunnerCtx & { open: string }) {
+  const openTask = open.startsWith('t_') ? open : undefined;
   const live = useLiveQuery(api.phone.allTasks, { token, runnerId }) as WorkspaceTask[] | undefined;
   const projects = useLiveQuery(api.phone.projects, { token });
   const extrasRows = useLiveQuery(api.taskExtras.list, { auth: { token }, runnerId });
@@ -115,9 +118,9 @@ function RunnerBoard({ token, runnerId, initialFilter }: RunnerCtx & { initialFi
   const setFavorite = useMutation(api.taskExtras.setFavorite);
   const setBoard = useMutation(api.taskExtras.setBoard);
 
-  const [selected, select] = useState<string>();
+  const [selected, select] = useState(openTask);
   const [view, setView] = useState<ViewMode | null>(null);
-  const [filter, setFilter] = useState(initialFilter);
+  const [filter, setFilter] = useState(openTask ? '' : open);
   const [search, setSearch] = useState('');
   const [problem, setProblem] = useState('');
   const [addingCol, setAddingCol] = useState(false);

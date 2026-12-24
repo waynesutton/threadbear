@@ -29,7 +29,7 @@ When('I drag {string} onto {string} in Settings', async function (this: Threadbe
   await this.app.do({ cmd: 'settings', drag: name, onto });
 });
 
-// Cloud runners (settings_window/cloud.rs): the section's dump has each
+// Cloud runners (settings_window/cloud_runners.rs): the section's dump has each
 // runner's name and line, and the last job's steps as "ok Box image" lines.
 type CloudSection = { runners?: { name: string; line: string }[]; steps?: string[] | null; running?: boolean };
 const cloud = (d: unknown) => (section(d) as (RunnersSection & { cloud?: CloudSection }) | null | undefined)?.cloud;

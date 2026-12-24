@@ -38,6 +38,7 @@ use threadbear_core::runner_settings::{
 };
 
 mod cloud;
+mod cloud_runners;
 mod connectors;
 mod default_models;
 pub(crate) mod devices;
@@ -380,8 +381,8 @@ pub(crate) struct SettingsWindow {
     pr_repos: pr_repos::PrReposDraft,
     /// Phone & browser's list and pairing (`settings_window/devices.rs`).
     devices: devices::DevicesDraft,
-    /// Runners' Cloud runners section (`settings_window/cloud.rs`).
-    cloud: cloud::CloudDraft,
+    /// Runners' Cloud runners section (`settings_window/cloud_runners.rs`).
+    cloud: cloud_runners::CloudDraft,
     /// Keyboard's search and the key being listened for (`settings_window/keyboard.rs`).
     keyboard: keyboard::KeyboardDraft,
     /// The search box at the top of the sidebar (`settings_window/search.rs`).

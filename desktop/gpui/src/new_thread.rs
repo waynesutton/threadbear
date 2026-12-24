@@ -1373,10 +1373,7 @@ impl Threadbear {
             let on = |picked: &Option<String>| picked.as_deref() == Some(id.as_str());
             // Still pickable (the folder can change after), with why not here.
             let name = if self.folder_problem_for(&id, &cwd).is_some() {
-                format!(
-                    "{name} ({})",
-                    threadbear_core::cloud_runners::MENU_NOT_HERE
-                )
+                format!("{name} ({})", threadbear_core::cloud_runners::MENU_NOT_HERE)
             } else {
                 name
             };

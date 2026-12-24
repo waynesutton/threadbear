@@ -190,7 +190,7 @@ function Shell({ token, route }: { token: string; route: ReturnType<typeof useRo
         <AccessRequestBanners token={token} />
         <div className="shell task-shell">
           <Rail token={token} route={route} />
-          {useMerged ? <MergedTasksPage token={token} initialFilter={route.id ?? ''} /> : <TaskWorkspace token={token} />}
+          {useMerged ? <MergedTasksPage token={token} open={route.id} /> : <TaskWorkspace token={token} open={route.id} />}
         </div>
       </div>
     );

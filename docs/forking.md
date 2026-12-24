@@ -274,13 +274,13 @@ The `tasks` experiment adds a cloud collection, separate from project tasks
 and Mac Notes. Its parts are `convex/tasks.ts`, `taskFields.ts`, the
 `tasks`/`taskPreferences` schema tables, `runner/src/tasks.ts`, four MCP tools,
 `desktop/gpui/src/tasks_page.rs` and `web/src/tasks.tsx`. Desktop is off by
-default; the current column and thread-launch controls need API 180. Remove its route/navigation/protocol wiring with
+default; the current column and thread-launch controls need API 183. Remove its route/navigation/protocol wiring with
 those files to omit it. It uses the configured backend and no owner-specific
 service or account. Deploy the additive backend before shipping clients.
 
 One Tasks puts Wayne's Tasks features on Mike's project tasks
 (prds/tasks-merge.md). Its parts are `convex/taskExtras.ts` and
-`convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 185),
+`convex/taskForkFields.ts` (the `taskExtras` and `taskBoard` tables, API 188),
 `convex/tasksWeb.ts`, `runner/src/tasks-fork.ts` and `tasks-fork-linear.ts`,
 `web/src/tasks-fork/{model.ts,page.tsx}` (called from
 `web/src/App.tsx` and `web/src/rail.tsx`), with `desktop/core/src/task_board.rs` and

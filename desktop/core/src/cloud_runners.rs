@@ -37,7 +37,7 @@ pub const FLYCTL_TIP: &str =
 /// The sheet's Before you start: what to run in a terminal first, with flyctl
 /// not yet on this Mac or not signed in.
 pub const BEFORE: &str = "Before you start, in Terminal:";
-/// Each command is copied exactly as shown (settings_window/cloud.rs).
+/// Each command is copied exactly as shown (settings_window/cloud_runners.rs).
 pub const BEFORE_STEPS: [(&str, &str); 3] = [
     (
         "brew install flyctl",

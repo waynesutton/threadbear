@@ -7510,7 +7510,7 @@ export class ConvexSync {
           if (!mac) return make();
           await host.cloud!.take(mac.id, mac.message.messageId, make, () => host.cloud!.send(mac.id, text, images, mac.message));
           return { thread: { id: mac.id } };
-        }), a.taskImages);
+        }, a.taskImages);
         return { threadId: thread.id };
       }
       case 'interrupt': {

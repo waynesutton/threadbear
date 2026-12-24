@@ -442,6 +442,7 @@ impl MenuRow {
             separator: false,
             trailing: None,
             shortcut: None,
+            shortcut_color: None,
             detail: None,
             tint: None,
         }
@@ -3229,7 +3230,7 @@ impl Threadbear {
     ) {
         // One that's hidden and only back for now goes again.
         if folded && self.sidebar.peeked.remove(key) {
-            self.folded.insert(key);
+            self.folded.insert(key.to_owned());
             self.sidebar.archive_limit = rows::ARCHIVE_FIRST;
             self.sidebar_settings_changed(cx);
             cx.notify();
@@ -3478,10 +3479,12 @@ impl Threadbear {
             .w_full()
             .on_mouse_down(
                 MouseButton::Right,
-                cx.listener(move |this, ev: &MouseDownEvent, window, cx| match &project_id {
-                    Some(pid) => this.open_project_menu(pid, ev.position, window, cx),
-                    None => this.open_section_menu(Some(list_key), ev.position, window, cx),
-                }),
+                cx.listener(
+                    move |this, ev: &MouseDownEvent, window, cx| match &project_id {
+                        Some(pid) => this.open_project_menu(pid, ev.position, window, cx),
+                        None => this.open_section_menu(Some(list_key), ev.position, window, cx),
+                    },
+                ),
             )
             .child(heading)
     }
