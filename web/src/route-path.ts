@@ -40,7 +40,6 @@ export function parsePath(pathname: string): Route {
   }
   if (/^\/new\/?$/.test(pathname)) return { page: 'new' };
   if (/^\/machines\/?$/.test(pathname)) return { page: 'machines' };
-  if (/^\/tasks\/?$/.test(pathname)) return { page: 'tasks' };
   const p = pathname.match(/^\/projects\/([^/]+)\/([^/]+)\/?$/);
   if (p) {
     const runnerId = decode(p[1]);

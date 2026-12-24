@@ -780,13 +780,13 @@ impl Threadbear {
         self.shortcuts.key(command).map(|k| k.display())
     }
 
-    /// The Inbox's thread count, for the Threads badge and pinned Inbox heading.
+    /// How much is in the Inbox, threads and tasks, for the Threads badge and pinned Inbox heading.
     pub(crate) fn inbox_count(&self, cx: &App) -> usize {
         if let Some(count) = self.inbox_count_cache.get() {
             return count;
         }
         let now = crate::now_ms();
-        let count = self.shown_inbox_count(cx, now);
+        let count = self.shown_inbox_count(cx, now) + self.inbox_tasks(cx).len();
         self.inbox_count_cache.set(Some(count));
         count
     }

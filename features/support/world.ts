@@ -185,6 +185,9 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The skills store: the skillsStore experiment on in the mock's hello, with its skills.
   if (pickle.tags.some((t) => t.name === '@skills-store')) process.env.TB_MOCK_SKILLS = '1';
   else delete process.env.TB_MOCK_SKILLS;
+  // Cloud on offer in Runs on, not set up yet (MOCK_CLOUD in its server.mjs).
+  if (pickle.tags.some((t) => t.name === '@cloud-start')) process.env.MOCK_CLOUD = '1';
+  else delete process.env.MOCK_CLOUD;
   // Nested threads: the mock's starter thread and the threads it started, with
   // the nestedThreads experiment on, or off with @nested-threads-off.
   const nestedOff = pickle.tags.some((t) => t.name === '@nested-threads-off');
@@ -211,8 +214,6 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // The Recipes view: seeds the mock's sample recipes and demo runs.
   if (pickle.tags.some((t) => t.name === '@recipes')) process.env.TB_MOCK_RECIPES = '1';
   else delete process.env.TB_MOCK_RECIPES;
-  if (pickle.tags.some((t) => t.name === '@composer.svgpreviews')) process.env.TB_MOCK_SVG_PREVIEWS = '1';
-  else delete process.env.TB_MOCK_SVG_PREVIEWS;
   // The quilt of earned squares, off otherwise (its experiment).
   if (pickle.tags.some((t) => t.name === '@quilt')) process.env.TB_MOCK_QUILT = '1';
   else delete process.env.TB_MOCK_QUILT;

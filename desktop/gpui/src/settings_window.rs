@@ -4482,6 +4482,7 @@ impl SettingsWindow {
             "webRuntime": crate::web_runtime::settings_words(cx),
             "pools": self.pools_dump(),
             "runners": self.runners_dump(cx),
+            "cloud": self.cloud_dump(cx),
             "devices": self.devices_dump(cx),
             "keyboard": self.keyboard_dump(cx),
         })

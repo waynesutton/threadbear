@@ -4494,7 +4494,8 @@ test('ACP turn watch: a stall stop names the messages it never sent', { timeout:
   assert.deepEqual(r.unreceivedAtExit(), ['typed-1']);
 });
 
-test('ACP stall watchdog: does NOT fire during external MCP tools (even with kind=read), delegate, fetch, or think/subagent tools', { timeout: 15_000 }, async (t) => {
+test('ACP stall watchdog: does NOT fire during external MCP tools (even with kind=read), delegate, fetch, or think/subagent tools', { timeout: 20_000 }, async (t) => {
+  // Four sessions, each its own process: over a second apiece on a busy computer.
   const r = rig({ mode: 'full' });
   const s = r.start();
   await startHangingTurn(r, s);

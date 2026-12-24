@@ -3,9 +3,10 @@
 // "Worked for 4m 12s" and its reply, and the agent's card of asks joined to
 // the composer. A shared thread (/s/<slug>) is share.tsx.
 import { Component, Fragment, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useMutation, useQuery } from 'convex/react';
+import { useConvex, useMutation, useQuery } from 'convex/react';
 import { useLiveQuery } from './live';
 import { InboxProvider, useInbox } from './inbox';
+import { InboxTasksProvider } from './inbox-tasks-view';
 import { useTranscript } from './transcript';
 import { ConvexError } from 'convex/values';
 import { api } from '../../convex/_generated/api';
@@ -15,13 +16,15 @@ import { useSignInNote, useSigningIn, useToken } from './token';
 import { PrintsProvider } from './print-card';
 import { MessageText, WorkingLine, type PageMessage } from './messages';
 import { TranscriptRows } from './transcript-rows';
+import { askThreadPrs } from './pr-ask';
+import { PrFactsContext } from './pr-pill';
 import { ReplyButton } from './reply-button';
 import { OutLink } from './link-confirm';
 import { CommandNote, useCommand } from './command-state';
 import { CouncilStageBar } from './council-bar-view';
 import { doneTaskRows, type TaskTick } from './done-tasks';
 import { DoneTasksStrip } from './done-tasks-view';
-import { canCarryOn, followUpMessage, followUpNotes, giveBackRow, mayCarryOnFrom, takeRow, type TakenRow } from './project-tasks';
+import { canCarryOn, followUpMessage, giveBackRow, mayCarryOnFrom, takeRow, type TakenRow } from './project-tasks';
 import { SaveTaskDialog, savedLine, useSaveFollowUp, type Saved } from './save-task-dialog';
 import { FollowUpRow } from './follow-up-row';
 import { STOP_HOLD_MS, unqueued } from './command';
@@ -81,7 +84,9 @@ export function App() {
     <Catch key={token}>
       <InboxProvider token={token}>
         <PrintsProvider token={token}>
-          <Shell token={token} route={route} />
+          <InboxTasksProvider token={token}>
+            <Shell token={token} route={route} />
+          </InboxTasksProvider>
         </PrintsProvider>
       </InboxProvider>
     </Catch>
@@ -172,7 +177,7 @@ function Shell({ token, route }: { token: string; route: ReturnType<typeof useRo
         <AccessRequestBanners token={token} />
         <div className="shell task-shell">
           <Rail token={token} route={route} />
-          {useMerged ? <MergedTasksPage token={token} /> : <TaskWorkspace token={token} />}
+          {useMerged ? <MergedTasksPage token={token} /> : <TaskWorkspace token={token} open={route.id} />}
         </div>
       </div>
     );
@@ -370,6 +375,8 @@ function ThreadView({ token, threadId }: { token: string; threadId: string }) {
     };
   }, [t?.title]);
 
+  const convex = useConvex();
+  const prFacts = useMemo(() => askThreadPrs(convex, token, threadId), [convex, token, threadId]);
   const rows = (shown?.messages ?? []) as PageMessage[];
   const review = t?.review as LabReviewLedger | undefined;
   // Without the login notes, which only the fold places: everything else
@@ -431,6 +438,7 @@ function ThreadView({ token, threadId }: { token: string; threadId: string }) {
 
   return (
     <OpenReview.Provider value={setReviewShown}>
+    <PrFactsContext.Provider value={prFacts}>
     <article className="thread">
       <header className="thread-head tb-header">
         <button type="button" className="tb-icon-btn back" onClick={() => go('/')} aria-label="Back to the threads" title="Back to the threads">
@@ -510,6 +518,7 @@ function ThreadView({ token, threadId }: { token: string; threadId: string }) {
         </Suspense>
       ) : null}
     </article>
+    </PrFactsContext.Provider>
     </OpenReview.Provider>
   );
 }
@@ -687,8 +696,6 @@ function Dock({ token, thread: t, cardSeq, onArchive, archiving, linkTo, started
   // on the Mac and the phone: open ones first, then booked check-ins.
   const ends = finished ? [...(t.looseEnds ?? []).filter((e) => e.kind !== 'scheduled'), ...(t.looseEnds ?? []).filter((e) => e.kind === 'scheduled')] : [];
   const pickOne = t.nextPick === 'one' && next.length > 1;
-  // Why each row is suggested, the muted line under it (API 163).
-  const notes = followUpNotes(next.length, t.nextNotes);
   const tickOnItsWay = taskCmd.state.kind === 'idle' || taskCmd.state.kind === 'failed' ? undefined : taskCmd.state.payload;
   const closes = doneTaskRows(finished ? t.doneTasks : undefined, tickOnItsWay);
   const tick = (key: string, on: boolean, change: { taskClosing: { taskId: string; on: boolean } }) => void taskCmd.run(() => update({ token, threadId: t.threadId, change }), { key, on });
@@ -830,7 +837,6 @@ function Dock({ token, thread: t, cardSeq, onArchive, archiving, linkTo, started
               const on = ticked.seq === cardSeq && ticked.set.has(i);
               const row = {
                 words: linkWords(n),
-                note: notes[i] ? linkWords(notes[i]) : undefined,
                 startedIn: startedIn.has(i) ? { href: linkTo(startedIn.get(i)!), open: () => go(linkTo(startedIn.get(i)!)) } : undefined,
                 saved: saved.seq === cardSeq && saved.rows[i] ? savedLine(saved.rows[i]) : undefined,
                 suggested: pickOne && t.nextSuggested === i,
@@ -892,7 +898,6 @@ function Dock({ token, thread: t, cardSeq, onArchive, archiving, linkTo, started
     {saveFollowUp && saving && savingText !== undefined ? (
       <SaveTaskDialog
         text={savingText}
-        why={notes[saving.index]}
         projects={saveFollowUp.projects}
         project={t.projects?.[0]?.id}
         save={saveFollowUp.save}
