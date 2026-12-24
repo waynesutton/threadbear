@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Bring in the 24 Dec release. A file one agent uploads through Connectors can no longer be attached in Gmail by another agent. Ask the librarian about an open task, show tasks from views you pick in the Inbox, hide or show sections in the threads list, answer comments on lines of code in a pull request, and press ⌥⇧⌘↓ for the next thread waiting on you. The grey reason under a follow-up on the Done card is gone, as in Mike's. Project sections, the Tasks board and cloud runners stay. An Inbox task on the website opens on the Tasks page.
+
 - Bring in the 23 Dec release. Private Live pages check access before reading anything, connector settings stay closed to other people on a shared computer, and a cloud box asks before running a repo's patches. Pull requests take replies from their panel, Tasks filters by due date, and Needs you is a badge beside a task's status. Your board columns, Favorites, photos and Linear link stay. Plugins has no shortcut here, as Tasks keeps ⌘7.
 
 - Show the picked folder and its project in Highlights and Files beside a new thread, before the first message is sent.

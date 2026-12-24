@@ -362,6 +362,15 @@ impl ThreadPane {
             .into_any_element()
     }
 
+    /// What a queued message is waiting for.
+    fn queued_tip(&self) -> &'static str {
+        if self.summary.cloud_start.is_some() {
+            "Goes once this thread starts on Cloud"
+        } else {
+            "Waiting for the current turn to finish"
+        }
+    }
+
     /// `userText`: Mike's words, or for a message answering asks or a review
     /// each question small and quiet with his answer under it.
     fn user_row(
@@ -448,11 +457,7 @@ impl ThreadPane {
                     line = line.child(
                         mark_box()
                             .id(("queued", ix))
-                            .tip(if self.summary.cloud_start.is_some() {
-                                "Goes once this thread starts on Cloud"
-                            } else {
-                                "Waiting for the current turn to finish"
-                            })
+                            .tip(self.queued_tip())
                             .child(parts::icon("clock", 14., quiet)),
                     )
                 }
