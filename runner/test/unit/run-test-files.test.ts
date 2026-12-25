@@ -27,7 +27,7 @@ test(${JSON.stringify(name)}, () => { fs.appendFileSync(${JSON.stringify(path.jo
   }
   const run = (...args: string[]) => {
     fs.rmSync(path.join(dir, 'log'), { force: true });
-    const r = spawnSync(process.execPath, [DRIVER, '--test-concurrency=1', ...args], { cwd: dir, encoding: 'utf8', timeout: 60_000 });
+    const r = spawnSync(process.execPath, [DRIVER, '--test-concurrency=1', ...args], { cwd: dir, encoding: 'utf8', timeout: 3 * PATIENCE_MS });
     const log = fs.existsSync(path.join(dir, 'log')) ? fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n') : [];
     return { status: r.status, out: r.stdout + r.stderr, log };
   };
@@ -159,13 +159,31 @@ test('stopped with SIGTERM, it ends the files still running and the reporters st
 // in the files' processes, and so does this.
 test('a file whose process freezes as it exits is killed and fails by name, and the rest still run', NO_SIGNALS_ON_WINDOWS, (t) => {
   const f = files(t, { a: "process.on('SIGTERM', () => {}); process.on('exit', () => { for (;;); });", b: '' });
-  const r = f.run('--test-force-exit', '--test-timeout=60000', '--file-limit=4000', 'test/*.test.mjs');
+  const r = f.run('--test-force-exit', '--test-timeout=60000', '--file-limit=10000', 'test/*.test.mjs');
   assert.equal(r.status, 1, r.out);
   assert.deepEqual(r.log, ['a', 'b']);
-  assert.match(r.out, /test\/a\.test\.mjs was still running after 4 s, so its process was killed/);
+  assert.match(r.out, /test\/a\.test\.mjs was still running after 10 s, so its process was killed/);
   // The line deploy-steps.mjs's failedTestFiles reads to run it again alone.
   assert.match(r.out, /^test at test\/a\.test\.mjs:1:1$/m);
   assert.doesNotMatch(r.out, /^test at test\/b\.test\.mjs/m);
+});
+
+// On a busy Mac ps took longer than the gap between two looks, and the looks
+// kept a finished run alive until it was stopped (25 Dec 2026).
+test('a run ends once its files have, however slow ps is', NO_SIGNALS_ON_WINDOWS, async (t) => {
+  const f = files(t, { a: 'return new Promise((r) => setTimeout(r, 500));' });
+  const bin = path.join(f.dir, 'bin');
+  const looked = path.join(f.dir, 'looked');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\necho x >> '${looked}'\nsleep 1\n`, { mode: 0o755 });
+  const child = spawn(process.execPath, [DRIVER, '--file-limit=4000', 'test/a.test.mjs'], {
+    cwd: f.dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` }, stdio: 'ignore',
+  });
+  t.after(() => child.kill('SIGKILL'));
+  const ended = new Promise((r) => child.once('exit', (code) => r(code)));
+  const late = new Promise((r) => setTimeout(r, PATIENCE_MS, 'still running').unref());
+  assert.equal(await Promise.race([ended, late]), 0);
+  assert.ok(fs.existsSync(looked), 'it never looked, so this shows nothing');
 });
 
 test('--import is loaded in each file\'s process, and not in the one that runs them', (t) => {

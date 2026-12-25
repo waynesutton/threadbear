@@ -217,11 +217,18 @@ if (process.platform === 'darwin') await useAppleGit();
 // Killed, the file fails by name, and the update or check runs it again alone.
 // Counted in looks rather than by the clock, so a Mac's sleep doesn't count.
 // SIGKILL, as a frozen process doesn't answer SIGTERM if it handles it.
+// One look at a time: a ps still going keeps this process alive, so on a busy
+// Mac, where one took longer than the gap between them, each kept it up for
+// the next and the run never ended (25 Dec 2026).
 function killFrozenFiles() {
   const LOOKS = 20;
   const seen = new Map();
+  let looking = false;
   setInterval(() => {
-    execFile('ps', ['-A', '-o', 'pid=,ppid=,args='], { maxBuffer: 64 * 1024 * 1024 }, (error, out) => {
+    if (looking) return;
+    looking = true;
+    execFile('ps', ['-A', '-o', 'pid=,ppid=,args='], { maxBuffer: 64 * 1024 * 1024, timeout: 30_000 }, (error, out) => {
+      looking = false;
       if (error) return;
       const now = new Set();
       for (const line of out.split('\n')) {
