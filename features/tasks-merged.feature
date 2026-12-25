@@ -38,23 +38,27 @@ Feature: One Tasks board with my columns
     When I swipe the board 600 points left from the "Backlog" column
     Then the swipe was the board's, not the window's
 
-  # Two tasks are in Backlog, #6 dragged above #9.
-  @projects.tasks @task-workspace @tasks-merged @task-ready
+  # A task typed into the page goes to the foot of Building, under this one.
+  @projects.tasks @task-workspace @tasks-merged
   Scenario: A heading sorts the table inside my columns, and its third click gives back the order I dragged
     When I click "Tasks" in the activity bar
     And I press the control "Show as a table"
-    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+    And I press C on the Tasks page
+    And I type "Zip the old logs" where the cursor is
+    And I press Return
+    Then the task "Pick a sidebar layout for tasks" appears before "Zip the old logs" in Tasks
     When I press the control "Sort by name, A to Z"
-    Then the thread has 1 task control named "Sort by name, Z to A"
-    When I press the control "Sort by name, Z to A"
-    Then the task "Message the tea room when on the bus" appears before "Compare SQLite and plain files" in Tasks
+    And I press the control "Sort by name, Z to A"
+    Then the task "Zip the old logs" appears before "Pick a sidebar layout for tasks" in Tasks
     # The board keeps the order cards were dragged into, whatever the table's sort.
     When I press the control "Show in columns"
-    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+    Then the task "Pick a sidebar layout for tasks" appears before "Zip the old logs" in Tasks
     When I press the control "Show as a table"
-    Then the task "Message the tea room when on the bus" appears before "Compare SQLite and plain files" in Tasks
+    Then the task "Zip the old logs" appears before "Pick a sidebar layout for tasks" in Tasks
     When I press the control "Back to the order you dragged them into"
-    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+    Then the task "Pick a sidebar layout for tasks" appears before "Zip the old logs" in Tasks
+    And the thread has 1 task control named "Sort by name, A to Z"
+    And the thread has 0 task controls named "Back to the order you dragged them into"
 
   @projects.tasks @task-workspace
   Scenario: With One Tasks off the status groups stay

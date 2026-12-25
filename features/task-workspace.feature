@@ -253,6 +253,8 @@ Feature: Tasks across projects
     And I press the control "Add tags"
     And I press Return
     Then the task "Decide on an offline format" is todo with 0 linked threads
+    # Its box goes a moment after the task is saved, and takes a press till then.
+    And the thread has 0 task controls named "Add tags"
     # The table has no room for these two columns in a window this size.
     When I press the control "Show on a calendar"
     And I press the control "Show tasks with no due date, to drag onto a day"
