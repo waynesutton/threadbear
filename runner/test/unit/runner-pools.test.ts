@@ -3823,7 +3823,7 @@ test("a pinned agy thread whose model is changed while it waits on the group it 
   assert.equal(h.runner.get(thread.id).waitingForRoom, undefined, "its wait ended with Claude's hold, not at the guessed 30 minutes");
 });
 
-// ---- Per-provider pool model defaults & lockModels (Option A, API 193)
+// ---- Per-provider pool model defaults & lockModels (Option A, API 200)
 
 test('unlocked pool model defaults override global defaults while allowing explicit --model overrides', () => {
   const claudeModels: ModelChoice[] = [

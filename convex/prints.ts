@@ -93,7 +93,7 @@ export const list = query({
   },
 });
 
-// A print's private link, /a/<name> (API 198), for the /a/ route in http.ts.
+// A print's private link, /a/<name> (API 205), for the /a/ route in http.ts.
 // The ticket (POST /a/auth, 30 s, one use) is checked before the name is
 // looked up, and every refusal is the same null, so nobody without a sign-in
 // learns whether a name is there.

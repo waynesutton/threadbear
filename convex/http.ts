@@ -102,7 +102,7 @@ async function servePreview(ctx: ActionCtx, url: URL, slug: string, legacy: bool
   } });
 }
 
-// A print's private link, /a/<name> (API 198). Without a ticket nothing is
+// A print's private link, /a/<name> (API 205). Without a ticket nothing is
 // looked up: a name that isn't there gets the same sign-in page as one that
 // is, and only a signed-in browser is told it's missing (by POST /a/auth).
 // There is no access request, preview image or data URL under a name: those

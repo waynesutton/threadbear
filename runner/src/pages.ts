@@ -74,7 +74,7 @@ export type PageRecord = {
   // slug, made here, and the version last sent to the backend.
   published?: { slug: string; at: string; version: number };
   // Its private link, /a/<name>, which only the user's own sign-in opens
-  // (API 198): the name, and the updatedAt of what was last sent. Kept on a
+  // (API 205): the name, and the updatedAt of what was last sent. Kept on a
   // deleted print until the backend has taken the link down.
   privateLink?: { name: string; sent: string };
   // Set while it's deleted; gone for good DELETED_KEEP_MS later.
@@ -551,9 +551,9 @@ export type PagePublisher = {
   site(): string | undefined;
   publish(print: { id: string; slug: string; title: string; kind: string; version: number; summary: string; html: string; updatedAt: string }, ogImage?: PrintOgImage): Promise<void>;
   unpublish(id: string): Promise<void>;
-  /** A short link for a published print, or null to clear it (sync:namePrint, API 192). */
+  /** A short link for a published print, or null to clear it (sync:namePrint, API 199). */
   name?(id: string, name: string | null): Promise<void>;
-  /** A print's private link, /a/<name>, and taking it off (sync:setPrivatePrint and dropPrivatePrint, API 198). */
+  /** A print's private link, /a/<name>, and taking it off (sync:setPrivatePrint and dropPrivatePrint, API 205). */
   setPrivate?(print: { id: string; name: string; title: string; version: number; html: string; updatedAt: string }): Promise<void>;
   dropPrivate?(id: string): Promise<void>;
 };
