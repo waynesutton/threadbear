@@ -193,6 +193,9 @@ pub struct Saved {
     /// `livePagesHideOneOffs`: the Live pages list's filter, hiding pages
     /// opened only once (live_pages_list.rs). None is off: every page shows.
     pub live_pages_hide_one_offs: Option<bool>,
+    /// fork: `livePagesOnly`: which rows the Live pages list shows, "public"
+    /// or "prints". None is all of them.
+    pub live_pages_only: Option<String>,
     /// `tourSeen`: the first-run tour was done or skipped, so it doesn't come
     /// up by itself again (tour.rs). Brought across from the Swift app's.
     pub tour_seen: Option<bool>,

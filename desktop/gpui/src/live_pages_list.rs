@@ -10,6 +10,10 @@
 //   open as ordinary file tabs;
 // - Open Anything's group (open_anything.rs).
 //
+// fork: the page's list has the Prints too, and All, Public or Prints under
+// the search says which rows show (core's `Only`). The other two places
+// don't: a thread has its own Prints panel.
+//
 // All of it is there while the runner keeps the list (`on`, false only on
 // box runners or older runners without `artifacts.list`).
 //
@@ -33,10 +37,10 @@ use gpui_kit::component::{h_flex, v_flex, ActiveTheme as _, Sizable as _, Styled
 use gpui_kit::prelude::*;
 use gpui_kit::*;
 use serde_json::{json, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use threadbear_core::highlights as core;
-use threadbear_core::live_pages::{self as rules, LivePage, View};
+use threadbear_core::live_pages::{self as rules, LivePage, Only, View};
 use threadbear_core::local_preview::Site;
 
 /// The panel's rail button, and what a script clicks it by: not the page's
@@ -104,6 +108,8 @@ pub(crate) struct LivePagesState {
     pub(crate) picked: Option<String>,
     /// The filter: pages opened only once are left out of the list.
     pub(crate) hide_one_offs: bool,
+    /// fork: which rows show: all, the public ones or the Prints.
+    only: Only,
     search: Option<(Entity<InputState>, Subscription)>,
     /// "forget:<id>" and "manage:<id>" while on their way.
     busy: HashSet<String>,
@@ -119,7 +125,7 @@ pub(crate) struct LivePagesState {
 }
 
 impl LivePagesState {
-    pub(crate) fn new(hide_one_offs: bool) -> Self {
+    pub(crate) fn new(hide_one_offs: bool, only: Only) -> Self {
         LivePagesState {
             on: false,
             loaded: false,
@@ -127,6 +133,7 @@ impl LivePagesState {
             pokes: Pokes::new(Art::LivePages),
             picked: None,
             hide_one_offs,
+            only,
             search: None,
             busy: HashSet::new(),
             list_scroll: ScrollHandle::new(),
@@ -265,6 +272,57 @@ impl Threadbear {
         crate::RT.spawn(async move { client.call("artifacts.recordOpen", params).await });
     }
 
+    // ------------------------------------------------------------ prints
+
+    /// fork: the page's whole list: the runner's pages and the Prints.
+    fn live_page_rows(&self) -> Vec<LivePage> {
+        if !self.prints_on() {
+            return self.live_pages.pages.clone();
+        }
+        let titles: HashMap<String, String> = self
+            .projects
+            .list
+            .iter()
+            .map(|p| (p.id.clone(), p.title.clone()))
+            .collect();
+        rules::with_prints(
+            &self.live_pages.pages,
+            &self.prints.list,
+            &self.prints_root(),
+            self.website_url.as_deref(),
+            &titles,
+        )
+    }
+
+    /// How many the list has: the left bar's badge and the list's title.
+    pub(crate) fn live_pages_count(&self) -> usize {
+        if !self.live_pages.on || !self.prints_on() {
+            return self.live_pages.pages.len();
+        }
+        rules::count_with_prints(&self.live_pages.pages, &self.prints.list)
+    }
+
+    /// The rows the choice, the filter and the search leave of `rows`.
+    fn live_pages_visible<'a>(&self, rows: &'a [LivePage], query: &str) -> Vec<&'a LivePage> {
+        let only = self.live_pages.only;
+        rules::shown(rows, query, self.live_pages.hide_one_offs)
+            .into_iter()
+            .filter(|page| only.keeps(page))
+            .collect()
+    }
+
+    /// Kept between launches, as the filter beside the search is.
+    fn set_live_pages_only(&mut self, only: Only, cx: &mut Context<Self>) {
+        if self.live_pages.only == only {
+            return;
+        }
+        self.live_pages.only = only;
+        self.live_pages.list_scroll.set_offset(Point::default());
+        self.settings.saved.live_pages_only = (only != Only::All).then(|| only.name().to_owned());
+        self.save_settings_soon(cx);
+        cx.notify();
+    }
+
     // ------------------------------------------------------- search, filter
 
     /// The list's search box, made the first time it's drawn.
@@ -310,7 +368,7 @@ impl Threadbear {
 
     /// Selecting a row never opens a browser.
     fn pick_live_page(&mut self, id: &str, cx: &mut Context<Self>) {
-        if self.live_pages.page(id).is_some() {
+        if id.starts_with("print:") || self.live_pages.page(id).is_some() {
             self.live_pages.picked = Some(id.to_owned());
             cx.notify();
         }
@@ -519,6 +577,10 @@ impl Threadbear {
     ) {
         // The row's own press either way: never the dock panel's menu under it.
         cx.stop_propagation();
+        // A Print has the menu it has everywhere else.
+        if let Some(print) = id.strip_prefix("print:") {
+            return self.open_print_menu(print, false, position, window, cx);
+        }
         let Some(page) = self.live_pages.page(id) else {
             return;
         };
@@ -570,9 +632,10 @@ impl Threadbear {
         let p = palette(cx);
         let search = self.live_pages_search(window, cx);
         let query = self.live_pages_query(cx);
-        let hide = self.live_pages.hide_one_offs;
-        let visible = rules::shown(&self.live_pages.pages, &query, hide);
-        let picked = self.live_page_shown().map(|page| page.id.as_str());
+        let only = self.live_pages.only;
+        let all = self.live_page_rows();
+        let visible = self.live_pages_visible(&all, &query);
+        let picked = self.live_page_shown().map(|page| page.id);
         let note = |text: &'static str| {
             div()
                 .pl(px(LEADING))
@@ -586,11 +649,11 @@ impl Threadbear {
         let mut rows = v_flex().px(px(OUTER_INSET)).pt(px(2.)).pb(px(32.));
         if !self.live_pages.loaded {
             rows = rows.child(note("Loading…"));
-        } else if visible.is_empty() && !self.live_pages.pages.is_empty() {
-            rows = rows.child(note(rules::NO_MATCH));
+        } else if visible.is_empty() && (!all.is_empty() || only != Only::All) {
+            rows = rows.child(note(only.empty_note(&all)));
         }
         for page in visible {
-            let lit = picked == Some(page.id.as_str());
+            let lit = picked.as_deref() == Some(page.id.as_str());
             rows = rows.child(self.render_live_page_row(page, Place::List, lit, &p, cx));
         }
         let side = p.side;
@@ -598,11 +661,7 @@ impl Threadbear {
             .relative()
             .size_full()
             .bg(p.side)
-            .child(mode_header(
-                rules::TITLE,
-                Some(self.live_pages.pages.len()),
-                &p,
-            ))
+            .child(mode_header(rules::TITLE, Some(all.len()), &p))
             .child(
                 h_flex()
                     .flex_none()
@@ -613,6 +672,14 @@ impl Threadbear {
                     .pb(px(6.))
                     .child(self.render_live_pages_search(&search, &p, cx))
                     .child(self.render_live_pages_filter(&p, cx)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .pl(px(OUTER_INSET + 6.))
+                    .pr(px(OUTER_INSET + 4.))
+                    .pb(px(6.))
+                    .child(self.render_live_pages_only(cx)),
             )
             .child(
                 div()
@@ -723,6 +790,21 @@ impl Threadbear {
         .into_any_element()
     }
 
+    /// fork: All, Public or Prints, under the search.
+    fn render_live_pages_only(&self, cx: &mut Context<Self>) -> AnyElement {
+        let now = self.live_pages.only;
+        let me = cx.entity().downgrade();
+        crate::looks::segmented(
+            "live-pages-only".to_owned(),
+            Only::ALL.map(|o| (o.title(), o.tip(), o == now)).to_vec(),
+            move |i, _, cx| {
+                me.update(cx, |this, cx| this.set_live_pages_only(Only::ALL[i], cx))
+                    .ok();
+            },
+            cx,
+        )
+    }
+
     /// One page: who can open it, its title on one line, the quiet line
     /// under it and when it was last opened. What doesn't fit is its tooltip.
     fn render_live_page_row(
@@ -745,7 +827,7 @@ impl Threadbear {
             ),
         };
         let subtitle = match place {
-            Place::List => page.subtitle().map(str::to_owned),
+            Place::List => page.list_line(),
             Place::Panel => Some(page.status_line()),
         };
         let tip = format!(
@@ -842,11 +924,15 @@ impl Threadbear {
     // ------------------------------------------------------ the main panel
 
     /// Search narrows the list without changing the page being read.
-    fn live_page_shown(&self) -> Option<&LivePage> {
+    fn live_page_shown(&self) -> Option<LivePage> {
         if !self.live_pages_page_showing() {
             return None;
         }
-        self.live_pages.page(self.live_pages.picked.as_deref()?)
+        let id = self.live_pages.picked.as_deref()?;
+        if id.starts_with("print:") {
+            return self.live_page_rows().into_iter().find(|p| p.id == id);
+        }
+        self.live_pages.page(id).cloned()
     }
 
     fn render_live_pages_overview(&mut self, cx: &mut Context<Self>) -> AnyElement {
@@ -859,7 +945,7 @@ impl Threadbear {
         self.render_home_page(
             Art::LivePages,
             about.into_any_element(),
-            &rules::overview_stats(&self.live_pages.pages),
+            &rules::overview_stats(&self.live_page_rows()),
             None,
             cx,
         )
@@ -912,6 +998,9 @@ impl Threadbear {
     /// Prefer a readable local file. Keep the failed panel mounted while
     /// showing its saved copy so a redraw doesn't start the failed read again.
     fn viewer_source(&self, page: &LivePage, cx: &App) -> View {
+        if page.print.is_some() {
+            return page.view();
+        }
         if let (Some(path), Some(url)) = (page.file(), page.url.as_ref()) {
             let side = self.side.read(cx);
             if side.hosted_page().is_some_and(|(p, _)| p == path) && side.hosted_page_failed(cx) {
@@ -931,7 +1020,7 @@ impl Threadbear {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let background = cx.theme().background;
-        let shown = self.live_page_shown().cloned();
+        let shown = self.live_page_shown();
         let view = shown.as_ref().map(|page| page.view());
         let file = match (&shown, &view) {
             (Some(page), Some(View::Page { path })) if !self.live_page_open_elsewhere(path, cx) => {
@@ -1271,13 +1360,13 @@ impl Threadbear {
         };
         let query = self.live_pages_query(cx);
         let hide = self.live_pages.hide_one_offs;
-        let visible = rules::shown(&self.live_pages.pages, &query, hide);
+        let only = self.live_pages.only;
+        let all = self.live_page_rows();
+        let visible = self.live_pages_visible(&all, &query);
         let shown = self.live_page_shown();
-        let overview = (self.live_pages_page_showing() && shown.is_none()).then(|| {
-            rules::overview_stats(&self.live_pages.pages)
-                .map(|s| format!("{} {}", s.value, s.label))
-        });
-        let picked = shown.map(|page| {
+        let overview = (self.live_pages_page_showing() && shown.is_none())
+            .then(|| rules::overview_stats(&all).map(|s| format!("{} {}", s.value, s.label)));
+        let picked = shown.as_ref().map(|page| {
             let mut out = serde_json::Map::new();
             out.insert("id".into(), json!(page.id));
             out.insert("title".into(), json!(page.title));
@@ -1314,10 +1403,10 @@ impl Threadbear {
         let panel_pages = self.live_pages_panel_pages();
         let note = if !self.live_pages.loaded {
             Some("Loading…")
-        } else if self.live_pages.pages.is_empty() {
+        } else if all.is_empty() && only == Only::All {
             Some(rules::EMPTY)
         } else if visible.is_empty() {
-            Some(rules::NO_MATCH)
+            Some(only.empty_note(&all))
         } else {
             None
         };
@@ -1329,11 +1418,12 @@ impl Threadbear {
         json!({
             "on": self.live_pages.on,
             "loaded": self.live_pages.loaded,
-            "count": self.live_pages.pages.len(),
+            "count": all.len(),
+            "only": only.name(),
             "hideOneOffs": hide,
             "filterTip": filter_tip,
             "query": query,
-            "rows": visible.iter().map(|p| row(p, p.subtitle().unwrap_or_default().to_owned())).collect::<Vec<_>>(),
+            "rows": visible.iter().map(|p| row(p, p.list_line().unwrap_or_default())).collect::<Vec<_>>(),
             "note": note,
             "overview": overview,
             "picked": picked,

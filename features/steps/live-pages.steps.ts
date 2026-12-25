@@ -10,7 +10,7 @@ import type { ThreadbearWorld } from '../support/world.ts';
 type Row = { id: string; title: string; status: string; symbol: string; time: string; tip: string; oneOff: boolean; opens: number };
 type Picked = { id: string; title: string; kind: 'page' | 'web' | 'gone'; path?: string; url?: string; hosted?: boolean; previewKind?: string; previewText?: string; buttons?: string[] };
 type LivePages = {
-  on: boolean; loaded: boolean; count: number; hideOneOffs: boolean; filterTip: string; query: string; rows: Row[]; note: string | null;
+  on: boolean; loaded: boolean; count: number; only: string; hideOneOffs: boolean; filterTip: string; query: string; rows: Row[]; note: string | null;
   overview: string[] | null; picked: Picked | null; panel: { available: boolean; showing: boolean; rows: Row[] }; busy: string[];
 };
 const pages = (d: unknown): LivePages | undefined => (d as { sidebar?: { livePages?: LivePages } }).sidebar?.livePages;
@@ -67,6 +67,21 @@ When('I click the Live pages filter', async function (this: ThreadbearWorld) {
   const was = pages(d)!.hideOneOffs;
   await this.app.do({ cmd: 'click', title: tip });
   await this.until('the filter switched', (x) => pages(x)?.hideOneOffs === !was);
+});
+
+// By its tooltip, as the filter is.
+const onlyTips: Record<string, string> = {
+  All: 'Show every page and Print', Public: 'Show only what anyone with the link can open', Prints: 'Show only Prints',
+};
+When('I show only {string} on the Live pages list', async function (this: ThreadbearWorld, only: string) {
+  const tip = onlyTips[only];
+  assert.ok(tip, `no choice called ${only}`);
+  await this.app.do({ cmd: 'click', title: tip });
+  await this.until(`only ${only}`, (d) => pages(d)?.only === only.toLowerCase());
+});
+
+When('the Print {string} is published', async function (this: ThreadbearWorld, id: string) {
+  await this.app.do({ cmd: 'mock', method: 'publishPrint', params: { pageId: id } });
 });
 
 When('I search the Live pages list for {string}', async function (this: ThreadbearWorld, text: string) {

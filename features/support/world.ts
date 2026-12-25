@@ -221,6 +221,10 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // answers `{ on: false, pages: [] }` as a box runner does (@live-pages-off).
   if (pickle.tags.some((t) => t.name === '@live-pages')) process.env.TB_MOCK_PAGES_LIST = '1';
   else delete process.env.TB_MOCK_PAGES_LIST;
+  // Those pages alone, unless the scenario is about Prints beside them.
+  const named = (tag: string) => pickle.tags.some((t) => t.name === tag);
+  if (named('@live-pages') && !named('@live-pages-prints')) process.env.TB_MOCK_NO_PRINTS = '1';
+  else delete process.env.TB_MOCK_NO_PRINTS;
   if (pickle.tags.some((t) => t.name === '@live-pages-off')) process.env.TB_MOCK_PAGES_LIST_OFF = '1';
   else delete process.env.TB_MOCK_PAGES_LIST_OFF;
   // The Plugins page: seeds the mock's made-up plugins (@plugins), or lists

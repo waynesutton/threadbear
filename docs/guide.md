@@ -906,6 +906,11 @@ tables or only have a web copy. Click **Live pages** again to return to it.
 The overview has no picture; turn on Show the green bear in Settings ›
 Appearance › Look to put it back here and on Tasks.
 
+Your Prints are on the list too, each once, with its kind and version.
+**All**, **Public** and **Prints** under the search box pick what shows. Public
+is what anyone with the link can open: shared pages and published Prints. The
+choice is remembered. Right-click a Print for its usual menu.
+
 The most recently opened, shown or saved page comes first.
 The project name sits below the title when Threadbear knows it. Hover over
 a row for sharing details, its file and the threads it came from. Search by

@@ -5,10 +5,15 @@
 // and what picking it does are worked out here, with no window. The views
 // are gpui/src/live_pages_list.rs: the Live pages page, a project's panel
 // beside its threads, and Open Anything's group.
+//
+// fork: the page's own list has the Prints too (prints.rs), each once, and
+// All, Public or Prints above it says which show (`Only`, `with_prints`).
+// The runner keeps Prints in a list of their own, so they're joined here.
 use crate::home::HomeStat;
 use crate::inbox::fold;
+use crate::prints;
 use serde_json::Value;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The page's name: the rail button, the list's title, the panel's tab and
 /// Open Anything's group.
@@ -20,6 +25,85 @@ pub const NO_MATCH: &str = "No pages match.";
 /// The filter's tooltip, by whether it's on.
 pub const FILTER_OFF_TIP: &str = "Hide pages you only opened once";
 pub const FILTER_ON_TIP: &str = "Hiding pages you only opened once. Click to show every page";
+
+/// fork: which rows the list shows, picked above it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Only {
+    #[default]
+    All,
+    /// What anyone with the link can open: shared pages and published Prints.
+    Public,
+    Prints,
+}
+
+impl Only {
+    pub const ALL: [Only; 3] = [Only::All, Only::Public, Only::Prints];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Only::All => "All",
+            Only::Public => "Public",
+            Only::Prints => "Prints",
+        }
+    }
+
+    pub const fn tip(self) -> &'static str {
+        match self {
+            Only::All => "Show every page and Print",
+            Only::Public => "Show only what anyone with the link can open",
+            Only::Prints => "Show only Prints",
+        }
+    }
+
+    /// The name it's saved under.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Only::All => "all",
+            Only::Public => "public",
+            Only::Prints => "prints",
+        }
+    }
+
+    /// The saved one, or All for none or one this build doesn't know.
+    pub fn named(name: Option<&str>) -> Only {
+        Only::ALL
+            .into_iter()
+            .find(|only| Some(only.name()) == name)
+            .unwrap_or_default()
+    }
+
+    pub fn keeps(self, page: &LivePage) -> bool {
+        match self {
+            Only::All => true,
+            Only::Public => page.sharing() == Sharing::Shared,
+            Only::Prints => page.print.is_some(),
+        }
+    }
+
+    /// What the list says when none of `pages` are of this kind, or
+    /// `NO_MATCH` when some are and the search leaves none of them.
+    pub fn empty_note(self, pages: &[LivePage]) -> &'static str {
+        match self {
+            Only::Public if !pages.iter().any(|p| self.keeps(p)) => {
+                "Nothing is public. Shared pages and published Prints are listed here."
+            }
+            Only::Prints if !pages.iter().any(|p| self.keeps(p)) => prints::words::RAIL_EMPTY,
+            _ => NO_MATCH,
+        }
+    }
+}
+
+/// fork: what a row knows of the Print it stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PrintRow {
+    /// The Print's own id, without the row's "print:".
+    pub id: String,
+    /// "Chart · v3".
+    pub detail: String,
+    symbol: &'static str,
+    /// It has a private link, which only the user's sign-in opens.
+    private_link: bool,
+}
 
 /// A thread or a project a page came up in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -82,6 +166,8 @@ pub struct LivePage {
     pub one_off: bool,
     /// When it was last opened, shown or saved, in ms.
     pub at: i64,
+    /// fork: set on a Print's row (`with_prints`).
+    pub print: Option<PrintRow>,
 }
 
 fn named_list(v: &Value) -> Vec<Named> {
@@ -128,7 +214,52 @@ impl LivePage {
                 .as_i64()
                 .or_else(|| v["at"].as_f64().map(|f| f as i64))
                 .unwrap_or(0),
+            print: None,
         })
+    }
+
+    /// fork: a Print's row: its newest version's file under `root`, the
+    /// runner's Prints folder, and its public link while it's published.
+    fn from_print(
+        page: &prints::Page,
+        root: &str,
+        site: Option<&str>,
+        titles: &HashMap<String, String>,
+    ) -> LivePage {
+        let url = page.published_slug.as_ref().map(|slug| {
+            let site = site.unwrap_or_default().trim_end_matches('/');
+            format!("{site}/p/{slug}")
+        });
+        LivePage {
+            id: format!("print:{}", page.id),
+            title: page.title.clone(),
+            path: Some(prints::path::file_for_version(root, &page.id, page.version)),
+            missing: false,
+            public: url.is_some(),
+            url,
+            has_tables: false,
+            threads: Vec::new(),
+            projects: page
+                .projects
+                .iter()
+                .filter_map(|p| {
+                    Some(Named {
+                        id: p.id.clone(),
+                        title: titles.get(&p.id)?.clone(),
+                    })
+                })
+                .collect(),
+            shown_by_agent: false,
+            opens: 0,
+            one_off: false,
+            at: page.updated_at,
+            print: Some(PrintRow {
+                id: page.id.clone(),
+                detail: prints::rows::kind_and_version(page),
+                symbol: page.symbol(),
+                private_link: page.private_link,
+            }),
+        }
     }
 
     /// `artifacts.list`'s and `artifacts.updated`'s `pages`, newest first.
@@ -149,6 +280,7 @@ impl LivePage {
         match (&self.url, self.public) {
             (Some(_), true) => Sharing::Shared,
             (Some(_), false) => Sharing::Private,
+            (None, _) if self.print.as_ref().is_some_and(|p| p.private_link) => Sharing::Private,
             (None, _) => Sharing::NotOnWeb,
         }
     }
@@ -157,6 +289,10 @@ impl LivePage {
     pub fn symbol(&self) -> &'static str {
         if self.missing {
             return "exclamationmark.triangle";
+        }
+        // A public one has the globe like any page; the rest say their kind.
+        if let Some(print) = self.print.as_ref().filter(|_| !self.public) {
+            return print.symbol;
         }
         match self.sharing() {
             Sharing::Shared => "globe",
@@ -185,6 +321,15 @@ impl LivePage {
             .filter(|name| !name.is_empty())
     }
 
+    /// The list's quiet line: the project, after what kind of Print it is.
+    pub fn list_line(&self) -> Option<String> {
+        match (&self.print, self.subtitle()) {
+            (Some(print), Some(project)) => Some(format!("{} · {project}", print.detail)),
+            (Some(print), None) => Some(print.detail.clone()),
+            (None, project) => project.map(str::to_owned),
+        }
+    }
+
     /// The latest thread's project.
     pub fn project(&self) -> Option<&Named> {
         self.projects.first()
@@ -206,7 +351,10 @@ impl LivePage {
     /// What picking it shows.
     pub fn view(&self) -> View {
         match (&self.path, &self.url) {
-            (Some(path), _) if !self.missing => View::Page { path: path.clone() },
+            // A Print has only its file: the viewer can't load /p/<slug>.
+            (Some(path), _) if !self.missing || self.print.is_some() => {
+                View::Page { path: path.clone() }
+            }
             (_, Some(url)) => View::Web {
                 url: url.clone(),
                 missing: self.missing,
@@ -223,7 +371,7 @@ impl LivePage {
     /// Whether Remove from list is offered: only with no web copy, as one
     /// still up stays listed whatever this Mac forgets.
     pub fn can_forget(&self) -> bool {
-        self.url.is_none()
+        self.url.is_none() && self.print.is_none()
     }
 
     /// Whether its web copy can be changed with no file to name it by
@@ -249,6 +397,10 @@ impl LivePage {
     /// (`home` shortened to `~`), the threads it came from and how often it
     /// was opened.
     pub fn tip(&self, home: &str) -> String {
+        // Its file is one version's, deep in the runner's own folder.
+        if let Some(print) = &self.print {
+            return print.detail.clone();
+        }
         let mut lines = Vec::new();
         match &self.path {
             Some(path) => lines.push(crate::new_thread::abbreviate_home(path, home)),
@@ -293,6 +445,57 @@ pub fn shown<'a>(pages: &'a [LivePage], query: &str, hide_one_offs: bool) -> Vec
         .filter(|p| !(hide_one_offs && p.one_off))
         .filter(|p| p.matches(query))
         .collect()
+}
+
+/// fork: whether a row is only a Print's file that was opened or shown, which
+/// the Print's own row stands for. A version with a public link of its own
+/// keeps its row, so nothing anyone can open is left out.
+fn is_print_file(page: &LivePage, prints: &HashSet<&str>) -> bool {
+    !page.public
+        && page
+            .path
+            .as_deref()
+            .and_then(prints::path::parse)
+            .is_some_and(|(id, _)| prints.contains(id.as_str()))
+}
+
+fn kept_ids(prints: &[prints::Page]) -> HashSet<&str> {
+    prints
+        .iter()
+        .filter(|p| p.deleted_at.is_none())
+        .map(|p| p.id.as_str())
+        .collect()
+}
+
+/// fork: the runner's pages and the Prints as one list, newest first, each
+/// Print once however many of its versions were opened.
+pub fn with_prints(
+    pages: &[LivePage],
+    prints: &[prints::Page],
+    root: &str,
+    site: Option<&str>,
+    titles: &HashMap<String, String>,
+) -> Vec<LivePage> {
+    let ids = kept_ids(prints);
+    let mut out: Vec<LivePage> = pages
+        .iter()
+        .filter(|p| !is_print_file(p, &ids))
+        .cloned()
+        .chain(
+            prints
+                .iter()
+                .filter(|p| p.deleted_at.is_none())
+                .map(|p| LivePage::from_print(p, root, site, titles)),
+        )
+        .collect();
+    out.sort_by_key(|page| std::cmp::Reverse(page.at));
+    out
+}
+
+/// How many `with_prints` would list, for the left bar's badge.
+pub fn count_with_prints(pages: &[LivePage], prints: &[prints::Page]) -> usize {
+    let ids = kept_ids(prints);
+    pages.iter().filter(|p| !is_print_file(p, &ids)).count() + ids.len()
 }
 
 /// Count the full list, even when the sidebar shows only search results.
@@ -503,6 +706,102 @@ mod tests {
             v
         }]);
         assert!(shown(&only_once, "", true).is_empty());
+    }
+
+    fn print(v: Value) -> prints::Page {
+        prints::Page::decode(&v).unwrap()
+    }
+
+    #[test]
+    fn prints_join_the_list_once_each_and_the_public_ones_keep_their_link() {
+        let time = "2026-12-20T10:00:00.000Z";
+        let at = crate::inbox::parse_ms(time).unwrap();
+        let version = |v: u32, more: Value| {
+            let mut p = page(&format!("v{v}"), &format!("Totals v{v}"), at - i64::from(v));
+            p["path"] = json!(format!("/data/pages/pg_a/v{v}/index.html"));
+            for (key, value) in more.as_object().unwrap() {
+                p[key] = value.clone();
+            }
+            p
+        };
+        let pages = list(vec![
+            page("new", "Newer page", at + 5),
+            // Opened from the Print: its own row stands for it.
+            version(3, json!({})),
+            // An old version shared by itself is still out there.
+            version(
+                1,
+                json!({ "url": "https://x.test/a/1", "visibility": "public" }),
+            ),
+            // A Print that's gone keeps the file's row.
+            json!({ "id": "gone", "title": "Gone", "path": "/data/pages/pg_gone/v1/index.html", "at": 1 }),
+        ]);
+        let prints = [
+            print(
+                json!({ "id": "pg_a", "title": "Totals", "kind": "chart", "version": 3, "updatedAt": time, "projects": [{ "id": "p1" }, { "id": "unknown" }] }),
+            ),
+            print(
+                json!({ "id": "pg_b", "title": "Notes", "kind": "doc", "updatedAt": time, "published": { "slug": "abc" } }),
+            ),
+            print(
+                json!({ "id": "pg_c", "title": "Mine", "updatedAt": time, "privateLink": { "name": "mine", "sent": time } }),
+            ),
+            print(
+                json!({ "id": "pg_gone", "title": "Gone", "updatedAt": time, "deletedAt": time }),
+            ),
+        ];
+        let titles = HashMap::from([("p1".to_owned(), "Home".to_owned())]);
+        let all = with_prints(
+            &pages,
+            &prints,
+            "/data/pages",
+            Some("https://site.test/"),
+            &titles,
+        );
+        let names = |only: Only| {
+            all.iter()
+                .filter(|p| only.keeps(p))
+                .map(|p| p.title.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names(Only::All),
+            ["Newer page", "Totals", "Notes", "Mine", "Totals v1", "Gone"]
+        );
+        assert_eq!(count_with_prints(&pages, &prints), all.len());
+        assert_eq!(names(Only::Public), ["Notes", "Totals v1"]);
+        assert_eq!(names(Only::Prints), ["Totals", "Notes", "Mine"]);
+
+        let row = |title: &str| all.iter().find(|p| p.title == title).unwrap();
+        let totals = row("Totals");
+        assert_eq!(totals.list_line().as_deref(), Some("Chart · v3 · Home"));
+        assert_eq!(totals.symbol(), "chart.bar");
+        assert_eq!(totals.sharing(), Sharing::NotOnWeb);
+        assert!(!totals.can_forget() && !totals.can_manage_by_id());
+        assert_eq!(
+            totals.view(),
+            View::Page {
+                path: prints::path::file_for_version("/data/pages", "pg_a", 3)
+            }
+        );
+        assert_eq!(row("Notes").url.as_deref(), Some("https://site.test/p/abc"));
+        assert_eq!(row("Notes").symbol(), "globe");
+        assert_eq!(row("Mine").sharing(), Sharing::Private);
+    }
+
+    #[test]
+    fn the_choice_is_saved_by_name_and_says_why_its_list_is_empty() {
+        for only in Only::ALL {
+            assert_eq!(Only::named(Some(only.name())), only);
+        }
+        assert_eq!(Only::named(None), Only::All);
+        assert_eq!(Only::named(Some("later")), Only::All);
+        let pages = list(vec![page("a", "Private page", 1)]);
+        assert!(Only::Public
+            .empty_note(&pages)
+            .starts_with("Nothing is public."));
+        assert_eq!(Only::Prints.empty_note(&pages), prints::words::RAIL_EMPTY);
+        assert_eq!(Only::All.empty_note(&pages), NO_MATCH);
     }
 
     #[test]

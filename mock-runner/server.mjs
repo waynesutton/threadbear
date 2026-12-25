@@ -977,7 +977,8 @@ async function recipeRequest(client, method, p) {
 // web, two opened only once (which the list's filter hides), one whose file
 // has gone, and one that's only a web copy. The files are real ones in a temp
 // folder, so the app's viewer can show them. Without the switch `artifacts.list`
-// still answers `{ on: true, pages: [] }` (standard feature).
+// still answers `{ on: true, pages: [] }` (standard feature). The app lists the
+// Prints there too: TB_MOCK_NO_PRINTS leaves the demo ones out.
 const livePages = new Map();
 const pageSource = (file) => crypto.createHash('sha256').update(file).digest('hex');
 function addLivePagesList() {
@@ -2042,6 +2043,11 @@ async function dispatch(client, method, p) {
     broadcast('tasks.updated',{}); return null;
   }
   switch (method) {
+    // A Print published by its thread, with no alert to answer.
+    case 'mock.publishPrint':
+      knownPage(p.pageId).page.published = { slug: 'demo-print', at: iso(), version: knownPage(p.pageId).page.version };
+      broadcastPages();
+      return {};
     case 'mock.moveLivePage': {
       const file = [...livePages.values()].find((row) => row.title === 'Walk sharing RSVP')?.path;
       if (!file || !file.startsWith(path.join(os.tmpdir(), 'tb-mock-live-pages-')) || path.basename(file) !== 'walk-rsvp.html') throw rpcError(-32602, 'No demo file.');
@@ -7358,7 +7364,7 @@ function onePagePdf(line, link) {
 // HTML and SVG under <data dir>/pages/<id>/v<n>/index.html, as the runner
 // keeps them, so either app can draw a card's picture and open it in the pane.
 function addDemoPrints() {
-  if (!pagesOn()) return;
+  if (!pagesOn() || process.env.TB_MOCK_NO_PRINTS) return;
   const thread = threads.get('demo_invoice_export');
   const owner = thread ? 'demo_invoice_export' : '';
   const made = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();
@@ -7859,7 +7865,7 @@ function listPage(page, markdown, version) {
 // Threadbear project, so its page lists Prints and a click in a list saves a
 // version (features/prints.feature).
 function addDemoPrintLists() {
-  if (!pagesOn()) return;
+  if (!pagesOn() || process.env.TB_MOCK_NO_PRINTS) return;
   const tb = projects.find((pr) => pr.title === 'Threadbear');
   const owner = threads.has('demo_invoice_export') ? 'demo_invoice_export' : '';
   const made = (minutesAgo) => new Date(Date.now() - minutesAgo * 60_000).toISOString();

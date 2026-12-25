@@ -829,7 +829,7 @@ impl Threadbear {
     }
 
     /// Root folder where the runner keeps versioned Print HTML files.
-    fn prints_root(&self) -> String {
+    pub(crate) fn prints_root(&self) -> String {
         self.prints.root.clone().unwrap_or_else(|| {
             threadbear_client::config::RunnerConfig::from_env()
                 .home

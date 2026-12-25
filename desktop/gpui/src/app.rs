@@ -405,6 +405,8 @@ impl Threadbear {
             .clone()
             .unwrap_or_default();
         let live_pages_hide_one_offs = settings.saved.live_pages_hide_one_offs == Some(true);
+        let live_pages_only =
+            threadbear_core::live_pages::Only::named(settings.saved.live_pages_only.as_deref());
         // gpui-kit starts in its light theme whatever the system says; follow
         // the system's light or dark, and keep following it when it changes,
         // in the system's own window colours (style.rs). Scroll bars show only
@@ -822,7 +824,10 @@ impl Threadbear {
             cards: Default::default(),
             librarian_look: Default::default(),
             recipes: crate::recipes::RecipesState::new(),
-            live_pages: crate::live_pages_list::LivePagesState::new(live_pages_hide_one_offs),
+            live_pages: crate::live_pages_list::LivePagesState::new(
+                live_pages_hide_one_offs,
+                live_pages_only,
+            ),
             quilt: Default::default(),
             plugins_page: Default::default(),
             memory_vault: crate::memory_vault::MemoryVaultState::new(),

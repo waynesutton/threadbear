@@ -37,6 +37,26 @@ Feature: Live pages
     When I click the Live pages filter
     Then the Live pages list in order reads "Share button colours, Settings tabs mockup, Release notes 0.4 preview, Scratch chart, Walk sharing RSVP, Storage options compared, Launch party invite"
 
+  # fork: the demo Prints beside the seven pages.
+  @livepages.page @live-pages @live-pages-prints
+  Scenario: All, Public and Prints say which rows the list shows
+    When I open the Live pages page
+    Then the Live pages list shows "Launch notes" as "Doc · v3 · Threadbear"
+    And the activity bar's "Live pages" button counts 12
+    When I show only "Prints" on the Live pages list
+    Then the Live pages list in order reads "Launch notes, Invoice totals by month, How the export runs, Launch checklist, PR board"
+    When I show only "Public" on the Live pages list
+    Then the Live pages list in order reads "Walk sharing RSVP, Launch party invite"
+    When the Print "pg_launch_notes" is published
+    Then the Live pages list in order reads "Launch notes, Walk sharing RSVP, Launch party invite"
+    When I pick the live page "Launch notes"
+    Then the main panel shows the live page "Launch notes" from "pages/pg_launch_notes/v3/index.html"
+    When I search the Live pages list for "chart"
+    Then the Live pages list says "No pages match."
+    When I search the Live pages list for ""
+    And I show only "All" on the Live pages list
+    Then the Live pages list shows "Scratch chart" as ""
+
   @livepages.page @live-pages
   Scenario: Typing in the search narrows the list by title
     When I open the Live pages page

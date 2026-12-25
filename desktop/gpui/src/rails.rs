@@ -1047,7 +1047,7 @@ impl Threadbear {
                 ShortcutCommand::ShowLivePages,
             );
             button.hint = self.shortcut_display(ShortcutCommand::ShowLivePages);
-            button.badge = Some(self.live_pages.pages.len()).filter(|n| *n > 0);
+            button.badge = Some(self.live_pages_count()).filter(|n| *n > 0);
             let (rank, el) = view_slot(
                 &order,
                 "livePages",
@@ -1668,7 +1668,7 @@ impl Threadbear {
             activity.push(json!({
                 "title": threadbear_core::live_pages::TITLE,
                 "tip": self.shortcut_tip(threadbear_core::live_pages::TITLE, ShortcutCommand::ShowLivePages),
-                "badge": self.live_pages.pages.len(),
+                "badge": self.live_pages_count(),
                 "active": mode == SidebarMode::LivePages,
             }));
         }

@@ -41,6 +41,8 @@ pub struct Page {
     pub edited_by_user: bool,
     /// Its link's slug while published (the website's /p/<slug>).
     pub published_slug: Option<String>,
+    /// It has a private link (`/a/<name>`), which only the user opens.
+    pub private_link: bool,
     /// While deleted (kept 7 days for Restore), in ms since 1970.
     pub deleted_at: Option<i64>,
     pub updated_at: i64,
@@ -87,6 +89,9 @@ impl Page {
                 .as_str()
                 .filter(|s| !s.is_empty())
                 .map(str::to_owned),
+            private_link: v["privateLink"]["name"]
+                .as_str()
+                .is_some_and(|s| !s.is_empty()),
             deleted_at: v["deletedAt"].as_str().and_then(parse_ms),
             updated_at: v["updatedAt"].as_str().and_then(parse_ms).unwrap_or(0),
         })

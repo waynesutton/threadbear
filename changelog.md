@@ -23,6 +23,7 @@
 
 ### Added
 
+- Show only public pages or only Prints on the Live pages page. Its list has your Prints too, each once.
 - Type `#` and part of a project's name to put that project in a message. The agent is told which project to read, and clicking the sent chip opens its page.
 - Start a project thread, view open tasks and add a synced task at the top of Highlights.
 - Mike's 16 Dec release is in. His new Tasks experiment (off by default) shows as Workspace on the left bar and at /work on the website, so your Tasks keeps its button, ⌘7 and /tasks.
