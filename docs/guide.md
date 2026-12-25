@@ -2537,6 +2537,9 @@ column's name renames, moves, adds or deletes it. Drag a card to another
 column or up and down in its own, or right-click it for its menu. Swipe
 sideways over the board, or hold Shift and turn the mouse wheel, to reach the
 columns past its edge.
+In the table, each column's tasks keep the order you dragged them into until
+you click a heading. The sort then holds inside each column. A second click
+turns it round and a third gives your own order back.
 
 - The field at the top adds to Building. Type a day, a time or a priority at
   the end (“Call the bank tomorrow 3pm p2”) and it fills them in.

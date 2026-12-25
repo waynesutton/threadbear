@@ -1681,6 +1681,23 @@ impl Threadbear {
         cx.notify();
     }
 
+    /// fork: tasks. Takes the picked sort off again, from the open view or the
+    /// app, so saved columns go back to the order their tasks were dragged into.
+    pub(crate) fn clear_task_sort(&mut self, cx: &mut Context<Self>) {
+        if self
+            .find_open_view()
+            .is_some_and(|v| v.sorted_by().is_some())
+        {
+            self.change_open_view(cx, |v| v.clear_sort());
+            if self.settings.saved.task_sort.is_none() {
+                return;
+            }
+        }
+        self.settings.saved.task_sort = None;
+        self.save_settings_soon(cx);
+        cx.notify();
+    }
+
     /// The layout switch, as sort and group: the open view's own, else the
     /// app's (All tasks and projects).
     pub(crate) fn choose_task_layout(&mut self, layout: TaskLayout, cx: &mut Context<Self>) {

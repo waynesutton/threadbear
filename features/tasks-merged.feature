@@ -38,6 +38,24 @@ Feature: One Tasks board with my columns
     When I swipe the board 600 points left from the "Backlog" column
     Then the swipe was the board's, not the window's
 
+  # Two tasks are in Backlog, #6 dragged above #9.
+  @projects.tasks @task-workspace @tasks-merged @task-ready
+  Scenario: A heading sorts the table inside my columns, and its third click gives back the order I dragged
+    When I click "Tasks" in the activity bar
+    And I press the control "Show as a table"
+    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+    When I press the control "Sort by name, A to Z"
+    Then the thread has 1 task control named "Sort by name, Z to A"
+    When I press the control "Sort by name, Z to A"
+    Then the task "Message the tea room when on the bus" appears before "Compare SQLite and plain files" in Tasks
+    # The board keeps the order cards were dragged into, whatever the table's sort.
+    When I press the control "Show in columns"
+    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+    When I press the control "Show as a table"
+    Then the task "Message the tea room when on the bus" appears before "Compare SQLite and plain files" in Tasks
+    When I press the control "Back to the order you dragged them into"
+    Then the task "Compare SQLite and plain files" appears before "Message the tea room when on the bus" in Tasks
+
   @projects.tasks @task-workspace
   Scenario: With One Tasks off the status groups stay
     When I click "Tasks" in the activity bar

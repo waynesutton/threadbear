@@ -1708,6 +1708,12 @@ impl TaskView {
             .or(self.sort)
     }
 
+    /// No sort of its own any more.
+    pub fn clear_sort(&mut self) {
+        self.sort = None;
+        self.extra.remove("order");
+    }
+
     pub fn set_sort(&mut self, sort: TaskSort) {
         self.sort = Some(sort.menu());
         self.extra.remove("order");

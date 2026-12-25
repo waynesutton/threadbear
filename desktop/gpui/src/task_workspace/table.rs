@@ -81,8 +81,16 @@ impl Threadbear {
         sort: TaskSort,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let on = TaskColumn::of(sort) == column;
-        let next = column.click(sort);
+        // fork: tasks. Saved columns keep the order their tasks were dragged
+        // into until a sort is picked, so no heading is on before that.
+        let dragged = self.dragged_task_order();
+        let on = !dragged && TaskColumn::of(sort) == column;
+        let next = if dragged {
+            column.sorts().0
+        } else {
+            column.click(sort)
+        };
+        let back = on && self.heading_returns_to_dragged();
         let hover = style::hover_fill(cx);
         let group = SharedString::from(format!("task-heading-{}", column.heading()));
         let arrow = div()
@@ -109,10 +117,18 @@ impl Threadbear {
                 .hover(move |s| s.bg(hover))
                 .child(column.heading())
                 .child(arrow),
-            format!("Sort by {}", next.describe()),
+            if back {
+                "Back to the order you dragged them into".to_owned()
+            } else {
+                format!("Sort by {}", next.describe())
+            },
         )
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-            this.choose_task_order(Some(column.click(this.task_sort())), None, cx);
+            if back {
+                this.clear_task_sort(cx);
+            } else {
+                this.choose_task_order(Some(next), None, cx);
+            }
         }));
         lay_cell(column).child(heading).into_any_element()
     }

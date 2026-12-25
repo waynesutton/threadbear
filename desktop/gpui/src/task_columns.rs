@@ -15,6 +15,7 @@ use serde_json::{json, Map, Value};
 use std::collections::HashMap;
 use threadbear_core::project_tasks::{ProjectTask, Standing};
 use threadbear_core::task_board::{order_before, Board, BoardColumn, BoardView, BOARD_HOME};
+use threadbear_core::task_table::TaskSort;
 
 #[derive(Default)]
 pub(crate) struct ForkTasks {
@@ -136,6 +137,19 @@ impl Threadbear {
         self.sync_menus(cx);
     }
 
+    /// Whether the table's rows are in the order they were dragged into: with
+    /// saved columns, until a heading's sort is picked.
+    pub(crate) fn dragged_task_order(&self) -> bool {
+        self.tasks.fork.board.is_some() && self.picked_task_sort().is_none()
+    }
+
+    /// Whether a click on the heading the table is sorted by gives that order
+    /// back: its third, after both of its own.
+    pub(crate) fn heading_returns_to_dragged(&self) -> bool {
+        self.tasks.fork.board.is_some()
+            && self.picked_task_sort().is_some_and(TaskSort::is_reversed)
+    }
+
     /// The List or Board grouped by the saved columns, or None to keep
     /// Mike's own groups.
     pub(crate) fn render_fork_columns(
@@ -162,7 +176,12 @@ impl Threadbear {
                 .iter()
                 .filter(|(t, _)| board.column_of(t.state, t.list.as_deref()) == column.id)
                 .collect();
-            in_column.sort_by(|(a, _), (b, _)| a.order.total_cmp(&b.order).then(a.id.cmp(&b.id)));
+            // In the table, a heading's sort holds inside each column; the tasks
+            // come sorted already.
+            if board_view || self.dragged_task_order() {
+                in_column
+                    .sort_by(|(a, _), (b, _)| a.order.total_cmp(&b.order).then(a.id.cmp(&b.id)));
+            }
             if !board_view && in_column.is_empty() {
                 continue;
             }

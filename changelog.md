@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Bring in the 25 Dec release. Commands queued with an old owner key stop when you replace the key, and passwords and keys are hidden from the notes that go with a thread to another login. Tasks is a table you sort by clicking a heading, number keys pick an answer on a question card, ⌘W closes the side panel you're in, and Plugins finds or makes a plugin from what you type. Your board columns, search, Favorites and Needs you tab stay. The table keeps the order you dragged tasks into until you pick a sort, and a heading's third click gives it back.
+
 - Bring in the 24 Dec release. A file one agent uploads through Connectors can no longer be attached in Gmail by another agent. Ask the librarian about an open task, show tasks from views you pick in the Inbox, hide or show sections in the threads list, answer comments on lines of code in a pull request, and press ⌥⇧⌘↓ for the next thread waiting on you. The grey reason under a follow-up on the Done card is gone, as in Mike's. Project sections, the Tasks board and cloud runners stay. An Inbox task on the website opens on the Tasks page.
 
 - Bring in the 23 Dec release. Private Live pages check access before reading anything, connector settings stay closed to other people on a shared computer, and a cloud box asks before running a repo's patches. Pull requests take replies from their panel, Tasks filters by due date, and Needs you is a badge beside a task's status. Your board columns, Favorites, photos and Linear link stay. Plugins has no shortcut here, as Tasks keeps ⌘7.

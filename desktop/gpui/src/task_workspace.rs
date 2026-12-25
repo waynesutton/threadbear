@@ -595,11 +595,15 @@ impl Threadbear {
 
     /// The open view's own sort, else the app's.
     fn task_sort(&self) -> TaskSort {
+        self.picked_task_sort().unwrap_or_default()
+    }
+
+    /// The order picked, on the open view or for the app, if one was.
+    pub(crate) fn picked_task_sort(&self) -> Option<TaskSort> {
         self.task_lens()
             .view()
             .and_then(TaskView::sorted_by)
             .or(self.settings.saved.task_sort)
-            .unwrap_or_default()
     }
 
     fn task_group(&self) -> TaskGroup {
@@ -1792,8 +1796,8 @@ impl Threadbear {
             }
         }
         let closed = self.render_show_closed(hidden, cx);
-        let headings =
-            (!needs && layout == TaskLayout::List && !empty).then(|| self.render_table_headings(cx));
+        let headings = (!needs && layout == TaskLayout::List && !empty)
+            .then(|| self.render_table_headings(cx));
         // Over the headings, not between them and their rows: scrolls by
         // itself when it's long.
         let above = (undo.is_some() || ready.is_some()).then(|| {
