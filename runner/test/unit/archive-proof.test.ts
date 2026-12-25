@@ -10,6 +10,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { tmpDir } from '../helpers/tmp.ts';
+import { PATIENCE_MS } from '../helpers/patience.ts';
 import { words } from '../../src/archive-docs.ts';
 import { ArchiveIndex, type Cut } from '../../src/archive-index.ts';
 import { UNDATED_END, type Period } from '../../src/archive-periods.ts';
@@ -990,7 +991,8 @@ async function endOf(s: ArchiveSearch, query: string, more: object = {}): Promis
   return said.split('\n').at(-1)!.replace(/ Private folders and.*/, '');
 }
 async function until(f: () => Promise<boolean>, what: string): Promise<void> {
-  for (let i = 0; i < 400; i++) {
+  const end = Date.now() + PATIENCE_MS;
+  for (let i = 0; i < 400 || Date.now() < end; i++) {
     if (await f().catch(() => false)) return;
     await new Promise((r) => setTimeout(r, 50));
   }

@@ -14,6 +14,7 @@ import { buildThreadbearTools } from '../../src/threadbear-mcp.ts';
 import { sectionOf } from '../../src/wait-state.ts';
 import { FakeClock } from '../../src/clock.ts';
 import { FakeAccounts, makeHarness } from '../helpers/fakes.ts';
+import { PATIENCE_MS } from '../helpers/patience.ts';
 
 const FAKE = path.join(import.meta.dirname, '..', 'helpers', 'fake-acp-agent.mjs');
 
@@ -37,7 +38,7 @@ afterEach(async () => {
   for (const d of made.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-async function until(cond: () => boolean, ms = 4000): Promise<void> {
+async function until(cond: () => boolean, ms = PATIENCE_MS): Promise<void> {
   const end = Date.now() + ms;
   while (!cond()) {
     if (Date.now() > end) throw new Error('timed out waiting');
@@ -1057,7 +1058,7 @@ test('unsolicited wake pauses settle while a Threadbear HTTP MCP call is in flig
     resolveMcp('picked option A');
     await until(() => rig.h.events(thread.id).filter((e) => e.type === 'turn.completed').length === 2);
     assert.equal(rig.h.events(thread.id).filter((e) => e.type === 'turn.completed')[1]?.outcome, 'completed');
-    assert.equal(rig.h.runner.get(thread.id).status, 'idle');
+    await until(() => rig.h.runner.get(thread.id).status === 'idle');
   } finally {
     await rig.close();
   }

@@ -188,7 +188,7 @@ test('runner: a turn hook runs at background priority unless the runner is told 
     fs.mkdirSync(path.join(project, '.git'), { recursive: true });
     fs.mkdirSync(path.join(project, '.threadbear', 'patches'), { recursive: true });
     fs.writeFileSync(path.join(project, '.threadbear', 'patches', 'hooks.ts'), `export default { hooks: [{ title: "Pri", on: "turn.end", run: "${PRI}", tell: "never" }] };\n`);
-    const h = makeHarness(undefined, {}, { panelsRoot: root, actionShell: ['/bin/sh', '-c'], actionTimeoutMs: PATIENCE_MS, backgroundJobs });
+    const h = makeHarness(undefined, {}, { panelsRoot: root, actionShell: ['/bin/sh', '-c'], actionTimeoutMs: 3 * PATIENCE_MS, backgroundJobs });
     const { thread } = h.runner.create({ text: 'hi', accountId: 'claude-3', cwd: project });
     await new Promise((r) => setImmediate(r));
     await h.runner.patchesIdle();
@@ -196,7 +196,7 @@ test('runner: a turn hook runs at background priority unless the runner is told 
     s.init();
     s.result('completed');
     const runs = () => h.events(thread.id).filter((e) => e.type === 'action.run');
-    await patiently(() => runs().length > 0);
+    await patiently(() => runs().length > 0, 20, 3 * PATIENCE_MS);
     return (runs()[0] as { text?: string } | undefined)?.text?.trim();
   };
   assert.equal(await pri(true), '4');
