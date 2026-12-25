@@ -376,7 +376,8 @@ deployment; refreshing its own is free). A `runnerId` the
 phone names must be one that has heartbeated (or `"any"`), else
 `{ kind: "notFound" }`:
 
-- `phone:send({ token, threadId, text, answers?, images?, videos? })` (`answers`, API 14: the card's asks it answers, `{ action, answer }[]`; `images`, API 18; `videos`, API 114: `{ chunks: Id<'_storage'>[], name? }[]`)
+- For both send and create, `documents` takes an array of `{ storageId, name }`. See [Documents from the phone](protocol/threads.md#documents-from-the-phone).
+- `phone:send({ token, threadId, text, answers?, images?, videos?, documents? })` (`answers`, API 14: the card's asks it answers, `{ action, answer }[]`; `images`, API 18; `videos`, API 114: `{ chunks: Id<'_storage'>[], name? }[]`)
 - `phone:press({ token, threadId, buttonId })` (API 59) → commandId: a
   reply button's press (docs/protocol/events.md, "Reply buttons"), queued as a
   `press` command with `{ buttonId }`. Its `resultThreadId` is the thread
@@ -464,7 +465,7 @@ phone names must be one that has heartbeated (or `"any"`), else
   `runnerOrder` row. The phone's new thread sheet offers a runner, starting
   on the first one online in it.
 - `phone:create({ token, text, runnerId?, cwd?, accountId?, poolId?,
-  provider?, model?, effort?, images?, videos? })`.
+  provider?, model?, effort?, images?, videos?, documents? })`.
   With no `runnerId`, the first runner online and not draining in Mike's
   order (API 56); with no order, or none of it online, of the runners
   heartbeating with the owner key

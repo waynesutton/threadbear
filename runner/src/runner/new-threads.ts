@@ -18,7 +18,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import type { SendOptions, ThreadState } from '../runner.ts';
 import { checkImages, checkVideos, oneLine, titleFrom, userMessage } from './messages.ts';
-import type { PhoneVideoInput } from '../media.ts';
+import type { PhoneDocument, PhoneVideoInput } from '../media.ts';
 import { effortTitle, explicitModelKind, modelRow, modelTitle, ModelListsPending, nativeModelProvider } from './models.ts';
 import { newRuntime } from './runtime.ts';
 import { providerInfo, providerName } from '../providers.ts';
@@ -176,7 +176,7 @@ export const newThreadsPart = {
     fastOnce?: 'claude' | 'codex';
     text: string;
     images?: ImageRef[];
-    videos?: PhoneVideoInput[];
+    documents?: PhoneDocument[]; videos?: PhoneVideoInput[];
     cwd?: string;
     accountId?: string;
     poolId?: string;
@@ -232,7 +232,7 @@ export const newThreadsPart = {
     // follow-up, a review or a council's seat is too, wherever it runs.
     keptPoolId?: string;
   }, { probed }: { probed?: ReadonlySet<string> } = {}): { thread: ThreadSummary; turnId: string } {
-    if (!params.text && !params.images?.length && !params.videos?.length) throw new RpcError(ErrorCode.badParams, 'text or images required');
+    if (!params.text && !params.images?.length && !params.videos?.length && !params.documents?.length) throw new RpcError(ErrorCode.badParams, 'text or images required');
     checkImages(params.images ?? []);
     checkVideos(params.videos ?? []);
     this.checkCreator(params.startedBy?.threadId, params.creatorMode);
@@ -302,6 +302,7 @@ export const newThreadsPart = {
       ...(params.fromThread && params.startedBy ? { notOwner: true as const } : {}),
       ...(outside ? { outside } : {}),
       ...(params.fromMac ? asSent(params.fromMac) : {}),
+      ...(params.documents?.length ? { documents: params.documents } : {}),
       ...(params.videos?.length ? { videos: params.videos } : {}),
       ...(params.fast === true ? { fast: true } : {}),
     });
@@ -420,7 +421,7 @@ export const newThreadsPart = {
   makeThread(this: Runner, params: {
     text: string;
     images?: ImageRef[];
-    videos?: PhoneVideoInput[];
+    documents?: PhoneDocument[]; videos?: PhoneVideoInput[];
     cwd?: string;
     accountId?: string;
     poolId?: string;
@@ -478,7 +479,7 @@ export const newThreadsPart = {
   draftRecord(this: Runner, params: {
     text: string;
     images?: ImageRef[];
-    videos?: PhoneVideoInput[];
+    documents?: PhoneDocument[]; videos?: PhoneVideoInput[];
     cwd?: string;
     accountId?: string;
     poolId?: string;

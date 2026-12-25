@@ -352,15 +352,36 @@ const VIDEO_MARKER = /\[Video (\d{1,3})\]/g;
 // marker sits, or after the message text when unplaced (so the agent and Mac
 // file-chip renderer see it the same way as a dropped video on the Mac).
 export function placeVideoPaths(text: string, videos: ImageRef[]): string {
-  if (!videos.length) return text;
-  const placed = new Set<number>();
-  const replaced = text.replace(VIDEO_MARKER, (full, num: string) => {
-    const idx = Number(num) - 1;
-    if (idx < 0 || idx >= videos.length || placed.has(idx)) return full;
-    placed.add(idx);
-    return `\`${videos[idx]!.path}\``;
+  return placePaths(text, videos, VIDEO_MARKER);
+}
+
+export type PhoneDocument = { path: string; name: string };
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+export function placeDocuments(dir: string, text: string, docs?: PhoneDocument[]): string {
+  if (!docs?.length) return text;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const saved = docs.map(({ path: source, name }) => {
+    const ext = path.extname(name).toLowerCase();
+    if (!/^\.(md|markdown|pdf|svg|html?)$/.test(ext)) throw new Error('Unsupported document');
+    const stem = path.basename(name, path.extname(name)).replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 64) || 'file';
+    const file = path.join(dir, `${stem}-${crypto.randomUUID()}${ext}`);
+    copyRegular(source, file, MAX_DOCUMENT_BYTES);
+    return { path: file };
   });
-  const unplaced = videos.filter((_, i) => !placed.has(i)).map((v) => `\`${v.path}\``);
+  return placePaths(text, saved, /\[File (\d{1,3})\]/g);
+}
+
+function placePaths(text: string, files: { path: string }[], marker: RegExp): string {
+  if (!files.length) return text;
+  const placed = new Set<number>();
+  const replaced = text.replace(marker, (full, num: string) => {
+    const idx = Number(num) - 1;
+    if (idx < 0 || idx >= files.length || placed.has(idx)) return full;
+    placed.add(idx);
+    return `\`${files[idx]!.path}\``;
+  });
+  const unplaced = files.filter((_, i) => !placed.has(i)).map((v) => `\`${v.path}\``);
   if (!unplaced.length) return replaced;
   const suffix = unplaced.join(' ');
   return replaced.trim() ? `${replaced.trimEnd()}\n\n${suffix}` : suffix;

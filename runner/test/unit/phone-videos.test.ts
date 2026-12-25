@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { call, claimAndFinish, load, memoryBackend, outcome, THREAD_BASICS } from '../helpers/convex-memory.ts';
-import { copyVideoInto, placeVideoPaths, sniffVideo } from '../../src/media.ts';
+import { placeDocuments, copyVideoInto, placeVideoPaths, sniffVideo } from '../../src/media.ts';
 import { pastedImagesInEvent } from '../../src/share-images.ts';
 import { titleFrom } from '../../src/runner/messages.ts';
 import { ConvexSync, type CommandHost } from '../../src/sync.ts';
@@ -219,6 +219,7 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
     const part2 = fullVideo.subarray(50, 100);
     const part3 = fullVideo.subarray(100);
     const blobs: Record<string, Uint8Array> = {
+      'https://storage.example/doc': Buffer.from('# hello'),
       'https://storage.example/p1': part1,
       'https://storage.example/p2': part2,
       'https://storage.example/p3': part3,
@@ -227,6 +228,7 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
     const received: { kind: string; text: string; bytes?: Buffer; name?: string }[] = [];
     const commands: CommandHost = {
       send(_threadId, text, _images, opts) {
+        assert.equal(fs.readFileSync(opts.documents![0]!.path, 'utf8'), '# hello');
         const v = opts.videos?.[0];
         received.push({ kind: 'send', text, bytes: v ? fs.readFileSync(v.path) : undefined, name: v?.name });
       },
@@ -235,6 +237,7 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
       update() {},
       markSeen() {},
       create(p) {
+        assert.equal(p.documents![0]!.name, 'note.md');
         const v = p.videos?.[0];
         received.push({ kind: 'create', text: p.text, bytes: v ? fs.readFileSync(v.path) : undefined, name: v?.name });
         return { thread: { id: 'new-1' } as never };
@@ -293,6 +296,7 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
         createdAt: 1,
         args: {
           text: 'Here is [Video 1]',
+          documents: [{ name: 'note.md', url: 'https://storage.example/doc' }],
           videos: [{ chunks: [{ url: 'https://storage.example/p1' }, { url: 'https://storage.example/p2' }, { url: 'https://storage.example/p3' }], name: 'bug.mp4' }],
         },
       },
@@ -302,6 +306,7 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
         createdAt: 2,
         args: {
           text: '',
+          documents: [{ name: 'note.md', url: 'https://storage.example/doc' }],
           videos: [{ chunks: [{ url: 'https://storage.example/p1' }, { url: 'https://storage.example/p2' }, { url: 'https://storage.example/p3' }] }],
         },
       },
@@ -341,5 +346,41 @@ test('ConvexSync stitches multi-chunk phone videos into inbox, passes them to se
     assert.deepEqual(leftover, []);
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('phone documents require ownership, a supported name, a free slot and a capable runner', async () => {
+  const s = await setup();
+  await call(s.ctx, sync.upsertThreads, { key: OWNER, threads: [thread('T1', LAPTOP)] });
+  const doc = { name: 'note.md', storageId: await phoneUpload(s, 'doc') };
+  const args = { token: TOKEN, threadId: 'T1', text: '[File 1]', documents: [doc] };
+  await assert.rejects(call(s.ctx, phone.send, { ...args, token: OTHER_TOKEN }));
+  await assert.rejects(call(s.ctx, phone.send, { ...args, documents: [{ ...doc, name: 'bad.exe' }] }));
+  await assert.rejects(call(s.ctx, phone.send, { ...args, images: Array(6).fill(doc.storageId) }));
+  const commandId = await call(s.ctx, phone.send, args);
+  assert.equal(s.rows('commandFiles').length, 1);
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: OWNER, commandId }), false);
+  assert.equal(await call(s.ctx, sync.takeCommand, { key: OWNER, commandId, documents: true }), true);
+  await call(s.ctx, sync.finishCommand, { key: OWNER, commandId, ok: true });
+  assert.equal(s.hasFile('doc'), false);
+  const id = await phoneUpload(s, 'doc2');
+  const start = await call(s.ctx, phone.create, { token: TOKEN, text: '[File 1]', documents: [{ name: 'book.pdf', storageId: id }] });
+  assert.equal((await s.ctx.db.get(start))?.args.documents[0].name, 'book.pdf');
+});
+
+test('documents keep their bytes and stay in media even with a path in the name', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tb-docs-'));
+  try {
+    const src = path.join(dir, 'source');
+    fs.writeFileSync(src, 'original');
+    for (const ext of ['md', 'pdf', 'svg', 'html']) {
+      const body = placeDocuments(dir, 'read [File 1]', [{ path: src, name: '../note.' + ext }]);
+      const saved = body.split(String.fromCharCode(96))[1]!;
+      assert.equal(path.dirname(saved), dir);
+      assert.equal(path.extname(saved), '.' + ext);
+      assert.equal(fs.readFileSync(saved, 'utf8'), 'original');
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -39,7 +39,7 @@ import { RunnerStats, type MachineStats } from './runner-stats.ts';
 import { draftFromPhone, mergePhoneMarks, phoneReview, reviewStills } from './phone-reviews.ts';
 import type { HostedPage } from './live-pages-store.ts';
 import { imagesInEvent, PAGE_TYPE, pastedImagesInEvent, readReplyImage, readShareImage, readShareMedia, replyImagesInEvent, type ReplyImage, type ShareImage } from './share-images.ts';
-import { extForMediaType, MAX_PHONE_VIDEO_BYTES, readVideoInfo, sniffImage, type PhoneVideoInput } from './media.ts';
+import { extForMediaType, MAX_PHONE_VIDEO_BYTES, readVideoInfo, sniffImage, MAX_DOCUMENT_BYTES, type PhoneDocument, type PhoneVideoInput } from './media.ts';
 import { makeFunctionReference } from 'convex/server';
 import type { Clock, TimerHandle } from './clock.ts';
 import type { Logger } from './log.ts';
@@ -1159,7 +1159,7 @@ export type CommandHost = {
   // origin: absent for a message Mike sent from the main Mac (a command `from: "mac"`).
   // notOwner, ceiling, outside: an agent on the main Mac sent it (a `send`
   // command with `by: "agent"`), as rpc-gate.ts marks one sent on this runner.
-  send(threadId: string, text: string, images: ImageRef[], opts: { origin?: 'phone' | 'runner'; wakeReason?: string; answers?: AskAnswer[]; askViews?: AskViews; videos?: PhoneVideoInput[]; notOwner?: true; ceiling?: PermissionMode; outside?: string }): unknown;
+  send(threadId: string, text: string, images: ImageRef[], opts: { origin?: 'phone' | 'runner'; wakeReason?: string; answers?: AskAnswer[]; askViews?: AskViews; documents?: PhoneDocument[]; videos?: PhoneVideoInput[]; notOwner?: true; ceiling?: PermissionMode; outside?: string }): unknown;
   confirmRequestStart?(threadId: string, approvalId: string, claim: string, release: boolean): unknown;
   respondApproval(p: { threadId: string; approvalId: string; decision: ApprovalDecision; message?: string; answers?: Record<string, string>; remote?: boolean }): unknown;
   answerSecret(p: { threadId: string; approvalId: string; secret?: string; decline?: boolean }): unknown;
@@ -1186,7 +1186,7 @@ export type CommandHost = {
   keepWaiting?(threadId: string, id: string): unknown;
   // Seen up to the last event it has.
   markSeen(threadId: string): unknown;
-  create(p: { text: string; images?: ImageRef[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone'; fromThread?: true; startedBy?: ThreadStartedBy; detached?: boolean; outside?: string; id?: string; fromMac?: FromMac }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
+  create(p: { text: string; images?: ImageRef[]; documents?: PhoneDocument[]; videos?: PhoneVideoInput[]; cwd?: string; accountId?: string; poolId?: string; provider?: Provider; model?: string; effort?: EffortLevel; permissionMode?: PermissionMode; origin?: 'phone'; fromThread?: true; startedBy?: ThreadStartedBy; detached?: boolean; outside?: string; id?: string; fromMac?: FromMac }): { thread: ThreadSummary } | Promise<{ thread: ThreadSummary }>;
   // The Done card's "Start it in a new thread" (threads.carryOn): a `create` with `carryOn` (API 166).
   startFollowUp?(p: { threadId: string; index: number; text: string; origin?: 'phone' }): Promise<{ thread: ThreadSummary }>;
   // Stops the thread's turn (a command from the main Mac, API 44).
@@ -7123,6 +7123,7 @@ export class ConvexSync {
         key: this.deps.key,
         commandId: c.commandId,
         ...(withAttempt && attempt ? { attempt } : {}),
+        ...(Array.isArray(c.args?.documents) && c.args.documents.length ? { documents: true } : {}),
         ...(withVideos ? { videos: true } : {}),
       });
     } catch (e) {
@@ -7231,14 +7232,16 @@ export class ConvexSync {
   // A task's pictures (taskImages, Send to thread) come after: one that's
   // gone or isn't an image is left out rather than stopping the thread.
   private async withPhoneImages<T>(raw: unknown, send: (images: ImageRef[]) => T | Promise<T>, optional?: unknown): Promise<T> {
-    return this.withPhoneMedia(raw, undefined, (images) => send(images), optional);
+    return this.withPhoneMedia(raw, undefined, undefined, (images) => send(images), optional);
   }
 
-  private async withPhoneMedia<T>(rawImages: unknown, rawVideos: unknown, send: (images: ImageRef[], videos: PhoneVideoInput[]) => T | Promise<T>, optionalImages?: unknown): Promise<T> {
+  private async withPhoneMedia<T>(rawImages: unknown, rawVideos: unknown, rawDocuments: unknown, send: (images: ImageRef[], videos: PhoneVideoInput[], documents: PhoneDocument[]) => T | Promise<T>, optionalImages?: unknown): Promise<T> {
     const wanted = Array.isArray(rawImages) ? (rawImages as { url?: unknown }[]) : [];
     const extra = Array.isArray(optionalImages) ? (optionalImages as { url?: unknown }[]).slice(0, 6) : [];
     const wantedVideos = Array.isArray(rawVideos) ? (rawVideos as { chunks?: unknown; name?: unknown }[]) : [];
-    if (!wanted.length && !extra.length && !wantedVideos.length) return send([], []);
+    const files = Array.isArray(rawDocuments) ? rawDocuments : [];
+    if (files.length && files.length + wanted.length + wantedVideos.length > 6) throw new Error('Too many attachments');
+    if (!wanted.length && !extra.length && !wantedVideos.length && !files.length) return send([], [], []);
     if (wantedVideos.length > MAX_PHONE_VIDEOS) throw new Error(`at most ${MAX_PHONE_VIDEOS} videos`);
     const dir = paths.inbox(this.deps.home ?? os.tmpdir());
     const download = this.deps.download ?? convexDownloader();
@@ -7299,7 +7302,17 @@ export class ConvexSync {
         const name = typeof entry?.name === 'string' && entry.name.trim() ? entry.name.trim() : undefined;
         videos.push({ path: videoFile, ...(name ? { name } : {}) });
       }
-      return await send(images, videos);
+      const documents: PhoneDocument[] = [];
+      for (const entry of files) {
+        if (typeof entry?.url !== 'string' || typeof entry.name !== 'string') throw new Error('Invalid file attachment');
+        const bytes = await downloadVideoChunk(entry.url);
+        if (bytes.byteLength > MAX_DOCUMENT_BYTES) throw new Error('File exceeds 10 MB');
+        const file = path.join(dir, `phone-document-${crypto.randomUUID()}`);
+        tempFiles.push(file);
+        fs.writeFileSync(file, bytes, { flag: 'wx', mode: 0o600 });
+        documents.push({ path: file, name: entry.name });
+      }
+      return await send(images, videos, documents);
     } finally {
       for (const file of tempFiles) fs.rmSync(file, { force: true });
     }
@@ -7420,11 +7433,11 @@ export class ConvexSync {
         const reach = { ...(isPermissionMode(a.ceiling) ? { ceiling: a.ceiling } : {}), ...(typeof a.outside === 'string' && a.outside ? { outside: a.outside.slice(0, 40) } : {}) };
         const answers = agent || tools ? undefined : phoneAnswers(a.answers);
         const real = answers ? this.realAskAnswers(needThread(), answers) : undefined;
-        await this.withPhoneMedia(a.images, a.videos, (images, videos) =>
+        await this.withPhoneMedia(a.images, a.videos, a.documents, (images, videos, documents) =>
           host.send(needThread(), text, images, {
             ...(agent ? { notOwner: true as const, ...reach } : tools ? { origin: 'runner' as const, ...(typeof a.wakeReason === 'string' && a.wakeReason ? { wakeReason: a.wakeReason.slice(0, 200) } : {}), ...reach } : origin),
             ...(real ? { answers: real.answers, ...(real.views.partial?.length || real.views.unclear?.length ? { askViews: real.views } : {}) } : {}),
-            ...(videos.length ? { videos } : {}),
+            ...(videos.length ? { videos } : {}), ...(documents.length ? { documents } : {}),
           }),
         );
         return undefined;
@@ -7576,11 +7589,11 @@ export class ConvexSync {
         if (a.cloud !== undefined && (!mac || !host.cloud)) throw new Error("This runner can't take a thread from another Mac's queue, so it wasn't started.");
         // An agent's with nobody named would start as the user's own.
         if (a.by === 'agent' && !starter) throw new Error("This new thread is an agent's, but doesn't say which thread asked for it, so it wasn't started.");
-        const { thread } = await this.withPhoneMedia(a.images, a.videos, async (images, videos) => { const make = () => host.create({
+        const { thread } = await this.withPhoneMedia(a.images, a.videos, a.documents, async (images, videos, documents) => { const make = () => host.create({
           text,
           ...(mac ? { id: mac.id, fromMac: mac.message } : {}),
           ...(images.length ? { images } : {}),
-          ...(videos.length ? { videos } : {}),
+          ...(videos.length ? { videos } : {}), ...(documents.length ? { documents } : {}),
           ...(typeof a.cwd === 'string' ? { cwd: a.cwd } : {}),
           ...(typeof a.accountId === 'string' ? { accountId: a.accountId } : {}),
           ...(typeof a.poolId === 'string' ? { poolId: a.poolId } : {}),

@@ -29,7 +29,7 @@ import type { AgentApprovalRequest, ProjectControl, RemoteControl, ScheduleContr
 import type { RemoteThreads } from './thread-index.ts';
 import type { ToolApprovalAnswer } from './adapters/types.ts';
 import type { Scheduler } from './schedules.ts';
-import { copyVideoInto, placeVideoPaths } from './media.ts';
+import { copyVideoInto, placeDocuments, placeVideoPaths } from './media.ts';
 import type { CommandHost } from './sync.ts';
 import type { DrainProjectOp, MembershipChange, Projects } from './projects.ts';
 import { TASK_WAIT_WHY, type DrainTaskOp, type ProjectTaskStore, type TaskControl } from './project-tasks-store.ts';
@@ -1379,11 +1379,11 @@ export function phoneCommands(runner: Runner, remote?: Pick<Peers, 'owns' | 'cal
       // so even an older draining runner handles them with no extra RPC surface.
       let body = text;
       let fallbackOpts = o;
-      if (o.videos?.length) {
+      if (o.videos?.length || o.documents?.length) {
         const mediaDir = path.join(paths.threads(runner.cfg.home), id, 'media');
-        const saved = o.videos.map((v) => copyVideoInto(mediaDir, v.path, v.name));
-        body = placeVideoPaths(text, saved);
-        fallbackOpts = { ...o, videos: undefined };
+        const saved = (o.videos ?? []).map((v) => copyVideoInto(mediaDir, v.path, v.name));
+        body = placeDocuments(mediaDir, placeVideoPaths(text, saved), o.documents);
+        fallbackOpts = { ...o, videos: undefined, documents: undefined };
       }
       return at(id, 'threads.send', { text: body, ...(images.length ? { images } : {}), origin: o.origin, ...(o.wakeReason ? { wakeReason: o.wakeReason } : {}), ...(o.answers ? { answers: o.answers } : {}), ...(o.askViews ? { askViews: o.askViews } : {}), ...(o.notOwner ? { notOwner: true } : {}), ...(o.ceiling ? { ceiling: o.ceiling } : {}), ...(o.outside ? { outside: o.outside } : {}) }, () => runner.send(id, body, images, fallbackOpts)) as { turnId: string };
     },

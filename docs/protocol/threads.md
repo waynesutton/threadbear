@@ -55,6 +55,15 @@ order.
 An older runner hands the agent the markers as words, with every picture
 before them; an older app shows them as words.
 
+## Documents from the phone
+
+`phone:send` and `phone:create` accept optional `documents` entries with
+`storageId` and `name` for Markdown, PDF, SVG and HTML. Each uses one phone
+upload, up to 10 MB. Photos, documents and videos share six slots. Only a
+runner sending `documents: true` to `sync:takeCommand` can claim these messages.
+It saves each file in the thread's media folder and replaces each `[File N]`
+with its quoted path. It never runs the document or renders it as a page.
+
 ## Videos from the phone
 
 From backend API 114, `phone:send` and `phone:create` take optional `videos`

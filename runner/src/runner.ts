@@ -99,7 +99,7 @@ import { RUNNER_VERSION, expandHome, paths, peekRunnerJson, type Config } from '
 import { mergeCompletion, completionOpen } from './completion.ts';
 import { experimentOn, experimentsOn } from './experiments.ts';
 import { UNKNOWN_WAIT_MS, limitWhy, nextLogin, pickInPool, poolAccounts, type SpendLimitWait } from './pools.ts';
-import { copyImageInto, copyVideoInto, imageRefFor, importImageInto, placeVideoPaths, type PhoneVideoInput } from './media.ts';
+import { copyImageInto, copyVideoInto, imageRefFor, importImageInto, placeDocuments, placeVideoPaths, type PhoneDocument, type PhoneVideoInput } from './media.ts';
 import { ImportQuota } from './media-quota.ts';
 import { isDirectory } from './fsutil.ts';
 import { commandFolders } from './tools.ts';
@@ -3181,7 +3181,7 @@ export class Runner {
     // told it went. Refused instead (a phone's command fails with this);
     // before the pack it waits in the queue and moves with the thread.
     if (movingPacked(st.rt.moving)) throw new RpcError(ErrorCode.busy, PACKED_REFUSAL);
-    if (!text && images.length === 0 && !opts.videos?.length) throw new RpcError(ErrorCode.badParams, 'text or images required');
+    if (!text && images.length === 0 && !opts.videos?.length && !opts.documents?.length) throw new RpcError(ErrorCode.badParams, 'text or images required');
     if ((opts.fastOnce || opts.persistentOnce) && st.rt.turn) throw new RpcError(ErrorCode.busy, 'A turn is already running. Send normally to add to it.');
     if (opts.sender) this.checkSender(opts.sender);
     // Its turn was made up; a real agent picking it up would only be lost.
@@ -3270,7 +3270,7 @@ export class Runner {
         throw new RpcError(ErrorCode.badParams, (e as Error).message);
       }
     });
-    const bodyText = videoRefs.length ? placeVideoPaths(text, videoRefs) : text;
+    const bodyText = placeDocuments(media, placeVideoPaths(text, videoRefs), opts.documents);
     // Someone else's message answers for the runner's nudge, which would
     // otherwise run after it, over its end_turn. Only once it's accepted:
     // a refused one leaves the nudge (the reviews, 28 Nov 2026).
@@ -9028,7 +9028,7 @@ for (const part of [looseEndsPart, quietInboxPart, inboxGuessPart, nestedPart, c
 // allowed at; lowered since, the send is refused here, where it's queued, so
 // no wait after the tool's own check (a handover's reconnect) lets it through
 // (finding 226, checkSender).
-export type SendOptions = { persistentOnce?: true; fastOnce?: 'claude' | 'codex'; outside?: string; notOwner?: true; mikesAct?: true; ceiling?: PermissionMode; sender?: { threadId: string; mode: PermissionMode }; origin?: MessageOrigin; wakeReason?: string; reply?: MailReply; scheduleId?: string; preserveSchedule?: boolean; queue?: boolean; answers?: AskAnswer[]; askViews?: AskViews; editOf?: number; messageId?: string; scheduledSince?: number; videos?: PhoneVideoInput[]; fast?: boolean };
+export type SendOptions = { persistentOnce?: true; fastOnce?: 'claude' | 'codex'; outside?: string; notOwner?: true; mikesAct?: true; ceiling?: PermissionMode; sender?: { threadId: string; mode: PermissionMode }; origin?: MessageOrigin; wakeReason?: string; reply?: MailReply; scheduleId?: string; preserveSchedule?: boolean; queue?: boolean; answers?: AskAnswer[]; askViews?: AskViews; editOf?: number; messageId?: string; scheduledSince?: number; documents?: PhoneDocument[]; videos?: PhoneVideoInput[]; fast?: boolean };
 
 // What recheckWaitStates compares: a change to either is a new summary.
 function workKeyOf(work: { what: string; line: string } | undefined): string | undefined {

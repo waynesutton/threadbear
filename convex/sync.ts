@@ -284,6 +284,7 @@ export function finishedArgs(args: Record<string, unknown> | undefined): Record<
   // request and claim. The queue only lets this call carry those three ids.
   if (args?.method === 'requests.confirmStart') return { method: args.method, params: args.params };
   const out: Record<string, unknown> = {};
+  if (Array.isArray(args?.documents)) out.documents = args.documents;
   if (Array.isArray(args?.images)) out.images = args.images;
   if (Array.isArray(args?.videos)) out.videos = args.videos;
   // Kept so phone:update can recognize a markSeen that already finished for an unchanged row.
@@ -291,11 +292,12 @@ export function finishedArgs(args: Record<string, unknown> | undefined): Record<
   return out;
 }
 
-/** Every stored file a command carries: its photos (`images`) and video chunks (`videos`). */
+/** Every stored file a command carries: its documents, photos (`images`) and video chunks (`videos`). */
 export function commandStorageIds(args: Record<string, unknown> | undefined): Id<'_storage'>[] {
   const out: Id<'_storage'>[] = [];
-  if (Array.isArray(args?.images)) {
-    for (const image of args.images as { storageId?: Id<'_storage'> }[]) {
+  for (const files of [args?.images, args?.documents]) {
+    if (!Array.isArray(files)) continue;
+    for (const image of files as { storageId?: Id<'_storage'> }[]) {
       if (image?.storageId) out.push(image.storageId);
     }
   }
@@ -4520,20 +4522,21 @@ export const takeCommand = mutation({
   // An older runner without it is answered false on a video command so it
   // leaves the command pending instead of sending only the text and deleting
   // the video chunks on finish.
-  args: { key: v.string(), commandId: v.id('commands'), attempt: v.optional(v.string()), videos: v.optional(v.boolean()) },
+  args: { key: v.string(), commandId: v.id('commands'), attempt: v.optional(v.string()), videos: v.optional(v.boolean()), documents: v.optional(v.boolean()) },
   returns: v.boolean(),
-  handler: async (ctx, { key, commandId, attempt, videos }) => {
+  handler: async (ctx, { key, commandId, attempt, videos, documents }) => {
     const caller = await runnerAuth(ctx, key, 'takeCommand');
     if (attempt !== undefined && !ATTEMPT.test(attempt)) throw new ConvexError({ kind: 'badArgs', message: 'attempt must be 8 to 64 letters, digits, - or _' });
     const c = await ctx.db.get(commandId);
     if (!c) return false;
-    const cantStitch = Array.isArray(c.args?.videos) && c.args.videos.length > 0 && videos !== true;
+    const missingMediaSupport = (Array.isArray(c.args?.videos) && c.args.videos.length > 0 && videos !== true)
+      || (Array.isArray(c.args?.documents) && c.args.documents.length > 0 && documents !== true);
     // This same take, asked again: it committed, but its answer never reached
     // the runner (a dropped connection), which would otherwise drop the
     // command and leave it taken with nobody running it. The machine's
     // sameAttempt guard says yes, and nothing changes.
     if (c.state === 'taken' && attempt !== undefined) {
-      if (cantStitch) return false;
+      if (missingMediaSupport) return false;
       if (!(await mayConsume(ctx, caller, c))) throw forbidden("take that command: it isn't for its runner");
       return (await command.send(ctx, commandId, { type: 'TAKE', attempt })).status === 'done';
     }
@@ -4547,7 +4550,7 @@ export const takeCommand = mutation({
       return false;
     }
     // After that check, so an older runner asking still settles a dead sender's video.
-    if (cantStitch) return false;
+    if (missingMediaSupport) return false;
     // A thread's command is for the runner that has the thread now: one
     // queued before the thread moved to another runner (or went) isn't
     // applied by the runner that had it, which may keep a copy.

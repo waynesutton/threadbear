@@ -42,6 +42,7 @@ const MAX_COMMAND_IMAGES = 6;
 // carries at most 24 video chunks in all across its videos (API 114).
 export const MAX_VIDEO_CHUNKS = 12;
 export const MAX_VIDEO_CHUNKS_PER_COMMAND = 24;
+const phoneDocument = v.object({ storageId: v.id('_storage'), name: v.string() });
 const phoneVideo = v.object({ chunks: v.array(v.id('_storage')), name: v.optional(v.string()) });
 // What may wait for one runner (queue): a runner asleep for a night gets a
 // few dozen; past these a phone's next one is refused until it takes some.
@@ -1419,16 +1420,17 @@ export const schedule = mutation({
 // images (API 18): photos put in file storage with imageUploadUrl.
 // videos (API 114): compressed or chunked videos put in file storage with imageUploadUrl.
 export const send = mutation({
-  args: { token: v.string(), threadId: v.string(), text: v.string(), answers: v.optional(v.array(v.object({ action: v.string(), answer: v.string() }))), images: v.optional(v.array(v.id('_storage'))), videos: v.optional(v.array(phoneVideo)) },
+  args: { token: v.string(), threadId: v.string(), text: v.string(), answers: v.optional(v.array(v.object({ action: v.string(), answer: v.string() }))), images: v.optional(v.array(v.id('_storage'))), documents: v.optional(v.array(phoneDocument)), videos: v.optional(v.array(phoneVideo)) },
   returns: v.id('commands'),
-  handler: async (ctx, { token, threadId, text, answers, images, videos }) => {
+  handler: async (ctx, { token, threadId, text, answers, images, videos, documents }) => {
     const me = await checkPhoneToken(ctx, token);
     // Before its photos and videos are looked up (queue() checks again, and counts).
     await withinLimits(ctx, limitKeys('send', me.id, SEND_LIMITS), 'Too many sent');
     const t = await findThread(ctx, threadId);
+    const documentArgs = await commandDocuments(ctx, me.id, documents, (images?.length ?? 0) + (videos?.length ?? 0));
     const photoArgs = await commandImages(ctx, me.id, images);
     const videoArgs = await commandVideos(ctx, me.id, videos, images?.length ?? 0);
-    return queue(ctx, me.id, t.runnerId, 'send', threadId, { text, ...(answers?.length ? { answers } : {}), ...photoArgs, ...videoArgs });
+    return queue(ctx, me.id, t.runnerId, 'send', threadId, { text, ...(answers?.length ? { answers } : {}), ...photoArgs, ...videoArgs, ...documentArgs });
   },
 });
 
@@ -1888,12 +1890,12 @@ export const share = mutation({
 // takes it, else the main runner still online (or the first one back, as
 // "any"): mainRunner.
 export const create = mutation({
-  args: { startKey: v.optional(v.string()), token: v.string(), text: v.string(), runnerId: v.optional(v.string()), cwd: v.optional(v.string()), accountId: v.optional(v.string()), poolId: v.optional(v.string()), provider: v.optional(v.string()), model: v.optional(v.string()), effort: v.optional(v.string()), images: v.optional(v.array(v.id('_storage'))), videos: v.optional(v.array(phoneVideo)) },
+  args: { startKey: v.optional(v.string()), token: v.string(), text: v.string(), runnerId: v.optional(v.string()), cwd: v.optional(v.string()), accountId: v.optional(v.string()), poolId: v.optional(v.string()), provider: v.optional(v.string()), model: v.optional(v.string()), effort: v.optional(v.string()), images: v.optional(v.array(v.id('_storage'))), documents: v.optional(v.array(phoneDocument)), videos: v.optional(v.array(phoneVideo)) },
   returns: v.id('commands'),
-  handler: async (ctx, { startKey, token, text, runnerId, cwd, accountId, poolId, provider, model, effort, images, videos }) => {
+  handler: async (ctx, { startKey, token, text, runnerId, cwd, accountId, poolId, provider, model, effort, images, videos, documents }) => {
     const me = await checkPhoneToken(ctx, token);
     if (startKey !== undefined) {
-      if (!/^\d{13}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(startKey) || images?.length || videos?.length) {
+      if (!/^\d{13}-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(startKey) || images?.length || videos?.length || documents?.length) {
         throw new ConvexError({ kind: 'badArgs', message: 'Invalid text start key.' });
       }
       const existing = await ctx.db.query('commands').withIndex('by_issuer_start', (q) =>
@@ -1907,9 +1909,10 @@ export const create = mutation({
     }
     await withinLimits(ctx, limitKeys('send', me.id, SEND_LIMITS), 'Too many sent');
     const target = runnerId ? await knownRunner(ctx, runnerId) : await mainRunner(ctx);
+    const documentArgs = await commandDocuments(ctx, me.id, documents, (images?.length ?? 0) + (videos?.length ?? 0));
     const photoArgs = await commandImages(ctx, me.id, images);
     const videoArgs = await commandVideos(ctx, me.id, videos, images?.length ?? 0);
-    return queue(ctx, me.id, target, 'create', undefined, { text, ...(cwd ? { cwd } : {}), ...(accountId ? { accountId } : {}), ...(poolId ? { poolId } : {}), ...(poolId && provider ? { provider } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...photoArgs, ...videoArgs }, startKey);
+    return queue(ctx, me.id, target, 'create', undefined, { text, ...(cwd ? { cwd } : {}), ...(accountId ? { accountId } : {}), ...(poolId ? { poolId } : {}), ...(poolId && provider ? { provider } : {}), ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...photoArgs, ...videoArgs, ...documentArgs }, startKey);
   },
 });
 
@@ -2373,6 +2376,20 @@ async function commandImages(ctx: QueryCtx, tokenId: Id<'tokens'>, images: Id<'_
     out.push({ storageId, url });
   }
   return { images: out };
+}
+
+async function commandDocuments(ctx: QueryCtx, tokenId: Id<'tokens'>, documents: Infer<typeof phoneDocument>[] | undefined, other: number) {
+  if (!documents?.length) return {};
+  if (documents.length + other > MAX_COMMAND_IMAGES) throw new ConvexError({ kind: 'invalid', message: 'at most six attachments' });
+  const out = [];
+  for (const { storageId, name } of documents) {
+    if (!/^[^/\\\x00-\x1f]{1,255}\.(md|markdown|pdf|svg|html?)$/i.test(name)) throw new ConvexError({ kind: 'invalid', message: 'unsupported file name' });
+    const upload = await ctx.db.query('phoneUploads').withIndex('by_storageId', (q) => q.eq('storageId', storageId)).first();
+    const url = upload?.tokenId === tokenId ? await ctx.storage.getUrl(storageId) : null;
+    if (!url) throw new ConvexError({ kind: 'notFound', message: 'that file has gone' });
+    out.push({ name, storageId, url });
+  }
+  return { documents: out };
 }
 
 // A command's videos (API 114): each is 1 to MAX_VIDEO_CHUNKS stored files
