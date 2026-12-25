@@ -646,7 +646,7 @@ test("a lost box's taken message goes back to pending once, for the box that rep
   const s = await boxBackend();
   const first = await s.boot();
   await listThread(s, first.boxKey);
-  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { from: 'mac', text: 'hello' }, createdAt: Date.now() });
+  const id = await machinesMod.queued(s.ctx, { issuerOwnerHash: await sha256(OWNER), runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { from: 'mac', text: 'hello' }, createdAt: Date.now() });
   assert.equal(await call(s.ctx, sync.takeCommand, { key: first.boxKey, commandId: id }), true);
   assert.equal(command(s, id).state, 'taken');
   // The provider says the box is gone: a new one is asked for, and the take is put back.
@@ -677,7 +677,7 @@ test("requeueing leaves a lost box's save, and anything taken after the loss, al
   await boxes.askToSave(s.ctx, s.box());
   const save1 = s.rows('commands').find((c) => c.kind === 'save')!;
   assert.equal(await call(s.ctx, sync.takeCommand, { key: got.boxKey, commandId: save1._id }), true);
-  const late = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { from: 'mac', text: 'later' }, createdAt: Date.now() });
+  const late = await machinesMod.queued(s.ctx, { issuerOwnerHash: await sha256(OWNER), runnerId: BOX_RUNNER, threadId: THREAD, kind: 'send', args: { from: 'mac', text: 'later' }, createdAt: Date.now() });
   assert.equal(await call(s.ctx, sync.takeCommand, { key: got.boxKey, commandId: late }), true);
   // Its loss was before that take.
   assert.deepEqual(await call(s.ctx, boxes.requeueLost, { runnerId: BOX_RUNNER, before: Date.now() - 60_000 }), { requeued: 0, lapsed: 0 });
@@ -695,7 +695,7 @@ test("archiving a thread whose box is asleep archives it there: no wake, the pau
   assert.equal(s.state(), 'asleep');
   await s.ctx.db.insert('threadIndex', { runnerId: BOX_RUNNER, threadId: THREAD, title: 't', cwd: '', accountId: '', provider: 'claude', status: 'idle', needsYou: false, unread: false, preview: '', createdAt: 'x', lastActivityAt: 'x', updatedMs: 1 });
   const before = (s.scheduled as unknown[]).length;
-  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', archive: true }, createdAt: Date.now() });
+  const id = await machinesMod.queued(s.ctx, { issuerOwnerHash: await sha256(OWNER), runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', archive: true }, createdAt: Date.now() });
   const jobs = (s.scheduled as { fn: string; args: Record<string, unknown> }[]).slice(before);
   assert.ok(!jobs.some((j) => j.fn.endsWith('wakeFor')), 'nothing wakes it');
   const job = jobs.find((j) => j.fn.endsWith('archiveAsleep'));
@@ -709,7 +709,7 @@ test("archiving a thread whose box is asleep archives it there: no wake, the pau
   assert.equal(s.state(), 'gone');
   assert.ok(s.hasFile('save1'), 'its save stays, for unarchiving');
   // A message or an unarchive still brings it back, from the save.
-  await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', unarchive: true }, createdAt: Date.now() });
+  await machinesMod.queued(s.ctx, { issuerOwnerHash: await sha256(OWNER), runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', unarchive: true }, createdAt: Date.now() });
   assert.ok((s.scheduled as { fn: string }[]).some((j) => j.fn.endsWith('wakeFor')));
 });
 
@@ -718,7 +718,7 @@ test('an archive for a box that woke meanwhile is left to its runner', async () 
   const { boxKey } = await s.boot();
   await s.report({ type: 'IDLE' });
   await save(s, boxKey, 'save1');
-  const id = await machinesMod.queued(s.ctx, { runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', archive: true }, createdAt: Date.now() });
+  const id = await machinesMod.queued(s.ctx, { issuerOwnerHash: await sha256(OWNER), runnerId: BOX_RUNNER, threadId: THREAD, kind: 'update', args: { from: 'mac', archive: true }, createdAt: Date.now() });
   await s.report({ type: 'WAKE' });
   await s.report({ type: 'RESUMED' });
   await call(s.ctx, boxes.archiveAsleep, { threadId: THREAD, commandId: id });
@@ -766,6 +766,10 @@ test('the phone starts a thread on a virtual runner from a listed repo, on a log
   const create = command(s, started.commandId);
   assert.equal(create.kind, 'create');
   assert.equal(create.args.from, 'phone');
+  // Its sender is the phone's own token, never the owner key, so it stops with
+  // that token and still passes the retired-key check.
+  assert.equal(create.issuerTokenId, s.rows('tokens')[0]._id);
+  assert.equal(create.issuerOwnerHash, undefined);
   assert.equal(create.runnerId, started.runnerId);
   assert.ok(s.rows('threadIndex').some((r) => r.threadId === started.threadId && r.status === 'starting' && r.cwd === '/Users/m/threadbear'));
   assert.ok(s.rows('cloudRepos')[0].usedAt > 1, 'first on the list next time');

@@ -411,6 +411,22 @@ test("revoking cancels that key's commands no runner has taken, and Revoke all e
   assert.equal((await call(s.ctx, mcp.listAgentKeys, { key: OWNER })).length, 0);
 });
 
+// Mike's owner key check (25 Dec 2026) asks who stands behind a command. An
+// agent's key does behind its own, while it's good.
+test("a command waiting for its runner goes only while the agent's key is good", async (t) => {
+  t.after(() => { process.env.RUNNER_KEY = OWNER; });
+  for (const ended of [undefined, { revokedAt: 1 }, { expiresAt: 1 }]) {
+    const s = await setup();
+    const { secret, key } = await s.issue({ scope: 'write' });
+    await s.tool(secret, 'start_thread', { text: 'a' });
+    const commandId = s.rows('commands')[0]!._id;
+    process.env.RUNNER_KEY = 'next-owner';
+    if (ended) await s.ctx.db.patch('agentKeys', key.id, ended);
+    assert.equal(await call(s.ctx, sync.takeCommand, { key: 'next-owner', commandId }), !ended);
+    assert.equal(s.rows('commands')[0]!.state, ended ? 'failed' : 'taken');
+  }
+});
+
 test('an error a tool hits says only what it may: never an internal message', async () => {
   const s = await setup();
   const { secret } = await s.issue({ readAll: true });

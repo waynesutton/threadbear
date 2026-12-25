@@ -175,3 +175,33 @@ test('revoking drops waiting deliveries and cancels runs no runner has taken', a
   await call(s2.ctx, hooks.revokeWebhook, { key: OWNER, id: k2.hook.id });
   assert.equal(s2.commands()[0]!.state, 'failed');
 });
+
+// Mike's owner key check (25 Dec 2026) asks who stands behind a command. A
+// hook does behind its own, while it's good.
+test("a run waiting for its runner goes only while its hook is good, whatever becomes of the owner key", async (t) => {
+  t.after(() => { process.env.RUNNER_KEY = OWNER; });
+  const sync = load('sync');
+  for (const ended of [undefined, { revokedAt: 1 }, { expiresAt: 1 }]) {
+    const s = await setup();
+    const { secret, hook } = await s.issue();
+    await s.post(s.pathOf(secret), '{}');
+    const { _id: commandId, issuerOwnerHash } = s.commands()[0]!;
+    assert.equal(issuerOwnerHash, undefined);
+    process.env.RUNNER_KEY = 'next-owner';
+    // The row alone, so it's the take's own look that's tested.
+    if (ended) await s.ctx.db.patch('webhooks', hook.id, ended);
+    assert.equal(await call(s.ctx, sync.takeCommand, { key: 'next-owner', commandId }), !ended);
+    assert.equal(s.commands()[0]!.state, ended ? 'failed' : 'taken');
+  }
+});
+
+test("a hook's mark stands for nothing without the hook, or beside a retired owner key", async () => {
+  const s = await setup();
+  const { hook } = await s.issue();
+  const { queued } = load('machines');
+  const fields = (hookId: string) => ({ runnerId: 'm5', kind: 'create', args: { from: { backend: 'webhooks' }, webhook: { hookId } }, createdAt: NOW });
+  await assert.rejects(queued(s.ctx, fields('made-up')), /webhook that sent it/);
+  await assert.rejects(queued(s.ctx, { ...fields(hook.id), issuerOwnerHash: await sha256('retired') }), /active owner key/);
+  await assert.rejects(queued(s.ctx, { ...fields(hook.id), args: { from: { backend: 'tasks' } } }), /active owner key/);
+  assert.equal(s.commands().length, 0);
+});

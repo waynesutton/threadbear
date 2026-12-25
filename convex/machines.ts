@@ -27,7 +27,7 @@ import { boxTokenGrant as boxTokenGrantMachine } from './boxTokenGrantMachine';
 import { artifactAccessRequest as artifactAccessRequestMachine } from './artifactAccessRequestMachine';
 import { steppingFor } from './stepping';
 import { wakeIfAsleep, wakeLevelOf } from './boxHooks';
-import { isActiveOwnerHash, queuedByBackend } from './commandSender';
+import { isActiveOwnerHash, ownSender, queuedByBackend } from './commandSender';
 import { cloudPlace, requestsCompute } from './cloudControl';
 
 // A machine whose backfill's stepping stone is being deployed is left out (stepping.ts).
@@ -63,7 +63,10 @@ export async function queued(ctx: MutationCtx, fields: Omit<WithoutSystemFields<
   if (fields.issuerTokenId === undefined && !queuedByBackend(fields)) throw new Error(`a ${fields.kind} command with no token behind it must be marked from: 'mac'`);
   // A box start crosses from an action to this mutation. Rotation might
   // have finished since the action checked the caller.
-  if (fields.issuerTokenId === undefined && fields.kind !== 'save' && (!fields.issuerOwnerHash || !(await isActiveOwnerHash(fields.issuerOwnerHash)))) {
+  // An outside agent's key or a webhook is its own sender (this copy's).
+  const own = fields.issuerTokenId === undefined && !fields.issuerOwnerHash ? await ownSender(ctx, fields) : undefined;
+  if (own?.gone) throw new ConvexError({ kind: 'forbidden', message: own.gone });
+  if (!own && fields.issuerTokenId === undefined && fields.kind !== 'save' && (!fields.issuerOwnerHash || !(await isActiveOwnerHash(fields.issuerOwnerHash)))) {
     throw new ConvexError({ kind: 'forbidden', message: 'This command needs an active owner key.' });
   }
   const wakeLevel = wakeLevelOf(fields.kind, fields.args);

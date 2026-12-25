@@ -84,6 +84,8 @@ dashboard panel.
   thread in a box. Each keeps the full SHA-256 digest of the issuing owner
   key (`issuerOwnerHash`). The hourly job also clears pending commands
   whose key is gone or unknown (`sync:dropLegacyCommands`).
+  An outside agent's key or a webhook (this copy's) stands behind its own
+  commands instead, and they run only while it isn't revoked or out of date.
 - `runner/src/sync.ts`: the mirror, documented in docs/protocol/moves.md
   ("Sync"): on with `sync.url` in `runner.json` and `secrets/convex-key`;
   threads, messages (all of them, backfilled once), the pending
@@ -393,7 +395,7 @@ phone names must be one that has heartbeated (or `"any"`), else
   runner `phone:runners` marks `parseView: true`; another is refused with
   `badArgs`.
 - `phone:updateProject({ token, runnerId, projectId, title?, archived? })`
-  (API 197, this copy's) → commandId: renames a project, or archives or
+  (API 204, this copy's) → commandId: renames a project, or archives or
   restores it, from the phone. Queued as a `project` command for the
   project's own runner, which applies it as the Mac app's save does
   (`projects.update`, as Mike's); the mirror follows with the next projects
