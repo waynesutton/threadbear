@@ -4561,7 +4561,9 @@ test("sharing switched off: Convex is told till it answers, over a restart, so n
     assert.ok((await c.cs.live()).segments.length > 0, 'what it sent stays there');
     c.sw.share = true;
     await c.uploaded(A);
-    await until(async () => (await c.find('evening')).length > 0, 'what was missed is put');
+    // A tick may put the hour before the index has the new words, and the
+    // next put of it is ten minutes on: so the time goes on.
+    await until(async () => (c.advance(MIN), (await c.find('evening')).length > 0), 'what was missed is put');
     await until(async () => (await c.s.uploadNow(), !c.cs.row()!.off), 'and shared again');
   }));
 
