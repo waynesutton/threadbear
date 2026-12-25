@@ -2793,6 +2793,29 @@ impl Composer {
         }
     }
 
+    /// What a plain click on a chip opens: its task, its file or its picture.
+    fn press_chip(&mut self, chip: &SharedString, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self
+            .mentions
+            .get(chip)
+            .and_then(|c| c.url.strip_prefix("task:"))
+        {
+            let id = id.to_owned();
+            let app = self.app.clone();
+            window.defer(cx, move |window, cx| {
+                if let Some(app) = app.upgrade() {
+                    app.update(cx, |app, cx| app.open_workspace_task(&id, window, cx));
+                }
+            });
+            return;
+        }
+        if self.open_file_chip(chip, cx) {
+            return;
+        }
+        let input = self.input.clone();
+        self.open_picture(&input, chip, window, cx);
+    }
+
     /// The text field, at the transcript's body size and line height so a
     /// message keeps its rhythm when it's sent (ComposerTextField).
     fn render_text_field(&self, creating: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2991,29 +3014,8 @@ impl Composer {
                     // A card's or thread's chip has no picture, so nothing.
                     .on_token_click(move |event, window, cx| {
                         if let Some(this) = click_target.upgrade() {
-                            this.update(cx, |this, cx| {
-                                if let Some(id) = this
-                                    .mentions
-                                    .get(event.token().id())
-                                    .and_then(|c| c.url.strip_prefix("task:"))
-                                {
-                                    let id = id.to_owned();
-                                    let app = this.app.clone();
-                                    window.defer(cx, move |window, cx| {
-                                        if let Some(app) = app.upgrade() {
-                                            app.update(cx, |app, cx| {
-                                                app.open_workspace_task(&id, window, cx)
-                                            });
-                                        }
-                                    });
-                                    return;
-                                }
-                                if this.open_file_chip(event.token().id(), cx) {
-                                    return;
-                                }
-                                let input = this.input.clone();
-                                this.open_picture(&input, event.token().id(), window, cx);
-                            });
+                            let id = event.token().id();
+                            this.update(cx, |this, cx| this.press_chip(id, window, cx));
                         }
                     }),
             )
