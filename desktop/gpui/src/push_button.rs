@@ -6,6 +6,7 @@
 // yellow, not a grey box), as AppKit's does. Measured against the Swift app's
 // pictures (features/tools/pixel-overlay.swift, since deleted): 80 wide for "Try again",
 // #2e2e2e on #1c1c1c, #ebebeb on white, #474231 on the dark bar's #38321f.
+use crate::icons;
 use crate::spinner::Spinner;
 use crate::style::{self, px};
 use gpui_kit::component::{ActiveTheme as _, Sizable as _};
@@ -19,6 +20,7 @@ pub(crate) struct PushButton {
     busy: bool,
     small: bool,
     disabled: bool,
+    menu: bool,
 }
 
 impl PushButton {
@@ -35,6 +37,7 @@ impl PushButton {
             busy: false,
             small: false,
             disabled: false,
+            menu: false,
         }
     }
 
@@ -55,6 +58,12 @@ impl PushButton {
     /// the Browser pane's buttons are.
     pub(crate) fn small(mut self) -> Self {
         self.small = true;
+        self
+    }
+
+    /// A chevron after the label: it opens a menu, and says what's picked.
+    pub(crate) fn menu(mut self) -> Self {
+        self.menu = true;
         self
     }
 
@@ -99,7 +108,10 @@ impl PushButton {
             })
             .when(disabled, |s| s.opacity(0.45))
             .when(!busy && !disabled, |s| s.on_click(on_click))
-            .child(self.label);
+            .child(self.label)
+            .when(self.menu, |s| {
+                s.child(icons::symbol("chevron.down").with_size(px(10.)))
+            });
         crate::highlights::tipped(button, self.tip).into_any_element()
     }
 }

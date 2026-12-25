@@ -34,6 +34,7 @@ import { runnerKeysCommand } from './runner-keys.ts';
 import { pickRunner } from './moves.ts';
 import { formatIndex, formatRecheck, type IndexStatus, type NoIndex } from './archive-progress.ts';
 import { forTerminal } from './terminal-text.ts';
+import { runnerArchive } from './archive-access.ts';
 import { formatArchiveLimits, parseSize, type ArchiveLimits } from './archive-limits.ts';
 import { buildExit, formatBuild, type BuildResult } from './archive-build.ts';
 import { staleRelease, readRelease } from './release.ts';
@@ -116,6 +117,9 @@ const OPTIONS = {
   // tb plugin preview
   panel: { type: 'string' },
   in: { type: 'string' },
+  // tb archive search (since: tb activity's)
+  exact: { type: 'boolean' },
+  until: { type: 'string' },
   // tb archive build
   period: { type: 'string' },
   keep: { type: 'string' },
@@ -144,6 +148,8 @@ const OPTIONS = {
   app: { type: 'string' },
   flyctl: { type: 'boolean' },
   'delete-app': { type: 'boolean' },
+  // tb runner archive
+  yes: { type: 'boolean' },
   lines: { type: 'string', short: 'n' },
   follow: { type: 'boolean', short: 'f' },
   since: { type: 'string' },
@@ -177,6 +183,9 @@ const HELP = `tb: talk to the Threadbear runner
                                   the one holding the date): sizes and timings, never the text. Without
                                   --upload nothing is uploaded, and --keep keeps the files in that folder;
                                   with it each period built is put into Convex, newest first
+  tb archive search <words> [--exact] [--since <date>] [--until <date>]
+                                  the words looked up in Convex and in this Mac's own index, and what
+                                  either has that the other hasn't, with why (the main Mac's)
   tb move <threadId> <folder>
   tb move <threadId> --to <runner> [--cwd DIR] [--account ID] [--preview]
                                   moves the thread whole to another of your machines
@@ -258,6 +267,18 @@ ${TABLES_HELP}
   tb runner memory [<runnerId> on|off]
                                   on the main Mac: which other runners get this Mac's rules and
                                   memory notes (off: it gets none and removes its copy)
+  tb runner archive               on the main Mac: which other computers share their threads for
+                                  search, how much each has sent and what may be missing
+  tb runner archive <runnerId> share on|off [--yes]
+                                  every thread there outside its private folders goes to your
+                                  Convex, secrets masked (on says so first, and needs --yes);
+                                  off hides what it sent at once
+  tb runner archive <runnerId> search on|off [--yes]
+                                  whether agents there may search and read every other computer
+                                  that shares, this Mac too (on says so first, and needs --yes)
+  tb runner archive <runnerId> clear [--yes]
+                                  takes what it sent out of Convex, and nothing else: says what
+                                  first, and needs --yes
   tb runner check [--ssh <host>]  whether a Mac with a runner key also has a deploy key or
                                   Convex login (either can do anything to the deployment)
   tb runner rotate-owner [--finish] [--lock-out <runnerId,...>]
@@ -303,7 +324,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   approve: [],
   answer: [],
   snooze: [],
-  archive: ['period', 'keep'],
+  archive: ['exact', 'since', 'until', 'period', 'keep', 'upload'],
   unarchive: ['wrong-hide'],
   move: ['to', 'cwd', 'account', 'preview', 'json'],
   delete: [],
@@ -335,7 +356,7 @@ const COMMAND_FLAGS: Record<string, Flag[]> = {
   land: ['dry-run', 'again', 'despite-red', 'allow-format', 'full', 'expect-commit', 'expect-base'],
   'red-watch': ['quiet'],
   cloud: ['json', 'org', 'app', 'flyctl'],
-  runner: ['ssh', 'out', 'id', 'json', 'finish', 'replace', 'drop', 'snapshot', 'keys-checked', 'lock-out', 'purge'],
+  runner: ['ssh', 'out', 'id', 'json', 'finish', 'replace', 'drop', 'snapshot', 'keys-checked', 'lock-out', 'purge', 'yes'],
 };
 
 // Read but never listed when a command refuses a flag: an agent that sees
@@ -459,8 +480,9 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
   }
-  // Straight to the backend with this Mac's key, so no runner needed either.
-  if (cmd === 'runner') {
+  // Straight to the backend with this Mac's key, so no runner needed either:
+  // all but `archive`, which asks the runner, as that refuses every thread.
+  if (cmd === 'runner' && args[0] !== 'archive') {
     const flags = { ...(typeof values.ssh === 'string' ? { ssh: values.ssh } : {}), ...(typeof values.out === 'string' ? { out: values.out } : {}), ...(typeof values.id === 'string' ? { id: values.id } : {}), json: Boolean(values.json), finish: Boolean(values.finish), replace: Boolean(values.replace), ...(Array.isArray(values.drop) ? { remove: values.drop as string[] } : {}), ...(typeof values.snapshot === 'string' ? { snapshot: values.snapshot } : {}), keysChecked: Boolean(values['keys-checked']), ...(Array.isArray(values['lock-out']) ? { lockOut: values['lock-out'] as string[] } : {}), purge: Boolean(values.purge) };
     // The audit asks this Mac's runner how far each of its threads goes.
     const heads = async () => {
@@ -997,6 +1019,8 @@ async function run(client: RunnerClient, cmd: string, args: string[], f: Flags):
       console.log(`snoozed until ${until === 'needed' ? 'a message comes' : r.thread.snoozedUntilRelease ? 'a new release' : r.thread.snoozedUntilRestart ? 'the runner restarts' : r.thread.snoozedUntil}`);
       return 0;
     }
+    case 'runner':
+      return runnerArchive(client, args.slice(1), { yes: Boolean(f.yes), json: Boolean(f.json) }, (s) => console.log(s), (s) => (console.error(s), 2));
     case 'archive':
     case 'unarchive': {
       // tb archive limits [size|default]: the archive's storage limit in Convex (the owner's; API 152).
@@ -1017,6 +1041,14 @@ async function run(client: RunnerClient, cmd: string, args: string[], f: Flags):
         console.log(formatBuild(r.build));
         return buildExit(r.build);
       }
+      if (cmd === 'archive' && args[0] === 'search') {
+        const query = args.slice(1).join(' ');
+        if (!query.trim()) throw new Error('usage: tb archive search <words> [--exact] [--since <date>] [--until <date>]');
+        const r = await client.call<{ text: string }>('archive.compare', { query, ...(f.exact ? { mode: 'exact' } : {}), ...(typeof f.since === 'string' ? { since: f.since } : {}), ...(typeof f.until === 'string' ? { until: f.until } : {}) });
+        console.log(forTerminal(r.text));
+        return 0;
+      }
+      if (cmd === 'archive' && (f.exact || f.since !== undefined || f.until !== undefined)) throw new Error('--exact, --since and --until go with tb archive search');
       if ((f.period !== undefined || f.keep !== undefined || f.upload !== undefined) && cmd === 'archive') throw new Error('--period, --keep and --upload go with tb archive build');
       const id = await resolveId(client, args[0]);
       if (cmd === 'archive') notSelf(id, STOPS_SELF);

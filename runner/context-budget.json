@@ -1,20 +1,20 @@
 {
   "claude": {
     "instructions": 4079,
-    "tools": 67923,
-    "total": 72002
+    "tools": 68185,
+    "total": 72264
   },
   "codex": {
     "instructions": 2267,
-    "tools": 68184,
-    "total": 70451
+    "tools": 68446,
+    "total": 70713
   },
   "worktreeInstructions": 654,
   "perTool": {
     "add_button": 1944,
     "add_page_to_project": 298,
     "add_print_to_project": 347,
-    "ask_council": 1273,
+    "ask_council": 1402,
     "ask_secret": 1317,
     "create_page": 2107,
     "create_print": 2460,
@@ -53,7 +53,7 @@
     "restore_page": 195,
     "restore_print": 241,
     "schedule_message": 3933,
-    "search_threads": 1600,
+    "search_threads": 1733,
     "send_message": 674,
     "show_options": 3675,
     "show_panel": 1397,

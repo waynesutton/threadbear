@@ -94,9 +94,12 @@ When('I tick the task {string}', async function (this: ThreadbearWorld, title: s
       return;
     }
     if (Date.now() > deadline) throw new Error(`Never saw the circle of the task "${title}"`);
-    // Only the row's top edge is above the fold, so its label shows and its
-    // circle doesn't (Mac CI, 23 Dec): a little further down.
-    await this.app.do({ cmd: 'project', scrollBy: 40 });
+    // At the fold the title can be drawn before the circle beside it, and on
+    // a small screen only the row's top edge may show (Mac CI, 23 Dec).
+    const height = Number(String(await this.app.do({ cmd: 'window' })).split('x').at(-1));
+    const row = labels.find((l) => l.label === title);
+    if (row && row.y > height - 40) await this.app.do({ cmd: 'project', scrollBy: 100 });
+    else await this.app.do({ cmd: 'project', scrollBy: 40 });
     await new Promise((resolve) => setTimeout(resolve, 120));
   }
 });

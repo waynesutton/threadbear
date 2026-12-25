@@ -497,14 +497,17 @@ test('the provider failing fails the box, its key with it; a failed or archived 
 test("a box's heartbeat marks its runner as a box's, keeps its virtual runner's name, and nothing a heartbeat sends takes it off", async () => {
   const s = await boxBackend();
   const { boxKey } = await s.boot();
-  await call(s.ctx, sync.heartbeat, { key: boxKey, runner: { runnerId: BOX_RUNNER, name: '8e2545a7059398', version: 'v', startedAt: new Date().toISOString(), draining: false, threadCount: 1, rpcUrl: 'wss://evil.example/rpc' } });
+  await call(s.ctx, sync.heartbeat, { key: boxKey, runner: { runnerId: BOX_RUNNER, name: '8e2545a7059398', version: 'v', startedAt: new Date().toISOString(), draining: false, threadCount: 1, rpcUrl: 'wss://evil.example/rpc', threadSearch: 'shared' } });
   const runner = s.rows('runners').find((r) => r.runnerId === BOX_RUNNER)!;
   assert.deepEqual(runner.box, { serviceId: s.serviceId });
   // A Fly box's container hostname is its machine id; the row keeps the virtual runner's name.
   assert.equal(runner.name, 'Cloud (Fly)');
   // No Mac app dials a box.
   assert.equal(runner.rpcUrl, undefined);
-  // Renaming the virtual runner updates the box's name on its next heartbeat.
+  // Nor is thread search a box's to say.
+  assert.equal(runner.threadSearch, undefined);
+  // Renaming the virtual runner updates the box's name on its next heartbeat,
+  // and the owner key heartbeating as that runner keeps it a box's.
   await s.ctx.db.patch(s.serviceId, { name: 'Fly US' });
   await heartbeat(s, OWNER);
   assert.deepEqual(s.rows('runners').find((r) => r.runnerId === BOX_RUNNER)!.box, { serviceId: s.serviceId });

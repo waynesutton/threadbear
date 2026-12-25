@@ -454,14 +454,15 @@ export const startThread = action({
     const sealedThreadKey = await seal(await sealKey(), crypto.getRandomValues(new Uint8Array(32)), threadKeyPurpose(a.threadId));
     // Shaped as a runner's own (runner.json's sync.runnerId): 12 hex.
     const runnerId = randomHex(6);
-    return await ctx.runMutation(internal.boxes.beginThread, { ...a, runnerId, sealedThreadKey });
+    return await ctx.runMutation(internal.boxes.beginThread, { ...a, runnerId, sealedThreadKey, issuerOwnerHash: await sha256(key) });
   },
 });
 
 export const beginThread = internalMutation({
-  // from: who asked, for the create's own `from` (the phone's, API 141; else the main Mac).
+  // from: who asked, for the create's own `from` (the phone's; else the main Mac).
   // issuer: the phone's token, so its runner runs it only while that's good (commandSender.ts).
-  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string(), from: v.optional(v.literal('phone')), issuer: v.optional(v.id('tokens')) },
+  // issuerOwnerHash: the owner key that asked, when it was a Mac. One of the two is always there.
+  args: { ...startArgs, runnerId: v.string(), sealedThreadKey: v.string(), from: v.optional(v.literal('phone')), issuer: v.optional(v.id('tokens')), issuerOwnerHash: v.optional(v.string()) },
   returns: v.object({ runnerId: v.string(), commandId: v.id('commands') }),
   handler: async (ctx, a) => {
     const service = await ctx.db.get("runnerServices", a.serviceId);
@@ -478,7 +479,7 @@ export const beginThread = internalMutation({
     await ctx.db.insert('runners', { runnerId: a.runnerId, name: service.name, version: '', startedAt: '', draining: false, threadCount: 0, lastSeenAt: 0, box: { serviceId: a.serviceId } });
     await addBox(ctx, { serviceId: a.serviceId, threadId: a.threadId, runnerId: a.runnerId, login: a.login, repo: a.repo, sealedThreadKey: a.sealedThreadKey });
     // For its own thread (the box takes only that), from the main Mac.
-    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: a.from ?? 'mac' }, ...(a.issuer ? { issuerTokenId: a.issuer } : {}), createdAt: Date.now() });
+    const commandId = await queued(ctx, { runnerId: a.runnerId, threadId: a.threadId, kind: 'create', args: { ...create, from: a.from ?? 'mac' }, ...(a.issuer ? { issuerTokenId: a.issuer } : { issuerOwnerHash: a.issuerOwnerHash }), createdAt: Date.now() });
     // Listed at once, everywhere, before its box has written anything (it may wait a while for a token).
     const { from: _from, issuer: _issuer, ...indexed } = a;
     await ctx.db.insert('threadIndex', firstIndexRow(indexed));
@@ -1034,6 +1035,16 @@ export const wakeWaiting = machines.internalMutation({
     // waiting for a token (ROOM's other step) and uses none of the room.
     for (const row of await ctx.db.query('boxes').withIndex('by_service_state', (q) => q.eq('serviceId', serviceId).eq('boxState.kind', 'waitingForRoom')).take(WAKE_BATCH)) {
       if ((await countRunning(ctx, serviceId, max)) >= max) break;
+      // Rotation may have finished before the hourly cleanup. A box
+      // started here has its create first, queued when its runner was made.
+      const first = await ctx.db.query('commands').withIndex('by_runner_state', (q) => q.eq('runnerId', row.runnerId).eq('state', 'pending')).first();
+      if (first?.kind === 'create' && first.threadId === row.threadId) {
+        const gone = await senderGone(ctx, first);
+        if (gone) {
+          await failUntaken(ctx, first, 'SENDER_GONE', gone);
+          continue;
+        }
+      }
       const r = await boxMachine.send(machineCtx, row._id, { type: 'ROOM' });
       if (r.status === 'done' && r.to === 'creating') woken++;
     }
