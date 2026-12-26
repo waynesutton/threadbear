@@ -221,62 +221,67 @@ impl ProjectStats {
     }
 }
 
-/// The right-hand end of a task's row or card: its status when no heading
-/// says it, Needs you, its counts and its time.
-fn render_task_end(line: &Line, when: String, board: bool, cx: &App) -> Div {
-    let (task, Standing { status, needs_you }) = (line.task, line.standing);
+/// Text in a row or card's small dim type.
+fn small_text(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .flex_none()
+        .text_size(px(style::size::SMALL))
+        .text_color(style::secondary_text(cx))
+        .child(text.into())
+}
+
+/// What a task's row or card says besides its words and time: Needs you, that
+/// an agent finished it, and its counts.
+fn task_end_marks(line: &Line, cx: &App) -> Vec<AnyElement> {
+    let task = line.task;
     let faint = |symbol: &'static str, text: String| {
         h_flex()
             .flex_none()
             .gap(px(4.))
             .text_color(style::secondary_text(cx))
-            .text_size(px(style::size::SMALL))
             .child(crate::icons::symbol(symbol).with_size(px(11.)))
-            .child(text)
+            .child(small_text(text, cx))
+            .into_any_element()
     };
-    let mut end = h_flex()
+    let mut marks = vec![];
+    if line.standing.needs_you {
+        marks.push(needs_you_badge(&task.id, cx).into_any_element());
+    }
+    // An agent says it finished this task of the user's: it says so until
+    // they close it or set a state.
+    if task.agent_finished() {
+        marks.push(crate::project_tasks::agent_finished_mark(task, cx).into_any_element());
+    }
+    if let Some((done, total)) = line.subtasks {
+        marks.push(faint("arrow.turn.down.right", format!("{done} of {total}")));
+    }
+    if !task.thread_ids.is_empty() {
+        marks.push(faint("bubble.left", task.thread_ids.len().to_string()));
+    }
+    marks
+}
+
+/// The right-hand end of a task's row: its status when no heading says it,
+/// its marks and its time.
+fn render_task_end(line: &Line, when: String, cx: &App) -> Div {
+    let extra = if line.subtasks.is_some() {
+        list::SUBTASK_WIDTH
+    } else {
+        0.
+    };
+    h_flex()
         .flex_none()
         .gap(px(10.))
         .justify_end()
-        .when(!board, |end| {
-            let extra = if line.subtasks.is_some() {
-                list::SUBTASK_WIDTH
-            } else {
-                0.
-            };
-            end.min_w(px(56. + extra))
-        });
-    // The columns' headings already say the status.
-    if let Some(word) = status.row_label().filter(|_| !board) {
-        end = end.child(
-            div()
-                .flex_none()
-                .text_size(px(style::size::SMALL))
-                .text_color(style::secondary_text(cx))
-                .child(word),
-        );
-    }
-    if needs_you {
-        end = end.child(needs_you_badge(&task.id, cx));
-    }
-    // An agent says it finished this task of the user's: the row says so
-    // at its right-hand end, until they close it or set a state.
-    if task.agent_finished() {
-        end = end.child(crate::project_tasks::agent_finished_mark(task, cx));
-    }
-    if let Some((done, total)) = line.subtasks {
-        end = end.child(faint("arrow.turn.down.right", format!("{done} of {total}")));
-    }
-    if !task.thread_ids.is_empty() {
-        end = end.child(faint("bubble.left", task.thread_ids.len().to_string()));
-    }
-    end.child(
-        div()
-            .flex_none()
-            .text_size(px(style::size::SMALL))
-            .text_color(style::secondary_text(cx))
-            .child(when),
-    )
+        .min_w(px(56. + extra))
+        .children(
+            line.standing
+                .status
+                .row_label()
+                .map(|word| small_text(word, cx)),
+        )
+        .children(task_end_marks(line, cx))
+        .child(small_text(when, cx))
 }
 
 impl Threadbear {
@@ -923,10 +928,12 @@ impl Threadbear {
     /// fork: tasks. A board card's words: its title, projects, tags and note.
     fn render_card_content(
         &self,
-        task: &ProjectTask,
+        line: &Line,
         title: gpui::Div,
         cx: &Context<Self>,
     ) -> AnyElement {
+        let task = line.task;
+        let marks = task_end_marks(line, cx);
         let mut secondary = vec![self.task_projects_label(task)];
         if !task.tags.is_empty() {
             secondary.push(task.tags.join(", "));
@@ -956,6 +963,17 @@ impl Threadbear {
                     .text_color(style::secondary_text(cx))
                     .child(secondary.join(" · ")),
             )
+            // Keep badges below the title so narrow cards have room for it.
+            .when(!marks.is_empty(), |el| {
+                el.child(
+                    h_flex()
+                        .flex_wrap()
+                        .gap_x(px(10.))
+                        .gap_y(px(4.))
+                        .pt(px(3.))
+                        .children(marks),
+                )
+            })
             .children(self.render_card_extras(task, cx))
             .into_any_element()
     }
@@ -1051,7 +1069,7 @@ impl Threadbear {
             self.render_table_cells(line, lead, title, cx)
         } else {
             let content = if board {
-                self.render_card_content(task, title, cx)
+                self.render_card_content(line, title, cx)
             } else {
                 self.render_list_content(line, title, cx)
             };
@@ -1063,7 +1081,13 @@ impl Threadbear {
             };
             let when = task_view::when(task, time_sort, crate::now_ms());
             let priority = (!board).then(|| list::render_priority(task.priority, cx));
-            let end = render_task_end(line, when, board, cx).into_any_element();
+            // A column's heading already says its cards' status.
+            let end = if board {
+                small_text(when, cx)
+            } else {
+                render_task_end(line, when, cx)
+            }
+            .into_any_element();
             arrow
                 .into_iter()
                 .chain(priority)

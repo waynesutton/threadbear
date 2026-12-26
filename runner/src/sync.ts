@@ -48,7 +48,7 @@ import type { Live, PutAnswer, SegmentBackend } from './archive-put.ts';
 import type { ArchiveLimits } from './archive-limits.ts';
 import type { CloudAnswer } from './archive-compare.ts';
 import type { Cant, FarAnswer, FarBackend, FarText } from './archive-elsewhere.ts';
-import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isPermissionMode, isProvider, remoteCreateModeOf, sentByAgent } from './protocol.ts';
+import { agentsStillWorking, ARCHIVE_VERDICTS, ErrorCode, isEffortLevel, isPermissionMode, isProvider, isRemoteAccessMode, remoteCreateModeOf, sentByAgent } from './protocol.ts';
 import { askRuleOf, literal, unliteral, type AskViews } from './rule-cards.ts';
 import type { Account, ArchiveVerdict, UnarchiveVerdict, ApprovalDecision, ApprovalOption, AskAnswer, CouncilProgress, DesignReview, EffortLevel, ReviewDraft, ImageRef, LabReviewLedger, MailReply, OpenAsk, PermissionMode, PersistedEvent, Pool, Project, Provider, Question, ReplyButton, Schedule, ThreadStartedBy, ThreadSummary } from './protocol.ts';
 import { REMOTE_ALLOW_REFUSED, remoteAllowRefused, remoteCardShowsAll, summaryField } from './tools.ts';
@@ -206,14 +206,14 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 206 in this copy's backend: Mike's 81 to 184, then this copy's own 185 to
-// 206 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 209 in this copy's backend: Mike's 81 to 187, then this copy's own 188 to
+// 209 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board,
 // projects on sidebar rows;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 206;
+export const BACKEND_API_VERSION = 209;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -292,6 +292,9 @@ const SPEND_LIMIT_API_VERSION = 139;
 // (ARCHIVE_KEYED_SEARCH_API_VERSION).
 // API 183: the heartbeat's `threadSearch` (THREAD_SEARCH_API_VERSION).
 // API 184: archive:liveSegments' `newest` (ARCHIVE_NEWEST_API_VERSION).
+// API 186: a council's models carry `pose` (COUNCIL_POSE_API_VERSION).
+// API 187: an `update` carries `permissionMode`, the user's access change from
+// the main Mac's app (relay.ts ACCESS_API).
 // An index segment's part (up to 8 MiB) is given the time it takes at a
 // slow uplink (1 Mbit/s: a phone hotspot, hotel wifi), never less than any
 // other POST: at 15 s a part needs 4.5 Mbit/s, so a slower link could never
@@ -360,18 +363,18 @@ export const TASK_DELETE_API_VERSION = 146;
 // (sync:projectTasksSince, project-tasks-store.ts connect) rather than the whole list.
 export const TASK_SINCE_API_VERSION = 160;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 200: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 203: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 200;
+const POOL_MODEL_DEFAULTS_API_VERSION = 203;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 198;
+const CLOUD_REPOS_API_VERSION = 201;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141, then 149 when his took 142 to 144).
-export const COMPLETION_API_VERSION = 189;
+export const COMPLETION_API_VERSION = 192;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -440,7 +443,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec), then 146 when his took 142 to 144.
-export const WEBHOOKS_API_VERSION = 186;
+export const WEBHOOKS_API_VERSION = 189;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -451,16 +454,16 @@ export const WEBHOOKS_API_VERSION = 186;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec), then 145 when his took 142 to 144.
-const PRINTS_API_VERSION = 185;
+const PRINTS_API_VERSION = 188;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
-const PRINT_NAMES_API_VERSION = 199;
+const PRINT_NAMES_API_VERSION = 202;
 // sync:setPrivatePrint keeps a print at /a/<name> for the user's own sign-in (this copy's).
-const PRIVATE_PRINTS_API_VERSION = 205;
+const PRIVATE_PRINTS_API_VERSION = 208;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
-const PRINT_OG_API_VERSION = 201;
+const PRINT_OG_API_VERSION = 204;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -595,6 +598,12 @@ export const NETWORK_WAIT_API_VERSION = 34;
 // stage bar's state while a council runs, for the phone and the website. An
 // older backend's validator would turn the row down, so it goes without.
 export const COUNCIL_BAR_API_VERSION = 157;
+// From this one each of its models carries `pose`, for its bear. An older
+// backend's validator would turn the row down, so it goes without.
+export const COUNCIL_POSE_API_VERSION = 186;
+function withoutPoses(council: NonNullable<ThreadDoc['council']>): NonNullable<ThreadDoc['council']> {
+  return { ...council, models: council.models.map(({ pose: _pose, ...m }) => m) };
+}
 // From this one an account's row carries its models (each with its effort
 // levels) and its own effort, for the phone's new thread pickers. An older
 // backend's validator would turn the list down, so it goes without.
@@ -649,6 +658,9 @@ const PARSE_VIEW_LINE = ':parseView';
 export const PR_STATES_API_VERSION = 175;
 // Those apps wait 20 seconds; past this gh would be asked for nobody.
 export const PR_STATES_STALE_MS = 60_000;
+// How long the answer to taking an access change may take: with the 15 s it has
+// to be taken in (convex/sync.ts), inside the 25 s the main Mac waits.
+const ACCESS_ANSWER_MS = 5_000;
 // gh can take seconds, so these wait in a line of their own too.
 const PR_STATES_LINE = ':prStates';
 // The heartbeat's `askTask`: this runner answers a task's Ask librarian box on
@@ -888,7 +900,7 @@ const WAIT_STATE_API_VERSION = 99;
 export const TURN_START_API_VERSION = 170;
 // From this one a threadIndex row carries the thread's projects, so another
 // Mac's sidebar names them (this copy's).
-export const INDEX_PROJECTS_API_VERSION = 206;
+export const INDEX_PROJECTS_API_VERSION = 209;
 // How far back a start looks for pictures, as new ones go up as they come.
 // Reading a whole log for each thread is too much to do for all of them on
 // every start, and it's the threads in use that Mike opens on the phone.
@@ -1183,6 +1195,7 @@ export type CommandHost = {
     effort?: EffortLevel | null;
     carryOn?: boolean;
     byAgent?: boolean;
+    permissionMode?: PermissionMode; // the user's own pick in the main Mac's app (API 187)
   }): unknown;
   // Hibernate in Mike's words (threads.hibernateWhen): a `snooze: { said }` update from the main Mac.
   hibernateWhen?(p: { threadId: string; said: string }): unknown;
@@ -1301,7 +1314,7 @@ export type SyncDeps = {
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // fork: Bearbot. A phone's rename or archive of a project (a `project`
-  // command, API 204), applied as Mike's own save. Absent in tests and on a box.
+  // command, API 207), applied as Mike's own save. Absent in tests and on a box.
   updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
@@ -1880,7 +1893,7 @@ export const THREAD_DOC_SHAPE = {
   pendingReviews: 1,
   waitingForRoom: { until: 1, accountId: 1 },
   waitingForNetwork: { since: 1 },
-  council: { stage: 1, startedAt: 1, round: 1, finishing: 1, canFinish: 1, models: [{ name: 1, status: 1, active: 1, out: 1 }] },
+  council: { stage: 1, startedAt: 1, round: 1, finishing: 1, canFinish: 1, models: [{ name: 1, status: 1, pose: 1, active: 1, out: 1 }] },
   keepWaiting: { id: 1, from: 1, app: 1 },
   wakeWhen: { said: 1, topic: 1, person: 1, agent: 1, watched: 1 },
   waitState: 1,
@@ -1920,6 +1933,7 @@ function threadSchemaFor(v: number, archived: boolean): { sid: string; shape: Fi
   if (v < SHARE_API_VERSION) delete out.share;
   if (v < NETWORK_WAIT_API_VERSION) delete out.waitingForNetwork;
   if (v < COUNCIL_BAR_API_VERSION) delete out.council;
+  else if (v < COUNCIL_POSE_API_VERSION) out.council = { stage: 1, startedAt: 1, round: 1, finishing: 1, canFinish: 1, models: [{ name: 1, status: 1, active: 1, out: 1 }] };
   if (v < KEEP_WAITING_API_VERSION) {
     delete out.keepWaiting;
     delete out.wakeWhen;
@@ -2071,7 +2085,7 @@ export function forBackend(d: ThreadDoc, v: number, now: number): ThreadDoc {
   const asks = d.asks !== undefined || d.asksSeq !== undefined || d.next !== undefined;
   const sections = d.needs !== undefined || d.pendingReviews !== undefined || d.waitingForRoom !== undefined;
   const mobilePicker = d.poolId !== undefined || d.modelInUse !== undefined || d.effort !== undefined || d.effortInUse !== undefined;
-  if ((v >= COMPLETION_API_VERSION || !d.completion) && (v >= MOBILE_PICKER_API_VERSION || !mobilePicker) && (v >= NEXT_PICK_API_VERSION || (!d.nextPick && d.nextSuggested === undefined)) && (v >= SHARE_API_VERSION || !d.share) && (v >= WOKE_API_VERSION || !d.woke) && (v >= ASKS_API_VERSION || !asks) && (v >= OPTION_NOTES_API_VERSION || !d.asks?.some((a) => a.optionNotes)) && (v >= ASK_RULE_API_VERSION || !d.asks?.some((a) => a.rule)) && (v >= LOOSE_ENDS_API_VERSION || !d.looseEnds) && (v >= DONE_TASKS_API_VERSION || !d.doneTasks) && (v >= RELAY_CARDS_API_VERSION || (!d.review && !d.cardTurn)) && (v >= SECTIONS_API_VERSION || !sections) && (v >= STARTED_BY_API_VERSION || !d.startedBy) && (v >= STARS_API_VERSION || !d.starredAt) && (v >= LINKS_API_VERSION || !d.links) && (v >= ASKED_API_VERSION || !d.asked) && (v >= KEYWORDS_API_VERSION || !d.keywords) && (v >= WAKE_NOTE_API_VERSION || !d.wakeNote) && (v >= NETWORK_WAIT_API_VERSION || !d.waitingForNetwork) && (v >= COUNCIL_BAR_API_VERSION || !d.council) && (v >= KEEP_WAITING_API_VERSION || (!d.keepWaiting && !d.wakeWhen)) && (v >= WAIT_STATE_API_VERSION || !d.waitState) && (v >= TURN_START_API_VERSION || !d.turnStartedAt) && (v >= SECRETS_API_VERSION || d.pendingApproval?.kind !== 'secret') && (v >= RELAY_API_VERSION || d.pendingApproval?.seq === undefined) && (v >= PLAN_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.planSeq === undefined) && (v >= APPROVAL_REASON_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.reason === undefined)) return d;
+  if ((v >= COMPLETION_API_VERSION || !d.completion) && (v >= MOBILE_PICKER_API_VERSION || !mobilePicker) && (v >= NEXT_PICK_API_VERSION || (!d.nextPick && d.nextSuggested === undefined)) && (v >= SHARE_API_VERSION || !d.share) && (v >= WOKE_API_VERSION || !d.woke) && (v >= ASKS_API_VERSION || !asks) && (v >= OPTION_NOTES_API_VERSION || !d.asks?.some((a) => a.optionNotes)) && (v >= ASK_RULE_API_VERSION || !d.asks?.some((a) => a.rule)) && (v >= LOOSE_ENDS_API_VERSION || !d.looseEnds) && (v >= DONE_TASKS_API_VERSION || !d.doneTasks) && (v >= RELAY_CARDS_API_VERSION || (!d.review && !d.cardTurn)) && (v >= SECTIONS_API_VERSION || !sections) && (v >= STARTED_BY_API_VERSION || !d.startedBy) && (v >= STARS_API_VERSION || !d.starredAt) && (v >= LINKS_API_VERSION || !d.links) && (v >= ASKED_API_VERSION || !d.asked) && (v >= KEYWORDS_API_VERSION || !d.keywords) && (v >= WAKE_NOTE_API_VERSION || !d.wakeNote) && (v >= NETWORK_WAIT_API_VERSION || !d.waitingForNetwork) && (v >= COUNCIL_POSE_API_VERSION || !d.council) && (v >= KEEP_WAITING_API_VERSION || (!d.keepWaiting && !d.wakeWhen)) && (v >= WAIT_STATE_API_VERSION || !d.waitState) && (v >= TURN_START_API_VERSION || !d.turnStartedAt) && (v >= SECRETS_API_VERSION || d.pendingApproval?.kind !== 'secret') && (v >= RELAY_API_VERSION || d.pendingApproval?.seq === undefined) && (v >= PLAN_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.planSeq === undefined) && (v >= APPROVAL_REASON_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.reason === undefined)) return d;
   const out = { ...d };
   if (v < MOBILE_PICKER_API_VERSION) {
     delete out.poolId;
@@ -2087,6 +2101,7 @@ export function forBackend(d: ThreadDoc, v: number, now: number): ThreadDoc {
   if (v < SHARE_API_VERSION) delete out.share;
   if (v < NETWORK_WAIT_API_VERSION) delete out.waitingForNetwork;
   if (v < COUNCIL_BAR_API_VERSION) delete out.council;
+  else if (v < COUNCIL_POSE_API_VERSION && out.council) out.council = withoutPoses(out.council);
   if (v < KEEP_WAITING_API_VERSION) {
     delete out.keepWaiting;
     delete out.wakeWhen;
@@ -4033,7 +4048,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 198).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 201).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
@@ -7120,6 +7135,7 @@ export class ConvexSync {
       return;
     }
     let taken: unknown;
+    const askedAt = this.deps.clock.now();
     const withAttempt = (this.backendApiVersion ?? 0) >= COMMAND_ATTEMPT_API_VERSION;
     const withVideos = (this.backendApiVersion ?? 0) >= PHONE_VIDEOS_API_VERSION && Array.isArray(c.args?.videos) && c.args.videos.length > 0;
     const attempt = withAttempt ? this.intake.ensureAttempt(c.commandId, () => crypto.randomUUID()) : undefined;
@@ -7141,16 +7157,19 @@ export class ConvexSync {
     this.intake.takeResolved(c.commandId, taken === true);
     if (taken === true) {
       this.deps.box?.taken?.(c.kind);
-      await this.runTaken(c);
+      await this.runTaken(c, this.deps.clock.now() - askedAt);
     }
   }
 
-  private async runTaken(c: Command): Promise<void> {
+  private async runTaken(c: Command, tookMs: number): Promise<void> {
     let resultThreadId: string | undefined;
     let result: unknown;
     let note: string | undefined;
     let ok = true;
     try {
+      // Taken in time, but the answer was slow: the main Mac may have given up
+      // by now and shown the old access again (relay.ts ACCESS_WAIT_MS).
+      if (c.kind === 'update' && c.args?.permissionMode !== undefined && tookMs > ACCESS_ANSWER_MS) throw new Error('Convex was too slow to say so, so its access is as it was. Pick it again.');
       ({ threadId: resultThreadId, result } = (await this.apply(c)) ?? {});
       this.applied++;
     } catch (e) {
@@ -7484,6 +7503,29 @@ export class ConvexSync {
       }
       case 'update': {
         const id = needThread();
+        // Its access, picked by the user in the main Mac's app (API 187). The
+        // main Mac and the backend refuse an agent's too; checked again here,
+        // on the machine that would run with it.
+        if (a.permissionMode !== undefined) {
+          if (a.from !== 'mac' || a.by !== undefined) throw new Error("Only the user changes a thread's access, in the Threadbear app.");
+          if (!isRemoteAccessMode(a.permissionMode)) throw new Error("This runner doesn't know that access.");
+          // Full access lifts an outside-content hold (runner/outside.ts),
+          // which the other machine's app doesn't show. Nothing is awaited
+          // between this look and the change, so a hold can't slip between.
+          let held: boolean;
+          try {
+            held = Boolean(this.deps.runner.get(id).outside);
+          } catch {
+            // On the release being replaced: it can't be looked at from here.
+            throw new Error("Threadbear there is partway through updating. Pick its access again once this thread's turn is done.");
+          }
+          if (a.permissionMode === 'full' && held) {
+            throw new Error('An email or other outside content is holding this thread back, and Full access would lift that. Switch it in the Threadbear app on the machine it runs on, where you can see why.');
+          }
+          const done = (await host.update({ threadId: id, permissionMode: a.permissionMode })) as { thread?: { permissionMode?: unknown } } | undefined;
+          const now = done?.thread?.permissionMode;
+          return { result: { permissionMode: isPermissionMode(now) ? now : a.permissionMode } };
+        }
         if (a.snooze && typeof a.snooze === 'object') {
           const s = a.snooze as { until?: string; untilRestart?: boolean; said?: string };
           if (typeof s.said === 'string') {
@@ -7874,7 +7916,7 @@ export class ConvexSync {
         return undefined;
       }
       case 'project': {
-        // fork: Bearbot. phone:updateProject (API 204): only the title and
+        // fork: Bearbot. phone:updateProject (API 207): only the title and
         // archived, each checked again here as the backend isn't trusted to
         // have. The projects mirror follows with its next batch.
         if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");

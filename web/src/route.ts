@@ -1,4 +1,5 @@
 // A few pages, so no router: "/" is the list, "/t/<threadId>" a thread,
+// one opened at a message "/t/<threadId>#m=<seq>" (open-at.ts),
 // "/s/<slug>" a thread someone shared (no sign-in; share.tsx), "/p/<slug>"
 // a published print (no sign-in; print.tsx), "/profile"
 // the public profile page (no sign-in; profile.tsx; "/@<name>" from before
@@ -13,7 +14,7 @@ import { parsePath, type RailView, type Route } from './route-path';
 export type { RailView, Route };
 
 function parse(): Route {
-  return parsePath(location.pathname);
+  return parsePath(location.pathname, location.hash);
 }
 
 let current = parse();
@@ -24,8 +25,10 @@ window.addEventListener('popstate', () => {
 });
 
 export function go(path: string): void {
-  if (path === location.pathname) return;
-  history.pushState(null, '', path);
+  const here = path === location.pathname + location.hash;
+  // The message it's already at: goes to it again.
+  if (here && !location.hash) return;
+  if (!here) history.pushState(null, '', path);
   current = parse();
   listeners.forEach((l) => l());
   window.scrollTo(0, 0);

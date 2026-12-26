@@ -42,15 +42,17 @@ Feature: Naming another thread with #
     And the composer says "ask [Stop Keep Awake asking for my password](thread:demo_keep_awake) "
     And the thread picker is closed
 
-  # The first space used to close the list (Wayne, 24 Dec 2026).
+  # The first space used to close it, so one word was all you could search by
+  # (Wayne, #197, 25 Dec 2026).
   @composer.threadpicker
-  Scenario: The search carries on past a space, and prose or a heading closes it
+  Scenario: The search carries on past a space, until nothing matches
     When I type "ask #keep " in the composer
     Then the thread picker's threads are "Stop Keep Awake asking for my password"
     When I type "awake ask" in the composer
     Then the thread picker's threads are "Stop Keep Awake asking for my password"
     When I press Return
-    Then the composer says "ask [Stop Keep Awake asking for my password](thread:demo_keep_awake) "
+    Then the composer's chips are "thread: Stop Keep Awake asking for my password"
+    And the composer says "ask [Stop Keep Awake asking for my password](thread:demo_keep_awake) "
     When I type "plan #photo sy" in the composer, replacing what's there
     Then the thread picker's pick is "Photo sync"
     When I type "#keep it short" in the composer, replacing what's there
@@ -70,6 +72,10 @@ Feature: Naming another thread with #
     Then the thread picker's threads are "Stop Keep Awake asking for my password"
     When I press Escape
     Then the thread picker is closed
+    When I type " awake" in the composer
+    Then the thread picker is closed
+    When I type " or #keep" in the composer
+    Then the thread picker's threads are "Stop Keep Awake asking for my password"
     When I type "fixes #zzzz" in the composer, replacing what's there
     Then the thread picker is closed
 
@@ -85,3 +91,13 @@ Feature: Naming another thread with #
     Then my message "plan" shows the chips "project: Photo sync"
     When I press the control "Open the project Photo sync"
     Then the project page "Photo sync" is open
+
+  @composer.threadpicker
+  Scenario: Esc on one message's # doesn't keep the next message's shut
+    When I type "#keep" in the composer
+    And I press Escape
+    Then the thread picker is closed
+    When I press Return
+    Then the composer is empty
+    When I type "#keep" in the composer
+    Then the thread picker's threads are "Stop Keep Awake asking for my password"
