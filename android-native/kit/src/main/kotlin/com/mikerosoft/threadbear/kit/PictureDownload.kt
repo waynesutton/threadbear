@@ -60,21 +60,10 @@ object CappedDownload {
      * closed. Nothing much over the limit is ever held. Blocking: call it
      * off the main thread.
      */
-    fun data(url: String, limit: Int = PictureLimits.MAX_BYTES, deadlineMs: Long = PictureLimits.DEADLINE_MS, pairing: Pairing? = null): ByteArray {
+    fun data(url: String, limit: Int = PictureLimits.MAX_BYTES, deadlineMs: Long = PictureLimits.DEADLINE_MS): ByteArray {
         val start = System.nanoTime()
         fun late() = (System.nanoTime() - start) / 1_000_000 >= deadlineMs
         val conn = URL(url).openConnection() as HttpURLConnection
-        if (url.contains("/private/image/")) {
-            val pair = pairing ?: throw PictureDownloadError.BadStatus(401)
-            val site = pair.deploymentUrl.trimEnd('/').removeSuffix(".convex.cloud") + ".convex.site"
-            val path = Regex("/private/image/(replyImages|shareImages|heldPictures)/[a-zA-Z0-9_-]+")
-            if (!site.startsWith("https://") || !url.startsWith(site + "/") || !path.matches(url.removePrefix(site))) {
-                throw PictureDownloadError.BadStatus(401)
-            }
-            conn.instanceFollowRedirects = false
-            conn.useCaches = false
-            conn.setRequestProperty("Authorization", "Bearer " + pair.token)
-        }
         val timeout = min(10_000L, max(1L, deadlineMs)).toInt()
         conn.connectTimeout = timeout
         conn.readTimeout = timeout

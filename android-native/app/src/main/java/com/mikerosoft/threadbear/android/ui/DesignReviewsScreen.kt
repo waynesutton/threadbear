@@ -165,7 +165,7 @@ private fun DesignReviewsScreen(threadId: String, reviewId: String, drafts: Muta
             val shot = r.options.firstOrNull { it.id == m.optionId }?.shots?.getOrNull(m.shot) ?: return@map bare
             val url = loadable[shot.src]?.url ?: return@map bare
             val image = try {
-                PictureLoader.picture(context, url, REVIEW_STILL_PIXELS, model.pairing.value).image
+                PictureLoader.picture(context, url, REVIEW_STILL_PIXELS).image
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {

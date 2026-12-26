@@ -76,7 +76,6 @@ import com.mikerosoft.threadbear.android.LocalModel
 import com.mikerosoft.threadbear.kit.AnimationFrames
 import com.mikerosoft.threadbear.kit.AnimationWork
 import com.mikerosoft.threadbear.kit.CappedDownload
-import com.mikerosoft.threadbear.kit.Pairing
 import com.mikerosoft.threadbear.kit.ConcurrencyLimit
 import com.mikerosoft.threadbear.kit.CostLRU
 import com.mikerosoft.threadbear.kit.FSize
@@ -144,16 +143,15 @@ object PictureLoader {
         url.startsWith("https://", ignoreCase = true) || (BuildConfig.ALLOW_LOCAL && url.startsWith("http://", ignoreCase = true))
 
     /** Null `maxSide`: full screen, still held to PictureLimits.MAX_FULL_SCREEN_SIDE. */
-    suspend fun picture(context: Context, url: String, maxSide: Int?, pairing: Pairing? = null): LoadedPicture {
-        val privateImage = url.contains("/private/image/")
+    suspend fun picture(context: Context, url: String, maxSide: Int?): LoadedPicture {
         val key = "${maxSide ?: 0} $url"
         // A moving picture whose file the disk budget let go is fetched again.
-        if (!privateImage) decoded.value(key)?.takeIf { p -> listOfNotNull(p.video, p.file).all { it.exists() } }?.let { return it }
+        decoded.value(key)?.takeIf { p -> listOfNotNull(p.video, p.file).all { it.exists() } }?.let { return it }
         if (!allowed(url)) throw PictureDownloadError.BadStatus(0)
         // The permit is held through the decode too, so at most four files are
         // ever held in memory, a video waiting its turn to make a poster included.
         val picture = downloads.run {
-            val data = withContext(Dispatchers.IO) { CappedDownload.data(url, pairing = pairing) }
+            val data = withContext(Dispatchers.IO) { CappedDownload.data(url) }
             val decodeIt = suspend { withContext(Dispatchers.Default) { decode(context, data, url, maxSide ?: PictureLimits.MAX_FULL_SCREEN_SIDE) } }
             // One video's poster at a time: four 8K clips at once would hold four
             // full frames, each within the budget but not together (Codex review).
@@ -161,7 +159,7 @@ object PictureLoader {
         }
         // A moving picture's frames come and go one at a time; count two.
         val frame = picture.width.toLong() * picture.height * 4
-        if (!privateImage) decoded.set(picture, key, (if (picture.moving != null) frame * 2 else frame).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+        decoded.set(picture, key, (if (picture.moving != null) frame * 2 else frame).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
         return picture
     }
 
@@ -301,13 +299,12 @@ fun ReplyPicture(
     alignEnd: Boolean = false,
 ) {
     val context = LocalContext.current
-    val model = LocalModel.current
     var loaded by remember(url) { mutableStateOf<LoadedPicture?>(null) }
     var failed by remember(url) { mutableStateOf(false) }
     var fullScreen by remember { mutableStateOf(false) }
     LaunchedEffect(url) {
         try {
-            loaded = PictureLoader.picture(context, url, COLUMN_PIXELS, model.pairing.value)
+            loaded = PictureLoader.picture(context, url, COLUMN_PIXELS)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -508,7 +505,7 @@ fun PictureViewer(url: String, alt: String, preview: LoadedPicture, close: () ->
         val video = preview.video
         if (video == null || !video.exists()) {
             failed = false
-            full = runCatching { PictureLoader.picture(context, url, null, model.pairing.value) }.getOrNull()
+            full = runCatching { PictureLoader.picture(context, url, null) }.getOrNull()
             failed = full == null && preview.video != null
         }
     }
