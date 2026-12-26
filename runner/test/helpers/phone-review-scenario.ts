@@ -15,6 +15,7 @@ export async function phoneReviewScenario(tabbed = false) {
   const owner = 'review-owner', token = 'review-phone';
   process.env.RUNNER_KEY = owner;
   delete process.env.RUNNER_KEY_NEXT;
+  process.env.CONVEX_SITE_URL = 'https://site.example';
   const b = memoryBackend();
   const modules = { sync: load('sync'), phone: load('phone') };
   const { sha256 } = load('lib');
@@ -79,7 +80,7 @@ export async function phoneReviewScenario(tabbed = false) {
     await sync.flushNow();
     const images = await call(b.ctx, modules.phone.reviewImages, { token, threadId: thread.id, sources });
     assert.equal(images.length, new Set(sources).size, JSON.stringify({ refused, uploads, expected: sources.length }));
-    assert.ok(images.every((i: { url: string }) => i.url));
+    assert.ok(images.every((i: { url: string }) => i.url.startsWith('https://site.example/private/image/replyImages/')));
     // Named in Convex by src alone: no path on the Mac goes up.
     for (const row of await b.ctx.db.query('replyImages').collect()) assert.ok(row.src?.startsWith('review:') && row.path === row.src, JSON.stringify(row));
     await assert.rejects(call(b.ctx, modules.phone.designReviews, { token: 'invalid', threadId: thread.id }));

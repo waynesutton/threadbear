@@ -145,7 +145,7 @@ export async function threeWays(play: (p: Play) => void | Promise<void>) {
   delete process.env.RUNNER_KEY_NEXT;
   process.env.CONVEX_SITE_URL = 'https://site.example';
   const b = memoryBackend();
-  const mods: Record<string, Record<string, any>> = { sync: load('sync'), relay: load('relay'), phone: load('phone') };
+  const mods: Record<string, Record<string, any>> = { sync: load('sync'), relay: load('relay'), phone: load('phone'), share: load('share') };
   const refused: string[] = [];
   // One function at a time, as a deployment runs them: each is a
   // transaction there, and here two interleaved at their awaits could both
@@ -168,8 +168,7 @@ export async function threeWays(play: (p: Play) => void | Promise<void>) {
     last = run.catch(() => {});
     return run;
   };
-  // File storage: what the runner uploads is kept, so the backend has a URL
-  // for it (convex-memory.ts getUrl) and another Mac's runner can fetch it by that.
+  // Keep uploads for the other Mac. Resolve private downloads with its owner key.
   const stored = new Map<string, Uint8Array>();
   const upload: Upload = async (_url, bytes) => {
     const id = b.file(`st${stored.size + 1}`);
@@ -177,7 +176,9 @@ export async function threeWays(play: (p: Play) => void | Promise<void>) {
     return id;
   };
   const download = async (url: string) => {
-    const bytes = stored.get(url.replace('https://files.example/', ''));
+    const route = /^https:\/\/site\.example\/private\/image\/replyImages\/([^/]+)$/.exec(url);
+    const file = route && await post('query', 'share:privatePicture', { token: OWNER, table: 'replyImages', id: decodeURIComponent(route[1]!) });
+    const bytes = stored.get(route ? file?.storageId : url.replace('https://files.example/', ''));
     if (!bytes) throw new Error(`routes: nothing stored at ${url}`);
     return bytes;
   };
