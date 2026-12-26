@@ -46,8 +46,11 @@ type RunnerUpdates = {
   // 15 Nov 2026). Without it the app offers no button and says nothing
   // about it stopping nothing: the runner of 14 Nov reinstalled once idle.
   launcherStages?: true
-  // This machine can't follow GitHub's main properly (followOrigin), and the
-  // other runners saying that of themselves, on the main Mac's runner.
+  // This machine isn't keeping up with main: it can't follow GitHub's
+  // properly (followOrigin), or it has stopped updating itself (from 26 Dec
+  // 2026, any runner; docs/dev-tools.md, "The runner updating itself").
+  // behindRunners is the other runners saying that of themselves, on the
+  // main Mac's runner.
   followProblem?: string
   // This release's CEF pin is over 14 days behind stable, or the daily
   // check has failed for 3 days. Also on runner.status as webRuntimeProblem.

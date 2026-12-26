@@ -837,12 +837,14 @@ test('tb status: another runner\'s name and problem reach the terminal without e
     assert.doesNotMatch(text, /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e]/, JSON.stringify(p));
     assert.doesNotMatch(text, /52;c;|THREADBEAR|\[2K/, JSON.stringify(p));
     const line = text.trim().split('\n').at(-1)!;
-    assert.match(line, /^bru.*ce isn't following GitHub's main properly: git said .* and then Following main: up to date$/, 'one line, not a forged one');
+    assert.match(line, /^bru.*ce isn't keeping up with main: git said .* and then Following main: up to date$/, 'one line, not a forged one');
   }
   // Its own followProblem, a reason and thread titles likewise.
   const own = formatStatus({ ...base, update: { state: 'idle', followProblem: `no${osc52}pe` }, pendingRestart: { when: 'idle', requestedAt: '2026-11-10T11:59:00.000Z', waitingFor: ['t1'], reason: `r${osc52}` } } as never, [{ ...T, id: 't1', title: `T${osc52}`, status: 'running' }], now);
   assert.doesNotMatch(own, /\u001b|\u0007|52;c;/);
-  assert.match(own, /Not following GitHub's main properly: nope/);
+  assert.match(own, /Not keeping up with main: nope/);
+  assert.match(own, /Following main: needs a look\n/);
+  assert.doesNotMatch(own, /up to date/);
 });
 
 test('tb status includes the web runtime security warning', () => {

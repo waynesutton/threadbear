@@ -52,7 +52,8 @@ pub struct RunnerUpdates {
     /// Left out by runners before 30 Oct 2026, and while it's off.
     pub upstream: Option<Upstream>,
     pub tour: Option<ReleaseTour>,
-    /// This machine can't follow GitHub's main properly. None while it's fine.
+    /// This machine isn't keeping up with main, or has stopped updating
+    /// itself. None while it's fine.
     pub follow_problem: Option<String>,
     pub web_runtime_problem: Option<String>,
     /// Behind, but waiting on cef-rs, so nothing to do: a line in the panel
@@ -689,7 +690,7 @@ pub fn icon_tooltip(app: &AppSide, runner: Option<&RunnerUpdates>, clis: &[CliSt
         lines.push("The app isn't following main".to_owned());
     }
     if not_following(runner) {
-        lines.push("A runner isn't following GitHub's main".to_owned());
+        lines.push("A runner isn't keeping up with main".to_owned());
     }
     for cli in clis.iter().filter(|c| cli_pending(c)) {
         lines.push(banner_text(cli).unwrap_or_else(|| status_line(cli)));
@@ -703,7 +704,7 @@ pub fn icon_tooltip(app: &AppSide, runner: Option<&RunnerUpdates>, clis: &[CliSt
 /// Whether it wants Mike (the accent dot): a launch.mjs to reinstall that
 /// waits on his Reinstall now, or whose reinstall failed,
 /// a release of his to bring in (they only come in when he says), a
-/// machine that isn't following GitHub's main, or an installed GPUI app that
+/// machine that isn't keeping up with main, or an installed GPUI app that
 /// can't follow main until it's installed again or whose last build failed.
 /// Anything else sorts itself out, so it gets the grey dot (27 Oct, Mike:
 /// "the blue dot usually indicates there's something for me to action").
@@ -844,25 +845,24 @@ pub fn quiet_dot(app: &AppSide, runner: Option<&RunnerUpdates>, clis: &[CliStatu
     shown(&app, runner.as_ref()) || clis.iter().any(cli_pending)
 }
 
-/// A machine that isn't following GitHub's main: nothing fixes that by
+/// A machine that isn't keeping up with main: nothing fixes that by
 /// itself, and bruce sat three days behind unnoticed (9 Nov).
 fn not_following(runner: Option<&RunnerUpdates>) -> bool {
     runner.is_some_and(|u| u.follow_problem.is_some() || !u.behind_runners.is_empty())
 }
 
-/// One line for each machine that isn't following GitHub's main.
+/// One line for each machine that isn't keeping up with main.
 pub fn follow_lines(u: &RunnerUpdates) -> Vec<String> {
     let mut lines: Vec<String> = u
         .follow_problem
         .iter()
-        .map(|p| format!("This runner isn't following GitHub's main properly: {p}"))
+        .map(|p| format!("This runner isn't keeping up with main: {p}"))
         .collect();
-    lines.extend(u.behind_runners.iter().map(|b| {
-        format!(
-            "{} isn't following GitHub's main properly: {}",
-            b.name, b.problem
-        )
-    }));
+    lines.extend(
+        u.behind_runners
+            .iter()
+            .map(|b| format!("{} isn't keeping up with main: {}", b.name, b.problem)),
+    );
     lines
 }
 
@@ -2298,11 +2298,11 @@ mod tests {
         assert!(needs_you(&app, Some(&behind)));
         assert_eq!(
             icon_tooltip(&app, Some(&behind), &[]),
-            "Updates\nA runner isn't following GitHub's main"
+            "Updates\nA runner isn't keeping up with main"
         );
         assert_eq!(
             runner_lines(Some(&behind)),
-            ["mac-mini isn't following GitHub's main properly: 3 days behind"]
+            ["mac-mini isn't keeping up with main: 3 days behind"]
         );
         let draining = RunnerUpdates::decode(&json!({ "state": "idle", "oldRunners": [{ "version": "0.1.0", "threads": ["t1", "t2"] }] })).unwrap();
         assert_eq!(runner_lines(Some(&draining)), ["2 threads are finishing their turns on the previous version. Each moves to the new one when its turn ends."]);

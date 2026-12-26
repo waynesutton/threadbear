@@ -276,7 +276,7 @@ export type RunnerUpdates = {
   // Mike's releases, for a fork (upstream.ts); left out while off.
   upstream?: UpstreamStatus;
   tour?: import('./whats-new-tour.ts').ReleaseTour;
-  // This machine isn't following GitHub's main properly (follow-origin.ts).
+  // This machine isn't keeping up with main, or has stopped updating itself (update.ts).
   followProblem?: string;
   webRuntimeProblem?: string;
   // Behind, with nothing to do yet (waiting on cef-rs): the panel only.

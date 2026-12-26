@@ -516,9 +516,9 @@ export function formatStatus(s: RunnerStatus, threads: ThreadSummary[], now: num
   const u = s.update;
   if (u) lines.push(formatUpdate(u, now));
   // Said on its own line: it's the thing that sat unnoticed for three days.
-  if (u?.followProblem) lines.push(`Not following GitHub's main properly: ${u.followProblem}`);
+  if (u?.followProblem) lines.push(`Not keeping up with main: ${u.followProblem}`);
   // One line each: another runner's heartbeat can't add lines that read as this runner's.
-  for (const r of s.behindRunners ?? []) lines.push(`${oneLineOf(r.name)} isn't following GitHub's main properly: ${oneLineOf(r.problem)}`);
+  for (const r of s.behindRunners ?? []) lines.push(`${oneLineOf(r.name)} isn't keeping up with main: ${oneLineOf(r.problem)}`);
   if (s.upstream && (s.upstream.state !== 'off' || s.upstream.published)) lines.push(formatUpstream(s.upstream, now).split('\n')[0]);
   // A held release is the one thing here that wants doing something about.
   if (s.upstream?.held) lines.push(heldLine(s.upstream.held));
@@ -617,7 +617,10 @@ function formatUpdate(u: NonNullable<RunnerStatus['update']>, now: number): stri
     case 'failed':
       return `${label}: the build of main${at} failed${checked}: ${u.reason ?? 'unknown error'}${u.logFile ? ` (output in ${u.logFile})` : ''}`;
     default:
-      return u.hostWait ? `${label}: ${hostWaitWords(u.hostWait, u.commit)}` : `${label}: up to date${at}${checked}`;
+      if (u.hostWait) return `${label}: ${hostWaitWords(u.hostWait, u.commit)}`;
+      // The line after it says what's wrong.
+      if (u.followProblem) return `${label}: needs a look${u.commit ? ` (main is${at}${checked})` : ''}`;
+      return `${label}: up to date${at}${checked}`;
   }
 }
 

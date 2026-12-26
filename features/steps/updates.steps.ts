@@ -18,6 +18,15 @@ When('the runner is waiting for cloud and tinker-desk to check main at {string}'
   await this.app.do({ cmd: 'mock', method: 'updates', params: { state: 'idle', commit, hostWait: { since: today(9, 12), until: today(15, 12), hosts: ['cloud', 'tinker-desk'] } } });
 });
 
+When('the runner on {string} has stopped updating itself', async function (this: ThreadbearWorld, name: string) {
+  const problem = "It runs a version built from uncommitted edits, so it won't update itself to main at 02ec3ee. To fix it, run runner/scripts/deploy-runner.sh once in /Users/me/threadbear on the machine itself.";
+  await this.app.do({ cmd: 'mock', method: 'updates', params: { state: 'idle', behindRunners: [{ name, problem }] } });
+});
+
+Then("the Updates panel doesn't say the runner is up to date", async function (this: ThreadbearWorld) {
+  await this.until('no "up to date" for the runner', (d) => d.updates?.shown && !d.updates.lines.includes('The runner is up to date.'));
+});
+
 When('Mike has a release of 10 Nov with 3 new changes', async function (this: ThreadbearWorld) {
   const release = {
     tag: 'release/2026-11-10',

@@ -83,6 +83,9 @@ type BackendResult = { ok: boolean; error?: string; retryable?: boolean };
 // days wasn't.
 const FETCH_WARN_MS = 60 * 60_000;
 const BEHIND_WARN_MS = 6 * 60 * 60_000;
+// How long a release can be current here without having started before it's
+// said: a deploy asks for its restart within seconds of switching to it.
+const UNSTARTED_WARN_MS = 60 * 60_000;
 
 export type UpdateState = 'off' | 'idle' | 'checking' | 'building' | 'waiting' | 'failed';
 
@@ -108,9 +111,11 @@ export type UpdateStatus = {
   launcherKey?: string;
   // followOrigin in runner.json: this machine follows GitHub's main itself.
   followsOrigin?: boolean;
-  // What's wrong with that, in a sentence or two, when something is: its main
-  // can't follow GitHub's, GitHub's been out of reach for a while, or the
-  // runner has been hours behind. Goes in the heartbeat too (sync.ts).
+  // Why this runner isn't keeping up with main, in a sentence or two, when it
+  // isn't: with followOrigin its main can't follow GitHub's, GitHub's been out
+  // of reach for a while, or the runner has been hours behind; and on any
+  // runner, that it has stopped updating itself (stuckOn below). Goes in the
+  // heartbeat too (sync.ts).
   followProblem?: string;
   // idle, while main's build waits for a check host (docs/protocol/updates.md,
   // "Runner updates"): since when, when it stops waiting and fails, and the
@@ -199,7 +204,10 @@ export type UpdateDeps = {
   onChange?: () => void;
 };
 
-export type Decision = { action: 'build' } | { action: 'nothing'; why: string };
+// stuck: main has something this runner doesn't, and no later check will bring
+// it here by itself (failed and crashed: not until main changes).
+export type Stuck = 'unknownTree' | 'unstarted' | 'failed' | 'crashed';
+export type Decision = { action: 'build' } | { action: 'nothing'; why: string; stuck?: Stuck };
 
 // Whether main is worth building. running.tree is what this release holds
 // (undefined when it can't be worked out); current is the release the
@@ -213,14 +221,14 @@ export function decideUpdate(i: {
   failed?: { tree: string; buildTree?: string };
   crashedTrees: Set<string>;
 }): Decision {
-  if (!i.running.tree) return { action: 'nothing', why: "can't tell what this release was built from" };
+  if (!i.running.tree) return { action: 'nothing', why: "can't tell what this release was built from", stuck: 'unknownTree' };
   if (i.pendingRestart) return { action: 'nothing', why: 'a restart is already pending' };
-  if (i.current && i.current !== i.running.id) return { action: 'nothing', why: `release ${i.current} is current and waiting to start` };
+  if (i.current && i.current !== i.running.id) return { action: 'nothing', why: `release ${i.current} is current and waiting to start`, stuck: 'unstarted' };
   if (i.mainTree === i.running.tree) return { action: 'nothing', why: 'up to date with main' };
   if (failedAlready(i.failed, { tree: i.mainTree, buildTree: i.mainBuildTree })) {
-    return { action: 'nothing', why: 'the last build of this tree failed; waiting for main to change' };
+    return { action: 'nothing', why: 'the last build of this tree failed; waiting for main to change', stuck: 'failed' };
   }
-  if (i.crashedTrees.has(i.mainTree)) return { action: 'nothing', why: 'a release of this tree crashed at startup; waiting for main to change' };
+  if (i.crashedTrees.has(i.mainTree)) return { action: 'nothing', why: 'a release of this tree crashed at startup; waiting for main to change', stuck: 'crashed' };
   return { action: 'build' };
 }
 
@@ -721,6 +729,10 @@ export class RunnerUpdater {
   // What followOrigin itself said, kept for a check that fails after it.
   private originTrouble?: string;
   private behindNote?: string;
+  // Why no later check will update this runner (stuckOn), and since when a
+  // release has been current without starting.
+  private stuckNote?: string;
+  private unstarted?: { release: string; since: number };
   // When this runner was first seen missing something that runs, for a
   // release commit git can't count from.
   private behindSeenAt?: number;
@@ -809,7 +821,8 @@ export class RunnerUpdater {
     if (this.launcherReason) out.launcherReason = this.launcherReason;
     if (this.launcherKey) out.launcherKey = this.launcherKey;
     if (this.followsOrigin) out.followsOrigin = true;
-    if (this.followProblem) out.followProblem = this.followProblem;
+    const problem = joined(this.followProblem, this.stuckNote);
+    if (problem) out.followProblem = problem;
     const since = this.slept?.hostsSince;
     if (this.state === 'idle' && since !== undefined) {
       out.hostWait = { since: new Date(since).toISOString(), until: new Date(since + MACHINE_WAIT_MS).toISOString(), hosts: checkHostNames(this.deps.home) };
@@ -1010,8 +1023,11 @@ export class RunnerUpdater {
       if (decision.action === 'nothing') {
         log.debug('main checked', { commit: main.short, why: decision.why });
         if (decision.why === 'up to date with main') this.through(main.commit);
-        // A failure stays on show until main moves on from it.
-        this.state = wasFailed && failedAlready(file?.failed, main) ? 'failed' : 'idle';
+        this.stuckNote = this.stuckOn(decision.stuck, main, release, dir, current);
+        // A failure stays on show until main moves on from it, through a
+        // restart too: the next runner said it was up to date.
+        this.state = decision.stuck === 'failed' || (wasFailed && failedAlready(file?.failed, main)) ? 'failed' : 'idle';
+        if (this.state === 'failed' && !this.reason) this.reason = file?.failed?.machine ? `this machine ${file.failed.machine}, so the build of main failed; it tries again by itself once that clears` : file?.failed?.error;
         if (this.releaseBuilt && current === this.releaseBuilt && pending?.release === current) {
           this.state = 'waiting';
           this.reason = undefined;
@@ -1019,6 +1035,7 @@ export class RunnerUpdater {
         if (!recovered && file?.failed?.machine && failedAlready(file.failed, main) && this.deps.clock.now() - Date.parse(file.failed.at) >= MACHINE_WAIT_MS) this.machineWaitOver(file.failed, main);
         return decision;
       }
+      this.stuckNote = undefined;
       this.state = 'building';
       this.reason = undefined;
       this.deps.onChange?.();
@@ -1218,6 +1235,24 @@ export class RunnerUpdater {
     const missingFor = now - (since ?? this.behindSeenAt);
     if (missingFor < BEHIND_WARN_MS) return undefined;
     return `This runner is ${hours(missingFor)} behind GitHub's main.${tree ? '' : " It was built with uncommitted changes, so it won't update itself: deploy once by hand."}`;
+  }
+
+  // Why this runner won't move to main by itself, for a person to act on: it
+  // read as "up to date" before 26 Dec 2026, and a Mac mini on a release built
+  // from uncommitted edits sat there for hours. A failed build says so in
+  // `state` and `reason` already.
+  private stuckOn(stuck: Stuck | undefined, main: MainInfo, release: ReleaseJson, dir: string, current: string | undefined): string | undefined {
+    const now = this.deps.clock.now();
+    if (stuck !== 'unstarted' || !current) this.unstarted = undefined;
+    else if (this.unstarted?.release !== current) this.unstarted = { release: current, since: now };
+    if (stuck === 'crashed') return `A release built from main at ${main.short} crashed at startup, so it stays on the version it has until main changes.`;
+    if (stuck === 'unstarted') return this.unstarted && now - this.unstarted.since >= UNSTARTED_WARN_MS ? `Release ${current} has been ready for ${hours(now - this.unstarted.since)} but never started. Restarting the runner on the machine itself (tb restart) starts it.` : undefined;
+    // behindTrouble has said it already, with how far behind it is.
+    if (stuck !== 'unknownTree' || this.behindNote) return undefined;
+    // Trying out edits on top of main as it is: nothing is being missed yet.
+    if ((this.deps.treeOf ?? releaseTreeAt)(dir, release.prefix ?? '', release.commit) === main.tree) return undefined;
+    const why = release.dirty ? 'It runs a version built from uncommitted edits' : "It can't tell which commit its version was built from";
+    return `${why}, so it won't update itself to main at ${main.short}. To fix it, run runner/scripts/deploy-runner.sh once in ${release.checkout} on the machine itself.`;
   }
 
   private through(commit: string): void {

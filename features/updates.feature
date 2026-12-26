@@ -23,6 +23,15 @@ Feature: The Updates panel
     And I open the Updates panel
     Then the Updates panel lists "The runner hasn't moved to main at 301f865 yet: cloud and tinker-desk haven't been free to check it since 9:12 am. It keeps trying until 3:12 pm, then says the update failed."
 
+  # A Mac mini said it was up to date for hours while its runner, built from
+  # uncommitted edits, let every update to main go by (25 Dec 2026).
+  @updates.panel
+  Scenario: It says when another Mac has stopped updating itself
+    When the runner on "mac-mini" has stopped updating itself
+    And I open the Updates panel
+    Then the Updates panel lists "mac-mini isn't keeping up with main: It runs a version built from uncommitted edits, so it won't update itself to main at 02ec3ee. To fix it, run runner/scripts/deploy-runner.sh once in /Users/me/threadbear on the machine itself."
+    And the Updates panel doesn't say the runner is up to date
+
   @updates.panel
   Scenario: Update installs a CLI's new version, saying so while it runs
     When I open the Updates panel

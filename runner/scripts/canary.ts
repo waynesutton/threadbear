@@ -102,7 +102,7 @@ async function run(): Promise<void> {
   else say(false, "this runner hasn't heard the backend's version (is the Convex mirror on?)");
   // A machine that can't follow GitHub's main (follow-origin.ts): what sat
   // unnoticed on bruce and the Pixel for days before this canary found it.
-  for (const r of status.behindRunners ?? []) say(false, `${r.name} isn't following GitHub's main properly: ${r.problem}`);
+  for (const r of status.behindRunners ?? []) say(false, `${r.name} isn't keeping up with main: ${r.problem}`);
   if (cfg.releases?.publish) await releasesGoingOut();
 
   const remote = (await read('remoteThreads.list', {})) as { runners: Runner[] };

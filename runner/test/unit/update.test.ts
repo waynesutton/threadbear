@@ -575,6 +575,59 @@ test('a tree whose release crashed at startup is not built again', async () => {
   assert.equal(d?.action, 'nothing');
   assert.match((d as { why: string }).why, /crashed at startup/);
   assert.equal(h.deploys, 0);
+  assert.match(h.u.status().followProblem ?? '', /main at c2 crashed at startup.*until main changes/);
+});
+
+// A Mac mini on a release built from uncommitted edits said "up to date" for
+// hours while main moved on without it (25 Dec 2026).
+test('a release built from uncommitted edits says it has stopped updating once main moves on, and how to fix it', async () => {
+  const trees: Record<string, string> = { c1: 'a+b+c+d', c2: 'x+b+c+d' };
+  const h = harness({ tree: undefined, dirty: true }, { treeOf: (_dir, _prefix, commit) => trees[commit] });
+  h.main = { commit: 'c1', short: 'c1', subject: 'First', tree: 'a+b+c+d' };
+  h.u.start();
+  await h.u.check();
+  assert.equal(h.u.status().followProblem, undefined, 'main has nothing newer');
+  h.main = { commit: 'c2', short: 'c2', subject: 'Steering', tree: 'x+b+c+d' };
+  await h.u.check();
+  assert.equal(h.deploys, 0);
+  const problem = h.u.status().followProblem ?? '';
+  assert.match(problem, /uncommitted edits, so it won't update itself to main at c2\. .*deploy-runner\.sh once in /);
+  assert.ok(problem.includes(h.u.status().checkout!), 'names the folder to run it in');
+  // Main back to what it has: nothing to say.
+  h.main = { commit: 'c1', short: 'c1', subject: 'First', tree: 'a+b+c+d' };
+  await h.u.check();
+  assert.equal(h.u.status().followProblem, undefined);
+});
+
+test("a release whose commit can't be found says it has stopped updating", async () => {
+  const h = harness({ tree: undefined }, { treeOf: () => undefined });
+  h.u.start();
+  await h.u.check();
+  assert.match(h.u.status().followProblem ?? '', /can't tell which commit/);
+});
+
+test('a release that is current but never started is said once it has lasted an hour', async () => {
+  const h = harness();
+  fs.mkdirSync(path.join(h.home, 'runner', 'releases', 'r2'), { recursive: true });
+  fs.unlinkSync(path.join(h.home, 'runner', 'current'));
+  fs.symlinkSync(path.join('releases', 'r2'), path.join(h.home, 'runner', 'current'));
+  h.u.start();
+  await h.u.check();
+  assert.equal(h.u.status().followProblem, undefined, 'its restart may be about to be asked for');
+  h.clock.advance(61 * 60_000);
+  await h.u.check();
+  assert.match(h.u.status().followProblem ?? '', /Release r2 .*never started/);
+});
+
+test('a failed build is still a failure after the runner restarts', async () => {
+  const h = harness();
+  fs.writeFileSync(path.join(h.home, 'runner', 'update.json'), JSON.stringify({ failed: { tree: 'x+b+c+d', commit: 'c2', at: '2026-10-27T00:00:00Z', error: 'unit tests failed' } }));
+  h.u.start();
+  await h.u.check();
+  assert.equal(h.deploys, 0);
+  assert.equal(h.u.status().state, 'failed');
+  assert.equal(h.u.status().reason, 'unit tests failed');
+  assert.deepEqual(h.notices, [], 'said when it failed, not again');
 });
 
 test('a release with no tree recorded works it out from its commit', async () => {

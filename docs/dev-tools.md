@@ -871,6 +871,14 @@ rollback covers a release that doesn't come up.
   main that can't follow, GitHub out of reach for over an hour, or something
   that runs on GitHub's main and not here for over six hours. It goes up
   in the heartbeat, and the main Mac's `tb status` and Updates panel list it.
+- A runner that has stopped updating itself says so in `followProblem` too,
+  whichever main it follows (`stuckOn` in `src/update.ts`): its release was
+  built from uncommitted edits (or its commit can't be found) and main has
+  moved on, a release of main crashed at startup, or a release has been
+  current for an hour without starting. These all read as "up to date"
+  before 26 Dec 2026. A failed build stays `failed` through a restart. A
+  release built from uncommitted edits says nothing while main has nothing
+  newer, so trying edits out stays quiet.
 - `followMain: false` in `runner.json`, or `THREADBEAR_FOLLOW_MAIN=0`,
   switches it off. `runner.status` reports it as `update`; `tb status`
   shows the line.

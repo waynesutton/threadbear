@@ -4654,7 +4654,7 @@ async function dispatch(client, method, p) {
     }
     case 'mock.updates': {
       // The runner's own update, as hello and runner.updates carry it:
-      // { state, commit?, subject?, reason?, hostWait?, oldRunners?, launcherChanged?, launcherReason?, upstream? }.
+      // { state, commit?, subject?, reason?, hostWait?, followProblem?, behindRunners?, oldRunners?, launcherChanged?, launcherReason?, upstream? }.
       // Threads named in oldRunners get onOldRunner in their summaries, as
       // the real primary marks a draining runner's threads.
       updates = { state: p.state ?? 'idle', oldRunners: Array.isArray(p.oldRunners) ? p.oldRunners : [] };
@@ -4665,6 +4665,9 @@ async function dispatch(client, method, p) {
       if (p.reinstall && typeof p.reinstall === 'object') updates.reinstall = p.reinstall;
       // Main's build waiting for a check host (protocol hostWait), as given.
       if (p.hostWait && typeof p.hostWait === 'object') updates.hostWait = p.hostWait;
+      // This runner, or the others, not keeping up with main, as given.
+      if (typeof p.followProblem === 'string') updates.followProblem = p.followProblem;
+      if (Array.isArray(p.behindRunners)) updates.behindRunners = p.behindRunners;
       // Mike's releases (protocol "Mike's releases"), as given.
       if (p.tour && typeof p.tour === 'object') updates.tour = p.tour;
       if (p.upstream && typeof p.upstream === 'object') updates.upstream = p.upstream;

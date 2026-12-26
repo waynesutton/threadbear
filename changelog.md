@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Say when a Mac has stopped updating itself, and how to fix it, in Updates and `tb status`. One running a version built from uncommitted edits, or whose last update failed, crashed or never started, used to say it was up to date. Your main Mac's Updates icon shows it for your other Macs too.
+
 - Show the project's name on threads from your other Macs, in the sidebar, above the open thread and on Watch Tower. The Projects list puts them under On other machines instead of Not in a project.
 
 - Bring in the 25 Dec release. Commands queued with an old owner key stop when you replace the key, and passwords and keys are hidden from the notes that go with a thread to another login. Tasks is a table you sort by clicking a heading, number keys pick an answer on a question card, ⌘W closes the side panel you're in, and Plugins finds or makes a plugin from what you type. Your board columns, search, Favorites and Needs you tab stay. The table keeps the order you dragged tasks into until you pick a sort, and a heading's third click gives it back.
