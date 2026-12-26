@@ -118,6 +118,8 @@ impl Starter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
+    use std::os::unix::ffi::OsStrExt as _;
     use std::os::unix::fs::{symlink, PermissionsExt as _};
     use std::os::unix::net::UnixListener;
 
@@ -141,8 +143,28 @@ mod tests {
     fn chmod(p: &Path, mode: u32) {
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).unwrap();
     }
+    /// A socket's file with nothing behind it. Never listened on: macOS can't
+    /// open a socket closed to children in one step, so a program another
+    /// test starts just then can inherit it, and a listener would go on
+    /// answering from there (GitHub's Mac, 25 Dec 2026).
     fn stale(p: &Path) {
-        drop(UnixListener::bind(p).unwrap());
+        let path = p.as_os_str().as_bytes();
+        // SAFETY: a sockaddr_un is plain numbers, and all zeros is an empty one.
+        let mut at: libc::sockaddr_un = unsafe { std::mem::zeroed() };
+        assert!(path.len() < at.sun_path.len());
+        at.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        for (to, from) in at.sun_path.iter_mut().zip(path) {
+            *to = *from as libc::c_char;
+        }
+        // SAFETY: plain numbers in, and a new descriptor or -1 out.
+        let fd = unsafe { libc::socket(libc::AF_UNIX, libc::SOCK_STREAM, 0) };
+        assert!(fd >= 0, "{}", std::io::Error::last_os_error());
+        // SAFETY: just opened, and nothing else has it.
+        let sock = unsafe { OwnedFd::from_raw_fd(fd) };
+        let size = std::mem::size_of_val(&at) as libc::socklen_t;
+        // SAFETY: `at` is a whole sockaddr_un of `size` bytes, there for the call.
+        let bound = unsafe { libc::bind(sock.as_raw_fd(), (&raw const at).cast(), size) };
+        assert_eq!(bound, 0, "{}", std::io::Error::last_os_error());
         assert!(p.exists());
     }
     const COUNT: &str = "echo x >> \"$(dirname \"$0\")/ran\"";
