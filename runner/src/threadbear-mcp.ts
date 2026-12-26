@@ -1447,7 +1447,10 @@ export function buildThreadbearTools(
               if (name === null) return `Took the private link off ${(await unlinkPrivately(pageStore, pub, p.id)).id}.`;
               if (!isPrivatePrintName(name)) throw new Error(PRIVATE_NAME_RULE);
               const url = privateLink(pub.site(), name);
-              await confirm('name_print_link', [`Give "${p.title}" the private link ${url}, which opens only when you're signed in`], { id: p.id, title: p.title, name, private: true }, extra?.signal);
+              // The phone shows one input line. Keep the entire decision on it so
+              // the normal length, character and redaction checks still apply.
+              const link = `Private: ${JSON.stringify(p.title)} (${p.id}) ${url}`;
+              await confirm('name_print_link', ['Sync this Print and future versions to a private link? Only you can open it when signed in.'], { link }, extra?.signal);
               await linkPrivately(pageStore, pub, p.id, name);
               return `${p.id} opens at ${url}, only for the user, signed in. New versions go up by themselves.`;
             }

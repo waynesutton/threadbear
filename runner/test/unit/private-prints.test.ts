@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { call, load, memoryBackend, outcome } from '../helpers/convex-memory.ts';
 import { Pages, followPrivateLinks, linkPrivately, unlinkPrivately, type PagePublisher } from '../../src/pages.ts';
+import { remoteCardShowsAll } from '../../src/tools.ts';
+import { inputSummary } from '../../src/sync.ts';
 import { isPrivatePrintName } from '../../src/print-name.ts';
 
 const OWNER = 'owner-key';
@@ -232,6 +234,14 @@ test('name_print_link with private: true asks first, never publishes, and says w
   assert.equal(cards.length, 0);
   assert.equal((await use('name_print_link', { id: p.id, name: 'weekly-plan', private: true })).err, true);
   assert.match(cards[0]!, /site\.example\/a\/weekly-plan/);
+  const card = JSON.parse(cards[0]!);
+  assert.equal(remoteCardShowsAll(card.name, card.input, '/tmp', card.title), true);
+  assert.equal(inputSummary(card.input), `Private: "Plan" (${p.id}) ${SITE}/a/weekly-plan`);
+  assert.match(card.title, /future versions/);
+  const long = store.create({ title: 'Long '.repeat(23).trim(), summary: '', ownerThread: 't', html: '<p>two</p>', projects: [] });
+  await use('name_print_link', { id: long.id, name: 'another-plan', private: true });
+  const longCard = JSON.parse(cards[1]!);
+  assert.equal(remoteCardShowsAll(longCard.name, longCard.input, '/tmp', longCard.title), false);
   assert.deepEqual(sent, []);
   answer = 'allow';
   assert.match((await use('name_print_link', { id: p.id, name: 'weekly-plan', private: true })).text, /site\.example\/a\/weekly-plan/);
