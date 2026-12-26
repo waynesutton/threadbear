@@ -953,6 +953,8 @@ export const appSchema = defineSchema({
     // another Mac sorts it as its own runner does. Since API 99.
     waitState: v.optional(v.string()),
     turnStartedAt: v.optional(v.string()), // since API 170
+    // The projects it's in, by name, for another Mac's row. Since API 206.
+    projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))),
     // Since API 29: when the backend last wrote the row, so a watching
     // runner reads only rows changed since its last answer
     // (sync:threadIndexSince), and `deleted` marks a thread that's gone,

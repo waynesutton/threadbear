@@ -725,6 +725,18 @@ test("the sidebar keeps the turn's start and omits it for older backends", () =>
   assert.equal(toIndexRow(busy, true, true, true, true, true, true, true, false).turnStartedAt, undefined);
 });
 
+test('the sidebar row names its projects, without who filed it or why, and omits them for older backends', () => {
+  const { h } = setup();
+  const { thread } = h.runner.create({ text: 'Filed', accountId: 'claude-3' });
+  const filed = { ...thread, projects: [{ id: 'p1', title: 'avatar', by: 'librarian' as const, pinned: false, at: '2026-12-25T00:00:00.000Z', why: 'private reason' }] };
+  assert.deepEqual(toIndexRow(filed).projects, [{ id: 'p1', title: 'avatar' }]);
+  assert.equal('projects' in toIndexRow({ ...filed, projects: [] }), false);
+  assert.equal('projects' in toIndexRow(filed, true, true, true, true, true, true, true, true, false), false);
+  // A rename there is a new row here.
+  const renamed = { ...filed, projects: [{ ...filed.projects[0]!, title: 'mybot' }] };
+  assert.notEqual(writeKey(toIndexRow(filed)).entry, writeKey(toIndexRow(renamed)).entry);
+});
+
 test('a sidebar field upgrade updates active rows without rewriting archived rows', async () => {
   const h = makeHarness();
   const active = h.runner.create({ text: 'open', accountId: 'claude-3' }).thread;
@@ -809,6 +821,7 @@ test('INDEX_ROW_SHAPE preserves every populated sidebar field, and active rows h
     keywords: 'sync',
     permissionMode: 'ask',
     waitState: 'done',
+    projects: [{ id: 'p1', title: 'avatar' }],
   };
   const { preview: _p, lastActivityAt: _l, ...rest } = full;
   assert.deepEqual(projectByShape(rest, INDEX_ROW_SHAPE), rest);

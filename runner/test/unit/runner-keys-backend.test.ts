@@ -177,6 +177,25 @@ test("Mac mini's key can't put another runner's thread in its sidebar rows", asy
   assert.deepEqual(ids, [`${MINI}:B`, `${LAPTOP}:T`]);
 });
 
+test("a sidebar row names its own runner's projects only, and is listed however long their names are", async () => {
+  const s = await setup();
+  const project = (id: string) => ({ id, title: id, folders: [], goals: '', state: '', notes: '', createdBy: 'mike', archived: false, createdAt: 'c', updatedAt: 'u', threadCount: 0 });
+  await call(s.ctx, sync.upsertProjects, { key: OWNER, runnerId: LAPTOP, projects: [project('p-laptop')], removed: [] });
+  const write = (threadId: string, projects: { id: string; title: string }[]) =>
+    call(s.ctx, sync.setThreadIndex, { key: MINI_KEY, runnerId: MINI, rows: [{ ...indexRow(threadId), projects }], removed: [] });
+  const projectsOf = (threadId: string) => s.rows('threadIndex').find((r) => r.threadId === threadId)!.projects;
+  await write('mixed', [{ id: 'p-mini', title: 'avatar' }, { id: 'p-laptop', title: 'not yours' }]);
+  assert.deepEqual(projectsOf('mixed'), [{ id: 'p-mini', title: 'avatar' }]);
+  await write('theirs', [{ id: 'p-laptop', title: 'not yours' }]);
+  assert.equal(projectsOf('theirs'), undefined);
+  await write('many', Array.from({ length: 30 }, (_, i) => ({ id: `p${i}`, title: 'n'.repeat(5_000) })));
+  assert.equal((projectsOf('many') as unknown[]).length, 10);
+  await write('huge', [{ id: 'x'.repeat(10_000), title: 'x' }]);
+  assert.ok(s.rows('threadIndex').some((r) => r.threadId === 'huge'), 'listed without it');
+  assert.equal(projectsOf('huge'), undefined);
+  for (const r of s.rows('threadIndex')) assert.ok(bytes(r) <= 3_200, `${bytes(r)} bytes`);
+});
+
 // ------------------------------------------------------------ second review (f8ae740e)
 
 // A file Mac mini uploads the way its runner does: an upload URL from

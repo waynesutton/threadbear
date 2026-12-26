@@ -441,6 +441,9 @@ impl Section<'_> {
 pub struct Sections<'a> {
     /// Every live project's section, in the order the lists show them.
     pub sections: Vec<Section<'a>>,
+    /// Other machines' inbox threads in projects of theirs, newest first: this
+    /// Mac has no section for those projects.
+    pub elsewhere: Vec<&'a ThreadSummary>,
     /// Inbox threads in no live project, newest first.
     pub unfiled: Vec<&'a ThreadSummary>,
 }
@@ -477,6 +480,7 @@ impl<'a> Sections<'a> {
         let mut archived: HashMap<&str, Vec<&ThreadSummary>> = HashMap::new();
         let mut newest: HashMap<&str, i64> = HashMap::new();
         let mut unfiled = Vec::new();
+        let mut elsewhere = Vec::new();
         for thread in threads {
             // One waiting on its own work is under Running in the sidebar, so here too.
             let inbox =
@@ -497,7 +501,11 @@ impl<'a> Sections<'a> {
                 }
             }
             if inbox && !filed {
-                unfiled.push(thread);
+                if thread.is_remote() && thread.projects.iter().flatten().next().is_some() {
+                    elsewhere.push(thread);
+                } else {
+                    unfiled.push(thread);
+                }
             }
         }
         let mut sections: Vec<Section> = shown
@@ -529,8 +537,13 @@ impl<'a> Sections<'a> {
                 .cmp(&a.last_activity_ms)
                 .then_with(|| standard_compare(&a.project.title, &b.project.title))
         });
+        sort_newest_first(&mut elsewhere);
         sort_newest_first(&mut unfiled);
-        Sections { sections, unfiled }
+        Sections {
+            sections,
+            elsewhere,
+            unfiled,
+        }
     }
 
     pub fn section(&self, id: &str) -> Option<&Section<'a>> {
@@ -538,13 +551,14 @@ impl<'a> Sections<'a> {
     }
 
     /// Thread ids top to bottom, for the arrow keys: each project's, then
-    /// the threads in none. A thread in two projects is listed once, where
+    /// those in other machines' projects, then the threads in none. A thread in two projects is listed once, where
     /// it first comes.
     pub fn order(&self) -> Vec<String> {
         let mut seen = HashSet::new();
         self.sections
             .iter()
             .flat_map(|s| s.threads.iter().copied())
+            .chain(self.elsewhere.iter().copied())
             .chain(self.unfiled.iter().copied())
             .filter(|t| seen.insert(t.id.as_str()))
             .map(|t| t.id.clone())
@@ -568,6 +582,9 @@ pub fn threads_in<'a>(
 
 /// "Not in a project"'s id, where the threads in none need a key of their own.
 pub const UNFILED_ID: &str = "-";
+
+/// The same for the threads in other machines' projects.
+pub const ELSEWHERE_ID: &str = "-elsewhere";
 
 // ---------------------------------------------------------------- the Projects page's cards
 
@@ -1314,6 +1331,29 @@ mod tests {
             ["t3", "t2"],
             "the page lists put away ones too"
         );
+    }
+
+    #[test]
+    fn a_thread_in_another_machines_project_isnt_listed_as_in_none() {
+        let projects = vec![project("a", "A")];
+        let remote = |id: &str, minutes: f64, ids: &[&str]| ThreadSummary {
+            runner_id: Some("mini".into()),
+            ..thread(id, minutes, ids)
+        };
+        let threads = vec![
+            thread("here", 1., &["a"]),
+            remote("theirs", 2., &["p-mini"]),
+            remote("loose", 3., &[]),
+            thread("stale", 4., &["deleted"]),
+        ];
+        let built = Sections::build(&projects, &threads, NOW);
+        assert_eq!(ids(&built.elsewhere), ["theirs"]);
+        assert_eq!(
+            ids(&built.unfiled),
+            ["loose", "stale"],
+            "this Mac's own thread in a project that's gone is still in none"
+        );
+        assert_eq!(built.order(), ["here", "theirs", "loose", "stale"]);
     }
 
     #[test]

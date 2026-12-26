@@ -1456,6 +1456,14 @@ test("Not it, keep waiting refused on another runner says why, and the thread is
   assert.equal((h.relay.overlay(h.remote).threads[0] as { snoozedUntil?: unknown }).snoozedUntil, undefined);
 });
 
+test("a thread's projects over there stay on its summary", () => {
+  const h = harness();
+  const relay = h.relay as unknown as { summary(id: string): Record<string, unknown> };
+  assert.equal('projects' in relay.summary(T), false);
+  h.remote.threads[0]!.projects = [{ id: 'p1', title: 'avatar' }];
+  assert.deepEqual(relay.summary(T).projects, [{ id: 'p1', title: 'avatar' }]);
+});
+
 test('hibernating in words: done before the row has its time still answers it as put away', async () => {
   // Codex's review: done can beat the row, and the app then put an awake row over its guess.
   const h = harness();

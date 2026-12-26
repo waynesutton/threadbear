@@ -957,7 +957,7 @@
 // 184: archive:liveSegments takes `newest`: of more than it gives at once,
 //    the newest rather than the oldest, and says so in its answer. A runner
 //    asks for it only of 184 or later.
-// 185 to 205 are this copy's: 178 to 198 until Mike took 178 to 184 (25 Dec 2026), 175 to 194 until Mike took 175 to 177 (24 Dec 2026), 167 to 186 until Mike took 167 to 174 (23 Dec 2026), 159 to 178 until Mike took 159 to 166 (22 Dec 2026), 157 to 176 until Mike took 157 and 158 (21 Dec 2026), 154 to 173 until Mike took 154 to 156 (20 Dec 2026), 147 to 165 until Mike took 147 to 153 (19 Dec 2026), 145 to 163 until Mike took 145 and 146 (18 Dec 2026), 142 to 160 until Mike's release took 142 to 144
+// 185 to 206 are this copy's: 178 to 198 until Mike took 178 to 184 (25 Dec 2026), 175 to 194 until Mike took 175 to 177 (24 Dec 2026), 167 to 186 until Mike took 167 to 174 (23 Dec 2026), 159 to 178 until Mike took 159 to 166 (22 Dec 2026), 157 to 176 until Mike took 157 and 158 (21 Dec 2026), 154 to 173 until Mike took 154 to 156 (20 Dec 2026), 147 to 165 until Mike took 147 to 153 (19 Dec 2026), 145 to 163 until Mike took 145 and 146 (18 Dec 2026), 142 to 160 until Mike's release took 142 to 144
 //    (17 Dec 2026), 141 to 157 until his took 141 (16 Dec 2026), 139 to 155
 //    until his took 139 and 140 (15 Dec 2026), 138 to 153 until his took 138
 //    (14 Dec 2026), 137 to 152 until his took 137 (13 Dec 2026), 135 to 149 until his took 135 and 136 (12 Dec 2026), 134 to 148 until his took 134 (10 Dec 2026), 130 to 144 until his took 130 to 133 (9 Dec 2026),
@@ -1061,4 +1061,8 @@
 //    opens it with the same one-use ticket as a private hosted page (POST
 //    /a/auth), and answers the same sign-in page for any name without one. A
 //    runner sends private prints only from 205.
-export const API_VERSION = 205;
+// 206: (this copy's) threadIndex rows can carry `projects` (id and title), so
+//    another Mac's sidebar names the project of a thread it doesn't run. A
+//    runner key's row keeps only its own projects. A runner sends them only
+//    from 206.
+export const API_VERSION = 206;

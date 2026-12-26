@@ -2,7 +2,7 @@
 // compact row per project, newest activity first, with its parts nested under
 // it; each project's threads start collapsed and expand from its count/chevron
 // (open threads first, then archived ones folded away a few at a time); then
-// the threads in no project, and the archived projects folded away at the foot.
+// the threads in other machines' projects and in none, and the archived projects folded away at the foot.
 // Clicking a project row opens its page.
 //
 // A thread's row is the inbox's own (sidebar.rs), leaving out the project
@@ -25,7 +25,7 @@ use crate::style::px;
 use serde_json::{json, Value};
 use threadbear_core::inbox::ThreadSummary;
 use threadbear_core::nested::{self, Nesting};
-use threadbear_core::projects::{Project, Section, Sections, UNFILED_ID};
+use threadbear_core::projects::{Project, Section, Sections, ELSEWHERE_ID, UNFILED_ID};
 use threadbear_core::sidebar::RowLook;
 
 /// Archived threads shown at a time.
@@ -44,6 +44,11 @@ struct HeadingRow {
 enum Item {
     Heading(HeadingRow),
     Unfiled {
+        count: usize,
+        expanded: bool,
+    },
+    /// Threads in other machines' projects, which have no heading here.
+    Elsewhere {
         count: usize,
         expanded: bool,
     },
@@ -88,6 +93,7 @@ impl Item {
         match self {
             Item::Heading(row) => format!("heading:{}", row.project.id),
             Item::Unfiled { .. } => "unfiled".into(),
+            Item::Elsewhere { .. } => "elsewhere".into(),
             Item::Row { thread, group, .. } => format!("row:{group}:{}", thread.id),
             Item::ArchivedFold { project, .. } => format!("archived:{project}"),
             Item::ShowMore { project, .. } => format!("more:{project}"),
@@ -135,6 +141,23 @@ impl Threadbear {
         for section in &sections.sections {
             self.push_project_section(&mut items, section, nesting, now);
         }
+        if !sections.elsewhere.is_empty() {
+            let expanded = self.projects.expanded.contains(ELSEWHERE_ID);
+            items.push(Item::Elsewhere {
+                count: sections.elsewhere.len(),
+                expanded,
+            });
+            if expanded {
+                self.push_rows(
+                    &mut items,
+                    &sections.elsewhere,
+                    ELSEWHERE_ID,
+                    nesting,
+                    now,
+                    |t| (*t).clone(),
+                );
+            }
+        }
         if !sections.unfiled.is_empty() {
             let expanded = self.projects.expanded.contains(UNFILED_ID);
             items.push(Item::Unfiled {
@@ -152,7 +175,10 @@ impl Threadbear {
                 );
             }
         }
-        if sections.sections.is_empty() && sections.unfiled.is_empty() {
+        if sections.sections.is_empty()
+            && sections.elsewhere.is_empty()
+            && sections.unfiled.is_empty()
+        {
             items.push(Item::Empty);
         }
         items
@@ -432,6 +458,18 @@ impl Threadbear {
                         None,
                         &p,
                         |this, cx| this.toggle_project_expanded(UNFILED_ID, cx),
+                        cx,
+                    ),
+                    Item::Elsewhere { count, expanded } => self.section_heading(
+                        "projects-elsewhere",
+                        "On other machines",
+                        "desktopcomputer",
+                        count,
+                        !expanded,
+                        true,
+                        None,
+                        &p,
+                        |this, cx| this.toggle_project_expanded(ELSEWHERE_ID, cx),
                         cx,
                     ),
                     Item::Row {
@@ -1053,6 +1091,13 @@ impl Threadbear {
                 )
             })
             .collect();
+        if !sections.elsewhere.is_empty() {
+            out.push(section(
+                "On other machines",
+                !self.projects.expanded.contains(ELSEWHERE_ID),
+                &sections.elsewhere,
+            ));
+        }
         out.push(section(
             "Not in a project",
             !self.projects.expanded.contains(UNFILED_ID),

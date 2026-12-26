@@ -1209,7 +1209,10 @@ function fitIndexRow<T extends Record<string, any>>(r: T): T | undefined {
   // A state's name: anything longer is nothing an app draws.
   if (typeof out.waitState === 'string') out.waitState = cutBytes(out.waitState, 32);
   if (out.turnStartedAt !== undefined && !isIsoTime(out.turnStartedAt)) delete out.turnStartedAt;
+  if (Array.isArray(out.projects)) out.projects = out.projects.slice(0, CAP.threadProjects).map((p: { id: string; title: string }) => ({ id: p.id, title: cutBytes(p.title, 100) }));
   if (out.startedBy) out.startedBy = { ...out.startedBy, label: cutBytes(String(out.startedBy.label ?? ''), 100), ...(out.startedBy.why !== undefined ? { why: cutBytes(String(out.startedBy.why), 300) } : {}), ...(out.startedBy.threadTitle !== undefined ? { threadTitle: cutBytes(String(out.startedBy.threadTitle), 200) } : {}) };
+  // A thread listed without its projects beats one not listed.
+  if (out.projects && docBytes(out) > CAP.indexRow) delete out.projects;
   return docBytes(out) <= CAP.indexRow ? (out as T) : undefined;
 }
 
@@ -5441,6 +5444,7 @@ const indexDoc = v.object({
   permissionMode: v.optional(v.string()), // since API 88
   waitState: v.optional(v.string()), // since API 99
   turnStartedAt: v.optional(v.string()), // since API 170
+  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 206
 });
 
 // Rows made or changed, and threads gone. With `keep`, every row of the
@@ -5470,6 +5474,12 @@ export const setThreadIndex = mutation({
     for (const given of rows) {
       const row = caller.owner ? given : fitIndexRow(given);
       if (!row) continue;
+      // Only its own runner's projects, as on its thread row (upsertThreads).
+      if (row.projects?.length && !caller.owner) {
+        const projects = await ownProjectsOnly(ctx, caller, runnerId, row.projects);
+        if (projects.length) row.projects = projects;
+        else delete row.projects;
+      }
       const existing = await ctx.db
         .query('threadIndex')
         .withIndex('by_runner_thread', (q) => q.eq('runnerId', runnerId).eq('threadId', row.threadId))

@@ -13,6 +13,14 @@ Feature: Other runners' threads
     And the row "Morning brief" isn't on another runner
 
   @sidebar.row.remote @remote-threads
+  Scenario: A thread in a project over there shows that project's name
+    Then the row "Render the shed walkthrough" is on the runner "On mac-mini"
+    And the row "Render the shed walkthrough" shows the project "Garden shed"
+    When I show the Projects page
+    Then the sidebar's project "On other machines" lists "Render the shed walkthrough"
+    And the sidebar's project "Not in a project" lists "Check the photo library backup"
+
+  @sidebar.row.remote @remote-threads
   Scenario: Opening one shows its transcript
     When I open the thread "Tidy the media drive"
     Then the transcript shows my message "Find duplicate videos on the media drive."

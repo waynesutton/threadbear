@@ -333,6 +333,8 @@ impl Threadbear {
     /// A click opens the project's page; the menu takes the thread out, keeps
     /// it there (for one the librarian put it in) or adds it to another. A
     /// dashed ring is the librarian's guess that no one has confirmed yet.
+    /// Another machine's thread shows its project's name and no more: the
+    /// project's page and its list of threads are on that machine.
     fn render_project_chips(
         &mut self,
         thread: &ThreadSummary,
@@ -360,7 +362,22 @@ impl Threadbear {
             let title = project
                 .as_ref()
                 .map_or_else(|| membership.title.clone(), |p| p.title.clone());
-            let guessed = membership.by == "librarian" && !membership.pinned;
+            let remote = thread.is_remote();
+            if remote && project.is_none() {
+                let place = self
+                    .runner_label(thread)
+                    .unwrap_or_else(|| "another Mac".to_owned());
+                chips = chips.child(
+                    tipped!(
+                        div().id(("project-chip", index)).flex_none().p(px(2.)),
+                        format!("{title}, a project on {place}. In {}", abbreviate(&cwd)),
+                        gpui_kit::Role::Image
+                    )
+                    .child(crate::projects::project_icon(None, &title, 16., cx)),
+                );
+                continue;
+            }
+            let guessed = !remote && membership.by == "librarian" && !membership.pinned;
             let tip = if guessed {
                 format!("The librarian put this thread in {title}. Right-click to keep it there or take it out. In {}", abbreviate(&cwd))
             } else {
@@ -389,14 +406,16 @@ impl Threadbear {
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.open_project_page(&open_id, cx)
                 }))
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
-                        let rows = this.project_chip_rows(&menu_thread, &menu_project);
-                        let thread = menu_thread.clone();
-                        this.open_menu(Some(thread), rows, ev.position, false, window, cx);
-                    }),
-                )
+                .when(!remote, |chip| {
+                    chip.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            let rows = this.project_chip_rows(&menu_thread, &menu_project);
+                            let thread = menu_thread.clone();
+                            this.open_menu(Some(thread), rows, ev.position, false, window, cx);
+                        }),
+                    )
+                })
                 .child(crate::projects::project_icon(
                     project.as_ref(),
                     &title,

@@ -193,9 +193,11 @@ impl Threadbear {
         {
             self.projects.editing = None;
         }
-        self.projects
-            .expanded
-            .retain(|id| id == rules::UNFILED_ID || self.projects.list.iter().any(|p| &p.id == id));
+        self.projects.expanded.retain(|id| {
+            id == rules::UNFILED_ID
+                || id == rules::ELSEWHERE_ID
+                || self.projects.list.iter().any(|p| &p.id == id)
+        });
         crate::terminal::projects_loaded(&self.projects.list, cx);
     }
 

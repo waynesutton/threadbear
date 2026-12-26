@@ -42,6 +42,8 @@ pub(crate) struct WatchItem {
     pub(crate) title: String,
     pub(crate) ref_label: Option<String>,
     pub(crate) project: Option<Project>,
+    /// Its project's name: another machine's has no `project` here.
+    pub(crate) project_title: Option<String>,
     pub(crate) branch_or_folder: String,
     pub(crate) provider: Option<String>,
     pub(crate) status_word: &'static str,
@@ -81,6 +83,10 @@ impl Threadbear {
                 .and_then(|list| list.first())
                 .and_then(|m| self.project(&m.id))
                 .cloned();
+            let project_title = project.as_ref().map(|p| p.title.clone()).or_else(|| {
+                let theirs = thread.projects.as_deref().filter(|_| thread.is_remote());
+                theirs?.first().map(|m| m.title.clone())
+            });
             let linked_task = project.as_ref().and_then(|p| {
                 self.tasks_for(&p.id)
                     .iter()
@@ -109,6 +115,7 @@ impl Threadbear {
                 title,
                 ref_label: linked_task.map(|t| format!("#{}", t.number)),
                 project,
+                project_title,
                 branch_or_folder,
                 provider: Some(thread.provider.clone()),
                 status_word,
@@ -142,6 +149,7 @@ impl Threadbear {
                         title: task.title.clone(),
                         ref_label: Some(format!("#{}", task.number)),
                         project: Some(project.clone()),
+                        project_title: Some(project.title.clone()),
                         branch_or_folder: task
                             .list
                             .clone()
@@ -163,9 +171,9 @@ impl Threadbear {
                 item.title.to_lowercase().contains(&needle)
                     || item.branch_or_folder.to_lowercase().contains(&needle)
                     || item
-                        .project
-                        .as_ref()
-                        .is_some_and(|p| p.title.to_lowercase().contains(&needle))
+                        .project_title
+                        .as_deref()
+                        .is_some_and(|t| t.to_lowercase().contains(&needle))
                     || item
                         .ref_label
                         .as_deref()
@@ -411,9 +419,8 @@ impl Threadbear {
         let status_color = column_color(item.column, cx);
         let target = item.target.clone();
         let proj_title = item
-            .project
-            .as_ref()
-            .map(|p| p.title.clone())
+            .project_title
+            .clone()
             .unwrap_or_else(|| "Unfiled".to_owned());
 
         crate::highlights::tipped(
@@ -467,8 +474,8 @@ impl Threadbear {
                         .items_center()
                         .text_size(px(style::size::SMALL))
                         .text_color(secondary)
-                        .when_some(item.project.as_ref(), |el, p| {
-                            el.child(project_icon(Some(p), "", 13., cx))
+                        .when_some(item.project_title.as_deref(), |el, title| {
+                            el.child(project_icon(item.project.as_ref(), title, 13., cx))
                         })
                         .child(div().min_w_0().truncate().child(proj_title))
                         .child(
@@ -546,9 +553,8 @@ impl Threadbear {
             for item in group {
                 let target = item.target.clone();
                 let proj_title = item
-                    .project
-                    .as_ref()
-                    .map(|p| p.title.clone())
+                    .project_title
+                    .clone()
                     .unwrap_or_else(|| "Unfiled".to_owned());
                 section = section.child(
                     crate::highlights::tipped(
@@ -571,8 +577,13 @@ impl Threadbear {
                                     .w(px(130.))
                                     .gap(px(6.))
                                     .items_center()
-                                    .when_some(item.project.as_ref(), |el, p| {
-                                        el.child(project_icon(Some(p), "", 14., cx))
+                                    .when_some(item.project_title.as_deref(), |el, title| {
+                                        el.child(project_icon(
+                                            item.project.as_ref(),
+                                            title,
+                                            14.,
+                                            cx,
+                                        ))
                                     })
                                     .child(
                                         div()

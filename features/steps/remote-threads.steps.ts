@@ -36,6 +36,10 @@ Then('the row {string} has the machine tile', async function (this: ThreadbearWo
   await this.until(`"${title}" with the machine tile`, (d) => this.thread(d, title)?.tile === 'runner');
 });
 
+Then('the row {string} shows the project {string}', async function (this: ThreadbearWorld, title: string, project: string) {
+  await this.until(`"${title}" in ${project}`, (d) => this.thread(d, title)?.place?.startsWith(project) === true);
+});
+
 Then('the row {string} isn\'t on another runner', async function (this: ThreadbearWorld, title: string) {
   // Waits, as a move back lands after the runner says so (a slow runner
   // took longer than one look on 20 Nov's bug hunt).

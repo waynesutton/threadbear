@@ -272,6 +272,7 @@ fn summary(row: &Value) -> Option<ThreadSummary> {
             .filter(|s| parse_ms(s).is_some())
             .map(str::to_owned),
         moving: row.get("moving").filter(|v| !v.is_null()).cloned(),
+        projects: projects(row),
         last_seq: if unread { 1 } else { 0 },
         last_seen_seq: 0,
         runner_id: Some(runner_id),
@@ -308,6 +309,24 @@ fn summary(row: &Value) -> Option<ThreadSummary> {
             .map(str::to_owned),
         ..Default::default()
     })
+}
+
+/// The projects its own runner has it in (API 206). One with no id can't be
+/// told from another, so it's left out.
+fn projects(row: &Value) -> Option<Vec<crate::inbox::Project>> {
+    let list: Vec<_> = row["projects"]
+        .as_array()?
+        .iter()
+        .filter_map(|p| {
+            let id = p["id"].as_str().filter(|s| !s.is_empty())?;
+            Some(crate::inbox::Project {
+                id: id.to_owned(),
+                title: p["title"].as_str().unwrap_or_default().to_owned(),
+                ..Default::default()
+            })
+        })
+        .collect();
+    (!list.is_empty()).then_some(list)
 }
 
 /// `remoteThreads.list`'s answer (or `remoteThreads.updated`'s params), read
@@ -786,6 +805,26 @@ mod tests {
         assert_eq!(list.threads[2].model_in_use, None);
         assert_eq!(list.threads[2].effort, None);
         assert_eq!(list.threads[2].effort_in_use, None);
+    }
+
+    #[test]
+    fn a_rows_projects_reach_the_summary() {
+        let list = decode_remote_threads(&json!({
+            "runners": [{ "id": "r", "name": "mac-mini" }],
+            "threads": [
+                { "runnerId": "r", "threadId": "t1", "cwd": "/w/site", "status": "idle", "createdAt": "2026-11-09T01:00:00.000Z",
+                  "projects": [{ "id": "p1", "title": "avatar" }, { "title": "no id" }] },
+                { "runnerId": "r", "threadId": "t2", "cwd": "/w/site", "status": "idle", "createdAt": "2026-11-09T01:00:00.000Z" },
+                { "runnerId": "r", "threadId": "t3", "cwd": "/w/site", "status": "idle", "createdAt": "2026-11-09T01:00:00.000Z", "projects": "junk" },
+            ],
+        }));
+        let places: Vec<_> = list.threads.iter().map(ThreadSummary::place).collect();
+        assert_eq!(
+            places,
+            ["avatar", "site", "site"],
+            "its project, else its folder"
+        );
+        assert!(list.threads[2].projects.is_none());
     }
 
     #[test]

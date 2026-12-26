@@ -52,9 +52,12 @@ because the runner disappeared. It may have acted before the crash.
   `threadIndex` row per thread there: `threadId, title, cwd, accountId,
   provider, model?, status, needsYou, unread, preview, createdAt,
   lastActivityAt, snoozedUntil?, archivedAt?, startedBy?, asked?, keywords?,
-  permissionMode?, turnStartedAt?`
+  permissionMode?, turnStartedAt?, projects?`
   (`startedBy` from API 23, without its `threadId`; `asked` from API 32; `keywords` from API 74;
   `turnStartedAt`, for a working row's timer, from API 170;
+  `projects`, `{ id, title }[]`, from API 206, where a runner key's row keeps
+  only its own runner's, at most 10 with 100-byte titles, and drops them all
+  before the row would be too big to list;
   `permissionMode` from API 88, which the backend cuts to 16 bytes for a
   runner key). Another Mac's composer shows a thread's `permissionMode` as
   it is, read-only (a mode can't be changed through the backend), and
@@ -156,7 +159,11 @@ type RemoteThread = { runnerId: string, threadId: string, title, cwd,
   unread: boolean, preview, createdAt, lastActivityAt, snoozedUntil?,
   archivedAt?,
   starredAt?, startedBy?, asked?, keywords?, permissionMode?, waitState?, moving?,
-  modelInUse?, effort?, effortInUse? }
+  modelInUse?, effort?, effortInUse?,
+  projects?: { id: string, title: string }[] }
+                       // From backend API 206: that runner's own projects.
+                       // They're names to show: this Mac has no page for
+                       // them, and can't take the thread in or out of one.
 ```
 
 - **The direct link** (13 Nov 2026, gone). Until then the app could

@@ -5828,6 +5828,7 @@ function remoteThreads(client) {
     ...(s.startedBy ? { startedBy: s.startedBy } : {}),
     ...(s.moving ? { moving: s.moving } : {}),
     ...(s.asked ? { asked: s.asked } : {}),
+    ...(s.projects?.length ? { projects: s.projects.map(({ id, title }) => ({ id, title })) } : {}),
   }));
   return {
     runners: [{
@@ -6075,6 +6076,8 @@ function addRemoteDemo() {
   }]);
   // A turn under way: its clock started a little while ago.
   const render = threads.get('mini_render').summary;
+  // In a project of mac-mini's, which this Mac has no page for.
+  render.projects = [{ id: 'p_mini_shed', title: 'Garden shed', by: 'mike', pinned: true }];
   render.lastActivityAt = ago(3);
 }
 

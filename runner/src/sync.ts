@@ -206,13 +206,14 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 205 in this copy's backend: Mike's 81 to 184, then this copy's own 185 to
-// 205 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 206 in this copy's backend: Mike's 81 to 184, then this copy's own 185 to
+// 206 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
-// defaults, print link preview pictures, one Tasks' extras and board;
+// defaults, print link preview pictures, one Tasks' extras and board,
+// projects on sidebar rows;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 205;
+export const BACKEND_API_VERSION = 206;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -885,6 +886,9 @@ const REVIEW_MEDIA_API_VERSION = 106;
 const WAIT_STATE_API_VERSION = 99;
 // From this one both rows can carry `turnStartedAt`, for a working row's timer.
 export const TURN_START_API_VERSION = 170;
+// From this one a threadIndex row carries the thread's projects, so another
+// Mac's sidebar names them (this copy's).
+export const INDEX_PROJECTS_API_VERSION = 206;
 // How far back a start looks for pictures, as new ones go up as they come.
 // Reading a whole log for each thread is too much to do for all of them on
 // every start, and it's the threads in use that Mike opens on the phone.
@@ -2784,6 +2788,7 @@ export class ConvexSync {
         takesWaitState: () => (this.backendApiVersion ?? 0) >= WAIT_STATE_API_VERSION,
         takesPool: () => (this.backendApiVersion ?? 0) >= INDEX_POOL_API_VERSION,
         takesTurnStart: () => (this.backendApiVersion ?? 0) >= TURN_START_API_VERSION,
+        takesProjects: () => (this.backendApiVersion ?? 0) >= INDEX_PROJECTS_API_VERSION,
         takesSince: () => (this.backendApiVersion ?? 0) >= INDEX_SINCE_API_VERSION,
         takesOrder: () => (this.backendApiVersion ?? 0) >= RUNNER_ORDER_API_VERSION,
         takesServices: () => this.virtualRunnersReady(),

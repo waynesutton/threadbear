@@ -3122,7 +3122,12 @@ Mac's folders, with Other… to type a full path there. It runs there
 even while this one is asleep, in that Mac's folder (leave the folder
 empty for its default). Its threads show on your phone and the website, and
 threads made on another Mac show in your sidebar too, with that Mac's
-icon in the row. Open one and this Mac reads it from your Convex backend
+icon in the row, or its project's name and letter when it's in a project
+there. Projects stay on the Mac they were made on, so you can't open that
+project's page from here, and the Projects list puts those threads under
+**On other machines**. A name shows once both Macs and your Convex backend
+are on a version that has this; a thread already archived gets its name the
+next time it changes. Open one and this Mac reads it from your Convex backend
 and sends what you do there (messages, approvals, Stop, archive) for that
 Mac to pick up, the way your phone does, so there's no network link between
 the two Macs to set up. Pictures you paste into a message, or into a new
