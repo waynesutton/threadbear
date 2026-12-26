@@ -25,13 +25,31 @@ public enum PictureDownloadError: Error, Equatable {
     case badStatus(Int)
 }
 
+private final class PictureRedirectBlocker: NSObject, URLSessionTaskDelegate, Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 public enum CappedDownload {
     /// The body of `url`, refused as soon as it's known to be over `limit`
     /// bytes: from a Content-Length over it before any of the body is read,
     /// or once that many bytes have come in, when the transfer is cancelled.
     /// Nothing over the limit is ever held.
-    public static func data(from url: URL, session: URLSession, limit: Int = PictureLimits.maxBytes) async throws -> Data {
-        let (bytes, response) = try await session.bytes(from: url)
+    public static func data(from url: URL, session: URLSession, limit: Int = PictureLimits.maxBytes, pairing: Pairing? = nil) async throws -> Data {
+        var request = URLRequest(url: url)
+        let isPrivate = url.path.hasPrefix("/private/image/")
+        if isPrivate {
+            guard let pairing, !pairing.token.isEmpty,
+                  let site = ThreadSharing.site(said: nil, deploymentURL: pairing.deploymentURL),
+                  site.scheme == "https", url.absoluteString == site.absoluteString + url.path,
+                  url.path.range(of: #"^/private/image/(replyImages|shareImages|heldPictures)/[a-zA-Z0-9_-]+$"#, options: .regularExpression) != nil
+            else { throw PictureDownloadError.badStatus(401) }
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("Bearer " + pairing.token, forHTTPHeaderField: "Authorization")
+        }
+        let (bytes, response) = try await session.bytes(for: request, delegate: isPrivate ? PictureRedirectBlocker() : nil)
         let task = bytes.task
         do {
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {

@@ -2,10 +2,22 @@ import { useEffect, useRef, useState, type ImgHTMLAttributes } from 'react';
 import { pictureBudget } from './picture-budget';
 import { imageBudget, IMAGE_BUDGET } from '../../runner/src/image-budget';
 
+import { useToken } from './token';
+import { privatePicturePath } from './picture-src';
+
+export function protectedPath(src: string) {
+  return privatePicturePath(src, import.meta.env.VITE_CONVEX_URL, import.meta.env.VITE_CONVEX_SITE_URL);
+}
+
+export function pictureLink(src: string) {
+  return protectedPath(src) ? new URL('/?picture=' + encodeURIComponent(src), location.origin).href : src;
+}
+
 const downloads = pictureBudget(4);
 const decoders = pictureBudget(IMAGE_BUDGET.totalPixels);
 
 export function BudgetedPicture({ src, style, onRefused, ...props }: ImgHTMLAttributes<HTMLImageElement> & { onRefused?: () => void }) {
+  const token = useToken();
   const element = useRef<HTMLImageElement>(null);
   const refused = useRef(onRefused);
   useEffect(() => { refused.current = onRefused; }, [onRefused]);
@@ -41,7 +53,9 @@ export function BudgetedPicture({ src, style, onRefused, ...props }: ImgHTMLAttr
         if (!active || abort.signal.aborted) return;
         waitForBytes();
         void (async () => {
-          const res = await fetch(src, { signal: abort.signal, redirect: 'error', referrerPolicy: 'no-referrer' });
+          const res = await fetch(src, {
+            ...(protectedPath(src) && token ? { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store', credentials: 'omit' } : {}),
+            signal: abort.signal, redirect: 'error', referrerPolicy: 'no-referrer' });
           const max = 10 * 1024 * 1024;
           if (!res.ok || Number(res.headers.get('content-length')) > max || !res.body) throw new Error('Picture unavailable');
           const reader = res.body.getReader();
@@ -73,7 +87,7 @@ export function BudgetedPicture({ src, style, onRefused, ...props }: ImgHTMLAttr
     }, { rootMargin: '100px' });
     observer.observe(img);
     return () => { observer.disconnect(); stop?.(); };
-  }, [src]);
+  }, [src, token]);
   const held = geometry?.source === src && checked?.url !== loaded ? geometry : undefined;
   return <img {...props} data-picture-source={src} ref={element} src={checked?.source === src ? checked?.url : undefined} decoding="async" onLoad={(event) => {
     const img = event.currentTarget;

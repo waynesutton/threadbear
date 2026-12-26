@@ -79,20 +79,21 @@ actor PictureLoader {
     /// The largest side's pixels decoded: a phone's column doesn't need all
     /// of a big PNG in memory. Nil for full screen, which is still held to
     /// PictureLimits.maxFullScreenSide.
-    func picture(_ url: URL, maxPixels: Int?) async throws -> LoadedPicture {
+    func picture(_ url: URL, maxPixels: Int?, pairing: Pairing?) async throws -> LoadedPicture {
         let key = "\(maxPixels ?? 0) \(url.absoluteString)"
-        if let picture = decoded.value(for: key), picture.file.map({ moving.touch($0) }) ?? true { return picture }
+        let isPrivate = url.path.hasPrefix("/private/image/")
+        if !isPrivate, let picture = decoded.value(for: key), picture.file.map({ moving.touch($0) }) ?? true { return picture }
         // The address is whatever an agent wrote, so the server is anyone's:
         // read with a byte cap, never the whole response (Daybreak finding 8).
         // The permit is held through the decode too, so at most four files are
         // ever held in memory, a video waiting its turn to make a poster included.
         let session = session
         let picture = try await downloads.run {
-            let data = try await CappedDownload.data(from: url, session: session)
+            let data = try await CappedDownload.data(from: url, session: session, pairing: pairing)
             return try await self.decode(data, url: url, maxPixels: maxPixels ?? PictureLimits.maxFullScreenSide)
         }
         let cost = picture.image.cgImage.map { $0.bytesPerRow * $0.height } ?? Int(picture.image.size.width * picture.image.size.height * 4)
-        decoded.set(picture, for: key, cost: cost)
+        if !isPrivate { decoded.set(picture, for: key, cost: cost) }
         return picture
     }
 
@@ -177,6 +178,7 @@ enum VideoTracks {
 /// full screen. Its place is kept from the size the runner sent, so the
 /// thread doesn't jump as it loads.
 struct ReplyPicture: View {
+    @Environment(AppModel.self) private var model
     /// A page of text shouldn't be pushed off screen by one tall picture.
     static let maxHeight: CGFloat = 360
     static let maxPixels = 1400
@@ -279,7 +281,7 @@ struct ReplyPicture: View {
     private func load() async {
         failed = false
         do {
-            let picture = try await PictureLoader.shared.picture(url, maxPixels: Self.maxPixels)
+            let picture = try await PictureLoader.shared.picture(url, maxPixels: Self.maxPixels, pairing: model.pairing)
             // Scrolled away while it came: the cache has it for next time.
             guard !offscreen else { return }
             loaded = picture
@@ -480,6 +482,7 @@ struct WebPictureLink: View {
 /// save from the top bar. It opens clear of the notch and the top bar, so all
 /// of a tall picture shows. A video plays in the system's player instead.
 struct PictureViewer: View {
+    @Environment(AppModel.self) private var model
     var url: URL
     var alt: String
     var preview: LoadedPicture?
@@ -521,7 +524,7 @@ struct PictureViewer: View {
         .statusBarHidden()
         .task {
             // A video's file is the whole of it already.
-            if preview?.isVideo != true { full = try? await PictureLoader.shared.picture(url, maxPixels: nil) }
+            if preview?.isVideo != true { full = try? await PictureLoader.shared.picture(url, maxPixels: nil, pairing: model.pairing) }
         }
     }
 

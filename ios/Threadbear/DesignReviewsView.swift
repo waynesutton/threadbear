@@ -248,7 +248,7 @@ struct DesignReviewsView: View {
             guard let option = review.options.first(where: { $0.id == marks[i].optionId }),
                   option.shots.indices.contains(marks[i].shot),
                   let still = stills[option.shots[marks[i].shot].src], let url = URL(string: still.url),
-                  let picture = try? await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels) else { continue }
+                  let picture = try? await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels, pairing: model.pairing) else { continue }
             let image = picture.image, box = marks[i].box
             // Cropping and encoding off the main thread.
             guard let jpeg = await Task.detached(priority: .userInitiated, operation: { ReviewCutOut.jpeg(image, box: box) }).value else { continue }

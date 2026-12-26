@@ -374,6 +374,7 @@ fun ReviewBoard(
     reload: () -> Unit,
     send: () -> Unit,
 ) {
+    val model = com.mikerosoft.threadbear.android.LocalModel.current
     val context = LocalContext.current
     val density = LocalDensity.current.density
     val scope = rememberCoroutineScope()
@@ -395,7 +396,7 @@ fun ReviewBoard(
             if (stills.containsKey(src)) continue
             launch {
                 try {
-                    stills[src] = PictureLoader.picture(context, url, REVIEW_STILL_PIXELS).image
+                    stills[src] = PictureLoader.picture(context, url, REVIEW_STILL_PIXELS, model.pairing.value).image
                     failedStills.remove(src)
                 } catch (e: CancellationException) {
                     throw e

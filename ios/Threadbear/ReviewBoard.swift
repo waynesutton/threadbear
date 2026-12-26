@@ -1106,6 +1106,7 @@ private struct DotGrid: View {
 
 /// A shot's still on the board, at the size the board gives it.
 private struct BoardStill: View {
+    @Environment(AppModel.self) private var model
     var url: URL?
     var preview: Bool
     @State private var image: UIImage?
@@ -1129,7 +1130,7 @@ private struct BoardStill: View {
         .task(id: url) {
             guard let url, preview else { return }
             failed = false
-            do { image = try await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels).image } catch is CancellationError {
+            do { image = try await PictureLoader.shared.picture(url, maxPixels: ReplyPicture.maxPixels, pairing: model.pairing).image } catch is CancellationError {
             } catch { failed = true }
         }
     }

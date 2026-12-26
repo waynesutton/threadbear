@@ -49,3 +49,14 @@ export function withImagePolicy(html: string, policy: string): string {
   if (at < 0 || at > html.indexOf('</head>')) throw new Error('index.html has no referrer meta in its <head> to put the image policy before');
   return `${html.slice(0, at)}<meta http-equiv="Content-Security-Policy" content="${policy.replace(/"/g, '&quot;')}" />\n    ${html.slice(at)}`;
 }
+
+// Only the paired deployment gets a session header, never a Markdown URL.
+export function privatePicturePath(src: string, deployment?: string, site?: string): string | undefined {
+  const path = /\/private\/image\/(?:replyImages|shareImages|heldPictures)\/[a-zA-Z0-9_-]+$/.exec(src)?.[0];
+  if (!path) return;
+  const twin = deployment?.replace(/\.convex\.cloud\/?$/, '.convex.site');
+  for (const base of [twin, site]) {
+    if (base && base.startsWith('https://') && src === base.replace(/\/$/, '') + path) return path;
+  }
+  return undefined;
+}

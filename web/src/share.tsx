@@ -1,13 +1,12 @@
 // A thread shared by link (/s/<slug>; docs/website.md, "Sharing"):
-// read-only, for anyone, with its pictures. Uses the exact same Desktop
+// read-only, with pictures only for the signed-in owner. Uses the exact same Desktop
 // transcript renderer (transcript-rows.tsx) as Mike's private web threads so
 // public and private views look identical to Threadbear Desktop.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BudgetedPicture } from './budgeted-picture';
 import { useConvex, useMutation, useQuery } from 'convex/react';
 import { useLiveQuery } from './live';
 import { api } from '../../convex/_generated/api';
-import { WorkingLine, type PageMessage, type Picture } from './messages';
+import { WorkingLine, type PageMessage } from './messages';
 import { TranscriptRows } from './transcript-rows';
 import { CommandNote, useCommand } from './command-state';
 import { empty, hasMore, nextBefore, pictures, rows, takeLive, takeOlder, type History } from './share-history';
@@ -124,7 +123,7 @@ function SharedThread({ slug, token, data, loading, onMore }: { slug: string; to
         <div className="tb-header-actions">
           <ThemeToggle />
           {data.manage && token ? (
-            <ShareControl token={token} threadId={data.manage.threadId} share={{ access: data.manage.shared ? 'link' : 'off', slug }} onSharePage preview={previewOf(data.title, messages, data.images)} />
+            <ShareControl token={token} threadId={data.manage.threadId} share={{ access: data.manage.shared ? 'link' : 'off', slug }} onSharePage preview={previewOf(data.title, messages)} />
           ) : null}
           <CopyButton text={() => location.origin + location.pathname} label="Copy link" className="tb-pill-btn" />
         </div>
@@ -215,13 +214,13 @@ function CopyButton({ text, label, className = 'btn' }: { text: () => string; la
 }
 
 // What a link unfurls as (convex/http.ts): the title, the start of the
-// last reply, the first picture.
+// last reply.
 export type Unfurl = { title: string; description: string; image?: string };
 
-export function previewOf(title: string, messages: PageMessage[], images: Picture[]): Unfurl {
+export function previewOf(title: string, messages: PageMessage[]): Unfurl {
   const last = [...messages].reverse().find((m) => m.role === 'assistant' && m.text.trim());
   const text = last ? sentences(last.text) : '';
-  return { title: title || 'Untitled', description: text.length > 200 ? `${text.slice(0, 197)}…` : text, image: images[0]?.url };
+  return { title: title || 'Untitled', description: text.length > 200 ? `${text.slice(0, 197)}…` : text };
 }
 
 // Mike's sharing controls, on his own thread page and on the shared page
@@ -290,7 +289,6 @@ export function ShareControl({
               </span>
               <span className="t">{preview.title}</span>
               {preview.description ? <span className="d">{preview.description}</span> : null}
-              {preview.image ? <BudgetedPicture src={preview.image} alt="" /> : null}
             </div>
           </>
         ) : null}

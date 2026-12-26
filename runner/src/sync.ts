@@ -1501,9 +1501,14 @@ export function convexUploader(fetchFn: typeof fetch = fetch): Upload {
 
 // A photo the phone sent, from file storage. Capped so a bad upload can't
 // fill the disk: the phone sends JPEGs of a few MB at most.
-function convexDownloader(fetchFn: typeof fetch = fetch): Download {
+function convexDownloader(fetchFn: typeof fetch = fetch, deployment?: string, key?: string): Download {
   return async (url) => {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(POST_TIMEOUT_MS) });
+    const site = siteOf(deployment);
+    const authenticated = key && site && url.startsWith(site + '/') &&
+      /^\/private\/image\/(?:replyImages|commandFiles)\/[a-zA-Z0-9_-]+$/.test(url.slice(site.length));
+    const res = await fetchFn(url, { signal: AbortSignal.timeout(POST_TIMEOUT_MS),
+      ...(authenticated ? { headers: { Authorization: 'Bearer ' + key }, redirect: 'error' } : {}),
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const bytes = new Uint8Array(await res.arrayBuffer());
     if (bytes.byteLength > MAX_PHONE_IMAGE_BYTES) throw new Error('too big');
@@ -6719,7 +6724,7 @@ export class ConvexSync {
       download: (url: string) => {
         const problem = credentialUrlProblem(url);
         if (problem) return Promise.reject(new Error(`The picture's URL ${problem}.`));
-        return (this.deps.download ?? convexDownloader())(url);
+        return (this.deps.download ?? convexDownloader(fetch, this.deps.config.url, this.deps.key))(url);
       },
     };
   }
@@ -7268,7 +7273,7 @@ export class ConvexSync {
     if (!wanted.length && !extra.length && !wantedVideos.length && !files.length) return send([], [], []);
     if (wantedVideos.length > MAX_PHONE_VIDEOS) throw new Error(`at most ${MAX_PHONE_VIDEOS} videos`);
     const dir = paths.inbox(this.deps.home ?? os.tmpdir());
-    const download = this.deps.download ?? convexDownloader();
+    const download = this.deps.download ?? convexDownloader(fetch, this.deps.config.url, this.deps.key);
     const downloadVideoChunk = this.deps.download ?? phoneVideoDownloader();
     const images: ImageRef[] = [];
     const videos: PhoneVideoInput[] = [];

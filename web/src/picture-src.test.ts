@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { imageSourcePolicy, pictureSrc, withImagePolicy } from './picture-src.ts';
+import { privatePicturePath, imageSourcePolicy, pictureSrc, withImagePolicy } from './picture-src.ts';
 
 // Daybreak finding 133: a web address written as a picture is never an
 // <img> the browser fetches by itself, public, loopback, private or
@@ -62,4 +62,13 @@ test('picture admission bounds concurrent downloads and decoded pixels, releasin
   assert.deepEqual(events, ['a:true', 'a:false', 'b:true']);
   assert.equal(budget.take(c, () => undefined, 4), true);
   budget.hide(b); budget.hide(c);
+});
+
+test('only a canonical picture on the paired deployment gets credentials', () => {
+  const deployment = 'https://images.example.convex.cloud';
+  const url = 'https://images.example.convex.site/private/image/replyImages/abc123';
+  assert.equal(privatePicturePath(url, deployment), '/private/image/replyImages/abc123');
+  for (const other of [url + '?next=elsewhere', url.replace('.site/', '.site.example/'), url.replace('https:', 'http:'), url.replace('replyImages', 'other'), url + '/more', url.replace('abc123', '..')]) {
+    assert.equal(privatePicturePath(other, deployment), undefined);
+  }
 });

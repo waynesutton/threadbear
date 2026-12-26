@@ -1,3 +1,4 @@
+import { BudgetedPicture, protectedPath } from './budgeted-picture';
 // Mike's own threads, signed in: the Mac app's window in a browser. The
 // sidebar (sidebar.tsx) beside a thread with each finished turn folded to
 // "Worked for 4m 12s" and its reply, and the agent's card of asks joined to
@@ -62,6 +63,11 @@ type Ask = NonNullable<Row['asks']>[number];
 export function App() {
   const token = useToken();
   const route = useRoute();
+  const picture = new URLSearchParams(location.search).get('picture');
+  if (picture && protectedPath(picture)) {
+    if (!token) return <SignIn />;
+    return <Catch key={token}><PrivatePicture token={token} src={picture} /></Catch>;
+  }
   // A shared thread is for anyone, signed in or not.
   if (route.page === 'share') return <SharePage key={route.slug} slug={route.slug} token={token} />;
   // So is a published print (print.tsx).
@@ -98,6 +104,16 @@ export function App() {
 }
 
 // ------------------------------------------------------------ sign-in
+
+// Keep a full-size picture subject to revocation while the tab stays open.
+function PrivatePicture({ src, token }: { src: string; token: string }) {
+  const me = useLiveQuery(api.phone.me, { token });
+  const [unavailable, setUnavailable] = useState(false);
+  if (!me) return <main className="signin">Checking your sign-in…</main>;
+  if (unavailable) return <main className="signin"><p>This picture is unavailable.</p><a href="/">Back to Threadbear</a></main>;
+  return <BudgetedPicture src={src} alt="Private thread picture" onRefused={() => setUnavailable(true)}
+    style={{ width: '100%', height: '100dvh', objectFit: 'contain' }} />;
+}
 
 function SignIn({ expired }: { expired?: boolean }) {
   const signingIn = useSigningIn();
@@ -493,7 +509,7 @@ function ThreadView({ token, threadId, at }: { token: string; threadId: string; 
               Reviews
             </button>
           ) : null}
-          <ShareControl token={token} threadId={threadId} share={t.share} compact preview={previewOf(t.title, messages, pictures.filter((p) => !p.src?.startsWith('picture:')))} />
+          <ShareControl token={token} threadId={threadId} share={t.share} compact preview={previewOf(t.title, messages)} />
           <MoreMenu
             items={[
               { label: 'Copy link', icon: <Icon.Link />, run: () => void navigator.clipboard.writeText(location.origin + location.pathname) },

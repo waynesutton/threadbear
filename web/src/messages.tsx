@@ -4,7 +4,7 @@
 import { PrintCard } from './print-card';
 import { printFenceId } from './print-fence';
 import Markdown, { defaultUrlTransform } from 'react-markdown';
-import { BudgetedPicture } from './budgeted-picture';
+import { BudgetedPicture, pictureLink } from './budgeted-picture';
 import { errorText } from './command';
 import remarkGfm from 'remark-gfm';
 import { go } from './route';
@@ -52,7 +52,7 @@ function HeldPicture({ token, threadId, seq, index }: { token: string; threadId:
   const [asked, setAsked] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const picture = useLiveQuery(api.phone.heldPicture, asked ? { token, threadId, seq, index } : 'skip');
-  if (picture) return <OutLink href={picture.url}><BudgetedPicture className="tool-picture" src={picture.url} alt={`Picture ${index + 1} from this tool`} /></OutLink>;
+  if (picture) return <OutLink href={pictureLink(picture.url)}><BudgetedPicture className="tool-picture" src={picture.url} alt={`Picture ${index + 1} from this tool`} /></OutLink>;
   const ask = () => {
     setFailed(null);
     setAsked(true);
@@ -322,7 +322,7 @@ export function MessageText({
               const url = pasted?.get(picture);
               if (url) {
                 return (
-                  <OutLink className="pasted" href={url} title={`Picture ${picture}, click to open it`}>
+                  <OutLink className="pasted" href={pictureLink(url)} title={`Picture ${picture}, click to open it`}>
                     <BudgetedPicture src={url} alt={`Picture ${picture}`} />
                   </OutLink>
                 );
@@ -433,7 +433,7 @@ export function MessageText({
               );
             }
             return (
-              <OutLink href={picture.url}>
+              <OutLink href={pictureLink(picture.url)}>
                 <BudgetedPicture className="picture" src={picture.url} alt={alt ?? ''} referrerPolicy="no-referrer" />
               </OutLink>
             );
@@ -620,7 +620,7 @@ export function Pictures({ items }: { items: Picture[] }) {
         p.mediaType?.startsWith('video/') ? (
           <video key={p.url} className="picture" src={p.url} controls playsInline preload="metadata" width={p.width} height={p.height} />
         ) : (
-          <OutLink key={p.url} href={p.url}>
+          <OutLink key={p.url} href={pictureLink(p.url)}>
             <BudgetedPicture className="picture" src={p.url} alt="" width={p.width} height={p.height} />
           </OutLink>
         ),
