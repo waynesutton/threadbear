@@ -577,7 +577,7 @@ export function memoryBackend(root = CONVEX, keep?: (undo: (() => void)[]) => vo
       return ran;
     },
     // A size (Mike's artifacts tests) or a size and contentType (this copy's Tasks tests).
-    file: (id: string, info: number | { size: number; contentType: string } = 1024) => (files.add(id), meta.set(id, typeof info === 'number' ? { size: info } : info), id),
+    file: (id: string, info: number | { size: number; contentType: string; sha256?: string; _creationTime?: number } = 1024) => (files.add(id), meta.set(id, typeof info === 'number' ? { size: info } : info), id),
     hasFile: (id: string) => files.has(id),
     deleted,
     scheduled,

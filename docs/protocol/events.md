@@ -597,3 +597,13 @@ the runner keeps that text, which it otherwise drops after an accepted
 thread's messages keep only the last `assistant.text` of an `itemId`.
 The Convex mirror keys messages by seq, so the phone and website show
 the summary and then the reply.
+
+### Private chat pictures
+
+Pasted pictures, reply images, pins, review stills and requested tool pictures
+keep their place in the transcript. The URL identifies a picture row at
+`/private/image/<table>/<row>` on this deployment. Each GET requires
+the current paired phone or signed-in browser token in the Authorization
+header (Bearer). The owner runner may read reply images through the same
+route with its owner key. Never put credentials in links or forward them to
+another host. Shared transcripts and their preview cards omit pictures.

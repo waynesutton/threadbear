@@ -1,3 +1,4 @@
+import { servePicture } from './share';
 // Link previews for shared threads and public Live pages have to be in
 // the outer HTML. Chat clients don't run the app or open the page's iframe.
 import { httpRouter } from 'convex/server';
@@ -407,42 +408,16 @@ http.route({
   }),
 });
 
-// A shared thread's picture: /share/image/<slug>/<id>, the URL share:view
-// and the /s/ card give anyone with the link (share.ts sharedImageUrl).
-// Served only while the thread is still shared under that link, checked
-// at every request (share:shareImageFile), never cached, so stopping
-// sharing stops the pictures at once too (Daybreak, 15 Nov 2026).
+http.route({ pathPrefix: '/private/image/', method: 'GET', handler: httpAction(servePicture) });
 http.route({
-  pathPrefix: '/share/image/',
-  method: 'GET',
-  handler: httpAction(async (ctx, request) => {
-    const gone = () => new Response('Not Found', { status: 404, headers: { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' } });
-    const parts = new URL(request.url).pathname.slice('/share/image/'.length).split('/');
-    if (parts.length !== 2) return gone();
-    let slug: string;
-    let id: string;
-    try {
-      [slug, id] = parts.map(decodeURIComponent) as [string, string];
-    } catch {
-      return gone();
-    }
-    const file = await ctx.runQuery(internal.share.shareImageFile, { slug, id });
-    const blob = file ? await ctx.storage.get(file.storageId) : null;
-    if (!file || !blob) return gone();
-    return new Response(blob, {
-      status: 200,
-      headers: {
-        'Content-Type': file.mediaType,
-        'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; sandbox",
-        // The page and link previews load it from other origins.
-        'Cross-Origin-Resource-Policy': 'cross-origin',
-        'Access-Control-Allow-Origin': '*',
-      },
-    });
-  }),
+  pathPrefix: '/private/image/', method: 'OPTIONS',
+  handler: httpAction(async () => new Response(null, { status: 204, headers: {
+    'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Authorization', 'Access-Control-Allow-Methods': 'GET',
+  } })),
 });
+// A previously shared slug must no longer grant access to an attachment.
+http.route({ pathPrefix: '/share/image/', method: 'GET', handler: httpAction(async () =>
+  new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } })) });
 
 // A published Print's page, /p/<slug> or /p/<name>: index.html with the
 // print's title, summary and preview image in the meta tags, so its link

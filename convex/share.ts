@@ -5,18 +5,18 @@
 //
 // Readers get the thread's title, when it started, which model ran it, its
 // messages (with what the page needs to fold each turn's work the way the
-// apps do: origin, summary, turn), one line per tool call and the pictures
-// the runner uploaded for it (sync:addShareImage), and nothing else: no
-// folder, account, cost, approvals or composer.
+// apps do: origin, summary, turn), one line per tool call. Pictures stay
+// private to the owner along with folders, accounts, costs and approvals.
 //
 // Mike's own phone or browser token also reads it while it isn't shared,
 // and gets `manage` so the page can offer Stop sharing and Share again
 // (phone:share, a command the runner applies).
 import { ConvexError, v, type Infer } from 'convex/values';
-import { internalQuery, query, type QueryCtx } from './_generated/server';
+import { internalQuery, query, type QueryCtx, type ActionCtx } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
-import { checkPhoneToken, pageLimit } from './lib';
-import { docBytes } from './runnerAccess';
+import { checkPhoneToken, listOwnerKeys, pageLimit } from './lib';
+import { internal } from './_generated/api';
+import { docBytes, isOwnerKey } from './runnerAccess';
 
 const PAGE_DEFAULT = 80;
 // The web share page opens with a live first page of 400 rows and reads older
@@ -88,34 +88,18 @@ async function isMike(ctx: QueryCtx, token?: string): Promise<boolean> {
 // many from its oldest shown row shows the newest of them.
 export const IMAGES_MAX = 300;
 
-// Where a shared page's picture is fetched: this deployment's
-// /share/image/<slug>/<row id> (http.ts), which answers only while the
-// thread is shared under that link (shareImageFile). Its own storage URL
-// would keep working for anyone who had it until the runner's cleanup
-// deleted the file, after sharing stopped (Daybreak, 15 Nov 2026). Null
-// without the site's address, so a picture is left out rather than handed
-// out raw.
-export function sharedImageUrl(slug: string, id: string): string | null {
-  const site = siteUrl();
-  return site ? `${site}/share/image/${encodeURIComponent(slug)}/${encodeURIComponent(id)}` : null;
-}
-
 // This deployment's website (CONVEX_SITE_URL), without a last slash, or
 // undefined when it isn't set. A shared thread's link is <site>/s/<slug>.
 export function siteUrl(): string | undefined {
   return process.env.CONVEX_SITE_URL?.replace(/\/+$/, '') || undefined;
 }
 
-// A thread's uploaded pictures from seq `from` on (before `before`, when it's a
-// page with newer ones after it), with their URLs: the files' own for Mike's
-// phone and browser token, or through /share/image under `slug` for anyone
-// with the link.
-export async function imagesFrom(ctx: QueryCtx, threadId: string, from: number, before?: number, slug?: string) {
+export async function imagesFrom(ctx: QueryCtx, threadId: string, from: number, before?: number) {
   const out: { seq: number; src?: string; url: string; width?: number; height?: number }[] = [];
   const rows = await ctx.db.query('shareImages').withIndex('by_thread_seq', (q) => (before === undefined ? q.eq('threadId', threadId).gte('seq', from) : q.eq('threadId', threadId).gte('seq', from).lt('seq', before))).order('desc').take(IMAGES_MAX);
   rows.reverse();
   for (const img of rows) {
-    const url = slug === undefined ? await ctx.storage.getUrl(img.storageId) : sharedImageUrl(slug, img._id);
+    const url = await pictureUrl(ctx, 'shareImages', img);
     if (!url) continue;
     out.push({ seq: img.seq, ...(img.src ? { src: img.src } : {}), url, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) });
   }
@@ -150,7 +134,7 @@ export async function replyImagesFrom(ctx: QueryCtx, threadId: string, from: num
       if (inReplies.has(img.path)) continue;
       inReplies.add(img.path);
     }
-    const url = await ctx.storage.getUrl(img.storageId);
+    const url = await pictureUrl(ctx, 'replyImages', img);
     if (!url) continue;
     out.push({ seq: img.seq, ...(img.src ? { src: img.src } : {}), ...(img.pinned ? { pinned: true } : {}), url, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) , mediaType: img.mediaType });
   }
@@ -239,8 +223,8 @@ export const view = query({
       lastActivityAt: t.lastActivityAt,
       messages: out,
       // The page's pictures only: an older page's stop where the next begins.
-      // Anyone but Mike gets them through /share/image, which stops with the share.
-      images: await imagesFrom(ctx, t.threadId, hasMore ? (out[0]?.seq ?? 0) : 0, beforeSeq, mike ? undefined : t.share.slug),
+      // A share slug alone never grants access to pictures.
+      images: mike ? await imagesFrom(ctx, t.threadId, hasMore ? (out[0]?.seq ?? 0) : 0, beforeSeq) : [],
       hasMore,
       ...(mike ? { manage: { threadId: t.threadId, shared } } : {}),
     };
@@ -249,7 +233,7 @@ export const view = query({
 
 // What a link to a shared thread unfurls as in Slack, X or iMessage (the
 // /s/ route in http.ts puts it in the page's meta tags): its title, the
-// start of its last reply, and its first picture. Null for a link that
+// start of its last reply. Null for a link that
 // isn't shared, which then unfurls as plain Threadbear.
 export const preview = internalQuery({
   args: { slug: v.string() },
@@ -266,12 +250,7 @@ export const preview = internalQuery({
         break;
       }
     }
-    const first = await ctx.db
-      .query('shareImages')
-      .withIndex('by_thread_seq', (q) => q.eq('threadId', t.threadId))
-      .first();
-    const image = first ? sharedImageUrl(slug, first._id) : null;
-    return { title: t.title || 'Untitled', description, ...(image ? { image } : {}) };
+    return { title: t.title || 'Untitled', description };
   },
 });
 
@@ -293,26 +272,67 @@ export function plainText(md: string): string {
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), 150))}…`;
 }
 
-// The types a shared picture is served as (sync.ts PICTURE_TYPES, less
-// video, which the page doesn't show); anything else goes as plain bytes.
+type PictureTable = 'shareImages' | 'replyImages' | 'heldPictures';
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-/**
- * The file /share/image/<slug>/<id> serves (http.ts), checked at every
- * request: only while the thread is shared under that very link, and only
- * one of that thread's pictures. Stopping sharing, or Share again with a
- * new link, ends it at once, whether or not the runner has dropped the
- * pictures yet (sync:dropShareImages).
- */
-export const shareImageFile = internalQuery({
-  args: { slug: v.string(), id: v.string() },
+// Phone and runner pairings trust the deployment's HTTP host. A custom
+// domain for human-facing links must not change where clients send a token.
+function privatePictureSite() {
+  const cloud = process.env.CONVEX_CLOUD_URL;
+  if (cloud && /^https:\/\/[a-z0-9.-]+\.convex\.cloud\/?$/.test(cloud)) {
+    return cloud.replace(/\.cloud\/?$/, '.site');
+  }
+  return siteUrl();
+}
+
+export function commandPictureUrl(id: string) {
+  const site = privatePictureSite();
+  if (!site) throw new Error('Threadbear site URL missing');
+  return site + '/private/image/commandFiles/' + encodeURIComponent(id);
+}
+
+export async function pictureUrl(ctx: QueryCtx, table: PictureTable, img: Doc<PictureTable>) {
+  // Clips, sounds and sandboxed HTML have separate players.
+  if (!img.mediaType.startsWith('image/')) return ctx.storage.getUrl(img.storageId);
+  if (!(await ctx.db.system.get('_storage', img.storageId))) return null;
+  const site = privatePictureSite();
+  return site ? `${site}/private/image/${table}/${encodeURIComponent(img._id)}` : null;
+}
+
+export const privatePicture = internalQuery({
+  args: { token: v.string(), table: v.string(), id: v.string() },
   returns: v.union(v.null(), v.object({ storageId: v.id('_storage'), mediaType: v.string() })),
-  handler: async (ctx, { slug, id }) => {
-    const t = await threadBySlug(ctx, slug);
-    if (t?.share?.access !== 'link') return null;
-    const rowId = ctx.db.normalizeId('shareImages', id);
-    const img = rowId ? await ctx.db.get(rowId) : null;
-    if (!img || img.threadId !== t.threadId) return null;
-    return { storageId: img.storageId, mediaType: IMAGE_TYPES.has(img.mediaType) ? img.mediaType : 'application/octet-stream' };
+  handler: async (ctx, { token, table, id }) => {
+    if (table !== 'shareImages' && table !== 'replyImages' && table !== 'heldPictures') return null;
+    if (table !== 'replyImages' || !isOwnerKey(token, listOwnerKeys())) {
+      try { await checkPhoneToken(ctx, token); } catch { return null; }
+    }
+    const rowId = ctx.db.normalizeId(table, id);
+    const img = rowId && await ctx.db.get(table, rowId);
+    if (!img || !IMAGE_TYPES.has(img.mediaType)) return null;
+    const thread = await ctx.db.query('threads').withIndex('by_threadId', q => q.eq('threadId', img.threadId)).unique();
+    return thread ? { storageId: img.storageId, mediaType: img.mediaType } : null;
   },
 });
+
+export async function servePicture(ctx: ActionCtx, request: Request): Promise<Response> {
+  const headers = {
+    'Cache-Control': 'private, no-store',
+    'Access-Control-Allow-Origin': '*',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+  };
+  const token = /^Bearer (\S+)$/i.exec(request.headers.get('authorization') ?? '')?.[1];
+  if (!token) return new Response(null, { status: 401, headers });
+  const gone = () => new Response(null, { status: 404, headers });
+  const match = /^\/private\/image\/(shareImages|replyImages|heldPictures|commandFiles)\/([^/]{1,160})$/.exec(new URL(request.url).pathname);
+  if (!match) return gone();
+  let id: string;
+  try { id = decodeURIComponent(match[2]); } catch { return gone(); }
+  const file = match[1] === 'commandFiles'
+    ? await ctx.runQuery(internal.sync.commandPicture, { key: token, id })
+    : await ctx.runQuery(internal.share.privatePicture, { token, table: match[1], id });
+  if (!file) return gone();
+  const blob = await ctx.storage.get(file.storageId);
+  return blob ? new Response(blob, { headers: { ...headers, 'Content-Type': file.mediaType } }) : gone();
+}

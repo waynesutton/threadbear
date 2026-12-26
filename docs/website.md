@@ -288,8 +288,7 @@ The link is `<site>/s/<slug>`, a page with no sign-in (`web/src/share.tsx`),
 read-only and live, served by `share:view` (`convex/share.ts`), the only
 function that takes no phone token. It gives the title, when the thread
 started, the model, the messages (with origin, summary and turn, so the
-page folds each turn as the apps do), the tool lines and the thread's
-pictures, and nothing else; or `gone` for a link that isn't shared.
+page folds each turn as the apps do), and the tool lines. It returns `gone` for a link that isn't shared.
 
 Both private threads (`/t/<id>`, `web/src/App.tsx`) and public shared links
 (`/s/<slug>`, `web/src/share.tsx`) draw through the same Desktop-matched
@@ -351,20 +350,13 @@ mikecann/threadbear from GitHub and saves the fixed-size snapshot with
 `profile:saveContributions`; visitors see only the saved date, the SVG
 badge and a 1080x1080 PNG download without calling GitHub.
 
-Pictures are in file storage (`shareImages`), uploaded by the runner only
-while the thread is shared and dropped when it stops, and served to
-anyone with the link through `/share/image/<slug>/<id>` (`convex/http.ts`),
-which checks at every request that the thread is still shared under that
-link, so a saved picture URL stops with the share, and only real
-pictures from the thread's media folder (attachments, tool pictures, and
-what the agent copies into `THREADBEAR_MEDIA_DIR`), never its working
-folder or a temp folder (docs/protocol/runners.md, "Sharing"). A picture written in
-a message's Markdown (`src`) takes the place of that Markdown image; the
-rest go after the row they came with. Mike's own thread page shows them
-too (`phone:messages` returns them), with what he pasted into his own messages
-(`src` `picture:N`, `web/src/picture-chips.ts`), which goes up for every thread as
-it's sent, never for a shared page. A Markdown picture that wasn't
-uploaded shows as its alt text, not a broken image.
+Chat pictures stay visible to the owner. The browser fetches a picture from
+the paired deployment with the current session header and opens it full
+size at the Threadbear website. The address contains no credential.
+Shared pages omit pictures and preview images. The former public
+`/share/image/` endpoint returns 404 even for an active share. See
+[private picture migration](convex-backend.md#private-chat-picture-migration)
+for older storage links.
 
 Sharing with specific people (an emailed code, through Resend) was built
 on 28 Oct and taken out on 29 Oct: Mike wanted a public link and nothing
@@ -499,7 +491,7 @@ A new origin has its own browser storage, so open it signed in from the Mac
 or with `npm run web:sign-in`. The automatic backend deploy rebuilds the
 website when `sync.site` changes, adding that address to its image policy
 through `VITE_CONVEX_SITE_URL`. For a manual website build, set that variable
-to the custom address so shared pictures also work through the original host.
+to the custom address so private pictures also work through the original host.
 When `sync.site` is unset, the automatic deploy also honors a validated
 `VITE_CONVEX_SITE_URL` from its environment. Both settings require HTTPS
 (or loopback HTTP), with no userinfo, query, fragment or embedded whitespace.

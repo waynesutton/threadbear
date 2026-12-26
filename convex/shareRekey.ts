@@ -107,3 +107,87 @@ export const rekeyShareImages = internalAction({
     return null;
   },
 });
+
+// Manually invoked only. Use the same cutoff on every page and on retries.
+// The storage creation time lets a resumed scan skip already rotated files.
+const privateTable = v.union(v.literal('shareImages'), v.literal('replyImages'), v.literal('heldPictures'));
+const scanArgs = { table: privateTable, cursor: v.union(v.string(), v.null()), cutoff: v.number() };
+const pictureId = v.union(v.id('shareImages'), v.id('replyImages'), v.id('heldPictures'));
+export const privatePage = internalQuery({
+  args: scanArgs,
+  returns: v.object({
+    rows: v.array(v.object({ id: pictureId, old: v.id('_storage'), bytes: v.number() })),
+    next: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, { table, cursor, cutoff }) => {
+    if (!(cutoff > 0 && cutoff <= Date.now())) throw new Error('Use a fixed past cutoff in milliseconds');
+    const page = await ctx.db.query(table).paginate({ numItems: PAGE, cursor });
+    if (page.pageStatus === 'SplitRequired') throw new Error('Incomplete picture page');
+    const rows = [];
+    for (const row of page.page) {
+      if (!row.mediaType.startsWith('image/')) continue;
+      const file = await ctx.db.system.get('_storage', row.storageId);
+      if (!file) throw new Error('Missing picture. Recover it before migration.');
+      if (file._creationTime <= cutoff) rows.push({ id: row._id, old: row.storageId, bytes: file.size });
+    }
+    return { rows, next: page.isDone ? null : page.continueCursor };
+  },
+});
+
+export const rotatePicture = internalMutation({
+  args: { id: pictureId, old: v.id('_storage'), fresh: v.id('_storage') },
+  returns: v.string(),
+  handler: async (ctx, { id, old, fresh }) => {
+    if (old === fresh || await storageInUse(ctx, fresh)) throw new Error('Expected a new copy');
+    const source = (['replyImages', 'heldPictures', 'shareImages'] as const).find(t => ctx.db.normalizeId(t, id));
+    const row = source && await ctx.db.get(source, id);
+    if (!row || row.storageId !== old || !row.mediaType.startsWith('image/')) {
+      await ctx.storage.delete(fresh);
+      return 'changed';
+    }
+    const original = await ctx.db.system.get('_storage', old);
+    const copy = await ctx.db.system.get('_storage', fresh);
+    if (!original?.sha256 || original.sha256 !== copy?.sha256 || original.size !== copy.size || original.contentType !== copy.contentType) {
+      if (copy) await ctx.storage.delete(fresh);
+      return 'mismatch';
+    }
+    for (const table of ['shareImages', 'replyImages', 'heldPictures'] as const) {
+      for await (const r of ctx.db.query(table).withIndex('by_storageId', q => q.eq('storageId', old))) {
+        if (!r.mediaType.startsWith('image/')) throw new Error('Shared with non-image media');
+        await ctx.db.patch(table, r._id, { storageId: fresh });
+      }
+    }
+    // Throwing rolls the transaction back. Never move a command, icon or public asset.
+    if (await storageInUse(ctx, old)) throw new Error('Other references still need this file');
+    for await (const owner of ctx.db.query('storageOwners').withIndex('by_storageId', q => q.eq('storageId', old))) {
+      await ctx.db.patch('storageOwners', owner._id, { storageId: fresh });
+    }
+    await ctx.storage.delete(old);
+    return 'rotated';
+  },
+});
+
+export const rotatePrivatePage = internalAction({
+  args: { ...scanArgs, apply: v.optional(v.boolean()) },
+  returns: v.object({ candidates: v.number(), bytes: v.number(), rotated: v.number(), changed: v.number(), next: v.union(v.string(), v.null()) }),
+  handler: async (ctx, { apply, ...args }): Promise<{ candidates: number; bytes: number; rotated: number; changed: number; next: string | null }> => {
+    const page = await ctx.runQuery(internal.shareRekey.privatePage, args);
+    let rotated = 0, changed = 0, bytes = 0;
+    // A single swap moves every chat reference, including later rows on this page.
+    const moved = new Set<string>();
+    for (const row of page.rows) {
+      bytes += row.bytes;
+      if (apply !== true || moved.has(row.old)) continue;
+      const blob = await ctx.storage.get(row.old);
+      if (!blob) throw new Error('Source changed. Rescan this page.');
+      const fresh = await ctx.storage.store(blob);
+      // An ambiguous mutation failure may mean the copy is already live.
+      // Never delete it here. Only the transactional check may retire a file.
+      const result = await ctx.runMutation(internal.shareRekey.rotatePicture, { id: row.id, old: row.old, fresh });
+      if (result === 'mismatch') throw new Error('Copy verification failed. Original preserved.');
+      if (result === 'rotated') { moved.add(row.old); rotated++; }
+      else changed++;
+    }
+    return { candidates: page.rows.length, bytes, rotated, changed, next: page.next };
+  },
+});

@@ -25,7 +25,13 @@ const sync = load('sync');
 const phone = load('phone');
 const relay = load('relay');
 
+function ownerImage(s: ReturnType<typeof memoryBackend>, storageId: string) {
+  const row = s.rows('replyImages').find(r => r.storageId === storageId)!;
+  return 'https://site.example/private/image/replyImages/' + encodeURIComponent(String(row._id));
+}
+
 async function setup() {
+  process.env.CONVEX_SITE_URL = 'https://site.example';
   process.env.RUNNER_KEY = OWNER;
   delete process.env.RUNNER_KEY_NEXT;
   process.env.CONVEX_SITE_URL = 'https://site.example';
@@ -60,16 +66,21 @@ test('a send to another runner carries each picture with a URL to fetch it by, i
   const c = s.rows('commands').find((r) => r._id === commandId)!;
   // The same shape as a phone's, which every runner already fetches.
   assert.deepEqual(c.args.images, [
-    { storageId: a, url: `https://files.example/${a}` },
-    { storageId: b, url: `https://files.example/${b}` },
+    { storageId: a, url: `https://site.example/private/image/commandFiles/${a}` },
+    { storageId: b, url: `https://site.example/private/image/commandFiles/${b}` },
   ]);
   assert.equal(c.args.from, 'mac');
   assert.equal(s.rows('commandFiles').length, 2, 'recorded as on their way');
   // Mac mini takes it, fetches them and finishes: they're gone from Convex.
   const pending = (await call(s.ctx, sync.pendingCommands, { key: MINI_KEY, runnerId: MINI })) as { args: { images: unknown[] } }[];
   assert.equal(pending[0]!.args.images.length, 2);
+  const read = (key: string) => call(s.ctx, sync.commandPicture, { key, id: a });
+  assert.equal(await read(MINI_KEY), null);
   await call(s.ctx, sync.takeCommand, { key: MINI_KEY, commandId });
+  assert.equal(await read(OWNER), null);
+  assert.equal((await read(MINI_KEY)).storageId, a);
   await call(s.ctx, sync.finishCommand, { key: MINI_KEY, commandId, ok: true });
+  assert.equal(await read(MINI_KEY), null);
   assert.equal(s.hasFile(a), false);
   assert.equal(s.hasFile(b), false);
   assert.equal(s.rows('commandFiles').length, 0);
@@ -198,9 +209,9 @@ test("the owner key reads the pasted pictures of the messages it names, each wit
   await s.ctx.db.insert('replyImages', { threadId: 'B', seq: 8, path: '/Users/b/x/other.png', src: 'picture:1', storageId: s.file('other'), mediaType: 'image/png' });
   const got = await call(s.ctx, relay.picturesAtSeqs, { key: OWNER, threadId: 'B', seqs: [9, 7, 11, 7] });
   assert.deepEqual(got, [
-    { seq: 7, n: 1, path: '/Users/b/inbox/p7-1.png', url: 'https://files.example/file-7-1', mediaType: 'image/png', width: 40, height: 30 },
-    { seq: 7, n: 2, path: '/Users/b/inbox/p7-2.png', url: 'https://files.example/file-7-2', mediaType: 'image/png', width: 40, height: 30 },
-    { seq: 9, n: 1, path: '/Users/b/inbox/p9-1.png', url: 'https://files.example/file-9-1', mediaType: 'image/png', width: 40, height: 30 },
+    { seq: 7, n: 1, path: '/Users/b/inbox/p7-1.png', url: ownerImage(s, 'file-7-1'), mediaType: 'image/png', width: 40, height: 30 },
+    { seq: 7, n: 2, path: '/Users/b/inbox/p7-2.png', url: ownerImage(s, 'file-7-2'), mediaType: 'image/png', width: 40, height: 30 },
+    { seq: 9, n: 1, path: '/Users/b/inbox/p9-1.png', url: ownerImage(s, 'file-9-1'), mediaType: 'image/png', width: 40, height: 30 },
   ]);
   // Another thread's rows never come with it.
   assert.deepEqual(await call(s.ctx, relay.picturesAtSeqs, { key: OWNER, threadId: 'other', seqs: [7] }), []);
@@ -243,8 +254,8 @@ test("the owner key reads one reply's picture by its seq and address, and nothin
   await put(9, '/Users/b/x/gone.png', 'file-never-stored');
   const read = (more: Record<string, unknown> = {}) => call(s.ctx, relay.replyPicture, { key: OWNER, threadId: 'B', seq: 8, src, ...more });
   // The file as that reply had it, though a later one shows it again.
-  assert.deepEqual(await read(), { url: 'https://files.example/chart-8', mediaType: 'image/png' });
-  assert.deepEqual(await read({ seq: 9 }), { url: 'https://files.example/chart-9', mediaType: 'image/png' });
+  assert.deepEqual(await read(), { url: ownerImage(s, 'chart-8'), mediaType: 'image/png' });
+  assert.deepEqual(await read({ seq: 9 }), { url: ownerImage(s, 'chart-9'), mediaType: 'image/png' });
   for (const none of [{ seq: 7 }, { seq: 1.5 }, { threadId: 'other' }, { src: '/Users/b/x/other.png' }, { seq: 9, src: '/Users/b/x/clip.mp4' }, { seq: 9, src: '/Users/b/x/gone.png' }]) assert.equal(await read(none), null, JSON.stringify(none));
   assert.equal(await outcome(read({ key: MINI_KEY })), 'forbidden');
   assert.equal(await outcome(read({ key: 'wrong' })), 'auth');

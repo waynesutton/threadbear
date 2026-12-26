@@ -17,6 +17,7 @@ const phone = load('phone');
 
 async function setup() {
   process.env.RUNNER_KEY = OWNER;
+  process.env.CONVEX_SITE_URL = 'https://site.example';
   delete process.env.RUNNER_KEY_NEXT;
   const b = memoryBackend();
   await b.ctx.db.insert('runnerKeys', { runnerId: MINI, keyHash: await sha256(MINI_KEY), name: 'mac-mini', createdAt: 1 });
@@ -53,7 +54,7 @@ test("a review answer's marks go to the runner, cut-outs as the command's photos
   const commandId = await call(b.ctx, phone.respondReview, { token: TOKEN, threadId: 'B', reviewId: 'r1', revision: 0, draft });
   const c = b.rows('commands').find((r) => r._id === commandId)!;
   assert.equal(c.kind, 'respondReview');
-  assert.deepEqual(c.args.images, [{ storageId: cut, url: `https://files.example/${cut}` }]);
+  assert.deepEqual(c.args.images, [{ storageId: cut, url: `https://site.example/private/image/commandFiles/${cut}` }]);
   assert.deepEqual(c.args.draft.marks, [
     { n: 1, kind: 'circle', optionId: 'A', shot: 0, box: [0.1, 0.1, 0.4, 0.4], image: 0 },
     { n: 2, kind: 'pin', optionId: 'A', shot: 1, box: [0.5, 0.5, 0.5, 0.5] },

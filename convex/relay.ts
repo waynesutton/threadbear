@@ -1,3 +1,4 @@
+import { commandPictureUrl, pictureUrl } from './share';
 // Other runners' threads read and steered through the backend (API 44,
 // docs/protocol/runners.md "Other runners' threads through the backend"): the main
 // Mac's runner reads another runner's thread from its messages and threads
@@ -204,7 +205,7 @@ export const picturesAtSeqs = query({
         if (n >= 1 && !found.has(n)) found.set(n, img);
       }
       for (const [n, img] of [...found].sort((a, b) => a[0] - b[0])) {
-        const url = await ctx.storage.getUrl(img.storageId);
+        const url = await pictureUrl(ctx, 'replyImages', img);
         if (!url) continue;
         out.push({ seq, n, path: img.path, url, mediaType: img.mediaType, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) });
       }
@@ -234,7 +235,7 @@ export const replyPicture = query({
       if (++read > REPLY_PICTURES_MAX) break;
       // A clip can be shown the same way, and isn't a picture.
       if (img.src !== src || !img.mediaType.startsWith('image/')) continue;
-      const url = await ctx.storage.getUrl(img.storageId);
+      const url = await pictureUrl(ctx, 'replyImages', img);
       if (url) return { url, mediaType: img.mediaType };
     }
     return null;
@@ -270,7 +271,7 @@ export const reviewImages = query({
     for (const src of new Set(sources)) {
       const img = await ctx.db.query('replyImages').withIndex('by_thread_src', (q) => q.eq('threadId', threadId).eq('src', src)).order('desc').first();
       if (!img) continue;
-      const url = await ctx.storage.getUrl(img.storageId);
+      const url = await pictureUrl(ctx, 'replyImages', img);
       if (url) out.push({ seq: img.seq, src, url, mediaType: img.mediaType, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) });
     }
     return out;
@@ -788,7 +789,7 @@ async function commandPictures(ctx: MutationCtx, raw: unknown): Promise<{ storag
   const out: { storageId: Id<'_storage'>; url: string }[] = [];
   for (const id of raw as Id<'_storage'>[]) {
     if (out.some((o) => o.storageId === id)) throw new ConvexError({ kind: 'badArgs', message: 'the same picture twice' });
-    const url = (await stored(ctx, id)) ? await ctx.storage.getUrl(id) : null;
+    const url = (await stored(ctx, id)) ? commandPictureUrl(id) : null;
     if (!url) throw new ConvexError({ kind: 'notFound', message: 'that picture has gone' });
     if (!(await isRelayUpload(ctx, id)) || (await storageInUse(ctx, id))) throw forbidden('send a stored file that is something else');
     out.push({ storageId: id, url });

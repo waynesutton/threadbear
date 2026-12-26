@@ -14,7 +14,7 @@ import { checkPhoneToken, hasLiveKey, pageLimit, readRunnerOrder, readStarredMod
 import { API_VERSION } from './version';
 import { carryOnArg } from './relay';
 import { pushOff } from './pushHealth';
-import { imagesFrom, phoneImage, replyImagesFrom, siteUrl } from './share';
+import { commandPictureUrl, imagesFrom, pictureUrl, phoneImage, replyImagesFrom, siteUrl } from './share';
 import { commandStorageIds, countTasks, listTaskActivity, recordPhoneActivity, deleteIfUnused, endCommandFiles, eventBodyAnswer, finishedArgs, keptTaskUsage, MAX_FILES_PER_COMMAND, readEventBody, storedTask, takeBounded, taskRow, TASK_READ_BYTES, taskUsage } from './sync';
 import { webLinksOnly, docBytes, holdReviewNumbers, holdThreadTimes, isReadableTime } from './runnerAccess';
 import { HEADS_MARK } from './projectHeads';
@@ -570,7 +570,7 @@ export const heldPicture = query({
   handler: async (ctx, { token, threadId, seq, index }) => {
     await checkPhoneToken(ctx, token);
     const img = await ctx.db.query('heldPictures').withIndex('by_thread_seq', (q) => q.eq('threadId', threadId).eq('seq', seq).eq('index', index)).first();
-    const url = img ? await ctx.storage.getUrl(img.storageId) : null;
+    const url = img ? await pictureUrl(ctx, 'heldPictures', img) : null;
     if (!img || !url) return null;
     return { url, mediaType: img.mediaType, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) };
   },
@@ -1657,7 +1657,7 @@ export const reviewImages = query({
     for (const src of new Set(sources)) {
       const img = await ctx.db.query('replyImages').withIndex('by_thread_src', (q) => q.eq('threadId', threadId).eq('src', src)).order('desc').first();
       if (!img) continue;
-      const url = await ctx.storage.getUrl(img.storageId);
+      const url = await pictureUrl(ctx, 'replyImages', img);
       if (url) out.push({ seq: img.seq, src, url, ...(img.width ? { width: img.width } : {}), ...(img.height ? { height: img.height } : {}) });
     }
     return out;
@@ -2419,7 +2419,7 @@ async function commandImages(ctx: QueryCtx, tokenId: Id<'tokens'>, images: Id<'_
   // Each in its place, repeats too: the text's [Picture N] markers count them in order.
   for (const storageId of images) {
     const upload = await ctx.db.query('phoneUploads').withIndex('by_storageId', (q) => q.eq('storageId', storageId)).first();
-    const url = upload?.tokenId === tokenId ? await ctx.storage.getUrl(storageId) : null;
+    const url = upload?.tokenId === tokenId && await ctx.db.system.get('_storage', storageId) ? commandPictureUrl(storageId) : null;
     if (!url) throw new ConvexError({ kind: 'notFound', message: 'that photo has gone' });
     out.push({ storageId, url });
   }

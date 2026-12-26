@@ -4517,6 +4517,28 @@ async function mayConsume(ctx: QueryCtx | MutationCtx, caller: Caller, c: { runn
   return mayTake(caller, c) && !(await ownerFenced(ctx, caller, c.runnerId));
 }
 
+// A staged photo belongs only to the runner that took this live command.
+// EndCommandFiles removes the authorization when that runner finishes.
+export const commandPicture = internalQuery({
+  args: { key: v.string(), id: v.string() },
+  returns: v.union(v.null(), v.object({ storageId: v.id('_storage'), mediaType: v.string() })),
+  handler: async (ctx, { key, id }) => {
+    const caller = await runnerAuth(ctx, key, 'pendingCommands').catch(() => null);
+    if (!caller) return null;
+    const storageId = ctx.db.system.normalizeId('_storage', id);
+    if (!storageId) return null;
+    const refs = await ctx.db.query('commandFiles').withIndex('by_storageId', q => q.eq('storageId', storageId)).take(32);
+    for (const ref of refs) {
+      const c = await ctx.db.get('commands', ref.commandId);
+      if (c?.state !== 'taken' || !(await mayConsume(ctx, caller, c)) || await senderGone(ctx, c)) continue;
+      if (Array.isArray(c.args?.images) && c.args.images.some((photo: { storageId?: string }) => photo?.storageId === storageId)) {
+        return { storageId, mediaType: 'application/octet-stream' };
+      }
+    }
+    return null;
+  },
+});
+
 // The user's change to a thread's access (API 187) is taken within this or
 // never. The main Mac gives up later than this (relay.ts ACCESS_WAIT_MS) and
 // shows the old access again, so a runner that was away can't raise a thread

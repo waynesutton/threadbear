@@ -6068,13 +6068,13 @@ scrub a secret out of a picture: `"sync": { "pastedPictures": false }` in
 through that deployment on its way to the Mac and is deleted once the Mac has
 it; one you picked and never sent goes after a day. A message from the phone
 waits up to two weeks for its Mac to take it.
-A thread you share can be read by anyone with its link, pictures included,
-and only that thread. The pictures are uploaded only while it's shared,
-and only real pictures from its own media folder: your attachments, the
-screenshots its tools took, and pictures the agent copies in there on
-purpose (it's told where, as `THREADBEAR_MEDIA_DIR`). One an agent points
-at anywhere else, the thread's own folder or a temp folder included,
-stays on your Mac and the page shows its caption instead.
+Anyone with a shared thread link can read the shared text. Chat pictures
+stay visible on the signed-in website and in paired apps that support
+private pictures, including Bearbot. Opening a picture link
+requires your own session, even when you share the thread. A picture you
+already downloaded or a separate web link in a message keeps its own
+access rules. Direct storage links issued by older versions keep working
+until the owner rotates the old files.
 Notifications to your phone go through a small relay Mike runs, because
 Apple only delivers notifications for his app through his key. The text is
 locked with a key only your phone and your deployment have, so the relay

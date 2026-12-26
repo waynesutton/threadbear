@@ -1161,3 +1161,35 @@ with no other runner (a free account's usual case) read next to nothing either w
 Not urgent: messages are kept forever, so storage grows about 10 MB a month
 for a typical user. Dropping the messages of threads archived more than a
 month ago would hold it flat if it ever matters.
+
+## Private chat picture migration
+
+Deploying the route alone does not revoke an old direct
+file link. A copy someone already saved may outlive the original link.
+
+1. Agent: Verify a restorable backup of the database and file storage. Test
+   the updated website, paired apps and runner with the new backend in
+   staging. Older clients cannot open protected pictures. Check the runner
+   can still take a photo command and that signed-out GETs fail.
+2. Wayne: Approve the production rollout and retirement of old direct links.
+3. Agent: Update clients and runners first, drain pending attachment commands,
+   then deploy the backend. Verify an owner can open a picture and an
+   anonymous client cannot. Record one fixed cutoff in Unix milliseconds
+   after all old writers have stopped.
+4. Agent: Run the internal action `shareRekey:rotatePrivatePage` in the
+   intended deployment for each of `replyImages`, `heldPictures` and
+   `shareImages`. Pass `table`, the fixed `cutoff`, and `cursor: null`
+   for the first page. Omit `apply` for the read-only inventory. Pass each
+   returned `next` as the next cursor until it is null. Counts are per
+   reference, so a file used twice can appear twice.
+5. Agent: Repeat from the first page with `apply: true`. Record the cursor
+   after each successful page. A copy must match the original digest, size
+   and media type before the mutation moves all picture references and
+   removes the old file. On any error stop and investigate. Resolve other
+   references first. Retry from the last saved cursor with the same cutoff.
+   Never delete a leftover copy without checking its references.
+6. Agent: Repeat the read-only scan until all three tables report no old
+   images. Verify the previously issued direct link no longer returns image
+   bytes, then check the same image in the paired app and signed-in website.
+   Test sign-out and token revocation. Recover missing content from backup
+   through a new protected row, keeping direct links disabled.

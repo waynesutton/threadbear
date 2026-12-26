@@ -718,17 +718,11 @@ type ThreadShare = {
   When the thread is shared the runner looks through its whole history,
   then sends new ones as they come; each file goes once (`sync:shareImages`
   says what's up), at most 10 MB. Stopping sharing drops them all.
-  Anyone but Mike gets them as `<site>/share/image/<slug>/<id>`, which
-  answers only while the thread is shared under that link (checked at
-  every request, `no-store`), so stopping sharing or Share again with a
-  new link stops the old URLs at once, before the runner has dropped the
-  files. Mike's own token gets the files' storage URLs. The storage URLs
-  pages handed out before (until 15 Nov 2026) were ended once, by copying
-  every shared picture to a new file and deleting the old one
-  (`shareRekey:rekeyShareImages`, from the first heartbeat after the deploy
-  once the 7 Nov limits migration is done; a run that stops goes on from
-  where it got to). A reply, icon or held picture on the same file moves
-  to the copy with it.
+  The owner sees the pictures through the authenticated route described in
+  [events](events.md#private-chat-pictures). A share slug
+  grants access to text only. The runner authenticates to the paired
+  deployment to fetch a staged photo after taking its command. The backend
+  checks command membership, the active sender and the runner on every GET.
 - As the page is public and a path is only what the agent wrote, a file
   goes up only if it's really a PNG, JPEG, GIF or WebP by its bytes (the
   type sent is the one its bytes say, not its name's), isn't itself a

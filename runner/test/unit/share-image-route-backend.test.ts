@@ -1,9 +1,3 @@
-// A shared thread's pictures go to anyone with the link through
-// /share/image/<slug>/<id> (convex/http.ts), which asks share:shareImageFile
-// at every request, not as the files' own storage URLs, which kept working
-// for a former viewer after sharing stopped until the runner's cleanup
-// deleted them (Daybreak finding 135, 15 Nov 2026). Against the in-memory
-// database; the route itself does no more than this query says.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { call, load, memoryBackend, THREAD_BASICS } from '../helpers/convex-memory.ts';
@@ -17,6 +11,8 @@ const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
 const sync = load('sync');
 const share = load('share');
 const rekey = load('shareRekey');
+const http = load('http').__default as { routes: { pathPrefix: string; method: string; handler: (ctx: unknown, request: Request) => Promise<Response> }[] };
+const getRoute = (prefix: string) => http.routes.find(r => r.pathPrefix === prefix && r.method === 'GET')!.handler;
 
 async function setup() {
   process.env.RUNNER_KEY = OWNER;
@@ -38,42 +34,53 @@ async function setup() {
   return { ...b, sharedAs, id, otherId };
 }
 
-const fetchAs = (s: { ctx: unknown }, slug: string, id: string) => call(s.ctx, share.shareImageFile, { slug, id });
-
-test('anyone with the link gets the pictures through the route, not their storage URLs; Mike gets the files', async () => {
+test('a shared link and its unfurl omit owner pictures, even with the old slug', async () => {
   const s = await setup();
   const page = await call(s.ctx, share.view, { slug: 'slug-one' });
-  assert.deepEqual(page.images.map((i: { url: string }) => i.url), [`https://site.example/share/image/slug-one/${encodeURIComponent(s.id)}`]);
-  const card = await call(s.ctx, share.preview, { slug: 'slug-one' });
-  assert.equal(card.image, `https://site.example/share/image/slug-one/${encodeURIComponent(s.id)}`);
-  const mikes = await call(s.ctx, share.view, { slug: 'slug-one', token: TOKEN });
-  assert.deepEqual(mikes.images.map((i: { url: string }) => i.url), ['https://files.example/pic']);
-  assert.deepEqual(await fetchAs(s, 'slug-one', s.id), { storageId: 'pic', mediaType: 'image/png' });
+  assert.deepEqual(page.images, []);
+  assert.equal((await call(s.ctx, share.preview, { slug: 'slug-one' })).image, undefined);
+  const mine = await call(s.ctx, share.view, { slug: 'slug-one', token: TOKEN });
+  assert.deepEqual(mine.images.map((i: { url: string }) => i.url), [`https://site.example/private/image/shareImages/${encodeURIComponent(s.id)}`]);
 });
 
-test('stopping sharing stops the picture at once, before the runner drops the pictures, and sharing again brings it back', async () => {
+test('a custom website keeps private picture credentials on the paired Convex site', async (t) => {
   const s = await setup();
-  await s.sharedAs('T', 'slug-one', 'off');
-  assert.ok(s.rows('shareImages').some((r) => r.threadId === 'T'), "the runner's cleanup hasn't run");
-  assert.equal(await fetchAs(s, 'slug-one', s.id), null);
-  await s.sharedAs('T', 'slug-one', 'link');
-  assert.notEqual(await fetchAs(s, 'slug-one', s.id), null);
+  const old = process.env.CONVEX_CLOUD_URL;
+  t.after(() => {
+    if (old === undefined) delete process.env.CONVEX_CLOUD_URL;
+    else process.env.CONVEX_CLOUD_URL = old;
+  });
+  process.env.CONVEX_CLOUD_URL = 'https://paired-test.convex.cloud';
+  const mine = await call(s.ctx, share.view, { slug: 'slug-one', token: TOKEN });
+  assert.equal(new URL(mine.images[0].url).origin, 'https://paired-test.convex.site');
+  assert.equal((share.commandPictureUrl as (id: string) => string)('file'), 'https://paired-test.convex.site/private/image/commandFiles/file');
+  assert.equal((share.siteUrl as () => string)(), 'https://site.example');
 });
 
-test('Share again with a new link: the old link’s picture URLs stop', async () => {
+test('each image read requires a current owner session and a real picture row', async () => {
   const s = await setup();
-  await s.sharedAs('T', 'slug-two', 'link');
-  assert.equal(await fetchAs(s, 'slug-one', s.id), null);
-  assert.notEqual(await fetchAs(s, 'slug-two', s.id), null);
-});
-
-test("a link reaches only its own thread's pictures, and a stored type the page doesn't show goes as plain bytes", async () => {
-  const s = await setup();
-  assert.equal(await fetchAs(s, 'slug-one', s.otherId), null, "another shared thread's picture");
-  assert.equal(await fetchAs(s, 'slug-one', 'messages:1'), null, 'a row of another table');
-  assert.equal(await fetchAs(s, 'slug-one', 'nonsense'), null);
-  assert.equal(await fetchAs(s, 'nope', s.id), null);
-  assert.deepEqual(await fetchAs(s, 'slug-other', s.otherId), { storageId: 'other', mediaType: 'application/octet-stream' });
+  const url = `https://site.example/private/image/shareImages/${encodeURIComponent(s.id)}`;
+  let reads = 0;
+  const serve = (token?: string, target = url) => getRoute('/private/image/')({
+    runQuery: (_: unknown, args: Record<string, unknown>) => call(s.ctx, share.privatePicture, args),
+    storage: { get: async (id: string) => { reads++; assert.equal(id, 'pic'); return new Blob(['pixels']); } },
+  }, new Request(target, { headers: token ? { Authorization: 'Bearer ' + token } : {} }));
+  assert.equal((await getRoute('/share/image/')({}, new Request('https://site.example/share/image/slug-one/' + s.id))).status, 404);
+  assert.equal((await serve()).status, 401);
+  assert.equal((await serve(undefined, url + '?token=' + TOKEN)).status, 401);
+  assert.equal((await serve(crypto.randomUUID())).status, 404);
+  assert.equal((await serve(TOKEN, url.replace('shareImages/', 'tokens/'))).status, 404);
+  assert.equal((await serve(TOKEN, url + '/extra')).status, 404);
+  assert.equal(reads, 0);
+  const res = await serve(TOKEN);
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  assert.match(res.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(await res.text(), 'pixels');
+  await later(101 * DAY, async () => { assert.equal((await serve(TOKEN)).status, 404); });
+  await s.ctx.db.patch(s.rows('tokens')[0]!._id as string, { revokedAt: Date.now() });
+  assert.equal((await serve(TOKEN)).status, 404);
+  assert.equal(reads, 1);
 });
 
 // The storage URLs a shared page handed out before /share/image (15 Nov)
@@ -136,7 +143,7 @@ test("the first heartbeat after the deploy ends every shared picture's storage U
   const row = s.rows('shareImages').find((r) => r._id === s.id)!;
   assert.notEqual(row.storageId, 'pic');
   assert.equal(s.hasFile(row.storageId), true);
-  assert.deepEqual(await fetchAs(s, 'slug-one', s.id), { storageId: row.storageId, mediaType: 'image/png' });
+  assert.equal((await call(s.ctx, share.privatePicture, { token: TOKEN, table: 'shareImages', id: s.id })).storageId, row.storageId);
   const mikes = await call(s.ctx, share.view, { slug: 'slug-one', token: TOKEN });
   assert.equal(mikes.images.length, 31);
   assert.ok(mikes.images.every((i: { url: string }) => !/files\.example\/(pic|p\d+)$/.test(i.url)));
@@ -190,3 +197,77 @@ async function later<T>(ms: number, fn: () => Promise<T>): Promise<T> {
     Date.now = realNow;
   }
 }
+
+test('private rotation verifies bytes and preserves every chat reference before removing a file', async () => {
+  const s = await setup();
+  const row = await s.ctx.db.insert('replyImages', { threadId: 'T', seq: 1, src: 'picture:1', path: '/a.png', storageId: 'pic', mediaType: 'image/png' });
+  const held = await s.ctx.db.insert('heldPictures', { threadId: 'T', seq: 1, index: 0, storageId: 'pic', mediaType: 'image/png', at: Date.now() });
+  const old = 'pic';
+  const metadata = (id: string, hash: string) => s.file(id, { size: 1024, contentType: 'image/png', sha256: hash });
+  metadata(old, 'same');
+  const swap = (fresh: string) => call(s.ctx, rekey.rotatePicture, { id: row, old, fresh });
+  assert.equal(await swap(metadata('wrong', 'different')), 'mismatch');
+  assert.ok(s.hasFile(old));
+  assert.ok(!s.hasFile('wrong'));
+  assert.equal(await swap(metadata('copy', 'same')), 'rotated');
+  for (const id of [row, held, s.id]) assert.equal((await s.ctx.db.get(id))?.storageId, 'copy');
+  assert.equal(s.hasFile(old), false);
+  assert.equal(await swap(metadata('late', 'same')), 'changed');
+  assert.equal(s.hasFile('late'), false);
+  assert.equal(s.hasFile('copy'), true);
+});
+
+test('rotation defaults to a read-only scan and skips copies newer than the cutoff', async () => {
+  const s = await setup();
+  const cutoff = Date.now() - 100;
+  s.file('pic', { size: 11, contentType: 'image/png', _creationTime: cutoff - 1 });
+  s.file('other', { size: 17, contentType: 'image/png', _creationTime: cutoff + 1 });
+  const summary = await call({
+    runQuery: (_: unknown, args: Record<string, unknown>) => call(s.ctx, rekey.privatePage, args),
+  }, rekey.rotatePrivatePage, { table: 'shareImages', cursor: null, cutoff });
+  assert.deepEqual(summary, { candidates: 1, bytes: 11, rotated: 0, changed: 0, next: null });
+  assert.ok(s.hasFile('pic') && s.hasFile('other'));
+});
+
+test('phone pictures, pinned images and tool screenshots use paired URLs', async () => {
+  const s = await setup();
+  await s.ctx.db.insert('replyImages', { threadId: 'T', seq: 1, path: '/screen.png', pinned: true, storageId: s.file('pinned'), mediaType: 'image/png' });
+  await s.ctx.db.insert('heldPictures', { threadId: 'T', seq: 1, index: 0, storageId: s.file('held'), mediaType: 'image/png', at: Date.now() });
+  const phone = load('phone');
+  const session = { token: TOKEN, threadId: 'T' };
+  const images = await call(s.ctx, phone.images, { ...session, from: 0 });
+  const held = await call(s.ctx, phone.heldPicture, { ...session, seq: 1, index: 0 });
+  assert.equal(images.length, 2);
+  for (const { url } of [...images, held]) {
+    assert.ok(url.startsWith('https://site.example/private/image/'));
+    assert.ok(!url.includes(TOKEN));
+    const [, , , table, encoded] = new URL(url).pathname.split('/');
+    const id = decodeURIComponent(encoded);
+    assert.ok(await call(s.ctx, share.privatePicture, { table, id, token: TOKEN }));
+    assert.equal(await call(s.ctx, share.privatePicture, { table, id, token: crypto.randomUUID() }), null);
+  }
+});
+
+test('applying one page rotates a duplicate once and a repeat with the same cutoff does nothing', async () => {
+  const s = await setup();
+  const cutoff = Date.now() - 100;
+  const original = new Blob(['photo'], { type: 'image/png' });
+  const digest = async (b: Blob) => Buffer.from(await crypto.subtle.digest('SHA-256', await b.arrayBuffer())).toString('hex');
+  s.file('pic', { size: original.size, contentType: original.type, sha256: await digest(original), _creationTime: cutoff - 10 });
+  for (const seq of [2, 3]) {
+    await s.ctx.db.insert('replyImages', { threadId: 'T', seq, path: '/a.png', storageId: 'pic', mediaType: original.type });
+  }
+  const ctx = {
+    runQuery: (_: unknown, args: Record<string, unknown>) => call(s.ctx, rekey.privatePage, args),
+    runMutation: (_: unknown, args: Record<string, unknown>) => call(s.ctx, rekey.rotatePicture, args),
+    storage: {
+      get: async (id: string) => s.hasFile(id) ? original : null,
+      store: async (b: Blob) => s.file('replacement', { size: b.size, contentType: b.type, sha256: await digest(b), _creationTime: Date.now() }),
+    },
+  };
+  const apply = () => call(ctx, rekey.rotatePrivatePage, { table: 'replyImages', cursor: null, cutoff, apply: true });
+  assert.equal((await apply()).rotated, 1);
+  assert.equal(await s.ctx.storage.getUrl('pic'), null);
+  assert.equal((await apply()).candidates, 0);
+  assert.ok(s.rows('replyImages').every(row => row.storageId === 'replacement'));
+});
