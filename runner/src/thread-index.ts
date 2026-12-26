@@ -47,7 +47,7 @@ export type IndexRow = {
   waitState?: string;
   // When its turn under way started (API 170), for the row's timer.
   turnStartedAt?: string;
-  // The projects it's in (API 206), so another Mac's row names them.
+  // The projects it's in (API 209), so another Mac's row names them.
   projects?: { id: string; title: string }[];
 };
 
@@ -255,7 +255,7 @@ export class ThreadIndex {
     takesPool?: () => boolean;
     // Whether it knows `turnStartedAt` (API 170).
     takesTurnStart?: () => boolean;
-    // Whether it knows `projects` (API 206).
+    // Whether it knows `projects` (API 209).
     takesProjects?: () => boolean;
     // Whether the backend can answer with only the rows changed since the
     // last answer (API 29). Without it, every re-run reads every row.

@@ -54,8 +54,7 @@ impl Composer {
         {
             return false;
         }
-        // Another Mac's thread keeps its access as it is from here
-        // (ChipData::fixed_on), so the key does what it did.
+        // Plan first still has to be picked on the Mac running the thread.
         if self.chip_data(cx).fixed_on().is_some() {
             return false;
         }

@@ -472,7 +472,7 @@ export async function storageInUse(ctx: QueryCtx | MutationCtx, storageId: Id<'_
   }
   // A box's save of its thread (boxes.ts boxSaved).
   if (await ctx.db.query('boxes').withIndex('by_save', (q) => q.eq('save.storageId', storageId)).first()) return true;
-  // A published print's Open Graph preview image (API 201).
+  // A published print's Open Graph preview image (API 204).
   if (await ctx.db.query('prints').withIndex('by_ogImageStorageId', (q) => q.eq('ogImageStorageId', storageId)).first()) return true;
   // Until limitsMigration has written commandFiles for commands made before
   // it, those are looked through the old way, up to a few MB: past that the
@@ -3128,7 +3128,7 @@ export const unpublishPrint = mutation({
   },
 });
 
-// A print's newest version under its private link, /a/<name> (API 205):
+// A print's newest version under its private link, /a/<name> (API 208):
 // opened only with the user's own sign-in (prints.ts openPrivatePrint).
 // Sent again for each new version; another name moves the link. Owner key
 // only, as for hosted pages: another runner can't put a page at a name the
@@ -5456,7 +5456,7 @@ const indexDoc = v.object({
   permissionMode: v.optional(v.string()), // since API 88
   waitState: v.optional(v.string()), // since API 99
   turnStartedAt: v.optional(v.string()), // since API 170
-  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 206
+  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 209
 });
 
 // Rows made or changed, and threads gone. With `keep`, every row of the

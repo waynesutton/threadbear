@@ -926,12 +926,7 @@ impl Threadbear {
     }
 
     /// fork: tasks. A board card's words: its title, projects, tags and note.
-    fn render_card_content(
-        &self,
-        line: &Line,
-        title: gpui::Div,
-        cx: &Context<Self>,
-    ) -> AnyElement {
+    fn render_card_content(&self, line: &Line, title: gpui::Div, cx: &Context<Self>) -> AnyElement {
         let task = line.task;
         let marks = task_end_marks(line, cx);
         let mut secondary = vec![self.task_projects_label(task)];

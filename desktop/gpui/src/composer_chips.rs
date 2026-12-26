@@ -53,10 +53,7 @@ pub(crate) struct AwayRunner {
 }
 
 impl ChipData {
-    /// Another Mac's thread (not a new one for it): the Mac to change its
-    /// access or effort on. Convex carries only a login or model change to
-    /// it (runner/src/relay.ts, threads.update), so the chips don't offer
-    /// the rest.
+    /// Effort and Plan first still require the Mac running the thread.
     pub(crate) fn fixed_on(&self) -> Option<&str> {
         if self.is_new {
             return None;
@@ -228,7 +225,6 @@ impl Composer {
         }
     }
 
-    #[cfg(feature = "automation")]
     pub(crate) fn set_permission(&mut self, mode: &'static str, cx: &mut App) {
         let shown_on = self.chip_data(cx).summary.and_then(|t| t.runner_id);
         self.set_permission_lifting(mode, None, shown_on, cx);
@@ -241,9 +237,6 @@ impl Composer {
         shown_on: Option<String>,
         cx: &mut App,
     ) {
-        if self.chip_data(cx).fixed_on().is_some() {
-            return;
-        }
         // Going into Plan first, from Shift-Tab or this menu alike, notes the
         // access to put back when Shift-Tab steps on (turn_modes.rs).
         if let Some(from) = self.chip_data(cx).settings().map(|s| s.permission_mode) {
