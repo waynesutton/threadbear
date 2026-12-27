@@ -956,7 +956,7 @@ export const appSchema = defineSchema({
     // another Mac sorts it as its own runner does. Since API 99.
     waitState: v.optional(v.string()),
     turnStartedAt: v.optional(v.string()), // since API 170
-    // The projects it's in, by name, for another Mac's row. Since API 209.
+    // The projects it's in, by name, for another Mac's row. Since API 212.
     projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))),
     // Since API 29: when the backend last wrote the row, so a watching
     // runner reads only rows changed since its last answer
@@ -1844,7 +1844,7 @@ export const appSchema = defineSchema({
     updatedAt: v.string(),
     // A short link its user asked for (/p/<name>, API 142), beside the slug.
     name: v.optional(v.string()),
-    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 204).
+    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 207).
     ogImageStorageId: v.optional(v.id('_storage')),
     ogImageMediaType: v.optional(v.string()),
   })
@@ -1853,7 +1853,7 @@ export const appSchema = defineSchema({
     .index('by_name', ['name'])
     .index('by_ogImageStorageId', ['ogImageStorageId']),
 
-  // Prints with a private link, /a/<name> (API 208): the newest version of
+  // Prints with a private link, /a/<name> (API 211): the newest version of
   // each, for the user's own signed-in browser. A table of its own, so no
   // reader of published prints or hosted pages can hand one out: only
   // prints.ts openPrivatePrint reads the HTML, against a one-use ticket.

@@ -922,6 +922,8 @@ impl Threadbear {
                     this.open_menu(None, rows, point(at.x, at.y + px(12.)), false, window, cx);
                 })),
             )
+            // fork: tasks
+            .children(self.render_drawer_star(task, cx))
             .child(
                 tipped(
                     icon_button("task-drawer-close", cx)

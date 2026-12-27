@@ -311,7 +311,7 @@ fn summary(row: &Value) -> Option<ThreadSummary> {
     })
 }
 
-/// The projects its own runner has it in (API 206). One with no id can't be
+/// The projects its own runner has it in (API 212). One with no id can't be
 /// told from another, so it's left out.
 fn projects(row: &Value) -> Option<Vec<crate::inbox::Project>> {
     let list: Vec<_> = row["projects"]

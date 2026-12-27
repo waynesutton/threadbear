@@ -1000,7 +1000,7 @@ impl Threadbear {
         let task = task.clone();
         Some(
             tipped(
-                chip("task-prop-column", cx).child(name),
+                crate::project_task_drawer::field_button("task-prop-column", cx).child(name),
                 "Move to another column",
             )
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
@@ -1031,7 +1031,7 @@ impl Threadbear {
         let task = task.clone();
         Some(
             tipped(
-                chip("task-prop-due", cx)
+                crate::project_task_drawer::field_button("task-prop-due", cx)
                     .when(label.is_none(), |s| s.text_color(faint))
                     .child(
                         crate::icons::symbol("calendar")
@@ -1069,7 +1069,8 @@ impl Threadbear {
         let id = task.id.clone();
         Some(
             tipped(
-                chip("task-drawer-favorite", cx).child(favorite_icon(on, 12., cx)),
+                crate::task_work_card::icon_button("task-drawer-favorite", cx)
+                    .child(favorite_icon(on, 15., cx)),
                 if on {
                     "Remove from Favorites"
                 } else {

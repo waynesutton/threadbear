@@ -220,9 +220,9 @@ export type Pool = {
   keepThreads?: true; // with folders: their threads run on this pool's logins only
   icon?: string; // an SF Symbol name Mike picked ("leaf"); the app has a fallback
   builtIn?: boolean; // from the code default, not runner.json
-  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 203)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 203)
-  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 203)
+  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 206)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 206)
+  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 206)
 };
 
 // Set on a pool thread while every login in its pool is out of room; it
