@@ -3293,6 +3293,8 @@ impl Threadbear {
         dump["tokenCard"] = self.token_card_dump();
         // A thread waiting to start on Cloud (cloud_card.rs).
         dump["cloudCard"] = self.cloud_card_dump();
+        // The window that sets Cloud up (cloud_setup.rs).
+        dump["cloudSetup"] = self.cloud_setup_dump();
         // Panels pinned to their threads (pinned_panels.rs).
         dump["pinnedPanels"] = self.pinned_panels_dump(cx);
         // Extra empty new-thread draft tabs in the dock (thread_panels.rs).

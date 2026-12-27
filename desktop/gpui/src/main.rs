@@ -48,6 +48,7 @@ mod bears_sheets;
 mod browserbear_start;
 mod chips;
 mod cloud_card;
+mod cloud_setup;
 mod code_colours;
 mod colour_space;
 mod composer;

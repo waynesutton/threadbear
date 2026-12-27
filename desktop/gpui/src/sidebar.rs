@@ -1749,6 +1749,9 @@ impl Threadbear {
                 return self.choose_new_thread_runner_for(draft.as_deref(), runner, true, cx);
             }
             MenuAction::DefaultRunner(runner) => return self.set_default_runner(runner, cx),
+            MenuAction::Service(id) if id == threadbear_core::cloud::CLOUD => {
+                return self.pick_cloud(window, cx)
+            }
             MenuAction::Service(id) => {
                 let draft = self.new_thread.runner_menu_draft.clone();
                 return self.choose_new_thread_service_for(draft.as_deref(), id, true, cx);
