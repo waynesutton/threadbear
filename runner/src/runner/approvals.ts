@@ -333,15 +333,21 @@ export const approvalsPart = {
   },
 
   agentApprovalCard(this: Runner, st: ThreadState, req: AgentApprovalRequest, fullAllows = false): Promise<ToolApprovalAnswer> {
-    // Only the app connected straight to this runner can allow one.
-    if (this.appCanAllow && !this.appCanAllow()) return Promise.resolve(this.refuseNoApp(st, req.title));
+    // Only the private Print branch packs its full decision into one link.
+    // Public naming and all other agent requests still need the local app.
+    const { link } = req.input;
+    const macOnly = !(req.name === 'mcp__threadbear__name_print_link'
+      && Object.keys(req.input).length === 1 && typeof link === 'string'
+      && /^Private: ".*" \(pg_[a-z0-9_]+\) https:\/\/[a-z0-9.-]+\/a\/[a-z0-9-]+$/.test(link)
+      && remoteCardShowsAll(req.name, req.input, st.rec.cwd, req.title));
+    if (macOnly && this.appCanAllow && !this.appCanAllow()) return Promise.resolve(this.refuseNoApp(st, req.title));
     const approvalId = crypto.randomUUID();
     // The title is why it asks; the Mac card's heading is only "Use <tool>?",
     // so it goes in the reason line too (David, 9 Nov 2026).
     const body: EventBody = { type: 'approval.requested', approvalId, name: req.name, title: req.title, input: req.input, options: ['allow', 'deny'], reason: req.title };
     return new Promise((resolve) => {
       const answer = (a: ToolApprovalAnswer) => resolve(a.decision === 'allowAlways' ? { ...a, decision: 'allow' } : a);
-      this.addApproval(st, { approvalId, kind: 'tool', main: true, macOnly: true, ...(fullAllows ? { fullAllows: true, holdOnly: true } : {}), resolve: answer }, body, req.signal ?? new AbortController().signal);
+      this.addApproval(st, { approvalId, kind: 'tool', main: true, macOnly, ...(fullAllows ? { fullAllows: true, holdOnly: true } : {}), resolve: answer }, body, req.signal ?? new AbortController().signal);
     });
   },
 

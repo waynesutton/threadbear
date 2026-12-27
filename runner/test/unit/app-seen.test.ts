@@ -113,3 +113,27 @@ test('a thread\'s sidebar row carries its mode, for a backend that takes it', ()
   assert.equal(toIndexRow(t).permissionMode, 'ask');
   assert.equal(toIndexRow(t, true, true, true, true, false).permissionMode, undefined);
 });
+
+test('phone decisions reach the private Print tool only for a complete private link', async () => {
+  for (const [link, allowed] of [
+    ['Private: "Plan" (pg_plan) https://example.org/a/plan', true],
+    ['Private: "' + 'a'.repeat(170) + '" (pg_plan) https://example.org/a/plan', false],
+    ['https://example.org/p/plan', false],
+  ] as const) {
+    const { h, id } = setup(true);
+    const answer = h.runner.requestAgentApproval(id, {
+      name: 'mcp__threadbear__name_print_link', title: 'Sync private Print', input: { link },
+    });
+    await tick();
+    const card = h.events(id).find(e => e.type === 'approval.requested');
+    assert.ok(card && card.type === 'approval.requested');
+    const target = { threadId: id, approvalId: card.approvalId, remote: true };
+    const allow = () => h.runner.respondApproval({ ...target, decision: 'allow' });
+    if (allowed) allow();
+    else {
+      assert.throws(allow, /only be allowed/);
+      h.runner.respondApproval({ ...target, decision: 'deny' });
+    }
+    assert.equal((await answer).decision, allowed ? 'allow' : 'deny');
+  }
+});
