@@ -1,11 +1,10 @@
 // Before handing out or taking a pending command, check the key or token
-// that queued it. Cloud wake and archive checks use the same decision.
+// that queued it. Waking the cloud runner uses the same decision.
 import { listOwnerKeys, sha256 } from './lib';
 import type { QueryCtx } from './_generated/server';
 import type { Doc } from './_generated/dataModel';
 
-// A command a runner or the backend queued (relay.ts queueCommand and
-// boxes.ts mark theirs from: 'mac'; a box's save is the backend's own), so
+// A command a runner queued (relay.ts queueCommand marks it from: 'mac'), so
 // no phone or browser token stands behind it. A phone's args never carry
 // `from` (phone.ts's validators), and every phone or browser command keeps
 // its token (issuerTokenId): one with neither is a phone's from before that
@@ -17,7 +16,7 @@ export function queuedByBackend(c: { kind: string; args?: unknown }): boolean {
   const a = c.args as { from?: unknown; agent?: unknown } | undefined;
   const from = a?.from;
   const agent = a?.agent;
-  return from === 'mac' || c.kind === 'save' || (typeof from === 'object' && from !== null && 'backend' in from) || (typeof agent === 'object' && agent !== null && 'keyId' in agent);
+  return from === 'mac' || (typeof from === 'object' && from !== null && 'backend' in from) || (typeof agent === 'object' && agent !== null && 'keyId' in agent);
 }
 
 export const SENDER_GONE_NOTE = 'The phone or browser that sent it was signed out before its runner took it.';
@@ -57,11 +56,9 @@ export async function ownSender(ctx: Pick<QueryCtx, 'db'>, c: { args?: unknown }
   return undefined;
 }
 
-// A box's own save is the only command without a sender. Never attribute
-// an old row to whichever key happens to be current at upgrade time.
+// Never attribute an old row to whichever key happens to be current at upgrade time.
 export async function senderGone(ctx: Pick<QueryCtx, 'db'>, c: Doc<'commands'>): Promise<string | undefined> {
   if (c.issuerTokenId === undefined) {
-    if (c.kind === 'save') return undefined;
     if (!queuedByBackend(c)) return SENDER_UNKNOWN_NOTE;
     if (!c.issuerOwnerHash) {
       const own = await ownSender(ctx, c);

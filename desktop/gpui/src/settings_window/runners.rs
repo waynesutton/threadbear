@@ -115,9 +115,6 @@ impl SettingsWindow {
         sections.extend(self.cloud_section(cx));
         sections.push(default_runner);
 
-        // Cloud runners: a machine per thread (settings_window/cloud_runners.rs).
-        sections.extend(self.cloud_runners_section(cx));
-
         sections
     }
 
@@ -191,27 +188,21 @@ impl SettingsWindow {
             .map(|(_, name, _)| name.clone());
         let t = app.read(cx);
         let this_mac = t.remote.all_runners.iter().find(|r| r.is_self);
-        let others = t.remote.machines();
+        let others = &t.remote.runners;
         let order = t.runners_panel.order.as_deref();
-        let orderable = rules::can_order(order.is_some(), &others, &t.remote.all_runners);
-        let rows = rules::settings_rows(
-            this_mac,
-            &others,
-            order,
-            shown.default.as_deref(),
-            orderable,
-        );
+        let orderable = rules::can_order(order.is_some(), others, &t.remote.all_runners);
+        let rows =
+            rules::settings_rows(this_mac, others, order, shown.default.as_deref(), orderable);
         json!({
             "rows": rows.iter().map(rules::settings_line).collect::<Vec<_>>(),
             "default": default,
             "canOrder": orderable,
             "directLink": false,
-            "cloud": self.cloud_runners_dump(),
         })
     }
 }
 
-/// Cloud is kept as the virtual runners are, any machine by its id.
+/// Cloud is kept by its own name, any other machine by its id.
 fn set_default(t: &mut Threadbear, id: Option<String>, cx: &mut Context<Threadbear>) {
     match id {
         Some(id) if id == cloud::CLOUD => t.set_default_service(id, cx),
@@ -240,9 +231,6 @@ pub(crate) fn automation(
     cx: &mut App,
 ) -> Result<Option<Value>, String> {
     use gpui_kit::test::{TestEventExt as _, TestWindowExt as _};
-    if let Some(done) = super::cloud_runners::automation(app, cmd, window, cx)? {
-        return Ok(Some(done));
-    }
     if let Some(name) = cmd["defaultRunner"].as_str() {
         let runner = if name == "This Mac" {
             None
@@ -252,11 +240,12 @@ pub(crate) fn automation(
             Some(
                 app.read(cx)
                     .remote
-                    .machines()
-                    .into_iter()
+                    .runners
+                    .iter()
                     .find(|r| r.name == name)
                     .ok_or_else(|| format!("no runner {name}"))?
-                    .id,
+                    .id
+                    .clone(),
             )
         };
         app.update(cx, |t, cx| set_default(t, runner, cx));
@@ -274,9 +263,9 @@ pub(crate) fn automation(
             .chain(
                 app.read(cx)
                     .remote
-                    .machines()
-                    .into_iter()
-                    .map(|r| (r.id, r.name)),
+                    .runners
+                    .iter()
+                    .map(|r| (r.id.clone(), r.name.clone())),
             )
             .find(|(_, n)| n == name)
             .map(|(id, _)| id)

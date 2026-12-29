@@ -838,7 +838,7 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   the file's name only and never opens it.
 - **Your global rules come from the memory vault** (`runner/src/vault-rules.ts`),
   on your main Mac's own runner only, on Threadbear's real data folder
-  (never another runner, a box, a dev runner or a copy of the real data
+  (never another runner, a dev runner or a copy of the real data
   folder). Until a `global/RULES.md` is approved it only reads
   `~/.claude/CLAUDE.md` and offers it as a proposal for one (once per
   text), so on a first start nothing in `~/.claude` is written until you
@@ -889,9 +889,8 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   it on and whether it worked. The code you paste goes the other way and is
   dropped from the backend once used. The helper writes the same file there;
   the token never leaves that machine. A year-long token goes somewhere
-  else in two cases only: your own Convex backend, if you pick Use this
-  Mac's token on a cloud token card (below), and another of your runners,
-  if you switch on Use this Mac's Claude logins for it (next).
+  else in one case only: another of your runners, if you switch on Use this
+  Mac's Claude logins for it (next).
 - **This Mac's Claude logins on another of your runners, if you switch it
   on** (`runner/src/login-share.ts`): Use this Mac's Claude logins on a
   runner's card in Settings > Runners, on your main Mac, or the tick box as
@@ -918,18 +917,6 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   deleted, the folder moved to `accounts/.removed/`), and never one you
   signed in there yourself. Only your main Mac's key can send these, and the
   runner checks so again.
-- **A cloud token for virtual runners, if you make one** (the
-  `virtualRunners` experiment, off unless you turn it on;
-  `runner/src/virtual-runners.ts`, `runner/src/cloud-token-helper.py`): Make
-  one on the card in a thread on a virtual runner has the runner run `claude
-  setup-token` for that login with no window, through a small Python helper
-  (`python3`, in a pseudo-terminal), which opens claude.ai in your browser to
-  approve. The CLI gets its code back on a localhost callback, and the helper
-  hands the token it printed to the runner, which sends it, over HTTPS, only
-  to your Convex backend's `boxes:setCloudToken`, which keeps it sealed. It's
-  never written to disk here or logged; the helper is stopped after 10
-  minutes. Paste a token, or Use this Mac's token (that login's year-long
-  token, above), send it the same way.
 - **A pinned file being shown** (`desktop/gpui/src/highlights.rs`): if its
   Highlights request fails, the app retries after 1 second, then 2, then 4,
   up to 5 seconds between tries while you're looking at that thread. It
@@ -1870,8 +1857,8 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   The `CLAUDE.md` it puts up for other runners is the one the vault writes,
   not the file as it is.
   Once per data dir, on the main Mac's runner on its real data dir only (not a
-  dev or test runner on a data dir of its own, a copy of the real one, a
-  second runner or a virtual runner's box), it reconciles every
+  dev or test runner on a data dir of its own, a copy of the real one or a
+  second runner), it reconciles every
   Claude login's `projects/*/memory/` into the vault (reading them, and the vault's git
   history; it never writes there), merges renamed repos' memory as
   runner.json's `memoryVaultAliases` says, keeps what clashes under
@@ -1988,8 +1975,7 @@ the same gateway in new sessions. It leaves CLI settings alone.
 | Cursor (api2.cursor.sh) | theirs | Only with a thread on Cursor: the same, on your own login. Only if you've saved a Cursor user API key as `<data dir>/secrets/cursor-api-key` (or set `CURSOR_API_KEY` for the runner), every 10 minutes and soon after each Cursor turn: the key traded for an access token (`/auth/exchange_user_api_key`), then that token asks Cursor's dashboard for the share of your plan used, your plan's name and your account's email (`GetCurrentPeriodUsage`, `GetPlanInfo`, `GetMe`). Nothing else is sent, the token isn't kept, and with no key nothing goes (`runner/src/adapters/acp/cursor-usage.ts`). |
 | xAI (cli-chat-proxy.grok.com and Grok's other services) | theirs | Only with a thread on Grok: the same, on your own login, and small jobs' text when a pool with Grok logins is picked for them in Settings (according to your provider order, or when earlier providers in the pool are out of room). After a Grok turn fails because the API couldn't be reached, the runner opens (and closes) a connection to cli-chat-proxy.grok.com as it does for the others |
 | Google (cloudcode-pa.googleapis.com and Antigravity's other services) | theirs | With a thread on Gemini: the same, on your own Google login. When Gemini is set up, also its every-10-minute `/usage` read, which asks Google for your plan's quota. After a Gemini turn fails because the API couldn't be reached, the runner opens (and closes) a connection to cloudcode-pa.googleapis.com as it does for the others |
-| Fly.io from the Mac (api.machines.dev, and flyctl's own services) | yours, if you set it up | From the Mac only while you set up a cloud runner in Settings > Runners or with `tb cloud setup`, `check` or `rebuild` (`runner/src/cloud-setup.ts`): the runner checks the token you gave and makes the app on api.machines.dev, runs your flyctl to make a token (Set up with flyctl's sign-in), to build the box image from this Mac's checkout on Fly's remote builder (the runner/ folder is uploaded to it), and to make the image's own deploy token; runs your `gh` to set `FLY_BOX_APP` and `FLY_BOX_IMAGE_TOKEN` on the checkout's GitHub repo; sets `FLY_API_TOKEN`, `FLY_APP`, `FLY_ORG` and, if missing, `BOX_SEAL_KEY` on your deployment with your deploy key; and starts and deletes one test Machine. Otherwise only from your Convex deployment, and only once you've made a virtual runner there (`boxes:setRunnerService`, docs/virtual-runners.md) and set `FLY_API_TOKEN` and `FLY_APP` on the deployment. It makes, pauses, resumes, lists and deletes a Fly Machine for each thread on a virtual runner (`convex/boxService.ts`, `convex/boxProviders/fly.ts`), and every 10 minutes lists them to delete any nobody wants. A machine's environment holds only your deployment's address and a single-use boot token that lapses in 10 minutes, and its tags name the box's rows. |
-| Fly.io (api.machines.dev, api.fly.io) | yours, if you set it up | With the `cloudRunner` experiment on, setting up a [cloud runner](cloud-runner.md) calls Fly from your Mac (`api.fly.io`, `runner/src/fly-connect.ts`): it starts a browser sign-in, lists your organizations, makes one app and a key for that app, and ends the sign-in, which is never written to disk. It also asks GitHub (`codeload.github.com`) that this release is there. Your Convex deployment keeps the app's key sealed, and with it makes, starts and deletes the one machine and disk in that app. A thread sent to Cloud gives it, through your deployment, its first message, its repo's address without any credentials, its branch, and your login's email (`runner/src/cloud-starts.ts`). It starts the machine only when work is queued, and reads recent machine events on boot, after shutdown and every 15 minutes while it's awake, for private usage estimates. For per-thread virtual runners, only from your Convex deployment, and only once you've made a virtual runner there (`boxes:setRunnerService`, docs/virtual-runners.md) and set `FLY_API_TOKEN` and `FLY_APP` on the deployment. It makes, pauses, resumes, lists and deletes a Fly Machine for each thread on a virtual runner (`convex/boxService.ts`, `convex/boxProviders/fly.ts`), and every 5 minutes lists them to delete any nobody wants. A machine's environment holds only your deployment's address and a single-use boot token that lapses in 10 minutes, and its tags name the box's rows. |
+| Fly.io (api.machines.dev, api.fly.io) | yours, if you set it up | With the `cloudRunner` experiment on, setting up a [cloud runner](cloud-runner.md) calls Fly from your Mac (`api.fly.io`, `runner/src/fly-connect.ts`): it starts a browser sign-in, lists your organizations, makes one app and a key for that app, and ends the sign-in, which is never written to disk. It also asks GitHub (`codeload.github.com`) that this release is there. Your Convex deployment keeps the app's key sealed, and with it makes, starts and deletes the one machine and disk in that app. A thread sent to Cloud gives it, through your deployment, its first message, its repo's address without any credentials, its branch, and your login's email (`runner/src/cloud-starts.ts`). It starts the machine only when work is queued, and reads recent machine events on boot, after shutdown and every 15 minutes while it's awake, for private usage estimates. |
 | Mike's push relay | Mike's | Only when a paired iPhone or Android phone gets a notification (an Android phone's goes on to Google's Firebase Cloud Messaging, from the relay). It's sent from your Convex deployment, not the Mac. The text is encrypted for the phone; the relay sees the device token and thread id (`convex/push.ts`, `docs/push-relay.md`). The first time, your deployment registers with it, giving its own address; the relay keeps that address and checks it by posting a one-time code back to your deployment's `/relay/verify` (`convex/http.ts`). A deployment with an Apple push key of its own (`APNS_*` env vars) sends iPhone notifications straight to Apple's push service instead. |
 | A UnifiedPush server (ntfy.sh or whichever distributor the phone uses) | the distributor's | Only with the Android app's F-Droid build paired: each notification is posted from your Convex deployment, not the Mac, to the https address the phone's distributor gave it, encrypted so the server sees neither the text nor the thread (`convex/push.ts` `sendWebPush`, `docs/push-relay.md`, "UnifiedPush"). Private and local addresses are refused. |
 | A Connectors gateway | whoever runs it | Only if one is set in `runner.json` or `~/.claude.json`. Its `/health` every few minutes, and once more at the end of a turn where a call to one of its services failed, to see if it needs signing in; with the `fastLane` experiment on, `treg__call` (`exa.web.answer`; `perplexity.web.search.fast` or `parallel.web.search` when a model answers) when you send a fast web search (`runner/src/fast-lane.ts`, `fast-lane-models.ts`), whose question and results then go to OpenCode's Hy4 Flash Free or Claude Haiku on your own login when you chose it, or when the one you chose couldn't answer, signed with the header the `headersHelper` command in that `connectors` entry prints, which it runs for each call |

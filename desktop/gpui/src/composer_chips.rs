@@ -1256,17 +1256,16 @@ impl Composer {
                 (t.runner_icon_symbol(Some(&runner)), tip)
             }
             None => match self.app.upgrade().and_then(|a| {
-                let a = a.read(cx);
-                a.draft_picks(draft_id.as_deref()).service.clone().map(|s| {
-                    let name = a.service_name_of(&s);
-                    if s == threadbear_core::cloud::CLOUD {
+                a.read(cx)
+                    .draft_picks(draft_id.as_deref())
+                    .service
+                    .as_ref()
+                    .map(|_| {
+                        let name = threadbear_core::cloud::NAME;
                         format!("Runs on {name}, your own machine on Fly")
-                    } else {
-                        format!("Runs on {name}, a machine of its own")
-                    }
-                })
+                    })
             }) {
-                // A virtual runner: a machine of its own for this thread.
+                // Cloud: the owner's own machine.
                 Some(tip) => (crate::icons::VIRTUAL_RUNNER, tip),
                 None => (
                     self.app

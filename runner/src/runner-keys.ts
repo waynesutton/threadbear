@@ -20,7 +20,7 @@ import { convexPoster, forbiddenText, readSyncKey, type Post } from './sync.ts';
 type Run = { ok: boolean; out: string; err: string };
 type Ssh = (host: string, command: string, input?: string) => Run;
 // The Convex CLI with this Mac's deploy key, for rotate-owner's env vars.
-export type ConvexCli = (args: string[], input?: string) => Run;
+type ConvexCli = (args: string[], input?: string) => Run;
 // heads: this Mac's runner's threads and their last seq, for the audit (cli.ts asks the runner).
 // deployKeys: the deployment's deploy keys as Convex lists them (undefined:
 // no way to ask, see listDeployKeys). host: this Mac's short name.
@@ -206,8 +206,8 @@ export function convexScratchDir(): string {
   return dir;
 }
 
-// The Convex CLI on this Mac's deploy key alone; cloud-setup.ts sets the box env vars with it.
-export const convexCli =
+// The Convex CLI on this Mac's deploy key alone.
+const convexCli =
   (home: string): ConvexCli =>
   (args, input) => {
     // Only this Mac's deploy key (or a self-hosted backend's admin key) picks the deployment.

@@ -182,10 +182,6 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // the driver leaves out otherwise (TB_MOCK_NO_REMOTE in gpui.ts).
   if (pickle.tags.some((t) => t.name === '@remote-threads')) process.env.TB_MOCK_REMOTE = '1';
   else delete process.env.TB_MOCK_REMOTE;
-  // Virtual runners: the mock's "Cloud (Fly)" and a thread on a box of it in
-  // each state (MOCK_VIRTUAL_RUNNERS in its server.mjs).
-  if (pickle.tags.some((t) => t.name === '@virtual-runners')) process.env.MOCK_VIRTUAL_RUNNERS = '1';
-  else delete process.env.MOCK_VIRTUAL_RUNNERS;
   if (pickle.tags.some((t) => t.name === '@native-tasks')) process.env.TB_MOCK_TASKS = '1';
   else delete process.env.TB_MOCK_TASKS;
   if (pickle.tags.some((t) => t.name === '@clearer-completion')) process.env.TB_MOCK_COMPLETION = '1';

@@ -14,8 +14,8 @@
 // the search says which rows show (core's `Only`). The other two places
 // don't: a thread has its own Prints panel.
 //
-// All of it is there while the runner keeps the list (`on`, false only on
-// box runners or older runners without `artifacts.list`).
+// All of it is there while the runner keeps the list (`on`, false only
+// on older runners without `artifacts.list`).
 //
 // Browsing the list never counts as opening a page: only an open from a
 // thread or from Open Anything is told to the runner (`record_page_open`), so

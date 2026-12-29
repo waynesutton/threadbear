@@ -42,11 +42,6 @@ struct NewThreadView: View {
     @State private var adding = 0
     @State private var cursor = TextCursor()
     @State private var dictation = Dictation()
-    /// Virtual runners (API 141): picked from the runner chip, with a repo the
-    /// main Mac listed. Its machine starts at once, whatever Mac is asleep.
-    @State private var cloud = PhoneCloudChoices()
-    @State private var cloudServiceId: String?
-    @State private var cloudRepoId: String?
 
     /// Each photo a chip in the words where it was put in, as on the Mac.
     private var words: PhotoWords { PhotoWords(text: $text, photos: $photos, adding: $adding, cursor: cursor) }
@@ -194,7 +189,6 @@ struct NewThreadView: View {
             .onChange(of: model.clipStartTaps) { start() }
             #endif
             .task {
-                await loadCloud()
                 if photos.isEmpty, let load = model.loadSamplePhoto { words.add([load], model: model) }
                 if model.opensModelPickerAtLaunch, !models.isEmpty {
                     model.opensModelPickerAtLaunch = false
@@ -255,9 +249,6 @@ struct NewThreadView: View {
                 if model.canPickStartTarget {
                     runnerChip
                 }
-                if cloudService != nil, !cloud.repos.isEmpty {
-                    repoChip
-                }
                 if !models.isEmpty {
                     ModelChip(context: pickerContext) {
                         modelPickerShown = true
@@ -283,36 +274,20 @@ struct NewThreadView: View {
                 let label = online || !model.connected ? runner.name : "\(runner.name), offline"
                 Button {
                     runnerId = runner.runnerId
-                    cloudServiceId = nil
                 } label: {
-                    if cloudService == nil, runnerId == runner.runnerId {
+                    if runnerId == runner.runnerId {
                         Label(label, systemImage: "checkmark")
                     } else {
                         Text(label)
                     }
                 }
             }
-            if !cloud.services.isEmpty {
-                Section("In the cloud") {
-                    ForEach(cloud.services) { service in
-                        Button {
-                            cloudServiceId = service.serviceId
-                        } label: {
-                            if cloudServiceId == service.serviceId {
-                                Label(service.name, systemImage: "checkmark")
-                            } else {
-                                Label(service.name, systemImage: "cloud")
-                            }
-                        }
-                    }
-                }
-            }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: cloudService == nil ? "laptopcomputer" : "cloud")
+                Image(systemName: "laptopcomputer")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
-                Text(cloudService?.name ?? chosenRunner?.name ?? "Automatic")
+                Text(chosenRunner?.name ?? "Automatic")
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                     .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.86) : .primary)
@@ -327,54 +302,7 @@ struct NewThreadView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Runner: \(cloudService?.name ?? chosenRunner?.name ?? "Automatic")")
-    }
-
-    /// The repo a cloud thread's machine clones: those the main Mac listed, newest first.
-    private var repoChip: some View {
-        Menu {
-            ForEach(cloud.repos) { repo in
-                Button {
-                    cloudRepoId = repo.repoId
-                } label: {
-                    if repo.repoId == cloudRepo?.repoId {
-                        Label(repo.label, systemImage: "checkmark")
-                    } else {
-                        Text(repo.label)
-                    }
-                }
-            }
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "folder")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                Text(cloudRepo?.label ?? "Repo")
-                    .font(.subheadline.weight(.medium))
-                    .lineLimit(1)
-                    .foregroundStyle(colorScheme == .dark ? Color.white.opacity(0.86) : .primary)
-                Image(systemName: "chevron.down")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 34)
-            .background(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.07), in: Capsule())
-            .padding(.vertical, 5)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Repo: \(cloudRepo?.label ?? "none")")
-    }
-
-    private var cloudService: PhoneCloudChoices.Service? { cloud.services.first { $0.serviceId == cloudServiceId } }
-    private var cloudRepo: PhoneCloudChoices.Repo? { cloud.repos.first { $0.repoId == cloudRepoId } ?? cloud.repos.first }
-    private var cloudProblem: String? { cloud.problem }
-
-    /// The virtual runners and repos, once, as the sheet opens. Quiet on failure: no cloud entry.
-    private func loadCloud() async {
-        guard model.canStartCloud, let backend = model.backend else { return }
-        if let choices = try? await backend.cloudChoices() { cloud = choices }
+        .accessibilityLabel("Runner: \(chosenRunner?.name ?? "Automatic")")
     }
 
     private var models: [PhoneModelChoice] { model.newThreadModels(on: model.canPickStartTarget ? runnerId : nil) }
@@ -414,10 +342,6 @@ struct NewThreadView: View {
         let pairingEpoch = model.currentPairingEpoch
         guard model.liveBackend(forPairing: pairingEpoch) != nil else { return }
         dictation.stop()
-        if let service = cloudService {
-            startCloud(service, pairingEpoch: pairingEpoch)
-            return
-        }
         let message = words.message
         let typed = text
         let photos = photos
@@ -459,37 +383,6 @@ struct NewThreadView: View {
                 model.sent(photos)
                 model.started(commandId: commandId, message: message, draft: draft)
                 onStarted(commandId)
-                dismiss()
-            } catch is CancellationError {
-            } catch {
-                guard !Task.isCancelled, model.currentPairingEpoch == pairingEpoch else { return }
-                model.report(error)
-            }
-        }
-    }
-
-    /// On a virtual runner: its machine is made at once. Pictures can't go
-    /// with a cloud thread's first message yet (as on the Mac).
-    private func startCloud(_ service: PhoneCloudChoices.Service, pairingEpoch: Int) {
-        let message = words.message
-        guard photos.isEmpty else {
-            model.report(TransportError.server("Pictures can't go with a cloud thread's first message yet. Send them once it's started."))
-            return
-        }
-        guard let repo = cloudRepo else { return }
-        let resolved = pickerContext.resolvedNewThreadSettings(draft: settings)
-        let wireSettings = NewThreadSettings(model: resolved.model, effort: resolved.effort)
-        starting = Task {
-            defer { starting = nil }
-            do {
-                guard let backend = model.liveBackend(forPairing: pairingEpoch) else { throw TransportError.server("Not connected.") }
-                let started = try await backend.startCloudThread(serviceId: service.serviceId, repoId: repo.repoId, text: message, settings: wireSettings)
-                try Task.checkCancellation()
-                guard model.currentPairingEpoch == pairingEpoch else { return }
-                let draft = NewThreadDraft(text: text, photos: [], runnerId: started.runnerId, poolId: nil, accountId: nil,
-                                           provider: nil, modelId: wireSettings.model, effort: wireSettings.effort)
-                model.started(commandId: started.commandId, message: message, draft: draft)
-                onStarted(started.commandId)
                 dismiss()
             } catch is CancellationError {
             } catch {

@@ -38,16 +38,6 @@ pub(crate) const FULL_PAGE_WIDTH: f32 = 900.;
 /// Mike's 16 Dec page is in the page's flow, so no lift is needed for it.
 const BOTTOM_GAP: f32 = 32.;
 
-/// What git said of a folder, for a cloud runner's box to clone it: its
-/// top and origin (None: not a repo, or none), and for one that isn't a
-/// repo, the names of the repos directly inside it.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct FolderRepo {
-    pub(crate) top: Option<String>,
-    pub(crate) origin: Option<String>,
-    pub(crate) inside: Vec<String>,
-}
-
 /// Per-tab state for an extra empty new-thread draft tab (`threadbear.new:<id>`).
 #[derive(Default)]
 pub(crate) struct DraftTabState {
@@ -79,10 +69,6 @@ pub(crate) struct NewThreadState {
     pub(crate) error: Option<String>,
     /// The chosen runner can't be reached, or hasn't said what logins it has.
     pub(crate) runner_problem: Option<String>,
-    /// Each folder's git top and origin, for a cloud runner's box to clone
-    /// (None while git's being asked): read once per folder, again when a
-    /// cloud runner's picked.
-    pub(crate) folder_repos: std::collections::HashMap<String, Option<FolderRepo>>,
     /// The box should take the cursor at the next render (⌘N, or the button).
     pub(crate) focus_pending: bool,
     /// The settings last sent to `threads.warm`, and the id the runner gave
@@ -111,7 +97,6 @@ impl NewThreadState {
             creating: false,
             error: None,
             runner_problem: None,
-            folder_repos: std::collections::HashMap::new(),
             focus_pending: false,
             warm_asked: None,
             warm: None,
@@ -252,7 +237,7 @@ impl Threadbear {
 
     /// What `threads.warm` is asked for: the new thread's settings as
     /// `threads.create` would send them, without the words. None for a thread
-    /// that starts on another runner or a virtual one, or while disconnected.
+    /// that starts on another runner or Cloud, or while disconnected.
     fn warm_params_for(&self, draft_id: Option<&str>) -> Option<Value> {
         let picks = self.draft_picks(draft_id);
         if picks.runner.is_some() || picks.service.is_some() || !self.connected() {
@@ -474,20 +459,6 @@ impl Threadbear {
             cx.notify();
             return;
         }
-        if let Some(why) = self.cloud_folder_problem_for(did) {
-            match did {
-                Some(id) => {
-                    self.thread_panels
-                        .drafts
-                        .entry(id.to_owned())
-                        .or_default()
-                        .error = Some(why);
-                }
-                None => self.new_thread.error = Some(why),
-            }
-            cx.notify();
-            return;
-        }
         // A draft staged from a task links to it only while its chip is
         // still in the words: taking the chip out unlinks it.
         if did.is_none()
@@ -517,19 +488,15 @@ impl Threadbear {
         if let Some(runner) = &runner {
             params["runnerId"] = json!(runner);
         }
-        // A virtual runner: the folder and login are this Mac's, and the
-        // runner here starts the thread there (Virtual runners, "Starting
-        // from the Mac"); the box's runner comes back as the thread's.
         let service = picks.service.clone().filter(|_| runner.is_none());
         // Cloud, set up or not: a thread here that waits to start there
         // (cloud_card.rs).
-        match service.as_deref() {
-            Some(cloud::CLOUD) => params["cloud"] = json!(true),
-            Some(service) => params["serviceId"] = json!(service),
-            None => {}
+        let on_cloud = service.as_deref() == Some(cloud::CLOUD);
+        if on_cloud {
+            params["cloud"] = json!(true);
         }
         // Its first message goes in the queue, not the transcript.
-        let held = (service.as_deref() == Some(cloud::CLOUD)).then(|| {
+        let held = on_cloud.then(|| {
             (
                 params["text"].as_str().unwrap_or("").to_owned(),
                 images.clone(),
@@ -583,19 +550,9 @@ impl Threadbear {
         let runner_name = runner
             .as_deref()
             .map(|id| self.runner_name_of(id))
-            .or_else(|| service.as_deref().map(|id| self.service_name_of(id)));
+            .or_else(|| on_cloud.then(|| cloud::NAME.to_owned()));
         cx.spawn_in(window, async move |this, cx| {
             let res = going.await;
-            // On a virtual runner, the thread is its box's runner's.
-            let runner = runner.or_else(|| {
-                service.and_then(|_| {
-                    res.as_ref()
-                        .ok()
-                        .and_then(|v| v["thread"]["runnerId"].as_str())
-                        .filter(|id| !id.is_empty())
-                        .map(str::to_owned)
-                })
-            });
             this.update_in(cx, |this, window, cx| {
                 if let (Some((text, images)), Ok(v)) = (held, &res) {
                     let thread = &v["thread"];
@@ -985,9 +942,9 @@ impl Threadbear {
         cx.notify();
     }
 
-    /// A virtual runner for the new thread (Runs on's entries after the
-    /// machines): the draft goes back to this Mac's folder and logins, as
-    /// the runner here reads the repo and the login's email for it.
+    /// Cloud for the new thread (Runs on's entry after the machines): the
+    /// draft goes back to this Mac's folder and logins, as the runner here
+    /// reads the repo and the login's email for it.
     pub(crate) fn choose_new_thread_service(
         &mut self,
         service: String,
@@ -1022,113 +979,7 @@ impl Threadbear {
             }
             None => self.new_thread.runner_problem = None,
         }
-        // A folder made a repo since it was last asked is asked again.
-        self.new_thread.folder_repos.clear();
         cx.notify();
-    }
-
-    /// Why the new thread's folder can't start on the cloud runner it's set
-    /// to (a box clones its repo), or None: fine, still being checked, or
-    /// not a cloud thread. The runner refuses it too; this says so first.
-    pub(crate) fn cloud_folder_problem_for(&self, draft_id: Option<&str>) -> Option<String> {
-        let picks = self.draft_picks(draft_id);
-        let service = picks.service.as_deref()?;
-        if picks.runner.is_some() {
-            return None;
-        }
-        self.folder_problem_for(service, &self.draft_summary_for(draft_id).cwd)
-    }
-
-    /// The same for a cloud runner and folder, from what git said.
-    pub(crate) fn folder_problem_for(&self, service: &str, cwd: &str) -> Option<String> {
-        let found = self.new_thread.folder_repos.get(cwd)?.as_ref()?;
-        match threadbear_core::cloud_runners::folder_check(
-            &self.service_name_of(service),
-            cwd,
-            found.top.as_deref(),
-            found.origin.as_deref(),
-            &found.inside,
-        ) {
-            threadbear_core::cloud_runners::FolderCheck::Not(why) => Some(why),
-            _ => None,
-        }
-    }
-
-    /// Asks git, off the main thread, whether the new thread's folder is a
-    /// repo with an origin, once per folder while there's a cloud runner.
-    pub(crate) fn check_cloud_folder_for(
-        &mut self,
-        draft_id: Option<&str>,
-        cx: &mut Context<Self>,
-    ) {
-        if self.draft_picks(draft_id).runner.is_some() || self.remote.services().is_empty() {
-            return;
-        }
-        let cwd = self.draft_summary_for(draft_id).cwd;
-        if cwd.is_empty() || self.new_thread.folder_repos.contains_key(&cwd) {
-            return;
-        }
-        self.new_thread.folder_repos.insert(cwd.clone(), None);
-        let dir = cwd.clone();
-        let task = cx.background_executor().spawn(async move {
-            let git = |args: &[&str]| -> Option<String> {
-                let out = std::process::Command::new("/usr/bin/git")
-                    .arg("-C")
-                    .arg(&dir)
-                    .args(args)
-                    .stdin(std::process::Stdio::null())
-                    .stderr(std::process::Stdio::null())
-                    .output()
-                    .ok()?;
-                let said = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-                (out.status.success() && !said.is_empty()).then_some(said)
-            };
-            let top = git(&["rev-parse", "--show-toplevel"]);
-            let origin = top
-                .as_ref()
-                .and_then(|_| git(&["remote", "get-url", "origin"]));
-            // For a folder that isn't a repo: the repos directly inside it,
-            // which is usually the one meant (read only, a few names).
-            let mut inside = Vec::new();
-            if top.is_none() {
-                if let Ok(entries) = std::fs::read_dir(&dir) {
-                    let mut names: Vec<String> = entries
-                        .flatten()
-                        .filter(|e| e.path().join(".git").exists())
-                        .filter_map(|e| e.file_name().into_string().ok())
-                        .collect();
-                    names.sort();
-                    names.truncate(threadbear_core::cloud_runners::INSIDE_MAX);
-                    inside = names;
-                }
-            }
-            FolderRepo {
-                top,
-                origin,
-                inside,
-            }
-        });
-        cx.spawn(async move |this, cx| {
-            let found = task.await;
-            this.update(cx, |this, cx| {
-                this.new_thread.folder_repos.insert(cwd, Some(found));
-                cx.notify();
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// A virtual runner's name, or "the cloud" for one no longer listed.
-    pub(crate) fn service_name_of(&self, id: &str) -> String {
-        if id == cloud::CLOUD {
-            return cloud::NAME.to_owned();
-        }
-        self.remote
-            .services()
-            .iter()
-            .find(|s| s.id == id)
-            .map_or_else(|| "the cloud".to_owned(), |s| s.name.clone())
     }
 
     /// The note under the box with Cloud picked.
@@ -1148,7 +999,7 @@ impl Threadbear {
             .flatten()
     }
 
-    /// Default ▸ a virtual runner: new threads start there.
+    /// Default ▸ Cloud: new threads start there.
     pub(crate) fn set_default_service(&mut self, service: String, cx: &mut Context<Self>) {
         self.new_thread.prefs.remembered.default_runner = None;
         self.new_thread.prefs.remembered.default_service = Some(service);
@@ -1188,19 +1039,15 @@ impl Threadbear {
         if self.draft_picks(draft_id).runner_picked {
             return;
         }
-        // A virtual runner's always there while it's listed, and Cloud.
+        // Cloud's always there while it's listed.
         let (default, default_service) = self.runs_on_default();
         if let Some(service) =
             default_service.filter(|id| self.runs_on_services().iter().any(|s| &s.0 == id))
         {
             return self.choose_new_thread_service_for(draft_id, service, false, cx);
         }
-        let ready = default.filter(|id| {
-            self.remote
-                .machines()
-                .iter()
-                .any(|r| &r.id == id && r.online)
-        });
+        let ready =
+            default.filter(|id| self.remote.runners.iter().any(|r| &r.id == id && r.online));
         self.choose_new_thread_runner_for(draft_id, ready, false, cx);
     }
 
@@ -1245,7 +1092,7 @@ impl Threadbear {
             }
             lines.push(line);
         }
-        // The virtual runners: always there, so no offline word.
+        // Cloud: always there, so no offline word.
         for (id, name, note) in self.runs_on_services() {
             let on = |picked: &Option<String>| picked.as_deref() == Some(id.as_str());
             lines.push(format!(
@@ -1372,18 +1219,10 @@ impl Threadbear {
                 MenuAction::Runner(Some(runner.id.clone())),
             ));
         }
-        // After the machines, one line per virtual runner: its own icon, and
-        // no online word, as it's always there (docs/virtual-runners.md).
-        // Then Cloud, saying so until it's set up (cloud_card.rs).
-        let cwd = self.draft_summary_for(did).cwd;
+        // After the machines, Cloud: its own icon, and no online word, as it's
+        // always there. It says so until it's set up (cloud_card.rs).
         for (id, name, note) in self.runs_on_services() {
             let on = |picked: &Option<String>| picked.as_deref() == Some(id.as_str());
-            // Still pickable (the folder can change after), with why not here.
-            let name = if self.folder_problem_for(&id, &cwd).is_some() {
-                format!("{name} ({})", threadbear_core::cloud_runners::MENU_NOT_HERE)
-            } else {
-                name
-            };
             let mut row = MenuRow::runner(
                 name,
                 crate::icons::VIRTUAL_RUNNER,
@@ -1608,16 +1447,6 @@ impl Threadbear {
             .runner
             .as_deref()
             .map(|id| self.runner_name_of(id));
-        // A cloud thread from a folder its box can't clone: said here, and
-        // Send waits (the composer's cloud_block).
-        self.check_cloud_folder_for(draft_id, cx);
-        let cloud_problem = self.cloud_folder_problem_for(draft_id);
-        composer.update(cx, |c, cx| {
-            if c.cloud_block != cloud_problem {
-                c.cloud_block = cloud_problem.clone();
-                cx.notify();
-            }
-        });
         let now = threadbear_core::sidebar::local_now();
         let (note, note_tip, pool_groups) = self.with_draft_for(draft_id, &logins, |d| {
             (
@@ -1641,35 +1470,12 @@ impl Threadbear {
                 .child(draft_rules::HEADING),
         );
         let id_suffix = draft_id.map(|id| format!("-{id}")).unwrap_or_default();
-        // The note always names the folder; a cloud thread its box can't
-        // clone adds why under it. The + menu is the one way to another
-        // folder, so the words point there and nothing else is offered.
-        let note_line = div()
+        let note_text = div()
             .id(SharedString::from(format!("new-thread-note{id_suffix}")))
             .text_size(px(size::LABEL))
             .text_color(style::faint_text(cx))
             .child(note)
             .tip(note_tip);
-        let note_text = match cloud_problem {
-            Some(why) => v_flex()
-                .items_center()
-                .gap(px(6.))
-                .px(px(24.))
-                .child(note_line)
-                .child(
-                    div()
-                        .id(SharedString::from(format!(
-                            "new-thread-cloud-warning{id_suffix}"
-                        )))
-                        .text_center()
-                        .text_size(px(size::LABEL))
-                        .text_color(style::status_warning(cx))
-                        .child(why.clone())
-                        .tip(why),
-                )
-                .into_any_element(),
-            None => note_line.into_any_element(),
-        };
         let error = match draft_id {
             Some(id) => self
                 .thread_panels
@@ -2471,11 +2277,12 @@ pub(crate) fn runner_menu_command(
             Some(
                 app.read(cx)
                     .remote
-                    .machines()
-                    .into_iter()
+                    .runners
+                    .iter()
                     .find(|r| r.name == name)
                     .ok_or_else(|| format!("no runner {name}"))?
-                    .id,
+                    .id
+                    .clone(),
             )
         };
         app.update(cx, |t, cx| t.set_default_runner(runner, cx));
@@ -2498,11 +2305,12 @@ pub(crate) fn runner_menu_command(
             Some(
                 app.read(cx)
                     .remote
-                    .machines()
-                    .into_iter()
+                    .runners
+                    .iter()
                     .find(|r| r.name == title)
                     .ok_or_else(|| format!("no item {title}"))?
-                    .id,
+                    .id
+                    .clone(),
             )
         };
         app.update(cx, |t, cx| t.choose_new_thread_runner(runner, true, cx));

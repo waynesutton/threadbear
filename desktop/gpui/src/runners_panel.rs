@@ -33,7 +33,6 @@ use crate::style::px;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
-use threadbear_core::cloud_runners::{self as cloud_rules, Status as CloudStatus};
 use threadbear_core::inbox::{self, ThreadSummary};
 use threadbear_core::login_share::{self as share, Share};
 use threadbear_core::memory_access::{self as memory, Access};
@@ -81,13 +80,9 @@ pub(crate) struct RunnersPanelState {
     /// A click on its way, and which way: the switch shows it at once and
     /// takes no more clicks until it lands.
     pub(crate) share_going: HashMap<String, bool>,
-    /// `cloud.status`: the cloud runners on Fly, with their
-    /// machines and this month's cost. None until it answers, or while the
-    /// virtualRunners experiment is off and it can't.
-    pub(crate) cloud: Option<CloudStatus>,
     /// Get this Mac's memory (memory_access.rs): each runner's switch as
     /// this Mac's runner last said, by runner id. A runner not in it (this
-    /// one, a box, one with no key of its own) has no switch.
+    /// one, or one with no key of its own) has no switch.
     pub(crate) memory_access: HashMap<String, Access>,
     /// This Mac's runner has memory switches to show (it answered, and
     /// isn't blocked): until then there are none.
@@ -175,7 +170,6 @@ impl Threadbear {
                 match res {
                     Ok(v) => {
                         t.remote.all_runners = remote::decode_runners(&v);
-                        t.remote.keep_machines();
                     }
                     Err(e) if shown => t.show_error(e.message, cx),
                     Err(_) => {}
@@ -185,62 +179,6 @@ impl Threadbear {
             .ok();
         })
         .detach();
-    }
-
-    /// The cloud runners for their section (`cloud.status`, as Settings ›
-    /// Runners reads it). Quietly nothing when the runner can't answer: the
-    /// experiment is off, or the runner is older than cloud runners.
-    pub(crate) fn load_cloud_runners(&mut self, cx: &mut Context<Self>) {
-        let client = self.client.clone();
-        cx.spawn(async move |this, cx| {
-            let res = call(client, "cloud.status", json!({})).await;
-            let on_fly = this
-                .update(cx, |t, cx| {
-                    let st = res.ok().map(|v| CloudStatus::decode(&v));
-                    let on_fly = st.as_ref().is_some_and(|s| !s.services.is_empty());
-                    t.runners_panel.cloud = st;
-                    cx.notify();
-                    on_fly.then(|| t.client.clone())
-                })
-                .ok()
-                .flatten();
-            // This month's cost, as Settings asks for it. Only on showing and
-            // refresh, never on the panel's timer.
-            let Some(client) = on_fly else {
-                return;
-            };
-            let res = call(client, "cloud.cost", json!({})).await;
-            this.update(cx, |t, cx| {
-                if let (Ok(v), Some(st)) = (res, t.runners_panel.cloud.as_mut()) {
-                    st.cost = cloud_rules::Cost::decode(&v);
-                    cx.notify();
-                }
-            })
-            .ok();
-        })
-        .detach();
-    }
-
-    /// The threads running on a cloud runner: each thread's box is a runner
-    /// of its own (`RemoteRunner.box`) that names the cloud runner it's on.
-    fn cloud_threads(&self, service_id: &str, running: &[ThreadSummary]) -> Vec<ThreadSummary> {
-        let boxes: HashSet<&str> = self
-            .remote
-            .index
-            .runners
-            .iter()
-            .filter(|r| {
-                r.runner_box
-                    .as_ref()
-                    .is_some_and(|b| b.service.as_deref() == Some(service_id))
-            })
-            .map(|r| r.id.as_str())
-            .collect();
-        running
-            .iter()
-            .filter(|t| t.runner_id.as_deref().is_some_and(|id| boxes.contains(id)))
-            .cloned()
-            .collect()
     }
 
     /// Every runner's latest figures (`loadRunnerStats`). A runner older than
@@ -283,7 +221,6 @@ impl Threadbear {
         // Straight away, as the Swift view's `.task`s start when it shows,
         // even if the timer from an earlier showing is still waiting.
         self.load_runners_list(false, cx);
-        self.load_cloud_runners(cx);
         self.load_cloud(cx);
         if !self.runners_open().is_empty() {
             self.load_runner_stats(cx);
@@ -584,7 +521,7 @@ impl Threadbear {
     /// this Mac out (`canOrderRunners`).
     pub(crate) fn can_order_runners(&self) -> bool {
         self.runners_panel.order.is_some()
-            && !self.remote.machines().is_empty()
+            && !self.remote.runners.is_empty()
             && self.remote.all_runners.iter().any(|r| r.is_self)
     }
 
@@ -621,7 +558,7 @@ impl Threadbear {
             .iter()
             .find(|r| r.is_self)
             .map(|r| r.id.clone());
-        let others: Vec<String> = self.remote.machines().into_iter().map(|r| r.id).collect();
+        let others: Vec<String> = self.remote.runners.iter().map(|r| r.id.clone()).collect();
         let order = rules::order_after_drop(
             &part,
             self_id.as_deref(),
@@ -712,10 +649,7 @@ impl Threadbear {
             "Check the runners again now",
             self.runners_panel.refreshing,
             cx,
-            |t, _, cx| {
-                t.load_runners_list(true, cx);
-                t.load_cloud_runners(cx);
-            },
+            |t, _, cx| t.load_runners_list(true, cx),
         );
         let mut cards = Vec::new();
         for r in &runners {
@@ -723,108 +657,7 @@ impl Threadbear {
                 rules::running(r, &running).into_iter().cloned().collect();
             cards.push(self.render_runner_card(r, &on_it, open.contains(&r.id), movable, now, cx));
         }
-        // This copy's cloud runners' cards (their cost and threads) after
-        // the Macs', as they were in the old Runners panel.
-        let services = self
-            .runners_panel
-            .cloud
-            .as_ref()
-            .map(|c| c.services.clone())
-            .unwrap_or_default();
-        if !services.is_empty() {
-            cards.push(small_heading("Cloud runners", cx).into_any_element());
-            for svc in &services {
-                let on_it = self.cloud_threads(&svc.id, &running);
-                cards.push(self.render_cloud_card(svc, &on_it, cx));
-            }
-        }
         (summary, refresh, cards)
-    }
-
-    /// A cloud runner: its name, provider and machines, this month's cost,
-    /// then the threads running on it. No CPU or disk: its machines come and go.
-    fn render_cloud_card(
-        &mut self,
-        svc: &cloud_rules::Service,
-        running: &[ThreadSummary],
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
-        let (fg, tertiary, secondary) = (
-            style::label_text(cx),
-            style::tertiary_label(cx),
-            style::secondary_text(cx),
-        );
-        let cost = self
-            .runners_panel
-            .cloud
-            .as_ref()
-            .and_then(cloud_rules::month_cost_label);
-        let mut column = v_flex()
-            .flex_1()
-            .min_w_0()
-            .gap(px(3.))
-            // The same sizes as a Mac's card: a 12 point name, the month's
-            // cost where the build is, then an 11 point line.
-            .child(
-                h_flex()
-                    .h(px(15.))
-                    .gap(px(5.))
-                    .items_center()
-                    .child(
-                        text_line(svc.name.clone(), 12., fg)
-                            .font_weight(FontWeight::MEDIUM)
-                            .truncate(),
-                    )
-                    .child(div().flex_1().min_w(px(6.)))
-                    .when_some(cost, |d, c| {
-                        d.child(text_line(c, 10., tertiary).flex_none())
-                    }),
-            )
-            .child(text_line(cloud_rules::panel_line(svc), 11., secondary));
-        if !running.is_empty() {
-            let mut list = v_flex().pt(px(3.)).gap(px(1.));
-            for t in running.iter().take(SHOWN_THREADS) {
-                list = list.child(self.render_running_row(t, cx));
-            }
-            if running.len() > SHOWN_THREADS {
-                list = list.child(
-                    text_line(
-                        format!("and {} more", running.len() - SHOWN_THREADS),
-                        11.,
-                        tertiary,
-                    )
-                    .pl(px(21.))
-                    .pt(px(2.)),
-                );
-            }
-            column = column.child(list);
-        }
-        div()
-            .id(SharedString::from(format!("cloud-runner-card-{}", svc.id)))
-            .w_full()
-            .rounded(px(8.))
-            .child(
-                h_flex()
-                    .w_full()
-                    .items_start()
-                    .gap(px(10.))
-                    .child(
-                        div()
-                            .flex_none()
-                            .w(px(22.))
-                            .h(px(17.))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .child(
-                                icons::symbol("cloud")
-                                    .with_size(px(15.))
-                                    .text_color(secondary),
-                            ),
-                    )
-                    .child(column),
-            )
-            .into_any_element()
     }
 
     /// `RunnerCard`: its icon, then the name, star, build and a chevron, its
@@ -1697,11 +1530,6 @@ impl Threadbear {
                     String::new()
                 }
             ));
-        }
-        if let Some(st) = &self.runners_panel.cloud {
-            for svc in &st.services {
-                lines.push(format!("{}: {}", svc.name, cloud_rules::panel_line(svc)));
-            }
         }
         lines
     }

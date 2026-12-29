@@ -1,7 +1,7 @@
 // The owner's cloud runner, and the threads waiting for it
 // (docs/protocol/cloud-start.md, docs/cloud-runner.md). A thread for Cloud is
 // held on this Mac while Cloud is set up, then while it starts there, with a
-// card on its composer, as the token card and the limit box have: one line
+// card on its composer, as the limit box has: one line
 // while Cloud's being set up, as that's done in a window of its own
 // (cloud_setup.rs), then what this thread needs (GitHub, or trying again).
 // What it says and its buttons are threadbear_core::cloud's; the calls they
@@ -176,31 +176,31 @@ impl Threadbear {
     pub(crate) fn runs_on_machines(&self) -> Vec<threadbear_core::remote::RemoteRunner> {
         let cloud = self.cloud_runner_id();
         self.remote
-            .machines()
-            .into_iter()
-            .filter(|r| Some(r.id.as_str()) != cloud)
-            .collect()
-    }
-
-    /// Runs on's lines after the machines, as (id, name, note): each virtual
-    /// runner, then Cloud.
-    pub(crate) fn runs_on_services(&self) -> Vec<(String, String, Option<&'static str>)> {
-        let cloud = self.cloud.answer.state().map(|s| {
-            (
-                cloud::CLOUD.to_owned(),
-                cloud::NAME.to_owned(),
-                s.menu_note(),
-            )
-        });
-        self.remote
-            .services()
+            .runners
             .iter()
-            .map(|s| (s.id.clone(), s.name.clone(), None))
-            .chain(cloud)
+            .filter(|r| Some(r.id.as_str()) != cloud)
+            .cloned()
             .collect()
     }
 
-    /// The default runner and virtual runner, with the cloud runner's own id,
+    /// Runs on's line after the machines, as (id, name, note): Cloud, once
+    /// the runner offers it.
+    pub(crate) fn runs_on_services(&self) -> Vec<(String, String, Option<&'static str>)> {
+        self.cloud
+            .answer
+            .state()
+            .map(|s| {
+                (
+                    cloud::CLOUD.to_owned(),
+                    cloud::NAME.to_owned(),
+                    s.menu_note(),
+                )
+            })
+            .into_iter()
+            .collect()
+    }
+
+    /// The default runner, or Cloud, with the cloud runner's own id,
     /// starred as a machine before Cloud was offered, read as Cloud.
     pub(crate) fn runs_on_default(&self) -> (Option<String>, Option<String>) {
         let kept = &self.new_thread.prefs.remembered;
@@ -509,8 +509,11 @@ impl Threadbear {
         if matches!(self.cloud.answer, Answer::Asking) {
             return None;
         }
-        let listed = self.remote.machines();
-        let runner = listed.iter().find(|r| cloud::is_cloud_runner(&r.id))?;
+        let runner = self
+            .remote
+            .runners
+            .iter()
+            .find(|r| cloud::is_cloud_runner(&r.id))?;
         Some(CloudRunner {
             runner_id: runner.id.clone(),
             ..CloudRunner::default()

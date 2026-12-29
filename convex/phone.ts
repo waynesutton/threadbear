@@ -26,7 +26,7 @@ import { searchLine, whoSaid } from '../runner/src/search-line';
 import { findParseViewProblem } from '../runner/src/task-view-limits';
 import { notesOf } from './projectNotes';
 import { UPLOAD_CLAIM_MS, newClaim } from './uploads';
-import { cloudChoicesOf, cloudRepoV, startFromPhone } from './boxes';
+
 import {
   artifactAccessRequestItem,
   artifactAccessResolveAction,
@@ -212,9 +212,7 @@ export const runners = query({
   // prStates (API 175): it says what a PR's title and state are (phone:prStates).
   // askTask (API 177): it answers a task's Ask librarian box (phone:askTask),
   // only with taskWorkspace.
-  // box (API 166): a virtual runner's box, which runs one thread and starts
-  // none, so the apps leave "Start it in a new thread" out of its menus.
-  returns: v.array(v.object({ runnerId: v.string(), name: v.string(), box: v.optional(v.boolean()), taskWorkspace: v.optional(v.boolean()), parseView: v.optional(v.boolean()), prStates: v.optional(v.boolean()), askTask: v.optional(v.boolean()), taskBadge: v.optional(taskBadgeValidator), taskBadges: v.optional(taskBadgesValidator), agentFinished: v.optional(agentFinishedValidator), version: v.string(), lastSeenAt: v.string(), draining: v.boolean(), release: v.optional(v.string()), startedAt: v.optional(v.string()), threadCount: v.optional(v.number()), pressure: v.optional(v.string()), placed: v.optional(v.boolean()), main: v.optional(v.boolean()), usagePools: v.optional(v.array(usagePool)), defaults: v.optional(runnerDefaults) })),
+  returns: v.array(v.object({ runnerId: v.string(), name: v.string(), taskWorkspace: v.optional(v.boolean()), parseView: v.optional(v.boolean()), prStates: v.optional(v.boolean()), askTask: v.optional(v.boolean()), taskBadge: v.optional(taskBadgeValidator), taskBadges: v.optional(taskBadgesValidator), agentFinished: v.optional(agentFinishedValidator), version: v.string(), lastSeenAt: v.string(), draining: v.boolean(), release: v.optional(v.string()), startedAt: v.optional(v.string()), threadCount: v.optional(v.number()), pressure: v.optional(v.string()), placed: v.optional(v.boolean()), main: v.optional(v.boolean()), usagePools: v.optional(v.array(usagePool)), defaults: v.optional(runnerDefaults) })),
   handler: async (ctx, { token }) => {
     await checkPhoneToken(ctx, token);
     const saved = await readRunnerOrder(ctx);
@@ -223,7 +221,7 @@ export const runners = query({
     // placed ones is online, so the phone never falls back to just "the
     // first listed", which with no main Mac known is a runner key's.
     const main = await mainOwnerRunner(ctx, runners, false);
-    return runners.map((r) => ({ runnerId: r.runnerId, name: r.name, ...(r.box ? { box: true } : {}), ...(r.taskWorkspace ? { taskWorkspace: true } : {}), ...(r.taskWorkspace && r.parseView ? { parseView: true } : {}), ...(r.prStates ? { prStates: true } : {}), ...(r.taskWorkspace && r.askTask ? { askTask: true } : {}), ...(r.taskWorkspace && r.taskBadge ? { taskBadge: r.taskBadge } : {}), ...(r.taskWorkspace && r.taskBadges ? { taskBadges: r.taskBadges } : {}), ...(r.taskWorkspace && r.agentFinished?.length ? { agentFinished: r.agentFinished } : {}), version: r.version, lastSeenAt: new Date(r.lastSeenAt).toISOString(), draining: r.draining, ...(r.release ? { release: r.release } : {}), startedAt: r.startedAt, threadCount: r.threadCount, ...(r.pressure ? { pressure: r.pressure } : {}), ...(saved.includes(r.runnerId) ? { placed: true } : {}), ...(r.runnerId === main ? { main: true } : {}), ...(r.usagePools ? { usagePools: r.usagePools } : {}), ...(r.defaults ? { defaults: r.defaults } : {}) }));
+    return runners.map((r) => ({ runnerId: r.runnerId, name: r.name, ...(r.taskWorkspace ? { taskWorkspace: true } : {}), ...(r.taskWorkspace && r.parseView ? { parseView: true } : {}), ...(r.prStates ? { prStates: true } : {}), ...(r.taskWorkspace && r.askTask ? { askTask: true } : {}), ...(r.taskWorkspace && r.taskBadge ? { taskBadge: r.taskBadge } : {}), ...(r.taskWorkspace && r.taskBadges ? { taskBadges: r.taskBadges } : {}), ...(r.taskWorkspace && r.agentFinished?.length ? { agentFinished: r.agentFinished } : {}), version: r.version, lastSeenAt: new Date(r.lastSeenAt).toISOString(), draining: r.draining, ...(r.release ? { release: r.release } : {}), startedAt: r.startedAt, threadCount: r.threadCount, ...(r.pressure ? { pressure: r.pressure } : {}), ...(saved.includes(r.runnerId) ? { placed: true } : {}), ...(r.runnerId === main ? { main: true } : {}), ...(r.usagePools ? { usagePools: r.usagePools } : {}), ...(r.defaults ? { defaults: r.defaults } : {}) }));
   },
 });
 
@@ -283,15 +281,10 @@ export const setUserPrefs = mutation({
 // Every runner, in Mike's order: the ones he's placed as he placed them, then
 // the rest with the main Mac first (isMain) and the others as they first
 // heartbeated. Never by anything a runner says of itself, like its thread
-// count, so a runner key can't push itself up the list. Per-thread virtual
-// runner boxes (runners.box) are left out: they refuse new threads
-// (knownRunner), and virtual runners appear under phone:cloudChoices instead.
+// count, so a runner key can't push itself up the list.
 async function orderedRunners(ctx: QueryCtx): Promise<Doc<'runners'>[]> {
   const all: Doc<'runners'>[] = [];
-  for await (const r of ctx.db.query('runners')) {
-    if (r.box) continue;
-    all.push(r);
-  }
+  for await (const r of ctx.db.query('runners')) all.push(r);
   const saved = await readRunnerOrder(ctx);
   const main = await mainOwnerRunner(ctx, all, false);
   const rank = (r: Doc<'runners'>) => {
@@ -1575,7 +1568,7 @@ export const parseView = mutation({
     const problem = findParseViewProblem(text, current);
     if (problem) throw new ConvexError({ kind: 'badArgs', message: problem });
     const r = runnerId.length > 100 ? null : await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).first();
-    if (!r || r.box) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
+    if (!r) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
     if (!r.parseView || !r.taskWorkspace) throw new ConvexError({ kind: 'badArgs', message: "That Mac's Threadbear needs updating to read views in words." });
     return queue(ctx, me.id, runnerId, 'parseView', undefined, { text, ...(current != null ? { current } : {}) });
   },
@@ -1615,7 +1608,7 @@ export const applyTaskChanges = mutation({
 
 async function askingRunner(ctx: MutationCtx, runnerId: string): Promise<void> {
   const r = runnerId.length > 100 ? null : await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).first();
-  if (!r || r.box) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
+  if (!r) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
   if (!r.askTask || !r.taskWorkspace) throw new ConvexError({ kind: 'badArgs', message: "That Mac's Threadbear needs updating to ask the librarian from here." });
 }
 
@@ -1624,8 +1617,7 @@ async function askingRunner(ctx: MutationCtx, runnerId: string): Promise<void> {
 // docs/convex-backend.md): a prStates command for no thread, so it holds up
 // nothing sent to one, which the thread's runner answers from its own gh.
 // phone:command returns that as `result`. Null, with nothing queued, when that
-// runner can't say now: it's offline, from before, or a box, which reading a
-// thread mustn't wake. The pill then shows only what its link says.
+// runner can't say now: it's offline or from before. The pill then shows only what its link says.
 export const prStates = mutation({
   args: { token: v.string(), threadId: v.string(), urls: v.array(v.string()) },
   returns: v.union(v.id('commands'), v.null()),
@@ -1636,7 +1628,7 @@ export const prStates = mutation({
     }
     const t = await findThread(ctx, threadId);
     const r = await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', t.runnerId)).first();
-    if (!r || r.box || !r.prStates || r.draining || Date.now() - r.lastSeenAt > ONLINE_MS) return null;
+    if (!r || !r.prStates || r.draining || Date.now() - r.lastSeenAt > ONLINE_MS) return null;
     return queue(ctx, me.id, t.runnerId, 'prStates', undefined, { urls: [...new Set(urls)] });
   },
 });
@@ -2022,30 +2014,6 @@ export const create = mutation({
   },
 });
 
-// A new thread on a virtual runner from the phone (API 141): what it can
-// pick. Empty `services` when there are none, so the phone offers nothing.
-// `logins` are those with a cloud token that works (only a Mac makes one).
-export const cloudChoices = query({
-  args: { token: v.string() },
-  returns: v.object({ services: v.array(v.object({ serviceId: v.id('runnerServices'), name: v.string(), provider: v.string() })), repos: v.array(cloudRepoV), logins: v.array(v.string()) }),
-  handler: async (ctx, { token }) => {
-    await checkPhoneToken(ctx, token);
-    return cloudChoicesOf(ctx);
-  },
-});
-
-// Starts a thread on a virtual runner from the phone (API 141), in a repo
-// from cloudChoices: its box is made at once, whatever Mac is asleep. An
-// action, as the thread's key is made and sealed here (boxes.ts startThread).
-export const startCloudThread = action({
-  args: { token: v.string(), serviceId: v.id('runnerServices'), repoId: v.id('cloudRepos'), login: v.optional(v.string()), text: v.string(), model: v.optional(v.string()), effort: v.optional(v.string()), permissionMode: v.optional(v.string()), plan: v.optional(v.boolean()) },
-  returns: v.object({ threadId: v.string(), runnerId: v.string(), commandId: v.id('commands') }),
-  handler: async (ctx, { token, ...a }): Promise<{ threadId: string; runnerId: string; commandId: Id<'commands'> }> => {
-    const issuer: Id<'tokens'> = await ctx.runQuery(internal.phone.phoneTokenOk, { token });
-    return await startFromPhone(ctx, a, issuer);
-  },
-});
-
 // The done card's "Start it in a new thread" on one follow-up row (API 166;
 // docs/protocol/runners.md, "New threads there"): a `create` on the thread's
 // own runner, naming the thread, so it fails rather than runs once the thread
@@ -2064,9 +2032,6 @@ export const carryOn = mutation({
     const t = await findThread(ctx, threadId);
     // A row with no follow-ups (none now, or left out of a row too big) has nothing to check against: refused.
     if (t.next?.[carry.index] !== carry.text) throw new ConvexError({ kind: 'badArgs', message: "That follow-up isn't on the card any more." });
-    const runner = await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', t.runnerId)).unique();
-    // A box runs its one thread (boxes.ts): a new one is boxes:startThread's.
-    if (runner?.box) throw new ConvexError({ kind: 'badArgs', message: "That thread runs on a virtual runner, which takes no new threads. Start one from the Mac." });
     return queue(ctx, me.id, t.runnerId, 'create', threadId, { text: '', carryOn: carry });
   },
 });
@@ -2257,13 +2222,10 @@ export const quickAsk = mutation({
 // another, by name or by putting it in his order.
 // (Going by the latest heartbeat once sent half of them to Bruce; going by
 // most threads alone let a runner key claim a million threads to get them.)
-// A thread's box on a virtual runner (runners.box) is never one: it runs
-// its one thread, reachable or not (lib.ts boxStateReachable), and a new
-// thread on a virtual runner is boxes:startThread's.
 export async function mainRunner(ctx: QueryCtx): Promise<string> {
   const all: Doc<'runners'>[] = [];
   for await (const r of ctx.db.query('runners')) all.push(r);
-  const online = (r: Doc<'runners'>) => !r.box && !r.draining && Date.now() - r.lastSeenAt <= ONLINE_MS;
+  const online = (r: Doc<'runners'>) => !r.draining && Date.now() - r.lastSeenAt <= ONLINE_MS;
   for (const id of await readRunnerOrder(ctx)) {
     const r = all.find((x) => x.runnerId === id);
     if (r && online(r)) return r.runnerId;
@@ -2279,7 +2241,7 @@ export async function mainRunner(ctx: QueryCtx): Promise<string> {
 async function mainOwnerRunner(ctx: QueryCtx, runners: Doc<'runners'>[], onlineOnly: boolean): Promise<string | undefined> {
   let best: Doc<'runners'> | undefined;
   for (const r of runners) {
-    if (!r.byOwner || r.box || (onlineOnly && (r.draining || Date.now() - r.lastSeenAt > ONLINE_MS)) || (await hasLiveKey(ctx, r.runnerId))) continue;
+    if (!r.byOwner || (onlineOnly && (r.draining || Date.now() - r.lastSeenAt > ONLINE_MS)) || (await hasLiveKey(ctx, r.runnerId))) continue;
     if (!best || r.threadCount > best.threadCount || (r.threadCount === best.threadCount && r.lastSeenAt > best.lastSeenAt)) best = r;
   }
   return best?.runnerId;
@@ -2566,12 +2528,10 @@ async function commandVideos(ctx: QueryCtx, tokenId: Id<'tokens'>, videos: Infer
 
 // A runner the phone named for a new thread: one that has heartbeated here
 // (runners), or "any". Anything else would wait for ever, as nothing takes it.
-// Not a thread's box on a virtual runner: that runs its one thread only.
 async function knownRunner(ctx: QueryCtx, runnerId: string): Promise<string> {
   if (runnerId === 'any') return runnerId;
   const r = runnerId.length > 100 ? null : await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).first();
   if (!r) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
-  if (r.box) throw new ConvexError({ kind: 'badArgs', message: "That runner is one thread's box on a virtual runner: it takes no new threads." });
   return runnerId;
 }
 

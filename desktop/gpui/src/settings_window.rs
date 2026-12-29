@@ -38,7 +38,6 @@ use threadbear_core::runner_settings::{
 };
 
 mod cloud;
-mod cloud_runners;
 mod connectors;
 mod default_models;
 pub(crate) mod devices;
@@ -236,7 +235,6 @@ impl Threadbear {
             view.commit_instructions(cx);
             view.stop_listening(cx);
             view.devices_hidden();
-            view.cloud_hidden();
         });
         // Nothing on show now: Runners stops asking for figures, and a
         // one-time agent key is put away, as closing its panel did.
@@ -381,8 +379,6 @@ pub(crate) struct SettingsWindow {
     pr_repos: pr_repos::PrReposDraft,
     /// Phone & browser's list and pairing (`settings_window/devices.rs`).
     devices: devices::DevicesDraft,
-    /// Runners' Cloud runners section (`settings_window/cloud_runners.rs`).
-    cloud: cloud_runners::CloudDraft,
     /// Keyboard's search and the key being listened for (`settings_window/keyboard.rs`).
     keyboard: keyboard::KeyboardDraft,
     /// The search box at the top of the sidebar (`settings_window/search.rs`).
@@ -786,7 +782,6 @@ impl SettingsWindow {
             plugins: Default::default(),
             pr_repos: Default::default(),
             devices: Default::default(),
-            cloud: Default::default(),
             keyboard: Default::default(),
             search,
             volume,
@@ -857,7 +852,6 @@ impl SettingsWindow {
             // back to Phone & browser or Plugins asks for the list again (`onAppear`).
             self.stop_listening(cx);
             self.devices_hidden();
-            self.cloud_hidden();
             self.plugins_hidden();
             self.tab = tab;
             self.tell_app_showing(cx);

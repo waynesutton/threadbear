@@ -121,8 +121,6 @@ pub struct Threadbear {
     /// (`failedOnAccount`), so the limit line blames that login only while
     /// the thread's still on it, not the one it's just been switched to.
     pub(crate) failed_on_account: HashMap<String, String>,
-    /// Each Claude login's cloud token card (token_card.rs).
-    pub(crate) token_cards: crate::token_card::TokenCards,
     /// The owner's cloud runner, and how setting it up is going (cloud_card.rs).
     pub(crate) cloud: crate::cloud_card::Cloud,
     /// Logins a Use a reset is on its way for (`use_reset`).
@@ -780,7 +778,6 @@ impl Threadbear {
             menu_signature: String::new(),
             menus_stale: true,
             failed_on_account: HashMap::new(),
-            token_cards: Default::default(),
             cloud: Default::default(),
             resetting: Default::default(),
             inbox_count_cache: Default::default(),
@@ -1438,9 +1435,6 @@ impl Threadbear {
                         let now = crate::now_ms();
                         self.starting_moves.dress(&mut t, now);
                         self.pending_updates.dress(&mut t, now);
-                        if let Some(b) = self.remote.box_of(t.runner_id.as_deref()) {
-                            threadbear_core::sidebar::dress_box(&mut t, b);
-                        }
                         if let Some(pane) = &self.pane {
                             pane.update(cx, |p, cx| p.summary_changed(&t, cx));
                         }
@@ -2964,9 +2958,6 @@ impl Threadbear {
         let now = crate::now_ms();
         self.starting_moves.dress(&mut t, now);
         self.pending_updates.dress(&mut t, now);
-        if let Some(b) = self.remote.box_of(t.runner_id.as_deref()) {
-            threadbear_core::sidebar::dress_box(&mut t, b);
-        }
         self.threads.insert(t.id.clone(), Arc::new(t));
     }
 
@@ -3310,8 +3301,6 @@ impl Threadbear {
         dump["looks"] = self.looks_dump();
         dump["skillsPage"] = self.skills_dump(cx);
         dump["profilePage"] = self.profile_dump();
-        // A virtual runner's thread waiting on a cloud token (token_card.rs).
-        dump["tokenCard"] = self.token_card_dump();
         // A thread waiting to start on Cloud (cloud_card.rs).
         dump["cloudCard"] = self.cloud_card_dump();
         // The window that sets Cloud up (cloud_setup.rs).

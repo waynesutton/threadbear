@@ -231,7 +231,6 @@ mod thread_map;
 mod thread_palette;
 mod thread_panels;
 mod tips;
-mod token_card;
 mod tour;
 mod tour_media;
 mod turn_modes;

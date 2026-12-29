@@ -515,11 +515,6 @@ deployment's `.convex.site` host derived from `CONVEX_CLOUD_URL` when
 `CONVEX_SITE_URL` is a custom domain, so the relay still verifies
 `/relay/verify` on Convex's own host without loosening `relay/convex/verify.ts`.
 
-If you promote Fly virtual runner images from GitHub Actions (`convex/boxImage.ts`),
-update your `BOX_PROMOTE_URL` repository variable to the custom domain when
-overriding `CONVEX_SITE_URL`, because promotion checks `CONVEX_SITE_URL` as the
-OIDC token audience.
-
 Browser sign-in uses one-use pairing codes, with no external OAuth callback.
 A new origin has its own browser storage, so open it signed in from the Mac
 or with `npm run web:sign-in`. The automatic backend deploy rebuilds the

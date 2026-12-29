@@ -460,7 +460,8 @@
 //    sidebar row; the exchange gives tokenSetAt; a box says a refused token
 //    (boxes:tokenRefused) and fetches the new one (boxes:boxCloudToken);
 //    otherRunnersList's box carries service, token and login. A runner
-//    offers virtual runners only on a backend of 94 or later.
+//    offers virtual runners only on a backend of 94 or later. All taken out
+//    28 Dec 2026, with 119's deleteThread and 166's `box`.
 // 95: sync:addReplyImage takes a live page, mediaType text/html (the
 //    livePages experiment, docs/live-pages-design), uploaded as plain bytes;
 //    phoneImage carries `mediaType` for a reply's media, so the phones run
@@ -1110,4 +1111,6 @@
 //    another Mac's sidebar names the project of a thread it doesn't run. A
 //    runner key's row keeps only its own projects. A runner sends them only
 //    from 216.
+//    28 Dec 2026 (this copy: 29 Dec): 206's removeRunnerService and 208's cloud
+//    threads from the phone are taken out, with the rest of virtual runners.
 export const API_VERSION = 216;

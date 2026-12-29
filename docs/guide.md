@@ -3347,44 +3347,6 @@ Delete Cloud… there deletes the machine and everything on its disk, so push
 work you want to keep first. If Fly stops taking Threadbear's key, it names
 the app to delete on fly.io yourself.
 
-To set one up, open Settings > Runners and press Add a cloud runner… under
-Cloud runners (it shows with the `virtualRunners` experiment on). Pick a box
-size, then paste a Fly org token and press Add, or, if flyctl is signed in on
-this Mac, press Set up with flyctl's sign-in, which starts it right away.
-Without flyctl yet, run `brew install flyctl` and `fly auth login` in Terminal
-first; the window lists both under Before you start. Threadbear makes the Fly app, saves the
-token and keys to your backend, builds the box image and tries a test box,
-showing each step as it goes. Check again and Rebuild are there afterwards.
-`tb cloud setup` in a terminal does the same. Each box size shows a rough
-monthly cost at two hours a day.
-
-Cloud runners run on Fly. Each one is a block of its own with its threads,
-this month's cost, its last check and its buttons, and shows by name in the
-composer's Runs on menu. If adding one stops part way, its steps show under a
-heading of their own, "Fly setup didn't finish", with Try again… and Dismiss;
-the runners you already have are untouched.
-
-Under the runners, Logins and models says how a cloud thread gets its login:
-it uses a Claude login you already have, asks once per login for a cloud
-token in a card in the thread, and takes the model you pick in the composer. Cloud runners run Claude Code only.
-
-With the `virtualRunners` experiment on and a virtual runner set up in your
-backend (docs/virtual-runners.md), Runs on also lists it after the Macs,
-for example "Cloud (Fly)": the thread gets a machine of its own in the
-cloud, made from the folder's git repo on this Mac and your Claude login.
-The machine starts in its own clone. It doesn't inherit your Mac's trust
-in the repo's patches, so it skips their worktree setup. You may need
-to install packages again when a saved thread starts on a new machine.
-Its row says "Starting a machine" while it boots, "Asleep" once it's been
-idle a while, and "Waking" when a message brings it back. The first time a
-login runs there, the thread asks for a cloud token in a card on its
-message box: Make one runs `claude setup-token` for that login and opens
-claude.ai to approve it (not on Windows, where you run it in a terminal
-and paste what it prints), Paste a token takes one you made, and Use this
-Mac's token appears when that login already has a year-long token here.
-The message waits and goes once it's set. If Claude later refuses the
-token, the same card comes back.
-
 Each runner's card in Settings > Runners says whether it's online and for
 how long, or when it was last heard from, the commit it runs, and the
 threads running there, which open with a click. Click a runner's name to
@@ -3393,11 +3355,6 @@ has been up. A bar turns orange when CPU or memory is 90% used, or disk is
 under 10 GB free. The figures come every 10 seconds while the details are
 open and the window can be seen; a runner too old to send them says so. The
 cards are in your order, the same as on the phone: drag one to change it.
-With the `virtualRunners` experiment on, a Cloud runners
-section follows the Macs: each cloud runner on Fly with how many of its
-machines are running or asleep, what they have cost this month, and the
-threads running on it, which open with a click. It has no CPU, memory or disk figures, as its machines come
-and go with their threads.
 (Until December 2026 the cards were a Runners panel, opened from a rack
 icon at the bottom of the left-hand bar.)
 
@@ -5107,9 +5064,8 @@ Mac travels to a runner: waiting, taken, done or failed, and lapsed when a
 runner never says how it went; and how a thread moves to another Mac, from
 asking through packing and unpacking to done; and another Mac's request
 for a new thread, waiting for you, being started, allowed, denied or
-closed; a deleted thread's old messages being cleared away; your backend
-signing up with the push relay for phone notifications; and, with virtual
-runners, each cloud box, its cloud token and the token it's given), with how many are in each state right now,
+closed; a deleted thread's old messages being cleared away; and your backend
+signing up with the push relay for phone notifications), with how many are in each state right now,
 and any one's history. It's for looking into something that seems stuck; it
 changes nothing.
 
@@ -5759,8 +5715,8 @@ that (the `spare-room` folder in its data folder), so what your agents say
 and do is still kept, and warns you that the disk is full. When that
 runs out too, what an agent says next can't be saved and you get an error
 saying so. The room is set aside again, within minutes, once more than 1 GB is free.
-Pictures and single saves over 4 MB aren't covered, nor are cloud boxes or a
-data folder you've moved.
+Pictures and single saves over 4 MB aren't covered, nor is a data folder
+you've moved.
 
 ### Mike's updates
 
