@@ -220,9 +220,9 @@ export type Pool = {
   keepThreads?: true; // with folders: their threads run on this pool's logins only
   icon?: string; // an SF Symbol name Mike picked ("leaf"); the app has a fallback
   builtIn?: boolean; // from the code default, not runner.json
-  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 206)
-  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 206)
-  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 206)
+  defaultModels?: Partial<Record<Provider, string>>; // per-provider default model override (API 210)
+  defaultEfforts?: Partial<Record<Provider, EffortLevel>>; // per-provider default effort override (API 210)
+  lockModels?: boolean; // true keeps threads, schedules and failover on defaultModels only (API 210)
 };
 
 // Set on a pool thread while every login in its pool is out of room; it
@@ -471,6 +471,9 @@ export type ShareAccess = 'off' | 'link';
 export type ThreadShare = {
   access: ShareAccess;
   slug: string; // the link is <website>/s/<slug>
+  // false: shared without its pictures. Absent only from a runner of a release
+  // from before it (a draining one's threads), which shares them.
+  pictures?: boolean;
   updatedAt: string;
 };
 
@@ -776,6 +779,14 @@ export type BackgroundTask = {
   kind: BackgroundKind;
   description: string;
   finished?: boolean;
+  state?: BackgroundState;
+};
+
+// What a job left running is really doing (job-state.ts works it out). Left
+// off when it can't be told, and a client then says "1 job" as before.
+export type BackgroundState = {
+  is: 'queued' | 'working' | 'quiet';
+  since: string;
 };
 
 // Agents are still working for this thread: sub-agents, or a workflow's

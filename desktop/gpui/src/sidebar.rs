@@ -7,13 +7,14 @@
 // slow thing with no optimistic state, deleting a chat, shows a spinner in its
 // place and stops taking clicks until it lands.
 use crate::app::Threadbear;
+use crate::inside_threads::{self, Inside};
 use crate::section_drag::{DragSurface, HeadingDrag};
 use crate::shell::SidebarMode;
 use crate::spinner::Spinner;
 use crate::{call, icons, now_ms, style};
 use gpui_kit::base::TestSupportExt as _;
 use gpui_kit::component::dialog::DialogButtonProps;
-use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::input::{Enter, Input, InputState, MoveDown};
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
@@ -29,7 +30,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use crate::tips::Tip as _;
-use threadbear_core::inbox::{iso_time, GroupSpan, InboxGroup, InboxOrder, ThreadSummary};
+use threadbear_core::inbox::{iso_time, GroupSpan, InboxGroup, InboxOrder, JobIs, ThreadSummary};
 use threadbear_core::juice;
 use threadbear_core::nested;
 use threadbear_core::sidebar::{self as rows, RowAction, RowLook, RowMode, Tile, TrailingKind};
@@ -157,14 +158,13 @@ impl Threadbear {
                 self.with_group(&t.id, nesting.as_deref(), &mut out);
             }
         }
-        // Then the archive's sessions, as drawn under them (archive_search.rs).
+        // Then those with the words said in them (inside_threads.rs) and the
+        // archive's sessions (archive_search.rs), as drawn under them.
         if searching {
             let sections = self.shown_sections(cx, now);
-            let own: HashSet<&str> = sections
-                .iter()
-                .flat_map(|s| s.rows.iter().map(|t| t.id.as_str()))
-                .collect();
-            out.extend(self.archive_arrow_keys(&own, cx));
+            let results = self.search_results(&sections, cx);
+            out.extend(results.said().map(str::to_owned));
+            out.extend(self.archive_arrow_keys(&results.listed(), cx));
         }
         out
     }
@@ -192,20 +192,67 @@ impl Threadbear {
         let Some(next) = next.cloned().filter(|n| current.as_ref() != Some(n)) else {
             return;
         };
+        self.step_to(&next, step, window, cx);
+    }
+
+    /// Opens a row the keyboard reached, with the keyboard staying in the list.
+    fn step_to(&mut self, next: &str, step: i32, window: &mut Window, cx: &mut Context<Self>) {
         if next.starts_with("archive:") {
-            self.step_to_archive(&next, window, cx);
+            self.step_to_archive(next, window, cx);
             window.focus(&self.sidebar.focus, cx);
             crate::web_panels::keyboard_to_app(window);
-            self.reveal_row(&next, cx);
+            self.reveal_row(next, cx);
             return;
         }
         // It comes in from the way the list was walked (open_motion.rs).
         self.opening.next = Some(crate::open_motion::Opening::Step(step.signum()));
-        self.open(next.clone(), window, cx);
+        self.open_found(next, window, cx);
         // Opening puts the cursor in the thread's box; the arrows keep it here.
         window.focus(&self.sidebar.focus, cx);
         crate::web_panels::keyboard_to_app(window);
-        self.reveal_row(&next, cx);
+        self.reveal_row(next, cx);
+    }
+
+    /// The first row the search found. None while the messages are still
+    /// being searched with nothing found by name: Agent Archive's rows come
+    /// after those, so one of them isn't the first yet.
+    fn first_found(&self, cx: &App) -> Option<String> {
+        let first = self.arrow_order(cx).into_iter().next()?;
+        let sections = self.shown_sections(cx, now_ms());
+        let waits = first.starts_with("archive:")
+            && matches!(self.search_results(&sections, cx).inside, Inside::Searching);
+        (!waits).then_some(first)
+    }
+
+    /// Down in the search: into what it found, from the top, whichever
+    /// thread is open.
+    fn step_into_found(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(first) = self.first_found(cx) {
+            self.step_to(&first, 1, window, cx);
+        }
+    }
+
+    /// Return in the search: the first thread it found opens, as a click on
+    /// its row does.
+    fn open_first_found(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(first) = self.first_found(cx) else {
+            return;
+        };
+        if first.starts_with("archive:") {
+            self.step_to_archive(&first, window, cx);
+        } else {
+            self.open_found(&first, window, cx);
+        }
+    }
+
+    /// Opens a listed thread: one found by what was said in it, there.
+    fn open_found(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let sections = self.shown_sections(cx, now_ms());
+        let hit = self.search_results(&sections, cx).hit(id).cloned();
+        match hit {
+            Some(hit) => self.open_inside_thread(&hit, window, cx),
+            None => self.open(id.to_owned(), window, cx),
+        }
     }
 
     /// Esc in the Threads panel: the Scheduled, Projects or Librarian view
@@ -563,6 +610,7 @@ pub(crate) enum MenuAction {
     WakeWhen,
     Delete,
     Rename,
+    RegenerateTitle,
     CopyId,
     Sort(InboxOrder),
     Group(InboxGroup),
@@ -678,7 +726,7 @@ pub(crate) struct SidebarState {
     was_folded: HashSet<String>,
     /// The selection's highlight is sliding to the open row this frame, so
     /// the row leaves its own off (row_motion.rs `selection`).
-    selection_sliding: bool,
+    pub(crate) selection_sliding: bool,
     pub(crate) scroll: ScrollHandle,
     /// The Threads panel's keyboard: a click in it takes it, and then the
     /// arrows move through the threads and Esc goes back to the Inbox
@@ -849,6 +897,8 @@ pub(crate) struct Palette {
     /// (`style::status_failed`), safe for a red-green colour-blind eye.
     pub(crate) failed: Hsla,
     pub(crate) progress: Hsla,
+    /// The dot of a job that's gone quiet: a note's warning amber.
+    pub(crate) quiet_job: Hsla,
     pub(crate) hover: Hsla,
     pub(crate) selected: Hsla,
     pub(crate) tile: Hsla,
@@ -873,6 +923,7 @@ pub(crate) fn palette(cx: &App) -> Palette {
         accent: style::accent(cx),
         failed: style::status_failed(cx),
         progress: style::status_progress(cx),
+        quiet_job: style::note_tint(threadbear_core::reducer::NoteKind::Other, true, cx),
         hover: style::sidebar_hover(cx),
         selected: style::sidebar_selected(cx),
         tile: style::primary_opacity(cx, 0.08),
@@ -1837,6 +1888,7 @@ impl Threadbear {
             // A box over the window, so the thread isn't opened to rename it
             // (header.rs). Clicking the bar's title still edits it in place.
             MenuAction::Rename => self.rename_in_box(id, window, cx),
+            MenuAction::RegenerateTitle => self.regenerate_title(id, cx),
             MenuAction::TrackAsTask => self.track_thread_as_task(&id, window, cx),
             MenuAction::CopyId => cx.write_to_clipboard(ClipboardItem::new_string(id)),
             // BearDock isn't in this app yet, so a thread opens in the main pane.
@@ -1925,12 +1977,25 @@ impl Threadbear {
         rows.extend([
             MenuRow::separator(),
             MenuRow::item("Rename", "pencil", MenuAction::Rename),
-            if t.is_starred() {
-                MenuRow::item("Remove Star", "star.slash", MenuAction::Star(false))
-            } else {
-                MenuRow::item("Star", "star", MenuAction::Star(true))
-            },
         ]);
+        // Another runner's thread can't be asked for one (runner/src/parity.ts).
+        if !t.is_remote() {
+            let row = MenuRow::item(
+                "Regenerate title",
+                "arrow.clockwise",
+                MenuAction::RegenerateTitle,
+            );
+            rows.push(if self.title_busy.contains(&t.id) {
+                row.disabled()
+            } else {
+                row
+            });
+        }
+        rows.push(if t.is_starred() {
+            MenuRow::item("Remove Star", "star.slash", MenuAction::Star(false))
+        } else {
+            MenuRow::item("Star", "star", MenuAction::Star(true))
+        });
         rows.extend(self.thread_task_menu_row(t));
         rows.push(MenuRow::submenu(
             "Hibernate",
@@ -2627,17 +2692,22 @@ impl Threadbear {
             .child(motion.selection_marker(p.selected, CORNER))
             .child(far.marker());
         let loaded = self.sidebar.loaded;
+        // Those found by name, and under them those by what was said.
+        let results = self.search_results(&sections, cx);
         if !loaded {
             list = list.child(render_loading_rows(&p));
         } else if searching && sections.iter().all(|s| s.rows.is_empty()) {
-            list = list.child(
-                div()
-                    .pl(px(LEADING))
-                    .pt(px(10.))
-                    .text_size(px(style::size::SIDEBAR_PREVIEW))
-                    .text_color(p.secondary)
-                    .child("No threads match."),
-            );
+            // Not while something said in one may match, or does.
+            list = list.when(!results.inside.shows(), |list| {
+                list.child(
+                    div()
+                        .pl(px(LEADING))
+                        .pt(px(10.))
+                        .text_size(px(style::size::SIDEBAR_PREVIEW))
+                        .text_color(p.secondary)
+                        .child("No threads match."),
+                )
+            });
         } else {
             let visible_count = sections
                 .iter()
@@ -2856,14 +2926,19 @@ impl Threadbear {
         if loaded && !searching && heading_order.is_empty() {
             list = list.child(self.render_no_sections_note(p.secondary));
         }
-        // Agent Archive's sessions with the words, after the app's own
-        // (archive_search.rs).
+        // The threads with the words said in them (inside_threads.rs), then
+        // Agent Archive's sessions with them (archive_search.rs), without the
+        // threads listed above.
         if loaded && searching {
-            let own: HashSet<&str> = sections
-                .iter()
-                .flat_map(|s| s.rows.iter().map(|t| t.id.as_str()))
-                .collect();
-            for (key, row) in self.render_archive_rows(&own, &p, cx) {
+            if results.inside.shows() {
+                let (key, title) = inside_threads::HEADING;
+                heading_order.push((key, title, false));
+            }
+            for (key, row) in self.render_inside_threads(&results.inside, &p, cx) {
+                list = list.child(motion.row(&key, row));
+                drawn.push(key);
+            }
+            for (key, row) in self.render_archive_rows(&results.listed(), &p, cx) {
                 if key == "heading:archive" {
                     heading_order.push(("archive", "Agent Archive", false));
                 }
@@ -3061,7 +3136,7 @@ impl Threadbear {
         }
     }
 
-    fn render_search(&mut self, p: &Palette, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_search(&mut self, p: &Palette, cx: &mut Context<Self>) -> impl IntoElement {
         use threadbear_core::shortcuts::ShortcutCommand as C;
         // A field, not a row: a lighter fill and a hairline (`SearchField`).
         // The glass and the prompt sit on the same columns as a button row's
@@ -3075,6 +3150,20 @@ impl Threadbear {
         };
         h_flex()
             .id("search-field")
+            // Down goes from the words into what they found, and Return
+            // opens the first of it.
+            .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
+                if !this.search.read(cx).value().trim().is_empty() {
+                    cx.stop_propagation();
+                    this.step_into_found(window, cx);
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Enter, window, cx| {
+                if !this.search.read(cx).value().trim().is_empty() {
+                    cx.stop_propagation();
+                    this.open_first_found(window, cx);
+                }
+            }))
             .relative()
             .tip(tip)
             .flex_1()
@@ -4018,6 +4107,47 @@ impl Threadbear {
         )
     }
 
+    /// A thread's tile, with its project's picture or its machine's icon.
+    pub(crate) fn render_row_tile(
+        &self,
+        t: &ThreadSummary,
+        look: &RowLook,
+        behind: Hsla,
+        tile_size: f32,
+        p: &Palette,
+    ) -> impl IntoElement {
+        let project_icon = t
+            .projects
+            .as_ref()
+            .and_then(|ps| ps.first())
+            .and_then(|first| self.sidebar.project_icons.get(&first.id));
+        // Another runner's thread with no project shows its machine's icon
+        // where the folder would be (`ProjectTiles.runnerIcon`) and its name
+        // in the tile's tooltip, faded when that machine's offline
+        // (`ThreadRowView.body`).
+        let runner_tile = t
+            .runner_id
+            .as_deref()
+            .filter(|_| t.projects.as_ref().is_none_or(|ps| ps.is_empty()))
+            .map(|id| (self.runner_icon_symbol(Some(id)), self.runner_place_of(id)));
+        // A bear's photo (Bears & Tables' Set Photo…) stands in for its tile.
+        let bear_photo = t
+            .bear
+            .as_ref()
+            .filter(|_| !t.is_remote())
+            .and_then(|b| self.bear_photo(&b.id));
+        render_tile(
+            t,
+            look,
+            behind,
+            project_icon,
+            runner_tile,
+            bear_photo,
+            tile_size,
+            p,
+        )
+    }
+
     /// `ThreadRowView`: tile, title, place line, status or hover buttons.
     /// `nest`: as the head of a group of nested threads, or one of them.
     #[expect(
@@ -4106,32 +4236,13 @@ impl Threadbear {
         } else {
             p.tile_ring
         };
-        // A bear's photo (Bears & Tables' Set Photo…) stands in for its tile.
-        let bear_photo = t.bear.as_ref().filter(|_| !t.is_remote()).and_then(|b| {
+        if t.bear.is_some() && !t.is_remote() {
             self.refresh_bears(cx);
-            self.bear_photo(&b.id)
-        });
-        let project_icon = t
-            .projects
-            .as_ref()
-            .and_then(|ps| ps.first())
-            .and_then(|first| self.sidebar.project_icons.get(&first.id));
-        // Another runner's thread with no project shows its machine's icon
-        // where the folder would be (`ProjectTiles.runnerIcon`) and its name
-        // in the tile's tooltip, faded when that machine's offline
-        // (`ThreadRowView.body`).
-        let runner_tile = t
-            .runner_id
-            .as_deref()
-            .filter(|_| t.projects.as_ref().is_none_or(|ps| ps.is_empty()))
-            .map(|id| (self.runner_icon_symbol(Some(id)), self.runner_place_of(id)));
-        let tile = render_tile(
+        }
+        let tile = self.render_row_tile(
             t,
             &look,
             behind,
-            project_icon,
-            runner_tile,
-            bear_photo,
             if nested_row { NEST_TILE } else { TILE },
             p,
         );
@@ -4183,12 +4294,15 @@ impl Threadbear {
             .text_color(fg)
             .when(look.emphasised, |s| s.font_semibold())
             // Fades over to a new name, as the agent names a new thread (open_motion.rs).
-            .child(crate::open_motion::title(
-                &t.id,
-                &format!("row-{section}"),
-                title.into(),
-                cx.reduce_motion(),
-            ));
+            .child(match self.marked_name(&title, fg, cx) {
+                Some(marked) => marked.into_any_element(),
+                None => crate::open_motion::title(
+                    &t.id,
+                    &format!("row-{section}"),
+                    title.into(),
+                    cx.reduce_motion(),
+                ),
+            });
 
         let question_colour = style::needs_you_text(cx);
         // The head of a group: its count after the place, which opens or
@@ -4442,9 +4556,25 @@ impl Threadbear {
                     .flex_1()
                     .min_w_0()
                     .gap(px(if style::compact() { 1. } else { 3. }))
-                    .child(h_flex().child(title_el).when(show_buttons, |s| {
-                        s.child(div().flex_none().w(px(actions_room)).h(px(1.)))
-                    }))
+                    .child(
+                        h_flex()
+                            .child(title_el)
+                            .when(self.title_busy.contains(&t.id), |s| {
+                                s.child(
+                                    div()
+                                        .id("title-busy")
+                                        .flex_none()
+                                        .ml(px(4.))
+                                        .tip("Writing a new title")
+                                        .child(
+                                            crate::spinner::TurningArc::new(10., p.faint).layered(),
+                                        ),
+                                )
+                            })
+                            .when(show_buttons, |s| {
+                                s.child(div().flex_none().w(px(actions_room)).h(px(1.)))
+                            }),
+                    )
                     .child(second_line),
             )
             .when_some(buttons, |s, b| {
@@ -4840,6 +4970,10 @@ impl Threadbear {
                 (kept_str(&s.key), kept_str(&s.title), rendered_folded)
             })
             .collect();
+        if self.search_results(&shown, cx).inside.shows() {
+            let (key, title) = inside_threads::HEADING;
+            heading_order.push((key, title, false));
+        }
         if searching
             && self.archive_on()
             && threadbear_core::archive_search::searchable(self.search.read(cx).value().trim())
@@ -4911,6 +5045,7 @@ impl Threadbear {
                 "bold": plain.emphasised,
                 "mark": mark,
                 "trailing": tail.text,
+                "trailingTip": tail.tip,
                 "tile": tile,
                 "hoverButtons": hovered.then(|| mode.actions().iter().map(|a| self.row_action_tip(*a, t)).collect::<Vec<_>>()),
                 "runner": t.runner_id.as_deref().map(|id| self.runner_place_of(id)),
@@ -5370,7 +5505,7 @@ fn render_trailing(trailing: &rows::Trailing, id: String, p: &Palette, reduce: b
     let mut frame = div().relative();
     if matches!(
         trailing.kind,
-        TrailingKind::Working | TrailingKind::Background
+        TrailingKind::Working | TrailingKind::Background | TrailingKind::Jobs(_)
     ) {
         frame = frame.flex_none();
     } else {
@@ -5446,6 +5581,31 @@ fn trailing_words(trailing: &rows::Trailing, id: String, p: &Palette) -> AnyElem
             .child(crate::spinner::TurningArc::new(12., p.secondary).layered())
             .child(text)
             .into_any_element(),
+        // By the baseline, as the spinners' are: centred, the row took the
+        // dot's foot for the words' baseline and drew them 4 px low. The dot
+        // is then lifted to the middle of the capitals.
+        TrailingKind::Jobs(is) => h_flex()
+            .flex_none()
+            .items_baseline()
+            .gap(px(5.))
+            .text_size(meta)
+            .line_height(px(15.))
+            .text_color(p.secondary)
+            .child(
+                div()
+                    .flex_none()
+                    .relative()
+                    .top(px(-3.5))
+                    .size(px(7.))
+                    .rounded_full()
+                    .bg(match is {
+                        JobIs::Working => p.progress,
+                        JobIs::Queued => p.secondary,
+                        JobIs::Quiet => p.quiet_job,
+                    }),
+            )
+            .child(text)
+            .into_any_element(),
         TrailingKind::Failed => gives_way(div())
             .text_size(meta)
             .line_height(px(15.))
@@ -5473,7 +5633,7 @@ fn trailing_words(trailing: &rows::Trailing, id: String, p: &Palette) -> AnyElem
     // "18s") on a row whose folder filled the line.
     let keeps_width = matches!(
         trailing.kind,
-        TrailingKind::Working | TrailingKind::Background
+        TrailingKind::Working | TrailingKind::Background | TrailingKind::Jobs(_)
     );
     match tip {
         Some(tip) if keeps_width => div()
@@ -5818,6 +5978,7 @@ pub(crate) fn section_symbol(key: &str) -> &'static str {
         "inbox" => "tray",
         "running" => "bolt",
         "hibernating" => "moon.zzz",
+        "inside" => "text.bubble",
         _ => "archivebox",
     }
 }

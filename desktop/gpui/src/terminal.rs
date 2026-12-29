@@ -649,17 +649,20 @@ fn defer_persist_open_scopes(
 }
 
 /// The runner's project list changed: stop shells belonging to any project that
-/// was archived or deleted.
-pub(crate) fn projects_loaded(projects: &[threadbear_core::projects::Project], cx: &mut App) {
+/// was archived or deleted. `whole`: a project that isn't in it is gone; a list
+/// that came back empty or half read stops nothing it doesn't name
+/// (`Project::is_whole_list`).
+pub(crate) fn projects_loaded(
+    projects: &[threadbear_core::projects::Project],
+    whole: bool,
+    cx: &mut App,
+) {
     let Some(terminals) = terminals(cx) else {
         return;
     };
     let keys: Vec<TerminalKey> = terminals.read(cx).sessions.keys().cloned().collect();
-    let live: HashSet<&str> = projects
-        .iter()
-        .filter(|p| !p.archived)
-        .map(|p| p.id.as_str())
-        .collect();
+    let scopes: Vec<TerminalScope> = terminals.read(cx).open_scopes.iter().cloned().collect();
+    let live = rules::live_projects(&keys, &scopes, projects, whole);
     for key in rules::gone_or_archived_projects(&keys, &live) {
         stop(&key, cx);
     }

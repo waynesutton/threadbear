@@ -25,7 +25,7 @@ import { isThreadId, type Caller } from './runnerAccess';
 import { readAnswer, readArgs, runRead } from './archiveRead';
 import { othersAnswer, othersOf, runSearch, searchAnswer, searchArgs, maySearch, usedBy, usedToday } from './archiveSearch';
 import { newClaim, UPLOAD_CLAIM_MS } from './uploads';
-import { archiveReport, nameable, neverName, noteTaken, takenSince, archiveRoom, archiveTotal, archiveUsageRow, attachIndexParts, bindingStaging, clearArchive, PURGE_SEGMENTS, purgeRetiredSegments, countArchive, DEFAULT_TEXT_LIMIT, dropStaging, endArchive, expireIndexPart, forgetReport, INDEX_PART_MS, indexRoom, leavingBytes, liveTickets, MAX_REPLACES, PUT_MAX_BYTES, PUT_MAX_PARTS, type Staging, stagingOf, writeStaging, nextCounter, numFor, numOf, discardTextUpload, dropPage, holesThrough, newestText, isResendOf, MAX_TEXT_LIMIT, MIN_TEXT_LIMIT, RUNNER_ARCHIVE_BYTES, TEXT_TICKET_MS, textCharge, textLimit, withHole } from './archiveFiles';
+import { archiveReport, markGone, nameable, neverName, noteTaken, takenSince, archiveRoom, archiveTotal, archiveUsageRow, attachIndexParts, bindingStaging, clearArchive, PURGE_SEGMENTS, purgeRetiredSegments, countArchive, DEFAULT_TEXT_LIMIT, dropStaging, endArchive, expireIndexPart, forgetReport, INDEX_PART_MS, indexRoom, leavingBytes, liveTickets, MAX_REPLACES, PUT_MAX_BYTES, PUT_MAX_PARTS, type Staging, stagingOf, writeStaging, nextCounter, numFor, numOf, discardTextUpload, dropPage, holesThrough, newestText, isResendOf, MAX_TEXT_LIMIT, MIN_TEXT_LIMIT, RUNNER_ARCHIVE_BYTES, TEXT_TICKET_MS, textCharge, textLimit, withHole } from './archiveFiles';
 import { ARCHIVE_FORMAT, MAX_PARTS } from '../runner/src/archive-format';
 import { REPORT_MOST } from '../runner/src/archive-limits';
 import { PART_BYTES, readFront, SLOT_BYTES } from '../runner/src/archive-segment';
@@ -961,6 +961,7 @@ export const addText = mutation({
     // reaches the mark) is never carried over to this one.
     const prevHigh = mark?.runnerId === a.runnerId ? mark.high : undefined;
     const high = uploads.length ? Math.max(prevHigh ?? -1, a.toSeq) : prevHigh;
+    if (mark && mark.runnerId !== a.runnerId) await markGone(ctx, mark.runnerId);
     if (mark) await ctx.db.patch('archiveMarks', mark._id, { runnerId: a.runnerId, throughSeq: a.toSeq, rules: a.rules, holes, high, rev, updatedAt: now });
     else await ctx.db.insert('archiveMarks', { threadId: a.threadId, runnerId: a.runnerId, throughSeq: a.toSeq, rules: a.rules, ...(holes ? { holes } : {}), ...(high !== undefined ? { high } : {}), rev, updatedAt: now });
     return { ok: true as const, throughSeq: a.toSeq, ...(high !== undefined ? { high } : {}), holes: holes ?? [], rev, num, usage: await usageOf(ctx, a.runnerId, charged) };
@@ -1008,6 +1009,7 @@ export const dropText = mutation({
     const taken = keep && through < mark.throughSeq ? await noteTaken(ctx, runnerId, { id: threadId }) : private_;
     if (!more && through < 0 && (!keep || high < 0)) {
       await ctx.db.delete('archiveMarks', mark._id);
+      if (mark.runnerId !== runnerId) await markGone(ctx, mark.runnerId);
       return { throughSeq: -1, more, ...(taken === undefined ? {} : { taken }) };
     }
     // `rev` stays (inv 3: the drop is seen by what goes up again, which takes a new one).
@@ -1068,8 +1070,10 @@ export const finishDrop = internalMutation({
     // a private thread's drop finished here leaves its mark at -1, showing
     // nothing, until the runner's next drop of it deletes that.
     const high = mark.high !== undefined || through >= 0 ? Math.max(mark.high ?? -1, top) : -1;
-    if (!more && through < 0 && high < 0) await ctx.db.delete('archiveMarks', mark._id);
-    else if (low !== Infinity) await ctx.db.patch('archiveMarks', mark._id, { throughSeq: through, holes: holesThrough(mark.holes, through), ...(high >= 0 ? { high } : {}), finishAt: next, updatedAt: Date.now() });
+    if (!more && through < 0 && high < 0) {
+      await ctx.db.delete('archiveMarks', mark._id);
+      await markGone(ctx, mark.runnerId);
+    } else if (low !== Infinity) await ctx.db.patch('archiveMarks', mark._id, { throughSeq: through, holes: holesThrough(mark.holes, through), ...(high >= 0 ? { high } : {}), finishAt: next, updatedAt: Date.now() });
     else if (mark.finishAt !== undefined) await ctx.db.patch('archiveMarks', mark._id, { finishAt: undefined });
     return null;
   },
@@ -1120,21 +1124,30 @@ export const discardText = mutation({
 /**
  * This runner's marks, a page at a time, and its archive usage. `taken`
  * (178): its last taking out (archiveFiles.ts noteTaken) as this page has it.
+ * With `since` (192), only the marks changed from then on: one deleted, or
+ * now another runner's, isn't said, so the runner still reads all of them
+ * once a day, after a taking out it hadn't heard of and when `gone`
+ * (archiveFiles.ts markGone) has moved. `at`: Convex's time.
  */
 export const textMarks = query({
-  args: { key: v.string(), runnerId: v.string(), cursor: v.optional(v.string()) },
-  returns: v.object({ marks: v.array(v.object({ threadId: v.string(), throughSeq: v.number(), rules: v.optional(v.number()), ...markExtra })), next: v.optional(v.string()), usage: usageOut, taken: v.number() }),
-  handler: async (ctx, { key, runnerId, cursor }) => {
+  args: { key: v.string(), runnerId: v.string(), cursor: v.optional(v.string()), since: v.optional(v.number()) },
+  returns: v.object({ at: v.number(), gone: v.number(), marks: v.array(v.object({ threadId: v.string(), throughSeq: v.number(), rules: v.optional(v.number()), ...markExtra })), next: v.optional(v.string()), usage: usageOut, taken: v.number() }),
+  handler: async (ctx, { key, runnerId, cursor, since }) => {
     const caller = await runnerAuth(ctx, key, 'textMarks');
     await actAs(ctx, caller, runnerId);
-    const page = await ctx.db
-      .query('archiveMarks')
-      .withIndex('by_runner_thread', (q) => q.eq('runnerId', runnerId))
-      .paginate({ numItems: MARKS_PAGE, cursor: cursor ?? null });
+    const at = Date.now();
+    const marks = ctx.db.query('archiveMarks');
+    const page = await (since === undefined
+      ? marks.withIndex('by_runner_thread', (q) => q.eq('runnerId', runnerId))
+      : marks.withIndex('by_runner_updated', (q) => q.eq('runnerId', runnerId).gte('updatedAt', since))
+    ).paginate({ numItems: MARKS_PAGE, cursor: cursor ?? null });
+    const row = await archiveUsageRow(ctx, runnerId);
     return {
+      at,
       marks: await Promise.all(page.page.map(async (m) => ({ threadId: m.threadId, throughSeq: m.throughSeq, ...(m.rules !== undefined ? { rules: m.rules } : {}), ...(await markOut(ctx, m, runnerId)) }))),
       ...(page.isDone ? {} : { next: page.continueCursor }),
-      taken: (await archiveUsageRow(ctx, runnerId))?.taken ?? 0,
+      taken: row?.taken ?? 0,
+      gone: row?.gone ?? 0,
       usage: await usageOf(ctx, runnerId, await chargedFor(ctx, caller, runnerId)),
     };
   },
@@ -1161,6 +1174,8 @@ export const nums = mutation({
       if (!isThreadId(threadId)) continue;
       const mark = await ctx.db.query('archiveMarks').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).first();
       if (!mark || mark.runnerId !== runnerId || (await closedId(ctx, threadId))) continue;
+      // The marks say it too, so one given now is a change to its mark (textMarks' `since`).
+      if ((await numOf(ctx, threadId)) === undefined) await ctx.db.patch('archiveMarks', mark._id, { updatedAt: Date.now() });
       out.push({ threadId, num: await numFor(ctx, threadId) });
     }
     return out;
@@ -1183,7 +1198,7 @@ export const movedIn = mutation({
     for (const { threadId, at } of threads) {
       if (!isThreadId(threadId) || (await ownThread(ctx, caller, threadId)) !== 'yes') continue;
       const mark = await ctx.db.query('archiveMarks').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).first();
-      if (mark?.runnerId === runnerId && mark.movedTo !== runnerId) await ctx.db.patch('archiveMarks', mark._id, { movedTo: runnerId, movedAt: Math.min(Math.max(0, at), Date.now()), movedRev: undefined, movedSeq: undefined });
+      if (mark?.runnerId === runnerId && mark.movedTo !== runnerId) await ctx.db.patch('archiveMarks', mark._id, { movedTo: runnerId, movedAt: Math.min(Math.max(0, at), Date.now()), movedRev: undefined, movedSeq: undefined, updatedAt: Date.now() });
     }
     return null;
   },

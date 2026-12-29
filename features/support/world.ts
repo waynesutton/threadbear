@@ -254,8 +254,6 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   else delete process.env.TB_MOCK_TASKS_MERGED;
   if (pickle.tags.some((t) => t.name === '@tasks-copied')) process.env.TB_MOCK_TASKS_COPIED = '1';
   else delete process.env.TB_MOCK_TASKS_COPIED;
-  if (pickle.tags.some((t) => t.name === '@task-ready')) process.env.TB_MOCK_TASK_READY = '1';
-  else delete process.env.TB_MOCK_TASK_READY;
   if (pickle.tags.some((t) => t.name === '@project-tasks-off')) process.env.TB_MOCK_TASKS_OFF = '1';
   else delete process.env.TB_MOCK_TASKS_OFF;
   if (pickle.tags.some((t) => t.name === '@review.tabs')) process.env.TB_MOCK_REVIEW_TABS = '1';
@@ -272,6 +270,14 @@ Before(async function (this: ThreadbearWorld, { pickle }) {
   // Prints' experiment off: the mock seeds none and its hello leaves it out.
   if (pickle.tags.some((t) => t.name === '@pages-off')) process.env.TB_MOCK_PAGES_OFF = '1';
   else delete process.env.TB_MOCK_PAGES_OFF;
+  // What was said in the threads, in the same search: the thread search
+  // experiment on (off, to switch on in Settings, with @said-off), its
+  // answers slow with @slow-said.
+  if (pickle.tags.some((t) => t.name === '@said')) process.env.TB_MOCK_SAID = '1';
+  else if (pickle.tags.some((t) => t.name === '@said-off')) process.env.TB_MOCK_SAID = 'off';
+  else delete process.env.TB_MOCK_SAID;
+  if (pickle.tags.some((t) => t.name === '@slow-said')) process.env.TB_MOCK_SAID_MS = '2500';
+  else delete process.env.TB_MOCK_SAID_MS;
   // Describing a thread to the librarian in Open Anything: a model to ask,
   // with the mock's canned answers (without it the mock has none), slow with @slow-ask so
   // the Looking row can be seen and Return pressed on it.

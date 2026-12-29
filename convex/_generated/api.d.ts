@@ -57,6 +57,7 @@ import type * as moveMachine from "../moveMachine.js";
 import type * as moveStates from "../moveStates.js";
 import type * as moves from "../moves.js";
 import type * as phone from "../phone.js";
+import type * as phoneProfile from "../phoneProfile.js";
 import type * as poolBackups from "../poolBackups.js";
 import type * as prints from "../prints.js";
 import type * as profile from "../profile.js";
@@ -152,6 +153,7 @@ declare const fullApi: ApiFromModules<{
   moveStates: typeof moveStates;
   moves: typeof moves;
   phone: typeof phone;
+  phoneProfile: typeof phoneProfile;
   poolBackups: typeof poolBackups;
   prints: typeof prints;
   profile: typeof profile;

@@ -280,10 +280,10 @@ message, so a later return to the thread still shows the handoff.
 
 The desktop app's Browser panel (`desktop/gpui/src/agent_browser.rs`) uses BrowserBear's existing private Unix socket
 (`~/Library/Application Support/BrowserBear/browserbear.sock`). It lists the
-pages a thread is using, each with a still and a Show window button. It doesn't
-stream pages or send input to them (since 8 Nov 2026): the page is used in its
-own real window, in the agents' browser (Helium) or in one of the user's Chrome
-profiles.
+pages a thread is using, each with a still and, when the page has a window, a
+Show window button. It doesn't stream pages or send input to them (since 8 Nov
+2026): the page is used in its own real window, in one of the user's Chrome
+profiles or in the agents' browser (Helium) when that has windows.
 
 - `panelState` reports connected Chrome profiles and the pages in them that
   ordinary BrowserBear commands associated with threads. Pages in the agents'
@@ -295,6 +295,9 @@ profiles.
   with Settings > General > Browser's switch on (`browserBeside` in
   desktop-settings.json) and only for the agents' browser. BrowserBear keeps a
   window the user has moved where they put it. An older BrowserBear ignores it.
+- A page with `windowless: true` has no window to bring forward (the agents'
+  browser runs without any unless `browserbear agent-window on`), so its row has
+  no Show window. False or missing, as from an older BrowserBear, keeps it.
 - `{cmd:"panelStill",thread,args:{tab,profile,width}}` returns
   `{data,at}`: a small base64 JPEG of the page, or `data: null` when there's
   none just now. BrowserBear refreshes it at most every 3 s in the agents'
@@ -1005,7 +1008,7 @@ type Page = {
 
 - **Stored** in `<home>/pages/`: `index.json`, and each version as a folder `<id>/v<n>/` holding `index.html` and the assets it names (`.css .svg .png .jpg .webp .gif .mp4 .webm .woff2`). The last 10 versions are kept. Nothing about a print goes to Convex unless the user publishes it or gives it a private link.
 - **Published** (opt-in, per print, API 98): `pages.publish` puts the newest `index.html` (only that file, static, at most 700,000 characters) in the backend's `prints` table. `prints:view { slug }` answers the website's `/p/<slug>` page for anyone with the link; it draws the HTML in a frame with an empty `sandbox` behind the same Content-Security-Policy as a page in a reply (`web/src/print-doc.ts`), so it can't run, load or go anywhere. `prints:list { token }` gives the phone and website the published ones without their HTML. The Mac asks before publishing; an agent's `publish_print` always asks the user.
-- **Private links** (opt-in, per print, API 211): `name_print_link` with `private: true` keeps the newest version at `/a/<name>` for the user alone. `sync:setPrivatePrint { print: { id, name, title, version, html, updatedAt } }` writes the `privatePrints` table and `sync:dropPrivatePrint { id }` clears it, both owner key only. The print isn't published, and the table is apart from `prints` and `artifacts` so nothing that lists, previews or shares those can reach it. `GET /a/<name>` without a ticket answers the sign-in page and looks nothing up, so a name that isn't there answers the same. A signed-in browser trades its token for the one-use ticket a private hosted page uses (`POST /a/auth` with the name as `slug`; 404 there if the name is gone) and loads again. `/a/<name>/access-request`, `/access-status`, `/card` and `/data` are 404 for every name: they take a hosted page's random slug only. `isPrivatePrintName` (`runner/src/print-name.ts`) says which names are allowed: `/p/` names, less `auth`, `data`, `card`, `access-request`, `access-status` and anything shaped like a random slug. The runner sends each new version after any change and every five minutes tries again what failed (`followPrivateLinks` in `pages.ts`).
+- **Private links** (opt-in, per print, API 215): `name_print_link` with `private: true` keeps the newest version at `/a/<name>` for the user alone. `sync:setPrivatePrint { print: { id, name, title, version, html, updatedAt } }` writes the `privatePrints` table and `sync:dropPrivatePrint { id }` clears it, both owner key only. The print isn't published, and the table is apart from `prints` and `artifacts` so nothing that lists, previews or shares those can reach it. `GET /a/<name>` without a ticket answers the sign-in page and looks nothing up, so a name that isn't there answers the same. A signed-in browser trades its token for the one-use ticket a private hosted page uses (`POST /a/auth` with the name as `slug`; 404 there if the name is gone) and loads again. `/a/<name>/access-request`, `/access-status`, `/card` and `/data` are 404 for every name: they take a hosted page's random slug only. `isPrivatePrintName` (`runner/src/print-name.ts`) says which names are allowed: `/p/` names, less `auth`, `data`, `card`, `access-request`, `access-status` and anything shaped like a random slug. The runner sends each new version after any change and every five minutes tries again what failed (`followPrivateLinks` in `pages.ts`).
 - **Static by default.** A page whose HTML has `<script` is refused unless it was made `live`. Links, `.js` and `.json` files are refused in a page folder. `index.html` is at most 1 MB and the folder 25 MB.
 - **Projects.** Made with no `projects`, a page joins its thread's project when the thread is pinned to exactly one; `[]` means none.
 - **Docs.** A page given as `markdown` is a doc: the runner draws it (`runner/src/page-doc.ts`, a small escaped subset: headings, lists, task lists, tables, quotes, code, http(s) and mailto links; no HTML passes through) and keeps the text as `source.md` beside it, so the user can edit it (`pages.saveDoc`) and the next agent starts from their words.

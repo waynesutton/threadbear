@@ -1,3 +1,4 @@
+import { fileOf, fillProfile as saveFoundProfile, readMissing, readProfile } from './phoneProfile';
 import { matchesScheduleAuthority, storedScheduleAuthority } from '../runner/src/schedule-authority';
 import { keepBackupChoices } from './poolBackups';
 import { boundedReviewResult } from './reviewResult';
@@ -31,7 +32,7 @@ import { pushFailing, pushOff } from './pushHealth';
 import { archiveSoon, UNSTARTED } from './boxHooks';
 import { UPLOAD_CLAIM_MS, newClaim } from './uploads';
 import { cleanReply, shownWords } from '../runner/src/mail-reply';
-import { clearArchive, clearArchiveAllowed, type ClearBudget, dropNum, dropTextFile, endArchive, expireIndexParts, pruneTextUploads, PURGE_SEGMENTS, purgeRetiredSegments, PUT_MAX_PARTS } from './archiveFiles';
+import { clearArchive, clearArchiveAllowed, type ClearBudget, dropNum, dropTextFile, endArchive, expireIndexParts, markGone, pruneTextUploads, PURGE_SEGMENTS, purgeRetiredSegments, PUT_MAX_PARTS } from './archiveFiles';
 import { issueToken as makeToken, issuePairingCode as makePairingCode, listTokens as allTokens, revokeToken as revokeOne, tokenInfo, tokenKind, MAX_DAYS } from './tokens';
 import {
   ACCESS_REQUEST_LIMITS,
@@ -485,8 +486,10 @@ export async function storageInUse(ctx: QueryCtx | MutationCtx, storageId: Id<'_
   }
   // A box's save of its thread (boxes.ts boxSaved).
   if (await ctx.db.query('boxes').withIndex('by_save', (q) => q.eq('save.storageId', storageId)).first()) return true;
-  // A published print's Open Graph preview image (API 207).
+  // A published print's Open Graph preview image (API 211).
   if (await ctx.db.query('prints').withIndex('by_ogImageStorageId', (q) => q.eq('ogImageStorageId', storageId)).first()) return true;
+  // The picture of whose Threadbear it is (phoneProfile.ts).
+  if (fileOf((await readProfile(ctx))?.picture) === storageId) return true;
   // Until limitsMigration has written commandFiles for commands made before
   // it, those are looked through the old way, up to a few MB: past that the
   // file counts as in use (it goes once they're over, by pruneFiles).
@@ -712,7 +715,10 @@ async function clearRows(ctx: MutationCtx, threadId: string, budget: Budget): Pr
   for (const [runnerId, bytes] of bodies) await countBodyBytes(ctx, runnerId, -bytes);
   // With every file of it gone, how far it was uploaded goes too, and its number.
   if (!more) {
-    for (const m of await ctx.db.query('archiveMarks').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).take(10)) await ctx.db.delete('archiveMarks', m._id);
+    for (const m of await ctx.db.query('archiveMarks').withIndex('by_threadId', (q) => q.eq('threadId', threadId)).take(10)) {
+      await ctx.db.delete('archiveMarks', m._id);
+      await markGone(ctx, m.runnerId);
+    }
     await dropNum(ctx, threadId);
   }
   return more;
@@ -1464,11 +1470,17 @@ export const upsertThreads = mutation({
           // A write that stops sharing stops it on the kept link too.
           const { share: given, ...rest } = t;
           const good = existing?.runnerId === t.runnerId && existing.share?.slug && (await slugState(ctx, caller, t.threadId, existing.share.slug)) === 'free' ? existing.share : undefined;
-          const kept = good && given && given.access !== 'link' ? { ...good, access: given.access } : good;
+          // Likewise one that leaves the pictures out; one that puts them
+          // back was for the link it named, not this one.
+          const kept = good && given ? { ...good, ...(given.access !== 'link' ? { access: given.access } : {}), ...(given.pictures === false ? { pictures: false } : {}) } : good;
           t = kept ? { ...rest, share: kept } : rest;
           slug = kept?.slug;
         }
       }
+      // Shared without its pictures, and now written by a runner from before
+      // that (API 191: the thread moved there, or it went back a release),
+      // which says nothing of them: they stay out.
+      if (t.share && t.share.pictures === undefined && existing?.share?.pictures === false) t = { ...t, share: { ...t.share, pictures: false } };
       // The owner writing a thread another runner had (only the owner can):
       // it starts clean, so nothing that runner wrote under the id (its
       // messages, pictures, link, sidebar row) shows as the new one's.
@@ -1828,6 +1840,8 @@ export const addShareImage = mutation({
     await mustMayUseStorage(ctx, caller, img.storageId);
     if (mine === 'none') return (await freeStorage(ctx, caller, img.storageId), null);
     if (await closedId(ctx, img.threadId)) return (await freeStorage(ctx, caller, img.storageId), { later: true as const });
+    // On its way up when the pictures were turned off (API 191): not kept.
+    if ((await threadRow(ctx, img.threadId))?.share?.pictures === false) return (await freeStorage(ctx, caller, img.storageId), null);
     // Sent twice (a retry after a lost reply): keep the first, drop the copy.
     const same = await ctx.db
       .query('shareImages')
@@ -3141,7 +3155,7 @@ export const unpublishPrint = mutation({
   },
 });
 
-// A print's newest version under its private link, /a/<name> (API 211):
+// A print's newest version under its private link, /a/<name> (API 215):
 // opened only with the user's own sign-in (prints.ts openPrivatePrint).
 // Sent again for each new version; another name moves the link. Owner key
 // only, as for hosted pages: another runner can't put a page at a name the
@@ -5491,7 +5505,7 @@ const indexDoc = v.object({
   permissionMode: v.optional(v.string()), // since API 88
   waitState: v.optional(v.string()), // since API 99
   turnStartedAt: v.optional(v.string()), // since API 170
-  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 212
+  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 216
 });
 
 // Rows made or changed, and threads gone. With `keep`, every row of the
@@ -5710,6 +5724,30 @@ export const setUserPrefs = mutation({
   handler: async (ctx, { key, patch, onlyIfUnset }) => {
     await runnerAuth(ctx, key, 'setUserPrefs');
     return saveUserPrefs(ctx, patch, onlyIfUnset);
+  },
+});
+
+// Whose Threadbear it is, for the phones (API 193, convex/phoneProfile.ts): what the
+// main Mac could still look for, and what it found.
+export const profileMissing = query({
+  args: { key: v.string() },
+  returns: v.object({ name: v.boolean(), picture: v.boolean() }),
+  handler: async (ctx, { key }) => {
+    await runnerAuth(ctx, key, 'profileMissing');
+    return readMissing(ctx);
+  },
+});
+
+export const fillProfile = mutation({
+  args: { key: v.string(), name: v.optional(v.string()), storageId: v.optional(v.id('_storage')) },
+  returns: v.null(),
+  handler: async (ctx, { key, name, storageId }) => {
+    const caller = await runnerAuth(ctx, key, 'fillProfile');
+    if (storageId) await mustMayUseStorage(ctx, caller, storageId);
+    const kept = await saveFoundProfile(ctx, { name, storageId });
+    // A phone chose one while the Mac was looking.
+    if (storageId && !kept) await freeStorage(ctx, caller, storageId);
+    return null;
   },
 });
 

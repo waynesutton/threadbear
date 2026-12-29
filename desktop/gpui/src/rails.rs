@@ -918,10 +918,7 @@ impl Threadbear {
                 &order,
                 "tasks",
                 button,
-                |this, window, cx| {
-                    this.reveal_ready_tasks();
-                    this.show_one_tasks(window, cx);
-                },
+                |this, window, cx| this.show_one_tasks(window, cx),
                 cx,
             );
             views.push((rank, self.with_tasks_menu(tasks, cx)));
@@ -1649,7 +1646,7 @@ impl Threadbear {
                 .iter()
                 .map(|b| json!({ "color": b.color.wire(), "count": b.count, "view": b.view_name }))
                 .collect();
-            activity.push(json!({"title":if self.one_tasks() { "Tasks" } else { "Workspace" },"active":mode==SidebarMode::Tasks,"dot":self.has_unread_tasks(),"badges":badges}));
+            activity.push(json!({"title":if self.one_tasks() { "Tasks" } else { "Workspace" },"active":mode==SidebarMode::Tasks,"badges":badges}));
         }
         if self.schedules_supported {
             activity.push(json!({ "title": "Scheduled", "badge": self.scheduled.active_count(), "active": mode == SidebarMode::Scheduled }));

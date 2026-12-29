@@ -1,4 +1,5 @@
 import type { SpareWeek } from './spare-week.ts';
+import { startedFromOutside } from './from-outside.ts';
 import { sameOwnerSaid } from './owner-said.ts';
 import type { SharedPools } from './shared-pools.ts';
 import { HELD_EXTRA } from './schedule-check.ts';
@@ -61,7 +62,7 @@ import { agentsStillWorking, ErrorCode, LIMITS, MISSING_LOGIN_PREFIX, PROTOCOL_V
 import { cliName, providerInfo, providerName, providersForHello } from './providers.ts';
 import { unsupportedResetMessage } from './reset-hint.ts';
 import { ceilingMode, leavesPlan, lowerMode, PLAN_EXIT_REFUSED, raises } from './access.ts';
-import type { ArchivedBy, MailReply, ArchiveVerdict, UnarchiveVerdict, LibrarianStatus, LooseEnd, Project, Schedule } from './protocol.ts';
+import type { ArchivedBy, BackgroundState, MailReply, ArchiveVerdict, UnarchiveVerdict, LibrarianStatus, LooseEnd, Project, Schedule } from './protocol.ts';
 import type { ProjectTask } from './project-tasks-store.ts';
 import { Projects } from './projects.ts';
 import type { Settings } from './settings.ts';
@@ -789,6 +790,8 @@ export type Runtime = {
   // review findings, and later reconcileWaits passes respect the stop until
   // another turn starts or Mike writes.
   reviewPausedByStop?: boolean;
+  // What each job left running is doing, by task id (job-state.ts).
+  jobStates?: Map<string, BackgroundState>;
   // Shell jobs the last turn started and then ended without end_turn, on a
   // CLI that wakes when they end: the agent is waiting on them mid-work
   // (OpenCode's "end your response; you will be resumed"), so the thread
@@ -1262,6 +1265,8 @@ export class Runner {
   startingSpareId?: string;
   refusing?: string;
   startedAt = 0;
+  // What to tell a client that connects while the disk is full (main.ts).
+  diskFull?: () => string | undefined;
   startupNotices: { level: 'info' | 'warning' | 'error'; message: string }[] = [];
   // settleUnvouched has run: a handover's adopt can come before start.
   unvouchedSettled = false;
@@ -1471,6 +1476,8 @@ export class Runner {
         if (rec) records.push(rec);
       } catch (e) {
         this.log.error("couldn't rebuild a thread's record", { threadId: id, error: String(e) });
+        // Still there, so tried again like those, and not deleted from Convex as gone.
+        this.unread.push(id);
       }
     }
     // Left on disk, not loaded (store.ts, retiredHelper).
@@ -1498,7 +1505,17 @@ export class Runner {
         typeof rec.lastSeq === 'number' &&
         Number.isInteger(rec.lastSeq) &&
         rec.lastSeq >= 0;
-      if (!archivedQuiet) rec.lastSeq = this.store.log(rec.id).lastSeq;
+      if (!archivedQuiet) {
+        try {
+          rec.lastSeq = this.store.log(rec.id).lastSeq;
+        } catch (e) {
+          // Taken in and recovered once it can be, as one whose record can't
+          // be read: one left mid-turn here would say it's running for good.
+          this.log.error("couldn't read a thread's log, so it's left for now and tried again", { threadId: rec.id, error: String(e) });
+          this.unread.push(rec.id);
+          continue;
+        }
+      }
       const st: ThreadState = { rec, rt: newRuntime(Date.parse(rec.lastActivityAt) || 0) };
       if (movingFreezes(rec.moving)) st.rt.moving = { ...rec.moving! };
       // A box's restored thread: nothing starts (recovery, a carry-on, a
@@ -2621,6 +2638,8 @@ export class Runner {
   // Sent to each client after its hello.
   noticesForNewClient(): { level: 'info' | 'warning' | 'error'; message: string }[] {
     const out = this.clock.now() - this.startedAt < STARTUP_NOTICE_MS ? [...this.startupNotices] : [];
+    const full = this.diskFull?.();
+    if (full) out.push({ level: 'warning', message: full });
     if (!fs.existsSync(this.cfg.claudePath)) {
       out.push({ level: 'error', message: `The claude CLI isn't at ${this.cfg.claudePath}, so no Claude turn can start. Install Claude Code, or set claudePath in runner.json.` });
     }
@@ -2682,7 +2701,7 @@ export class Runner {
   }
 
   // What a thread on this provider gets when it names no model: the pool's
-  // per-provider override (API 206), else the runner's default for that
+  // per-provider override (API 210), else the runner's default for that
   // provider, or for Claude the older single default. Undefined means the
   // account's own.
   defaultModelFor(provider: Provider, pool?: Pool): string | undefined {
@@ -2929,6 +2948,25 @@ export class Runner {
     const st = this.threads.get(threadId);
     if (!st || this.adapters[st.rt.sessionProvider ?? st.rec.provider]?.wakesAfterTasks === false) return false;
     return st.rt.tasks.length > 0 || Boolean(st.rec.subagents?.some((a) => a.status === 'running'));
+  }
+
+  // Whether a thread was started from outside (an email, a tool), or by a
+  // thread that was: search_threads always refuses it, so its session isn't
+  // given the tool (main.ts, archiveToolsFor). Only what this runner has
+  // loaded is read; the tool's own check at each call (threadbear-mcp.ts,
+  // heldBack) follows the rest.
+  startedOutside(threadId: string): boolean {
+    const seen = new Set<string>();
+    const visit = (id: string | undefined): boolean => {
+      if (!id || seen.has(id) || seen.size > 256) return false;
+      seen.add(id);
+      const rec = this.threads.get(id)?.rec;
+      if (!rec) return false;
+      if (rec.outsideAt !== undefined || (rec.startedBy && startedFromOutside(rec.startedBy))) return true;
+      const by = rec.startedBy;
+      return Boolean(by) && [by!.threadId, ...(by!.kind === 'schedule' ? [by!.scheduledBy, ...(by!.editedBy ?? [])] : [])].some(visit);
+    };
+    return visit(threadId);
   }
 
   get(threadId: string): ThreadSummary {
@@ -8015,7 +8053,7 @@ export class Runner {
     if (rec.panelRequest && !this.opensCommand(st, rec.panelRequest.panel)) s.panelRequest = { ...rec.panelRequest };
     // A record from 28 Oct may say "people" (sharing with specific people,
     // since dropped): that's not shared.
-    if (rec.share) s.share = { access: rec.share.access === 'link' ? 'link' : 'off', slug: rec.share.slug, updatedAt: rec.share.updatedAt };
+    if (rec.share) s.share = { access: rec.share.access === 'link' ? 'link' : 'off', slug: rec.share.slug, pictures: !rec.sharePicturesOff, updatedAt: rec.share.updatedAt };
     // Only for the card it was checked for: a new turn's card waits for its own.
     if (rec.looseEnds && this.looseEndsCard(st) === rec.looseEnds.seq) s.looseEnds = { seq: rec.looseEnds.seq, ends: rec.looseEnds.ends.map((e) => ({ ...e })), at: rec.looseEnds.at };
     if (rec.completion && experimentOn(this.cfg.home, 'clearerCompletion') && !rec.archivedAt && (rec.status === 'running' || rec.status === 'starting' || (rec.status === 'idle' && rec.needs?.seq === rec.lastTurnCompletedSeq))) s.completion = structuredClone(rec.completion);
@@ -8052,12 +8090,20 @@ export class Runner {
   // (docs/protocol/runners.md, "Sharing"). The mirror carries it to Convex, which
   // serves the link. The slug stays when sharing goes off, so sharing
   // again brings the same link back, as a doc's sharing does; newLink
-  // makes a fresh one, which stops the old link for good.
-  share(threadId: string, args: { access: ShareAccess; newLink?: boolean }): { thread: ThreadSummary } {
+  // makes a fresh one, which stops the old link for good. pictures: false
+  // leaves its pictures out, and stays so until it's said otherwise. Said
+  // without `access`, that changes nothing else: a switch pressed on a sheet
+  // that hadn't heard sharing stopped would put the link back.
+  share(threadId: string, args: { access?: ShareAccess; newLink?: boolean; pictures?: boolean }): { thread: ThreadSummary } {
     const st = this.mustGet(threadId);
-    if (args.access !== 'off' && args.access !== 'link') throw new RpcError(ErrorCode.badParams, 'access is "off" or "link"');
+    const access = args.access ?? (args.pictures === undefined || args.newLink ? undefined : st.rec.share?.access);
+    if (access !== 'off' && access !== 'link') throw new RpcError(ErrorCode.badParams, args.access === undefined && args.pictures !== undefined ? "This thread isn't shared." : 'access is "off" or "link"');
+    // Packed for a move: the copy going has the sharing as it was, so this
+    // would look done here and be undone there.
+    if (movingPacked(st.rt.moving)) throw new RpcError(ErrorCode.busy, 'That thread is moving to another runner. Change its sharing once the move is done.');
     const slug = !st.rec.share || args.newLink ? crypto.randomBytes(16).toString('base64url') : st.rec.share.slug;
-    st.rec.share = { access: args.access, slug, updatedAt: this.isoNow() };
+    st.rec.share = { access, slug, updatedAt: this.isoNow() };
+    if (args.pictures !== undefined) st.rec.sharePicturesOff = args.pictures ? undefined : true;
     this.markDirty(st);
     return { thread: this.summary(st) };
   }

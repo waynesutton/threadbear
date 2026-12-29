@@ -186,6 +186,9 @@ pub struct Saved {
     /// `sidebarCollapsed`: ⌥⇧⌘B folded the whole left sidebar away, the
     /// Threads panel and the panels under it (thread_panels.rs). None is no.
     pub sidebar_collapsed: Option<bool>,
+    /// The left bar is out of sight until the pointer's at the window's left
+    /// edge (left_bar.rs). None is no.
+    pub left_bar_hides: Option<bool>,
     /// ⌘K's Recent (open_anything.rs): what was opened lately, newest first,
     /// as the box's keys ("thread:<id>", "panel:<place>|<id>"). The GPUI
     /// app's own; the Swift app hasn't got the box.

@@ -332,7 +332,6 @@ impl Threadbear {
         if self.home_page() == Some(SidebarMode::Tasks) {
             self.return_main_to_thread_view(cx);
         } else {
-            self.reveal_ready_tasks();
             self.show_one_tasks(window, cx);
         }
     }

@@ -3002,3 +3002,57 @@ test("S4-2: only another runner with a key of its own can be cleared: not the ma
   for (const id of [LAPTOP, CLOUD, 'boxrun000009', 'nobody000001', 'any']) assert.equal(await outcome(clear(b, id)), 'badArgs', id);
   assert.deepEqual(everything(b), was);
 });
+
+test('textMarks with `since` gives only the marks changed from then on, one that moved here among them', async (t) => {
+  const b = await setup();
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  await upsert(b, OWNER, T, LAPTOP);
+  await upsert(b, OWNER, C, LAPTOP);
+  await add(b, OWNER, LAPTOP, T, 0, 3, []);
+  now += 60_000;
+  const all = await call(b.ctx, archive.textMarks, { key: OWNER, runnerId: LAPTOP });
+  assert.equal(all.at, now);
+  const since = async (at: number) => (await call(b.ctx, archive.textMarks, { key: OWNER, runnerId: LAPTOP, since: at })).marks.map((m: { threadId: string }) => m.threadId);
+  assert.deepEqual(await since(all.at), []);
+  await add(b, OWNER, LAPTOP, C, 0, 1, []);
+  assert.deepEqual(await since(all.at), [C]);
+  now += 60_000;
+  await call(b.ctx, archive.movedIn, { key: OWNER, runnerId: LAPTOP, threads: [{ threadId: T, at: 5 }] });
+  assert.deepEqual(await since(now), [T], 'what a move writes counts as a change');
+  await call(b.ctx, archive.dropText, { key: OWNER, runnerId: LAPTOP, threadId: C, fromSeq: 1, keep: true });
+  assert.deepEqual((await since(now)).sort(), [T, C].sort());
+  // A mark from before 154, given its number now.
+  for (const r of await b.ctx.db.query('archiveNums').collect()) await b.ctx.db.delete('archiveNums', r._id);
+  now += 60_000;
+  await call(b.ctx, archive.nums, { key: OWNER, runnerId: LAPTOP, threadIds: [T] });
+  assert.deepEqual(await since(now), [T]);
+  now += 60_000;
+  await call(b.ctx, archive.nums, { key: OWNER, runnerId: LAPTOP, threadIds: [T] });
+  assert.deepEqual(await since(now), []);
+});
+
+test('a mark deleted with its thread moves `gone` for the runner that had it', async () => {
+  const b = await setup();
+  const gone = async () => (await call(b.ctx, archive.textMarks, { key: OWNER, runnerId: LAPTOP })).gone as number;
+  await upsert(b, OWNER, T, LAPTOP);
+  await upsert(b, OWNER, C, LAPTOP);
+  await add(b, OWNER, LAPTOP, T, 0, 3, []);
+  await add(b, OWNER, LAPTOP, C, 0, 3, []);
+  if (!(await b.ctx.db.query('archiveUsage').collect()).length) await b.ctx.db.insert('archiveUsage', { runnerId: LAPTOP, bytes: 0, files: 0 });
+  assert.equal(await gone(), 0);
+  await call(b.ctx, sync.removeThreads, { key: OWNER, runnerId: LAPTOP, threadIds: [T] });
+  assert.equal(await gone(), 1);
+});
+
+test('every write to a mark says when, or a runner asking what changed would miss it', () => {
+  for (const f of ['archive', 'archiveFiles', 'moves', 'sync']) {
+    const src = fs.readFileSync(new URL(`../../../convex/${f}.ts`, import.meta.url), 'utf8');
+    for (const line of src.split('\n')) {
+      if (!/(patch|insert)\('archiveMarks'/.test(line)) continue;
+      // `finishAt` alone isn't told to a runner.
+      if (/\{ finishAt: \w+ \}\)/.test(line)) continue;
+      assert.match(line, /updatedAt/, line.trim());
+    }
+  }
+});

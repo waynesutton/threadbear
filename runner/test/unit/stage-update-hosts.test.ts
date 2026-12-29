@@ -375,6 +375,12 @@ test('make-bundle.sh public release clears checkout/origin and writes the tag ve
   assert.match(plist, /<string>public\.folder<\/string>/);
   const lint = spawnSync('plutil', ['-lint', path.join(bundle, 'Contents', 'Info.plist')], { encoding: 'utf8' });
   assert.equal(lint.status, 0, lint.stderr || lint.stdout);
+  // macOS ends an app that touches Bluetooth without saying why, and a page in
+  // a web panel gets Chromium to by asking for a passkey (28 Dec 2026). Read by
+  // plutil: a key in a comment, or a plist that doesn't parse, says nothing.
+  const why = spawnSync('plutil', ['-extract', 'NSBluetoothAlwaysUsageDescription', 'raw', path.join(bundle, 'Contents', 'Info.plist')], { encoding: 'utf8' });
+  assert.equal(why.status, 0, why.stdout + why.stderr);
+  assert.ok(why.stdout.trim());
   const build = JSON.parse(fs.readFileSync(path.join(bundle, 'Contents', 'Resources', 'build.json'), 'utf8')) as {
     checkout: string;
     origin: string;

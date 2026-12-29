@@ -1126,7 +1126,10 @@ fn step(
                 t.reveal_thread(&id, cx);
                 // `at`: the event to open it at, as search will.
                 match cmd["at"].as_i64() {
-                    Some(seq) => t.open_at(id.clone(), seq, window, cx),
+                    Some(seq) => {
+                        let words = cmd["words"].as_str().map(str::to_owned);
+                        t.open_at(id.clone(), seq, words, window, cx);
+                    }
                     None => t.open(id.clone(), window, cx),
                 }
             });
@@ -1183,6 +1186,11 @@ fn step(
             let words = text(cmd, "text").to_string();
             let search = app.read(cx).search.clone();
             search.update(cx, |s, cx| s.set_value(words, window, cx));
+            // With the cursor in the box, for the keys that follow.
+            if cmd["focus"].as_bool() == Some(true) {
+                search.update(cx, |s, cx| s.focus(window, cx));
+                crate::web_panels::keyboard_to_app(window);
+            }
             Ok(json!("ok"))
         }
         // `"here": true` types wherever the cursor is, as keys would, rather
@@ -2001,6 +2009,11 @@ fn step(
         "opened" => Ok(json!(format!(
             "ok {}",
             serde_json::to_string(&crate::open_gate::take_opened()).unwrap_or_default()
+        ))),
+        // The open gate's question, read, and answered with `answer`.
+        "question" => Ok(json!(format!(
+            "ok {}",
+            crate::open_gate::scripted_question(cmd["answer"].as_str(), cx)
         ))),
         "quilt" => Ok(crate::quilt::automation(app, cmd, cx)),
         "milestone" => Ok(crate::milestones::automation(app, cmd, cx)),

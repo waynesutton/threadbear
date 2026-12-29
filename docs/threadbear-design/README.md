@@ -47,6 +47,8 @@ background out and splits a sheet into transparent PNGs (pure Python
 plus `sips`, nothing to install). In the app they'd ship as PNG assets at
 2x and 3x; there's no need for them to be vector.
 
+Cloud's setup window has one for each step, and one for trouble (`shared/art/cloud/`, 28 Dec 2026).
+
 Colour rule, from Mike: keep it quiet. Greys for structure, the accent
 blue only on the primary button and a running time, orange only for
 "waiting on you", red only for a failure, amber only for honey. Patch

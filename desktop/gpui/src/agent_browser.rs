@@ -1,9 +1,10 @@
 // The Browser pane: the pages a thread's agents are using through BrowserBear,
-// in the agents' own browser (Helium or Chrome, in real windows behind Mike's) or in his
+// in the agents' own browser (Helium or Chrome, with no window unless he's given it
+// some, which then open behind his) or in his
 // own Chrome profiles. A port of the Swift app's AgentBrowserPanel.swift,
 // BrowserBearPipe.swift and BrowserBear.swift (docs/protocol/panels.md, "The Browser
-// panel"). Each row has a still of the page and Show window, which brings the
-// real window forward. Nothing is streamed or drawn live here: Mike disliked
+// panel"). Each row has a still of the page and, when it has a window, Show
+// window, which brings that forward. Nothing is streamed or drawn live here: Mike disliked
 // the page drawn inside Threadbear (6 Nov 2026), so since 8 Nov he uses a page
 // in its own window and the pane only says what's open. So there's no web
 // view, and nothing here reaches a page: BrowserBear does what it's asked
@@ -1532,21 +1533,27 @@ impl SidePane {
                 .app
                 .upgrade()
                 .is_some_and(|a| a.read(cx).settings.browser_beside());
-        let (show_tab, show_thread, show_model) = (tab.clone(), thread.to_owned(), model.clone());
-        let show = PushButton::new(
-            SharedString::from(format!("browser-show-{}", tab.id())),
-            "Show window",
-            format!(
-                "Bring this page's window to the front, in {}",
-                tab.place(browser_name)
-            ),
-        )
-        .small()
-        .busy(b.pending.contains(&pending_key("panelShow", tab)))
-        .render(cx, move |_, window, cx| {
-            let place = beside.then(|| place_beside(window, cx)).flatten();
-            show_model.update(cx, |b, cx| b.show(&show_tab, &show_thread, place, cx))
-        });
+        let mut buttons = vec![];
+        if tab.has_window() {
+            let (show_tab, show_thread, show_model) =
+                (tab.clone(), thread.to_owned(), model.clone());
+            buttons.push(
+                PushButton::new(
+                    SharedString::from(format!("browser-show-{}", tab.id())),
+                    "Show window",
+                    format!(
+                        "Bring this page's window to the front, in {}",
+                        tab.place(browser_name)
+                    ),
+                )
+                .small()
+                .busy(b.pending.contains(&pending_key("panelShow", tab)))
+                .render(cx, move |_, window, cx| {
+                    let place = beside.then(|| place_beside(window, cx)).flatten();
+                    show_model.update(cx, |b, cx| b.show(&show_tab, &show_thread, place, cx))
+                }),
+            );
+        }
         let picking_this = b
             .active_pick
             .as_ref()
@@ -1589,14 +1596,10 @@ impl SidePane {
                 }
             })
         });
-        let mut buttons = h_flex()
-            .flex_wrap()
-            .gap(px(6.))
-            .child(show)
-            .child(pick_button);
+        buttons.push(pick_button);
         if yours {
             let (done_tab, done_model) = (tab.clone(), model.clone());
-            buttons = buttons.child(
+            buttons.push(
                 PushButton::new(
                     SharedString::from(format!("browser-done-{}", tab.id())),
                     "Done",
@@ -1627,7 +1630,10 @@ impl SidePane {
                     .child(picture)
                     .child(words),
             )
-            .child(buttons)
+            // No empty line under a page with no buttons.
+            .when(!buttons.is_empty(), |s| {
+                s.child(h_flex().flex_wrap().gap(px(6.)).children(buttons))
+            })
             .into_any_element()
     }
 
@@ -1656,14 +1662,15 @@ impl SidePane {
                     .active_pick
                     .as_ref()
                     .is_some_and(|pick| pick.tab_key == t.id() && pick.thread_id == thread.id);
-                let mut buttons = vec![
-                    "Show window",
-                    if picking_this {
-                        "Cancel pick"
-                    } else {
-                        "Select on page"
-                    },
-                ];
+                let mut buttons = vec![];
+                if t.has_window() {
+                    buttons.push("Show window");
+                }
+                buttons.push(if picking_this {
+                    "Cancel pick"
+                } else {
+                    "Select on page"
+                });
                 if t.yours() {
                     buttons.push("Done");
                 }

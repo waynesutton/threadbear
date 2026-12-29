@@ -3,6 +3,7 @@
 // Queries read the mirror; mutations only ever add a row to `commands`,
 // which the owning runner applies (docs/convex-backend.md, section 5) and
 // marks done or failed. Nothing here touches a runner directly.
+import { phoneProfile, readPhoneProfile, setPicture } from './phoneProfile';
 import { ConvexError, v, type Infer } from 'convex/values';
 import { action, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from './_generated/server';
 import { components, internal } from './_generated/api';
@@ -1907,7 +1908,7 @@ export const resolveArtifactAccessRequest = mutation({
 });
 
 // fork: Bearbot. Renames a project, or archives or restores it, from the phone
-// (API 210). A project is its runner's, so this only queues a `project`
+// (API 214). A project is its runner's, so this only queues a `project`
 // command there: the runner applies it as the Mac app's own save does
 // (projects.update) and the mirror follows with its next projects batch.
 // Goals, state and notes stay the Mac's: a phone has no editor that could
@@ -1977,12 +1978,17 @@ export const livePage = query({
 // (API 8; docs/website.md, "Sharing"), from the website. The runner
 // applies it as the Mac app's share button does.
 export const share = mutation({
-  args: { token: v.string(), threadId: v.string(), access: v.union(v.literal('off'), v.literal('link')), newLink: v.optional(v.boolean()) },
+  // pictures (API 191): whether its pictures are shared too; left out, as it
+  // was. With it, access can be left out, so only that changes.
+  args: { token: v.string(), threadId: v.string(), access: v.optional(v.union(v.literal('off'), v.literal('link'))), newLink: v.optional(v.boolean()), pictures: v.optional(v.boolean()) },
   returns: v.id('commands'),
-  handler: async (ctx, { token, threadId, access, newLink }) => {
+  handler: async (ctx, { token, threadId, access, newLink, pictures }) => {
     const me = await checkPhoneToken(ctx, token);
     const t = await findThread(ctx, threadId);
-    return queue(ctx, me.id, t.runnerId, 'share', threadId, { access, ...(newLink ? { newLink: true } : {}) });
+    if (access === undefined && pictures === undefined) throw new ConvexError({ kind: 'invalid', message: 'access is "off" or "link"' });
+    // An older runner would ignore it and go on sharing them.
+    if (pictures !== undefined && t.share?.pictures === undefined) throw new ConvexError({ kind: 'invalid', message: "That computer's Threadbear is too old to leave the pictures out. Update it there first." });
+    return queue(ctx, me.id, t.runnerId, 'share', threadId, { ...(access === undefined ? {} : { access }), ...(newLink ? { newLink: true } : {}), ...(pictures === undefined ? {} : { pictures }) });
   },
 });
 
@@ -2190,6 +2196,35 @@ export const discardImage = mutation({
     const upload = await ctx.db.query('phoneUploads').withIndex('by_storageId', (q) => q.eq('storageId', storageId)).first();
     if (upload?.tokenId === me.id) await deleteIfUnused(ctx, storageId);
     return null;
+  },
+});
+
+// Whose Threadbear it is (API 193, convex/phoneProfile.ts): the picture at the top
+// of the Inbox, and the name on its menu.
+export const profile = query({
+  args: { token: v.string() },
+  returns: phoneProfile,
+  handler: async (ctx, { token }) => {
+    await checkPhoneToken(ctx, token);
+    return readPhoneProfile(ctx);
+  },
+});
+
+// A photo this phone uploaded, or none to take the picture away. Only its own
+// (phoneUploads), as a command's are: another file's id would put that file
+// on every phone.
+export const setProfilePicture = mutation({
+  args: { token: v.string(), storageId: v.optional(v.id('_storage')) },
+  returns: phoneProfile,
+  handler: async (ctx, { token, storageId }) => {
+    const me = await checkPhoneToken(ctx, token);
+    if (storageId) {
+      const upload = await ctx.db.query('phoneUploads').withIndex('by_storageId', (q) => q.eq('storageId', storageId)).first();
+      if (upload?.tokenId !== me.id) throw new ConvexError({ kind: 'notFound', message: 'that photo has gone' });
+    }
+    const old = await setPicture(ctx, storageId ?? null);
+    if (old) await deleteIfUnused(ctx, old);
+    return readPhoneProfile(ctx);
   },
 });
 

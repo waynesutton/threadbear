@@ -169,9 +169,12 @@ impl Threadbear {
     // ---- The list ----
 
     /// `projects.list`'s or `projects.updated`'s list. A page whose project
-    /// was merged or deleted has nothing to show, so it closes.
+    /// was merged or deleted has nothing to show, so it closes, and its
+    /// Terminal's shell stops.
     pub(crate) fn receive_projects(&mut self, value: &Value, cx: &mut Context<Self>) {
         self.projects.list = Project::list(value);
+        let whole = Project::is_whole_list(value, &self.projects.list);
+        crate::terminal::projects_loaded(&self.projects.list, whole, cx);
         if self
             .projects
             .editing
@@ -185,20 +188,11 @@ impl Threadbear {
                 self.projects.open = None;
             }
         }
-        if self
-            .projects
-            .editing
-            .as_ref()
-            .is_some_and(|edit| self.project(&edit.project).is_none())
-        {
-            self.projects.editing = None;
-        }
         self.projects.expanded.retain(|id| {
             id == rules::UNFILED_ID
                 || id == rules::ELSEWHERE_ID
                 || self.projects.list.iter().any(|p| &p.id == id)
         });
-        crate::terminal::projects_loaded(&self.projects.list, cx);
     }
 
     pub(crate) fn project(&self, id: &str) -> Option<&Project> {
@@ -440,7 +434,7 @@ impl Threadbear {
                     Ok(v) => {
                         if let Some(project) = Project::decode(&v["project"]) {
                             this.replace_project(project);
-                            crate::terminal::projects_loaded(&this.projects.list, cx);
+                            crate::terminal::projects_loaded(&this.projects.list, true, cx);
                         }
                     }
                     Err(e) => {
@@ -512,7 +506,7 @@ impl Threadbear {
                     this.show_error(e.message, cx);
                     this.load_projects(cx);
                 } else {
-                    crate::terminal::projects_loaded(&this.projects.list, cx);
+                    crate::terminal::projects_loaded(&this.projects.list, true, cx);
                 }
                 cx.notify();
             })
@@ -601,7 +595,7 @@ impl Threadbear {
                         if let Some(kept) = Project::decode(&v["project"]) {
                             this.replace_project(kept);
                         }
-                        crate::terminal::projects_loaded(&this.projects.list, cx);
+                        crate::terminal::projects_loaded(&this.projects.list, true, cx);
                     }
                     Err(e) => {
                         if this.project(&id).is_none() {

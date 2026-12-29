@@ -23,13 +23,6 @@ source thread id for agent changes. The signed-in website and phone can write
 there while the runner sleeps. The librarian can send open task titles and
 ids from relevant projects to its small model to match a thread to work.
 
-The optional `taskReady` experiment uses the librarian’s strong model
-when words in your latest message or a completed reply overlap a condition
-in a task title. It sends that title and a bounded excerpt, including for
-tasks without a project. The runner stores match explanations and dismissal
-records locally in `tasks.json`. Every 30 seconds the existing task sync
-timer clears expired suggestions. These hints stay out of Convex.
-
 With the optional `projectTasks` experiment on (`runner/src/project-tasks-store.ts`),
 each project's tasks and open questions are kept in `tasks.json` in the runner
 data folder and, with sync on and a backend of API 122 or later, in your Convex
@@ -207,11 +200,13 @@ without taking over default apps, and `install-app.sh` and self-updates run
   the framework and five small "Threadbear Helper" apps beside it, copies
   of the GPUI app's own `threadbear-web-helper`, in `Threadbear
   Web.bundle` in a folder named for the build; `profile/`, Chromium's own
-  folder, where the web panels' sign-ins and site storage are kept between
+  folder, where the patch web panels' sign-ins and site storage are kept between
   launches (its cookies aren't locked with a Keychain key, as Chromium
   would otherwise ask the Keychain for one: they're protected by your
   account's file permissions); and
-  `web-runtime.log`, Chromium's warnings. The download goes through
+  `web-runtime.log`, Chromium's warnings. A web link preview from a thread
+  uses its own in-memory browser session, separate from patch panels.
+  The download goes through
   `download/` and is deleted once it's unpacked. When an update to the
   installed app moves the pinned build and an older one was installed
   here, the app downloads the new build by itself (same checks), then
@@ -225,7 +220,7 @@ without taking over default apps, and `install-app.sh` and self-updates run
   extra disk on a Mac's own drive) and signs them with it: Chromium's own
   process sandbox reaches only a runtime inside the app's bundle, so the
   app runs that copy with the sandbox on, and the data folder's copy, with
-  it off, only until then. An agent's live page runs only with it on
+  it off, only until then. Live pages and link previews run only with it on
   (`desktop/web/src/mac/host.rs`, `desktop/core/src/web_runtime.rs`
   `InApp`). Removing the `web-runtime` folder uninstalls it; the bundle's
   copy goes at the next update. The pictures it draws of ```` ```mermaid ```` and
@@ -292,9 +287,10 @@ without taking over default apps, and `install-app.sh` and self-updates run
   release this Mac runs (`runner/scripts/link-tb.sh`; it leaves a `tb` that
   isn't its own alone, and `install-runner.sh --uninstall` removes it).
 - **Shells, when you open the Terminal (⌘J):** the app starts your login
-  shell (`$SHELL`, else zsh) in a pseudo-terminal, one per thread you open
-  it on, in that thread's folder. They're its own child processes: a
-  thread's shell stops when the thread is archived or deleted, and all of
+  shell (`$SHELL`, else zsh) in a pseudo-terminal, one per thread or
+  project's page you open it on, in that thread's or project's folder.
+  They're its own child processes: a thread's or project's shell stops when
+  the thread or project is archived or deleted, and all of
   them stop when the app quits (`desktop/gpui/src/terminal.rs`). It starts each
   as `/usr/bin/env -u THREADBEAR_THREAD_ID ... $SHELL -l` so it never
   inherits a thread's id, with a reader thread per shell; program output cannot read or write the clipboard (OSC 52 is ignored). Copying a selection still works. Clicking a Terminal
@@ -350,6 +346,8 @@ without taking over default apps, and `install-app.sh` and self-updates run
   lately refused on and when (ids, times and, for Codex, `auth.json`'s
   modification time only, never its contents), so pools still skip them after a
   restart,
+  `token-tally.json` and `token-history.json`, how many tokens each login
+  spent each hour (numbers only; the second is kept for good),
   `usage.json`, local usage readings and shared Claude spend-limit retry
   times by login, so an update can resume waits before the next sync,
   `shared-pools.json`, the last pools your Convex backend had, which every
@@ -367,7 +365,7 @@ without taking over default apps, and `install-app.sh` and self-updates run
   hibernating thread you messaged, with the model's one-sentence reason, which
   stays on this Mac,
   `schedule-runs/`, schedule runs your Convex backend hasn't been told
-  of yet, a file each, kept only until it has, `activity/`, the activity
+  of yet (one whose check found nothing waits up to about ten minutes), a file each, kept only until it has, `activity/`, the activity
   log, only while Keep an activity log is on in Settings > Advanced (what
   you click, open, choose and send in the app, never what you type; a file
   a day, each deleted after 30 days, left out of Time Machine and never
@@ -454,7 +452,10 @@ without taking over default apps, and `install-app.sh` and self-updates run
   ask for permission the first time that's somewhere like Documents. The runner also runs `vm_stat` and `sw_vers` on a Mac, or reads `/proc/meminfo` and `/etc/os-release` on Linux, for the memory and system figures in the website's Runners view and the Mac app's runner details (`runner/src/runner-stats.ts`), every 5 minutes, and every 10 seconds while either is open. It also runs `ps`, and `sample` (in a
   sandbox, through `sandbox-exec`) on a thread's own CLI, when a turn has been quiet for a minute,
   to tell a CLI frozen on a macOS prompt from a long job. The sample is a
-  temp file, deleted straight after. 
+  temp file, deleted straight after. On a Mac with the `runawayMemory` experiment on
+  (off by default), it runs `ps` every 15 seconds while a thread's CLI is open, and `top`
+  on what that CLI started with 1 GB or more in RAM. It ends a program there that uses
+  more memory than the Mac has (`runner/src/runaway-memory.ts`).
   `mac-screen.json` in the data folder
   remembers what it's said about dialogs on the screen (below), and
   `app-seen.json` when a Threadbear app last connected to this runner, so
@@ -625,6 +626,9 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   `worktree list` and the like). A panel is read when you open it. One marked
   live is also read by itself, at most every 20 seconds, for threads in your
   inbox.
+  For the Plugins page the runner reads each plugin's own folder, and the
+  `.git/config` of the clone it's in, for the GitHub repo it came from
+  (`runner/src/plugin-repo.ts`), to link to it. Nothing is asked of GitHub.
 - **Council (an experiment, off by default)**
   `/council <question>` in a thread starts up to three more threads, one per
   lab on your own logins, then a short chair thread to pick a measurement, a
@@ -676,8 +680,8 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   Turn on the activity log and create a separate file in the data folder to opt in.
   Put an `until` time in `activity/search-review.json`
   (Unix seconds) and choose the `detail` to keep in `activity/search-review.jsonl`.
-  With `counts` it records the result group and position, previous thread
-  rank, match type, query length, arrow presses and scrolling. With `titles`
+  With `counts` it records the result group and position, the open tab, previous
+  thread rank, match type, query length, arrow presses, tab changes and scrolling. With `titles`
   it adds the chosen title. With `searches` it also saves the final search
   if it's at most 120 characters. Dismissals only keep counts. These files
   stay local, outside `tb activity`. Recording stops at the deadline or
@@ -732,6 +736,11 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   stopping the `tb` can't stop a check partway: it writes its output to a
   `tb-land-*` folder under `$TMPDIR`, deleted once the `tb` you ran has
   shown it (left for macOS to clear if that `tb` was stopped first).
+  One asked for from a thread below Full access puts a clone of the repo in
+  `runner/land-check/` in the data dir twice: for a few seconds to write its
+  approval card from (`runner/src/land-card.ts`), and after your yes, to run
+  the check and land from. Each is deleted once it's done with, or a day
+  later if the runner or `tb` was stopped first.
   With no check host, the check's Rust builds (only when `desktop/`
   changed) run here through `desktop/scripts/shared-cargo/cargo`: it copies
   the worktree's files (not `node_modules` or build folders) into
@@ -1394,7 +1403,8 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   up through a one-hour upload ticket (`archive:textUploadUrl`, then
   `archive:addText`); what's been uploaded is asked of Convex
   (`archive:textMarks`, and `archive:textThread` for a thread it has no
-  mark for) and kept only in memory. Each stretch is masked again with the
+  mark for) and kept in memory and in `archive-marks.json` (thread ids and
+  how far each has gone up, no text), so a restart asks only what changed. Each stretch is masked again with the
   secret values known as it's built; when the runner learns new ones, the
   index worker looks for them in what it has already sent and has those
   threads sent again masked, keeping a keyed hash of each value it has
@@ -1593,6 +1603,10 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
   own copy) and deleted threads after 30 days in the trash. Archived
   threads keep their pictures unless you set `"archivedMediaDays": <days>`
   in `runner.json`.
+- **Spare room** (`runner/src/spare-room.ts`): keeps 64 MB of random bytes in
+  `spare-room/` in the data folder, topped up once a minute while more than
+  1 GB is free. When a save finds the disk full, a file of it is deleted to
+  make room.
 - **Build cache cleanup** (`runner/src/build-cache-cleanup.ts`): sweeps stale
   build output hourly (5
   minutes after start, then every hour) and checks free disk space every 10
@@ -1888,6 +1902,13 @@ the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
 - Your first name, from your Mac account's full name (`id -F`), so its
   agents know what to call you (`runner/src/user-name.ts`). It stays in
   the instructions your own threads get.
+- Your full name, the same way, and your GitHub picture, for the top of the
+  iPhone app's Inbox (`runner/src/profile-find.ts`). Only on your main Mac, when it's
+  connected to your Convex deployment, and only until each has been set: as it starts, the
+  runner asks GitHub through your `gh` for the name and picture address of the account it's
+  signed in as, downloads that picture from `avatars.githubusercontent.com` (no cookies or
+  credentials, at most 2 MB), and puts both in your deployment. Your phones get the
+  picture from there and never ask GitHub.
 - Whether it has Full Disk Access, by opening macOS's permissions database
   (`~/Library/Application Support/com.apple.TCC/TCC.db`) and closing it
   again. It never reads it. Without the access macOS refuses, with no prompt.
@@ -1936,7 +1957,10 @@ only to Slack, when you sign in and when the sign-in renews. The log includes ar
 up to 90 days before pruning. For a connected Gmail account available to Codex, Threadbear
 checks the Codex Gmail profile and compares label names and IDs when a
 Codex session starts. [Sharing across runners](shared-connectors.md)
-requires a separate opt-in on the host and each client. With `sendProvider`
+requires a separate opt-in on the host and each client. A file an agent downloads from
+an email (Gmail's `get_attachment`) waits in `state/downloads` there for up to ten minutes, and is
+deleted as it's fetched or when they're up (or, if that server stopped meanwhile, at the next
+download or the daily tidy). With `sendProvider`
 enabled the client includes the provider name in its signed requests so the
 host can apply its private `config/provider-access.json` rules. The runner
 asks the configured HTTPS host for service status. An explicit `existingHost` in `choices.json`
@@ -2201,7 +2225,10 @@ its MCP servers.
 With the **Plugins** experiment on, a plugin can add buttons and panels too
 (docs/protocol/plugins.md). `agent-plugins.json` then also holds what you allowed
 each to reach, the projects it's on for and its last ten versions, with a
-read-only copy of each version in `agent-plugins-snapshots/`. The runner reads
+read-only copy of each version in `agent-plugins-snapshots/`. A server a panel's Start button
+starts (`runner/src/plugin-servers.ts`) is written down in `<home>/plugin-servers/` with what it
+prints, and is left running when Threadbear restarts or quits, until you press Stop, turn the
+plugin off or archive the last thread that has it. The runner reads
 `.threadbear/plugins.json` at the top of the repos your threads are in and your
 projects have, and in your home folder, and the folders of the plugins it suggests, to list them. It
 runs none of them. What you type in "What would you like Threadbear to do?" goes to

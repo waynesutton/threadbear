@@ -132,6 +132,7 @@ impl Threadbear {
             if pane.read(cx).summary.id == id {
                 pane.update(cx, |p, cx| {
                     p.unsubscribe();
+                    p.thread_gone(true, cx);
                     p.summary_changed(&kept, cx);
                     p.connection_back(cx);
                 });
@@ -461,7 +462,13 @@ impl Threadbear {
     /// its box's own name is only its machine's id.
     pub(crate) fn runner_name_of(&self, runner_id: &str) -> String {
         let Some(r) = self.remote.runners.iter().find(|r| r.id == runner_id) else {
-            return "another Mac".to_owned();
+            // One with no threads to list still has its name.
+            return self
+                .remote
+                .all_runners
+                .iter()
+                .find(|r| r.id == runner_id)
+                .map_or_else(|| "another Mac".to_owned(), |r| r.name.clone());
         };
         match r.runner_box.as_ref().and_then(|b| b.service.as_deref()) {
             Some(service) => self.service_name_of(service),

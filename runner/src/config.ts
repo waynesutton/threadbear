@@ -347,9 +347,8 @@ export type RunnerJson = {
   // Fast lane (experiment fastLane, fast-lane.ts): optional endpoint,
   // timeout or direct Exa fallback.
   fastLane?: FastLaneConfig;
-  // Tasks (task-autofill.ts): alwaysDue: true gives every personal (unfiled)
-  // task saved with its due date on automatic a date, the words' or the
-  // coming weekend, except ideas. Off unless true; Mike's runners set it.
+  // Give every open task saved with its due date on automatic a date,
+  // including a review date for ideas. Off by default.
   tasks?: { alwaysDue?: boolean };
 };
 
@@ -827,6 +826,7 @@ export const paths = {
   panels: (home: string, id: string) => path.join(home, 'threads', id, 'panels'),
   inbox: (home: string) => path.join(home, 'inbox'),
   run: (home: string) => path.join(home, 'run'),
+  spareRoom: (home: string) => path.join(home, 'spare-room'),
 };
 
 // Creates the data dir layout and the bearer token (0600) if missing.

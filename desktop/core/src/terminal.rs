@@ -237,6 +237,39 @@ pub fn gone<'a>(
         .collect()
 }
 
+/// The projects whose shells and open Terminals stay, going by the runner's
+/// list: those in it that aren't archived, and, unless the list is `whole`
+/// (`Project::is_whole_list`), any it doesn't name. An empty or half-read list
+/// says nothing of what's missing from it.
+pub fn live_projects<'a>(
+    keys: &'a [TerminalKey],
+    scopes: &'a [TerminalScope],
+    projects: &'a [crate::projects::Project],
+    whole: bool,
+) -> HashSet<&'a str> {
+    let mut live: HashSet<&str> = projects
+        .iter()
+        .filter(|p| !p.archived)
+        .map(|p| p.id.as_str())
+        .collect();
+    if !whole {
+        let shells = keys.iter().filter_map(|key| match key {
+            TerminalKey::Project { id, .. } => Some(id.as_str()),
+            _ => None,
+        });
+        let open = scopes.iter().filter_map(|scope| match scope {
+            TerminalScope::Project(id) => Some(id.as_str()),
+            _ => None,
+        });
+        live.extend(
+            shells
+                .chain(open)
+                .filter(|id| !projects.iter().any(|p| p.id == *id)),
+        );
+    }
+    live
+}
+
 /// Which of `keys` are project shells whose project is no longer live
 /// (archived or deleted).
 pub fn gone_or_archived_projects<'a>(
@@ -2188,6 +2221,32 @@ mod tests {
         );
         assert_eq!(remote.key, TerminalKey::Home);
         assert!(remote.note.unwrap().contains("on Mac mini"));
+    }
+
+    #[test]
+    fn a_half_read_list_stops_only_the_archived_projects_it_names() {
+        let shell = |id: &str| TerminalKey::Project {
+            id: id.into(),
+            folder: "/a".into(),
+        };
+        let keys = [shell("p_old"), shell("p_missing")];
+        let scopes = [TerminalScope::Project("p_open".into())];
+        let old = crate::projects::Project {
+            id: "p_old".into(),
+            archived: true,
+            ..Default::default()
+        };
+        let live = live_projects(&keys, &scopes, std::slice::from_ref(&old), false);
+        assert_eq!(
+            gone_or_archived_projects(&keys, &live),
+            vec![shell("p_old")]
+        );
+        assert!(live.contains("p_open"));
+        assert!(live_projects(&keys, &scopes, &[], false).contains("p_old"));
+        assert_eq!(
+            gone_or_archived_projects(&keys, &live_projects(&keys, &scopes, &[old], true)).len(),
+            2
+        );
     }
 
     #[test]

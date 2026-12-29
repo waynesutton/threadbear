@@ -12,6 +12,7 @@
 // THREADBEAR_SYNC=off turns it off whatever runner.json says, which
 // check.sh sets so no test runner ever writes to the real project.
 import { agentOf, type AgentFrom } from './outside-agents.ts';
+import type { FoundProfile } from './profile-find.ts';
 import { WAITING_FOR } from './wait-state.ts';
 import { CommandIntake } from './command-intake.ts';
 import { cloudDelay } from './cloud-idle.ts';
@@ -206,14 +207,14 @@ type SyncConfig = {
 // held back as it would here.
 // API 136: a `create` command can say an agent's thread asked for it (`by:
 // "agent"`, `starter`). relay.ts AGENT_CREATE_API.
-// 212 in this copy's backend: Mike's 81 to 190, then this copy's own 191 to
-// 212 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 216 in this copy's backend: Mike's 81 to 194, then this copy's own 195 to
+// 216 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board,
 // projects on sidebar rows;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 212;
+export const BACKEND_API_VERSION = 216;
 // API 137: sync:artifactsList, every hosted page for the Live pages list.
 // API 138: a `create` can say its replies go back to its starter
 // (`passedBack`), and a `send` can be a note from the main Mac's own tools
@@ -299,6 +300,11 @@ const SPEND_LIMIT_API_VERSION = 139;
 // API 189: a phone's review answer takes `noneFor` and `later`
 // (REVIEW_PER_QUESTION_API_VERSION).
 // API 190: a hosted page's project, for the phones (ARTIFACT_PROJECT_API_VERSION).
+// API 191: sharing a thread without its pictures (SHARE_PICTURES_API_VERSION).
+// API 192: only the archive marks changed since a time (ARCHIVE_MARKS_SINCE_API_VERSION).
+// API 193: the name and picture the phones show (PROFILE_API_VERSION).
+// API 194: how big the owner's cloud runner is (CLOUD_SIZE_API_VERSION).
+const ARCHIVE_MARKS_SINCE_API_VERSION = 192;
 // The first backend whose phone:respondReview takes None of these and Decide
 // later for one question; before it the phone isn't told it may offer them.
 const REVIEW_PER_QUESTION_API_VERSION = 189;
@@ -370,19 +376,23 @@ export const TASK_DELETE_API_VERSION = 146;
 // (sync:projectTasksSince, project-tasks-store.ts connect) rather than the whole list.
 export const TASK_SINCE_API_VERSION = 160;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 206: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 210: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 206;
+const POOL_MODEL_DEFAULTS_API_VERSION = 210;
 export const ARTIFACT_PROJECT_API_VERSION = 190;
+// From this one a row's share says whether the pictures go with it.
+export const SHARE_PICTURES_API_VERSION = 191;
+// sync:profileMissing and sync:fillProfile: the name and picture the phones show.
+export const PROFILE_API_VERSION = 193;
 const HELD_CREATE_API_VERSION = 135;
 // boxes:noteCloudRepos, the repos the phone may start a cloud thread in.
-const CLOUD_REPOS_API_VERSION = 204;
+const CLOUD_REPOS_API_VERSION = 208;
 // Optional agent-reported task summaries on thread cards (this copy's: 85,
 // shifted to 128 when Mike's release took 114 to 123, 131 when his took 124
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141, then 149 when his took 142 to 144).
-export const COMPLETION_API_VERSION = 195;
+export const COMPLETION_API_VERSION = 199;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -451,7 +461,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec), then 146 when his took 142 to 144.
-export const WEBHOOKS_API_VERSION = 192;
+export const WEBHOOKS_API_VERSION = 196;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -462,16 +472,16 @@ export const WEBHOOKS_API_VERSION = 192;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec), then 145 when his took 142 to 144.
-const PRINTS_API_VERSION = 191;
+const PRINTS_API_VERSION = 195;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
-const PRINT_NAMES_API_VERSION = 205;
+const PRINT_NAMES_API_VERSION = 209;
 // sync:setPrivatePrint keeps a print at /a/<name> for the user's own sign-in (this copy's).
-const PRIVATE_PRINTS_API_VERSION = 211;
+const PRIVATE_PRINTS_API_VERSION = 215;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
-const PRINT_OG_API_VERSION = 207;
+const PRINT_OG_API_VERSION = 211;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -803,6 +813,7 @@ export function validStarredModelKey(key: unknown): key is string {
 // Virtual runners from the Mac (docs/virtual-runners.md, slice 5): boxes:runnerServices to watch, startThread with cwd, cloud tokens' states.
 const VIRTUAL_RUNNERS_API_VERSION = 94;
 const CLOUD_HOST_API_VERSION = 176;
+const CLOUD_SIZE_API_VERSION = 194;
 // Moving a thread to another runner (convex/moves.ts).
 const MOVES_API_VERSION = 64;
 // sync:takeCommand takes `attempt`, and relay:decideRequest `claim`, so a take
@@ -908,7 +919,7 @@ const WAIT_STATE_API_VERSION = 99;
 export const TURN_START_API_VERSION = 170;
 // From this one a threadIndex row carries the thread's projects, so another
 // Mac's sidebar names them (this copy's).
-export const INDEX_PROJECTS_API_VERSION = 212;
+export const INDEX_PROJECTS_API_VERSION = 216;
 // How far back a start looks for pictures, as new ones go up as they come.
 // Reading a whole log for each thread is too much to do for all of them on
 // every start, and it's the threads in use that Mike opens on the phone.
@@ -1018,7 +1029,7 @@ export type ThreadDoc = {
   working?: string;
   pendingApproval?: PendingApproval;
   earliestSeq?: number;
-  share?: { access: 'off' | 'link'; slug: string };
+  share?: { access: 'off' | 'link'; slug: string; pictures?: boolean };
   asks?: PhoneAsk[];
   asksSeq?: number;
   next?: string[];
@@ -1216,7 +1227,7 @@ export type CommandHost = {
   startFollowUp?(p: { threadId: string; index: number; text: string; origin?: 'phone' }): Promise<{ thread: ThreadSummary }>;
   // Stops the thread's turn (a command from the main Mac, API 44).
   interrupt?(threadId: string, opts?: { byMike?: boolean }): unknown;
-  share(threadId: string, p: { access: 'off' | 'link'; newLink?: boolean }): unknown;
+  share(threadId: string, p: { access?: 'off' | 'link'; newLink?: boolean; pictures?: boolean }): unknown;
   // The website's Pause, Resume and Run now (API 45). Absent in small tests.
   schedule?: (p: { scheduleId: string; action: 'pause' | 'resume' | 'run' }) => unknown;
   // A reply button's press from the phone or website (API 59), buttons.press.
@@ -1322,10 +1333,12 @@ export type SyncDeps = {
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // fork: Bearbot. A phone's rename or archive of a project (a `project`
-  // command, API 210), applied as Mike's own save. Absent in tests and on a box.
+  // command, API 214), applied as Mike's own save. Absent in tests and on a box.
   updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
+  // Looks for the user's name and picture (profile-find.ts), for the phones.
+  findProfile?: (missing: { name: boolean; picture: boolean }) => Promise<FoundProfile>;
   taskWorkspace?: () => boolean;
   // How far thread search is on here (threadSearch on the heartbeat).
   threadSearch?: () => ThreadSearchHere;
@@ -1742,7 +1755,7 @@ export function toThreadDoc(t: ThreadSummary, runnerId: string, now: number, pen
   if (pending) doc.pendingApproval = pending;
   if (earliestSeq !== undefined) doc.earliestSeq = earliestSeq;
   // "off" goes up too, so Mike's own page for the link can offer Share again.
-  if (t.share) doc.share = { access: t.share.access, slug: t.share.slug };
+  if (t.share) doc.share = { access: t.share.access, slug: t.share.slug, ...(t.share.pictures === undefined ? {} : { pictures: t.share.pictures }) };
   if (t.asks?.length && t.asksSeq !== undefined) {
     // A rule card's words scrubbed as the rule they hold (ruleAskSent), here
     // while the ask still says it's one: an older backend's row loses `rule`.
@@ -1879,7 +1892,7 @@ export const THREAD_DOC_SHAPE = {
     key: 1,
   },
   earliestSeq: 1,
-  share: { access: 1, slug: 1 },
+  share: { access: 1, slug: 1, pictures: 1 },
   asks: [{ action: 1, why: 1, reply: 1, options: 1, optionNotes: 1, rule: { title: 1, remove: 1, add: 1 }, suggested: 1, links: [{ title: 1, url: 1 }], ticked: 1 }],
   asksSeq: 1,
   next: 1,
@@ -1944,6 +1957,7 @@ function threadSchemaFor(v: number, archived: boolean): { sid: string; shape: Fi
     delete out.waitingForRoom;
   }
   if (v < SHARE_API_VERSION) delete out.share;
+  else if (v < SHARE_PICTURES_API_VERSION) out.share = { access: 1, slug: 1 };
   if (v < NETWORK_WAIT_API_VERSION) delete out.waitingForNetwork;
   if (v < COUNCIL_BAR_API_VERSION) delete out.council;
   else if (v < COUNCIL_POSE_API_VERSION) out.council = { stage: 1, startedAt: 1, round: 1, finishing: 1, canFinish: 1, models: [{ name: 1, status: 1, active: 1, out: 1 }] };
@@ -2098,7 +2112,7 @@ export function forBackend(d: ThreadDoc, v: number, now: number): ThreadDoc {
   const asks = d.asks !== undefined || d.asksSeq !== undefined || d.next !== undefined;
   const sections = d.needs !== undefined || d.pendingReviews !== undefined || d.waitingForRoom !== undefined;
   const mobilePicker = d.poolId !== undefined || d.modelInUse !== undefined || d.effort !== undefined || d.effortInUse !== undefined;
-  if ((v >= COMPLETION_API_VERSION || !d.completion) && (v >= MOBILE_PICKER_API_VERSION || !mobilePicker) && (v >= NEXT_PICK_API_VERSION || (!d.nextPick && d.nextSuggested === undefined)) && (v >= SHARE_API_VERSION || !d.share) && (v >= WOKE_API_VERSION || !d.woke) && (v >= ASKS_API_VERSION || !asks) && (v >= OPTION_NOTES_API_VERSION || !d.asks?.some((a) => a.optionNotes)) && (v >= ASK_RULE_API_VERSION || !d.asks?.some((a) => a.rule)) && (v >= LOOSE_ENDS_API_VERSION || !d.looseEnds) && (v >= DONE_TASKS_API_VERSION || !d.doneTasks) && (v >= RELAY_CARDS_API_VERSION || (!d.review && !d.cardTurn)) && (v >= SECTIONS_API_VERSION || !sections) && (v >= STARTED_BY_API_VERSION || !d.startedBy) && (v >= STARS_API_VERSION || !d.starredAt) && (v >= LINKS_API_VERSION || !d.links) && (v >= ASKED_API_VERSION || !d.asked) && (v >= KEYWORDS_API_VERSION || !d.keywords) && (v >= WAKE_NOTE_API_VERSION || !d.wakeNote) && (v >= NETWORK_WAIT_API_VERSION || !d.waitingForNetwork) && (v >= COUNCIL_POSE_API_VERSION || !d.council) && (v >= KEEP_WAITING_API_VERSION || (!d.keepWaiting && !d.wakeWhen)) && (v >= WAIT_STATE_API_VERSION || !d.waitState) && (v >= TURN_START_API_VERSION || !d.turnStartedAt) && (v >= SECRETS_API_VERSION || d.pendingApproval?.kind !== 'secret') && (v >= RELAY_API_VERSION || d.pendingApproval?.seq === undefined) && (v >= PLAN_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.planSeq === undefined) && (v >= APPROVAL_REASON_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.reason === undefined)) return d;
+  if ((v >= COMPLETION_API_VERSION || !d.completion) && (v >= MOBILE_PICKER_API_VERSION || !mobilePicker) && (v >= NEXT_PICK_API_VERSION || (!d.nextPick && d.nextSuggested === undefined)) && (v >= SHARE_PICTURES_API_VERSION || !d.share) && (v >= WOKE_API_VERSION || !d.woke) && (v >= ASKS_API_VERSION || !asks) && (v >= OPTION_NOTES_API_VERSION || !d.asks?.some((a) => a.optionNotes)) && (v >= ASK_RULE_API_VERSION || !d.asks?.some((a) => a.rule)) && (v >= LOOSE_ENDS_API_VERSION || !d.looseEnds) && (v >= DONE_TASKS_API_VERSION || !d.doneTasks) && (v >= RELAY_CARDS_API_VERSION || (!d.review && !d.cardTurn)) && (v >= SECTIONS_API_VERSION || !sections) && (v >= STARTED_BY_API_VERSION || !d.startedBy) && (v >= STARS_API_VERSION || !d.starredAt) && (v >= LINKS_API_VERSION || !d.links) && (v >= ASKED_API_VERSION || !d.asked) && (v >= KEYWORDS_API_VERSION || !d.keywords) && (v >= WAKE_NOTE_API_VERSION || !d.wakeNote) && (v >= NETWORK_WAIT_API_VERSION || !d.waitingForNetwork) && (v >= COUNCIL_POSE_API_VERSION || !d.council) && (v >= KEEP_WAITING_API_VERSION || (!d.keepWaiting && !d.wakeWhen)) && (v >= WAIT_STATE_API_VERSION || !d.waitState) && (v >= TURN_START_API_VERSION || !d.turnStartedAt) && (v >= SECRETS_API_VERSION || d.pendingApproval?.kind !== 'secret') && (v >= RELAY_API_VERSION || d.pendingApproval?.seq === undefined) && (v >= PLAN_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.planSeq === undefined) && (v >= APPROVAL_REASON_API_VERSION || d.pendingApproval?.kind !== 'approval' || d.pendingApproval.reason === undefined)) return d;
   const out = { ...d };
   if (v < MOBILE_PICKER_API_VERSION) {
     delete out.poolId;
@@ -2112,6 +2126,7 @@ export function forBackend(d: ThreadDoc, v: number, now: number): ThreadDoc {
     delete out.waitingForRoom;
   }
   if (v < SHARE_API_VERSION) delete out.share;
+  else if (v < SHARE_PICTURES_API_VERSION && out.share) out.share = { access: out.share.access, slug: out.share.slug };
   if (v < NETWORK_WAIT_API_VERSION) delete out.waitingForNetwork;
   if (v < COUNCIL_BAR_API_VERSION) delete out.council;
   else if (v < COUNCIL_POSE_API_VERSION && out.council) out.council = withoutPoses(out.council);
@@ -2665,6 +2680,7 @@ export class ConvexSync {
   private starredModelsHeard = false;
   private starredSeedState: 'idle' | 'seeding' | 'done' = 'idle';
   private starredSeedTimer?: TimerHandle;
+  private profileLooked = false;
   private unsubUserPrefs?: () => void;
   private userPrefsVal?: UserPrefsSnapshot | null;
   private userPrefsHeard = false;
@@ -3010,6 +3026,7 @@ export class ConvexSync {
     }
     if (v >= STARRED_MODELS_API_VERSION && this.running) this.watchStarredModels();
     if (v >= USER_PREFS_API_VERSION && this.running) this.watchUserPrefs();
+    if (v >= PROFILE_API_VERSION && this.running) void this.fillProfile();
     // No answer is coming: the Mac stops waiting for a synced views list.
     if (v < USER_PREFS_API_VERSION && !this.userPrefsHeard) this.deps.publish?.({ method: 'userPrefs.updated', params: this.userPrefsEnvelope(null, false) });
     if (v >= ARTIFACT_ACCESS_REQUESTS_API_VERSION && this.running) this.watchArtifactAccessRequests();
@@ -3748,6 +3765,25 @@ export class ConvexSync {
     );
   }
 
+  // The phones' name and picture, while they've never had one (API 193). Once a
+  // start, whatever comes of it: with no GitHub picture to find there's
+  // nothing to try again for, and the next start looks again.
+  private async fillProfile(): Promise<void> {
+    const { findProfile, key } = this.deps;
+    if (this.profileLooked || !findProfile || !key || !this.ownerKey() || this.deps.box) return;
+    this.profileLooked = true;
+    try {
+      const missing = (await this.backend('query', 'sync:profileMissing', { key })) as { name: boolean; picture: boolean };
+      if (!missing.name && !missing.picture) return;
+      const found = await findProfile(missing);
+      if (!found.name && !found.picture) return;
+      const storageId = found.picture ? await this.upload((await this.backend('mutation', 'sync:iconUploadUrl', { key })) as string, found.picture.bytes, found.picture.mediaType) : undefined;
+      await this.backend('mutation', 'sync:fillProfile', { key, ...(found.name ? { name: found.name } : {}), ...(storageId ? { storageId } : {}) });
+    } catch (error) {
+      this.deps.log.warn("couldn't fill in the phones' name and picture", { error: String(error) });
+    }
+  }
+
   private watchUserPrefs(): void {
     if (this.unsubUserPrefs || !this.running || !this.subscriber || this.deps.box) return;
     if ((this.backendApiVersion ?? 0) < USER_PREFS_API_VERSION) return;
@@ -3976,6 +4012,10 @@ export class ConvexSync {
       addText: async (a) => (await post('mutation', 'archive:addText', v178 ? a : { ...a, files: a.files.map(({ storageId, sha256 }) => ({ storageId, sha256 })) })) as AddTextAnswer,
       dropText: async (threadId, fromSeq, keep) => (await post('mutation', 'archive:dropText', { threadId, fromSeq, ...(keep && v152 ? { keep } : {}) })) as DropAnswer,
       marks: async (cursor) => (await post('query', 'archive:textMarks', cursor ? { cursor } : {})) as Awaited<ReturnType<ArchiveTextBackend['marks']>>,
+      ...(this.backendApiVersion >= ARCHIVE_MARKS_SINCE_API_VERSION
+        ? { changed: async (since: number, cursor?: string) => (await post('query', 'archive:textMarks', { since, ...(cursor ? { cursor } : {}) })) as Awaited<ReturnType<ArchiveTextBackend['marks']>> }
+        : {}),
+      where: `${this.deps.config.url ?? ''} ${runnerId}`,
       ...(v152 ? { usage: async () => (await post('query', 'archive:textUsage', {})) as Awaited<ReturnType<NonNullable<ArchiveTextBackend['usage']>>> } : {}),
       thread: async (threadId) => (await post('query', 'archive:textThread', { threadId })) as TextThreadAnswer,
       discard: async (storageIds) => {
@@ -4071,7 +4111,7 @@ export class ConvexSync {
     return !this.off && this.ownerKey() && (this.deps.virtualRunners?.() ?? false) && (this.backendApiVersion ?? 0) >= VIRTUAL_RUNNERS_API_VERSION;
   }
 
-  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 204).
+  // The repos the phone may start a cloud thread in (boxes:noteCloudRepos, API 208).
   cloudReposReady(): boolean {
     return this.virtualRunnersReady() && (this.backendApiVersion ?? 0) >= CLOUD_REPOS_API_VERSION;
   }
@@ -4079,6 +4119,11 @@ export class ConvexSync {
   /** Setting up the owner's cloud runner (cloud-runner.ts): the main Mac's key, and a backend that can make one. */
   cloudHostReady(): boolean {
     return !this.off && this.ownerKey() && (this.backendApiVersion ?? 0) >= CLOUD_HOST_API_VERSION;
+  }
+
+  /** The backend can make a cloud runner of another size than small. */
+  cloudSizesReady(): boolean {
+    return this.cloudHostReady() && (this.backendApiVersion ?? 0) >= CLOUD_SIZE_API_VERSION;
   }
 
   /** A call on this runner's own key, its args as given (boxes:startThread, setCloudToken: a token must reach it whole). */
@@ -4932,7 +4977,10 @@ export class ConvexSync {
     // while real edits to any field the cached schema held still write.
     if (row.archivedAt && parsed?.kind === 'archived') {
       const oldShape = this.threadSchemas.get(parsed.sid);
-      if (oldShape && digest(stableStringify(projectByShape(row, oldShape))) === parsed.hash) {
+      // But whether a shared one's pictures go with it is said once: left out,
+      // turning them off would look like nothing new and never be written.
+      const saysPictures = row.share?.pictures === undefined || Boolean(oldShape && 'pictures' in ((oldShape as Record<string, object>).share ?? {}));
+      if (oldShape && saysPictures && digest(stableStringify(projectByShape(row, oldShape))) === parsed.hash) {
         this.dirty.delete(t.id);
         this.held.delete(t.id);
         return;
@@ -5382,9 +5430,10 @@ export class ConvexSync {
   // A thread just shared has its pictures looked for; one no longer shared
   // has them dropped. At start every shared thread is looked through (what's
   // up already is skipped), and one shared then stopped while the runner
-  // was off has its pictures dropped.
+  // was off has its pictures dropped. Shared without its pictures is the
+  // same as not shared here: none go up, and any that had are dropped.
   private noteShared(t: ThreadSummary): void {
-    const shared = t.share?.access === 'link';
+    const shared = t.share?.access === 'link' && t.share.pictures !== false;
     const was = this.sharedNow.get(t.id);
     this.sharedNow.set(t.id, shared);
     if (shared && !was) {
@@ -5395,6 +5444,9 @@ export class ConvexSync {
       this.imagesDrop.add(t.id);
       this.imagesUp.delete(t.id);
       this.pendingImages = this.pendingImages.filter((i) => i.threadId !== t.id);
+      // Its row now: a flush busy sending pictures would hold it until they
+      // had all gone up, with the page still showing what's just been hidden.
+      if (was && this.running) void this.writeRowNow(t.id);
     }
   }
 
@@ -7372,11 +7424,13 @@ export class ConvexSync {
     const pending = [this.pending.get(threadId), ...(this.cardsBehind.get(threadId) ?? [])].find((c) => c?.approvalId === approvalId);
     if (pending?.kind !== 'question') return answers;
     const out = { ...answers };
-    for (const q of pending.questions) {
-      const seen = this.scrubber.safeText(q.question);
-      if (seen !== q.question && out[seen] !== undefined && out[q.question] === undefined) {
-        out[q.question] = out[seen]!;
-        delete out[seen];
+    for (const [i, q] of pending.questions.entries()) {
+      // By its number when its text can't be a field name (wireAnswers).
+      const number = pending.questions.some((other) => other.question === String(i)) ? [] : [String(i)];
+      const key = [this.scrubber.safeText(q.question), ...number].find((k) => out[k] !== undefined);
+      if (key !== undefined && key !== q.question && out[q.question] === undefined) {
+        out[q.question] = out[key]!;
+        delete out[key];
       }
       // Several picks arrive joined with ", ", and a label can hold a comma.
       const picked = out[q.question];
@@ -7797,8 +7851,10 @@ export class ConvexSync {
         return undefined;
       case 'share': {
         // The website's Stop sharing, Share again and New link (API 8).
-        if (a.access !== 'off' && a.access !== 'link') throw new Error('access is "off" or "link"');
-        await host.share(needThread(), { access: a.access, ...(a.newLink === true ? { newLink: true } : {}) });
+        // With `pictures` and no access, only that changes.
+        const access = a.access === 'off' || a.access === 'link' ? a.access : undefined;
+        if (access === undefined && (a.access !== undefined || typeof a.pictures !== 'boolean')) throw new Error('access is "off" or "link"');
+        await host.share(needThread(), { ...(access ? { access } : {}), ...(a.newLink === true ? { newLink: true } : {}), ...(typeof a.pictures === 'boolean' ? { pictures: a.pictures } : {}) });
         // Its row now, not with the next batch: the Mac that asked through
         // the relay reads the link from it as soon as this is done.
         await this.writeRowNow(needThread());
@@ -7939,7 +7995,7 @@ export class ConvexSync {
         return undefined;
       }
       case 'project': {
-        // fork: Bearbot. phone:updateProject (API 210): only the title and
+        // fork: Bearbot. phone:updateProject (API 214): only the title and
         // archived, each checked again here as the backend isn't trusted to
         // have. The projects mirror follows with its next batch.
         if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");

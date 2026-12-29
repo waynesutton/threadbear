@@ -97,6 +97,11 @@ pub struct Composer {
     sent_hop: Option<std::time::Instant>,
     /// A refused send's draft, to put back at the next render.
     restore: Option<RestoreDraft>,
+    /// Answers typed on a card that's gone, to put in the box at the next
+    /// render (composer_carry.rs).
+    pub(crate) leftover: Vec<threadbear_core::card_carry::LeftAnswer>,
+    /// What there was to find them in at the last look.
+    pub(crate) looked_at: Option<crate::composer_carry::LookedAt>,
     /// The model picker's search and column, kept while it's open.
     pub(crate) model_picker: Option<Entity<ModelPickerView>>,
     /// ⌘/ asked for the model picker to open (true) or close (false): taken
@@ -414,6 +419,8 @@ impl Composer {
             stopping: None,
             sent_hop: None,
             restore: None,
+            leftover: Vec::new(),
+            looked_at: None,
             model_picker: None,
             model_picker_request: None,
             model_picker_shown: false,
@@ -755,9 +762,10 @@ impl Composer {
     /// U+FFFC pasted as text.
     /// The words and pictures in the box, for drafts.rs to keep.
     /// What to keep through a quit: what's waiting to be given back (not
-    /// drawn yet), messages still held for a restarting runner, then the box.
+    /// drawn yet), messages still held for a restarting runner, then the box
+    /// and the answers waiting to go in it.
     pub(crate) fn draft_for_saving(&self, cx: &App) -> (String, Vec<ImageRef>) {
-        let (text, images) = self.draft(cx);
+        let (text, images) = self.with_leftover(self.draft(cx));
         let mut all = RestoreDraft::plain(text, images);
         if let Some(id) = &self.thread_id {
             for held in crate::thread::held_drafts(id, cx).into_iter().rev() {
@@ -832,6 +840,8 @@ impl Composer {
             .open_card(cx)
             .is_some_and(|c| !c.is_done() && Some(c.source_seq) == self.card.source_seq);
         self.holds_anything(cx)
+            || !self.leftover.is_empty()
+            || (!open && self.unsent_answers(cx).is_some())
             || (open
                 && (!self.card.picks.is_empty()
                     || self
@@ -1132,10 +1142,18 @@ impl Composer {
             .join("\n\n");
         let mut images_to_send = images_to_send;
         images_to_send.extend(capture_images);
-        let picks = self.saved_picks();
+        // The card's picks go with it only while the card's up: after that
+        // what's typed there is still unsent (composer_carry.rs).
+        let picks = self
+            .open_card(cx)
+            .is_some()
+            .then(|| self.saved_picks())
+            .flatten();
         self.input.update(cx, |s, cx| s.set_value("", window, cx));
         self.forget_chips();
-        self.clear_picks(cx);
+        if picks.is_some() {
+            self.clear_picks(cx);
+        }
         // Fast lane always resets right after dispatch so the next turn defaults to normal.
         self.fast_armed = false;
         if fast {
@@ -1584,6 +1602,8 @@ impl Composer {
                 self.card.notes = saved.notes;
                 self.card.next_picks = saved.next_picks;
                 self.card.explain = saved.explain;
+                // The card may have gone while they were away.
+                self.looked_at = None;
                 self.push_card_state(cx);
             }
         }
@@ -3090,6 +3110,7 @@ impl Render for Composer {
             if let Some(restore) = self.restore.take() {
                 self.apply_restore(restore, window, cx);
             }
+            self.put_leftover_in_box(window, cx);
         }
         self.renumber_chips(cx);
         // With answers picked the box is for anything else; under asks with

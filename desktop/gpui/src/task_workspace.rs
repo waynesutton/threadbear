@@ -151,8 +151,6 @@ pub(crate) struct Workspace {
     table_width: std::rc::Rc<std::cell::Cell<f32>>,
     quick: Option<Entity<crate::task_capture::TaskCapture>>,
     tags: Option<(String, Vec<String>, Entity<InputState>, Subscription)>,
-    pub(crate) seen: BTreeSet<String>,
-    pub(crate) dismissing: BTreeSet<String>,
     /// The headings folded away, by section key ("status:To do").
     pub(crate) collapsed: BTreeSet<String>,
     /// The tasks whose subtasks are unfolded, by id, and the quiet lines
@@ -1265,12 +1263,6 @@ impl Threadbear {
         levels.pop().unwrap_or_default()
     }
 
-    pub(crate) fn reveal_ready_tasks(&mut self) {
-        if self.has_unread_tasks() {
-            self.tasks.page.filter = Filter::All;
-        }
-    }
-
     /// The top of the page for what's picked (task #167): All tasks keeps
     /// the bear and its tiles, with the tools under them; a saved view and
     /// a project get a compact top: their name, counts and tools on one
@@ -1686,7 +1678,6 @@ impl Threadbear {
             .clone();
         self.drop_stale_task_notes();
         let filter = self.tasks.page.filter.clone();
-        let ready = (!needs).then(|| self.render_ready_tasks(cx)).flatten();
         let lens = self.task_lens();
         let clock = threadbear_core::task_views::Clock::local(crate::now_ms());
         let counts = {
@@ -1737,13 +1728,7 @@ impl Threadbear {
                 .count();
             self.render_needs_tabs(None, count, cx)
         });
-        matching.retain(|(t, s)| {
-            if needs {
-                s.needs_you
-            } else {
-                !self.is_ready_task(t)
-            }
-        });
+        matching.retain(|(_, s)| !needs || s.needs_you);
         let hidden = if needs || show.closed {
             0
         } else {
@@ -1775,7 +1760,7 @@ impl Threadbear {
             ));
         } else if calendar.is_some() {
             // The month is drawn in place of these rows.
-        } else if empty && hidden == 0 && ready.is_none() {
+        } else if empty && hidden == 0 {
             rows = rows.child(
                 div()
                     .p(px(16.))
@@ -1819,7 +1804,7 @@ impl Threadbear {
             .then(|| self.render_table_headings(cx));
         // Over the headings, not between them and their rows: scrolls by
         // itself when it's long.
-        let above = (undo.is_some() || ready.is_some()).then(|| {
+        let above = undo.is_some().then(|| {
             div()
                 .id("workspace-above")
                 .flex_none()
@@ -1828,7 +1813,6 @@ impl Threadbear {
                 .w_full()
                 .px(px(16.))
                 .children(undo)
-                .children(ready)
         });
         v_flex()
             .size_full()

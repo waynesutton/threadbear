@@ -14,7 +14,7 @@ import { clearStateV } from './clearStates';
 import { boxStateV } from './boxStates';
 import { requiredUnlessStepping, steppingFor } from './stepping';
 import { tokenStateV } from './cloudTokenStates';
-import { hostStateV } from './cloudHostStates';
+import { hostSizeV, hostStateV } from './cloudHostStates';
 import { installStateV } from './relayInstallStates';
 import { grantStateV } from './boxTokenGrantStates';
 import { accessRequestStateV } from './artifactAccessRequestStates';
@@ -24,10 +24,14 @@ import { accessRequestStateV } from './artifactAccessRequestStates';
 // (since API 8) only by Mike, so his page can offer Share again. A thread
 // never shared has none. "people" and `people` came from API 7 runners
 // (sharing with specific people, dropped 29 Oct) and read as off.
+// `pictures` (API 191): whether its pictures go with it. False: no picture on
+// the page, its link's card or /share/image (share.ts). Absent: a runner from
+// before it, which shares them and can't be asked not to.
 export const shareField = v.object({
   access: v.union(v.literal('off'), v.literal('link'), v.literal('people')),
   slug: v.string(),
   people: v.optional(v.array(v.string())),
+  pictures: v.optional(v.boolean()),
 });
 
 // Someone's email or direct message, for showing: a name, never an address,
@@ -558,6 +562,9 @@ export const appSchema = defineSchema({
     region: v.string(),
     url: v.string(),
     disk: v.string(),
+    // How big its machine is (cloudFly.ts GUESTS). None on one from before there was a choice: small.
+    // eslint-disable-next-line machines/no-optional-on-machine-tables -- set once when it's made, whatever its state; rows from before API 194 have none
+    size: v.optional(hostSizeV),
     // The release its first boot installs.
     commit: v.string(),
     // The app's Fly key and the machine's boot token, under BOX_SEAL_KEY
@@ -956,7 +963,7 @@ export const appSchema = defineSchema({
     // another Mac sorts it as its own runner does. Since API 99.
     waitState: v.optional(v.string()),
     turnStartedAt: v.optional(v.string()), // since API 170
-    // The projects it's in, by name, for another Mac's row. Since API 212.
+    // The projects it's in, by name, for another Mac's row. Since API 216.
     projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))),
     // Since API 29: when the backend last wrote the row, so a watching
     // runner reads only rows changed since its last answer
@@ -1268,6 +1275,9 @@ export const appSchema = defineSchema({
   })
     .index('by_threadId', ['threadId'])
     .index('by_moved', ['movedTo', 'movedAt'])
+    // What a runner's reading its marks again asks for (textMarks `since`):
+    // whatever changes something textMarks gives sets `updatedAt`.
+    .index('by_runner_updated', ['runnerId', 'updatedAt'])
     .index('by_runner_thread', ['runnerId', 'threadId']),
   // The archive's deployment-wide counters (stage 3): `rev`, the newest
   // revision an addText took, and `num`, the last thread number given.
@@ -1350,6 +1360,9 @@ export const appSchema = defineSchema({
     // (API 178, archiveFiles.ts noteTaken), or a thread of its was made
     // private: what its report is told apart by.
     taken: v.optional(v.number()),
+    // How many of its marks were deleted, or became another runner's, other than
+    // by its own drop (API 192, archiveFiles.ts markGone): `since` can't say those.
+    gone: v.optional(v.number()),
     // The highest `taken` of a report of its that was accepted: one that knew of less is too old to say anything.
     said: v.optional(v.number()),
     // Threads made private since the report before its last, each with its number of
@@ -1844,7 +1857,7 @@ export const appSchema = defineSchema({
     updatedAt: v.string(),
     // A short link its user asked for (/p/<name>, API 142), beside the slug.
     name: v.optional(v.string()),
-    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 207).
+    // Optional Open Graph preview image uploaded from og.png / og.jpg / og.webp (API 211).
     ogImageStorageId: v.optional(v.id('_storage')),
     ogImageMediaType: v.optional(v.string()),
   })
@@ -1853,7 +1866,7 @@ export const appSchema = defineSchema({
     .index('by_name', ['name'])
     .index('by_ogImageStorageId', ['ogImageStorageId']),
 
-  // Prints with a private link, /a/<name> (API 211): the newest version of
+  // Prints with a private link, /a/<name> (API 215): the newest version of
   // each, for the user's own signed-in browser. A table of its own, so no
   // reader of published prints or hosted pages can hand one out: only
   // prints.ts openPrivatePrint reads the HTML, against a one-use ticket.
@@ -2204,6 +2217,19 @@ export const appSchema = defineSchema({
     revs: v.optional(v.record(v.string(), v.number())),
   }),
 
+  // One row: whose Threadbear this is, for the phones (API 193). How `picture`
+  // moves is in convex/phoneProfile.ts (Mike's `profile`; that name is this
+  // copy's public profile page).
+  phoneProfile: defineTable({
+    name: v.optional(v.string()),
+    picture: v.union(
+      v.object({ state: v.literal('none') }),
+      v.object({ state: v.literal('found'), storageId: v.id('_storage') }),
+      v.object({ state: v.literal('chosen'), storageId: v.id('_storage') }),
+      v.object({ state: v.literal('removed') }),
+    ),
+  }),
+
   accounts: defineTable({
     runnerId: v.string(),
     id: v.string(),
@@ -2366,6 +2392,14 @@ export const appSchema = defineSchema({
     url: v.string(),
     installState: installStateV,
     installStateTimers: machineTimers,
+    // Local retry times for this relay only. No tokens, and a fresh phone
+    // registration with the same id has a different updatedAt.
+    // eslint-disable-next-line machines/no-optional-on-machine-tables -- A phone can be waiting to retry in any install state, including during key rotation.
+    relayBackoff: v.optional(v.object({
+      hourStart: v.number(),
+      failures: v.number(),
+      retries: v.array(v.object({ deviceId: v.id('devices'), updatedAt: v.number(), retryAt: v.number() })),
+    })),
   }).index('by_url', ['url']),
 
   // Whether pushes are getting through (pushHealth.ts): one row, written

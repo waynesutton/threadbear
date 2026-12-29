@@ -295,7 +295,9 @@ older runner's `openRouterKey`, `dailyBudgetUsd`, `spentTodayUsd` and
   it, unless someone has set one meanwhile. Threads from before any
   model could be reached keep their first line until `threads.retitle`
   names them too. Later, the librarian renames a thread whose title no
-  longer says what it's about (see Projects).
+  longer says what it's about (see Projects). Regenerate title in a
+  thread's menu (`threads.regenerateTitle`) asks for a new one whoever set
+  the last, and it counts as the user's own.
 - **Failures.** A call never throws: it says why it didn't answer
   (`no-pool`: no pool, or none of its logins can run small jobs under
   `models.providers`; `no-room`: every login is out of room; `off`: this
@@ -625,7 +627,7 @@ type UsageStats = {
   // Per login, hourly estimated USD spend and tokens by upstream provider
   // and model, oldest first: [startMs, provider, model, costUsd, totalTokens].
   // `startMs` is the start of the UTC hour, so the app buckets today and
-  // the last 7, 30 or 90 days in its own time zone, as it does for `tokens`.
+  // any longer range in its own time zone, as it does for `tokens`.
   spend?: { accountId: string, hours: [number, string, string, number, number][] }[]
 }
 ```
@@ -656,14 +658,17 @@ type UsageStats = {
   look, once a minute, and keeps the hourly totals and where it got to in
   each file in `<data dir>/token-tally.json`, so a restart doesn't read
   everything again. The first read goes back 91 days and takes a while
-  (`ready: false` until it's done). Hours older than 92 days are dropped.
+  (`ready: false` until it's done). Hours older than 92 days move to
+  `<data dir>/token-history.json` and stay there for good
+  (`runner/src/token-history.ts`): `token-tally.json` can be read again from
+  the transcripts, but by then those may be gone.
   A `token-tally.json` kept for fewer days (15, before 9 Dec 2026) is read
   again from scratch, so the Usage panel's 90 days fill in at once.
   `THREADBEAR_TOKEN_TALLY=off` turns the reading off (dev runners and the
   e2e tests set it): `tokens` stays empty and `ready` false.
 - **Limit readings** are whatever `accounts.updated` would show, sampled
   as above into `<data dir>/usage-history.json`, kept for 8 days.
-- A draining runner (Handovers) keeps neither file: both are the new
+- A draining runner (Handovers) writes none of these files: they're the new
   runner's to write.
 
 ## Pools
@@ -677,14 +682,14 @@ Failover tries the same provider (main, then backup), other main providers, then
 reset-based selection within each tier stays unchanged. Unhinted new threads prefer main providers; explicit choices may use backups.
 See the [Usage display](../guide.md#accounts) for the desktop fill and tooltip.
 
-From API 206, a pool also takes optional per-provider model overrides:
+From API 210, a pool also takes optional per-provider model overrides:
 `defaultModels?: Partial<Record<Provider, string>>`,
 `defaultEfforts?: Partial<Record<Provider, EffortLevel>>`, and
 `lockModels?: boolean` (empty maps and `false` are omitted).
 Model precedence for new threads, schedules, bears and cross-provider failover is:
 explicit `model`/`effort` (when `lockModels` is off) -> pool `defaultModels[provider]` / `defaultEfforts[provider]` -> global `defaults.models[provider]` / `defaults.efforts[provider]` -> account CLI default.
 When `lockModels` is `true`, new threads, schedules, bears, thread model changes and failover stay on the pool's configured default model for each provider instead of stepping up to another model.
-Shared pools and usage-pool heartbeats carry these fields from API 206; older backends strip them on write and refuse explicit edits with an update message. Older runners ignore the fields.
+Shared pools and usage-pool heartbeats carry these fields from API 210; older backends strip them on write and refuse explicit edits with an update message. Older runners ignore the fields.
 
 A pool is a named, ordered list of logins, of any provider. Mike picks a
 pool and a model; the runner picks which login runs each turn, and moves a

@@ -37,6 +37,9 @@ dashboard panel.
   is docs/protocol/keys.md, "Runner keys"). `tb runner add` on the main Mac
   makes one for another Mac.
 - `convex/phone.ts`: the phone's API (section 6).
+- `convex/phoneProfile.ts` (Mike's `convex/profile.ts`, a name this copy's public page has; API 193): whose Threadbear it is, one row: a name and a
+  picture for the phones (`phone:profile`, `phone:setProfilePicture`), filled in once by
+  the main Mac (`sync:profileMissing`, `sync:fillProfile`). Its header has the picture's states.
 - `convex/push.ts` (Node action) and `convex/devices.ts`: APNs over
   HTTP/2 with the team's token-based key, copied from Poddle's `apns.ts`.
   `sync:upsertThreads` schedules `push:notify` when a thread's `needsYou`
@@ -46,8 +49,8 @@ dashboard panel.
   Mac has seen it meanwhile, and sends `pushText`'s title and body
   (`convex/pushText.ts`: the question, the approval and its input line,
   "Failed: …", or the reply) to every registered phone, sandbox and
-  production installs each to their APNs host. A token Apple reports gone
-  is dropped. Only phones whose token is still good get one: each
+  production installs each to their APNs host. A direct response from Apple can retire a token.
+  A relay report only pauses retries for that phone on that relay (docs/push-relay.md). Only phones whose token is still good get one: each
   `devices` row keeps the token it registered with (`tokenId`, since
   5 Nov 2026), revoking a token deletes its phones' rows, and
   `devices:targets` skips an expired or revoked token's
@@ -398,7 +401,7 @@ phone names must be one that has heartbeated (or `"any"`), else
   runner `phone:runners` marks `parseView: true`; another is refused with
   `badArgs`.
 - `phone:updateProject({ token, runnerId, projectId, title?, archived? })`
-  (API 210, this copy's) → commandId: renames a project, or archives or
+  (API 214, this copy's) → commandId: renames a project, or archives or
   restores it, from the phone. Queued as a `project` command for the
   project's own runner, which applies it as the Mac app's save does
   (`projects.update`, as Mike's); the mirror follows with the next projects
@@ -435,8 +438,10 @@ phone names must be one that has heartbeated (or `"any"`), else
 - `phone:respond({ token, threadId, approvalId, decision: "allow" |
   "allowAlways" | "deny", message? })`
 - `phone:answer({ token, threadId, approvalId, answers: Record<string,
-  string>, message? })`: one answer per question keyed by its text, as
-  the runner's `approvals.respond` with decision `answered` takes it;
+  string>, message? })`: one answer per question keyed by its text, or by
+  its number from 0 when Convex can't take the text as a field name (a line
+  break, a curly quote), as the runner's `approvals.respond` with decision
+  `answered` takes it;
   `message` is the answers in one line for the transcript (default: joined
   with "; ").
 - `phone:secret({ token, threadId, approvalId, sealed?: { epk, nonce,
@@ -805,6 +810,8 @@ says how far that is on each runner: `off`, `here` or `shared`). The runner uplo
   `archive:textThread` gives one thread's mark, or why it won't take any,
   before a runner uploads anything of a thread with no mark. A drop with
   `keep` (152) leaves the mark at -1 with its `high` instead of deleting it.
+  Every write to one sets `updatedAt` (but `finishAt` alone), as a runner asks
+  for those changed since its last read (192) rather than all of them each hour.
   Stage 3: `rev`, that of the thread's last recorded stretch (files or
   none), kept through a drop to -1 and a move.
 - `archiveCounters` (stage 3): `rev`, one more for every `addText`
@@ -1072,6 +1079,20 @@ Backend changes (these deploy prod when they land on main; Mike said yes to
    timestamps (`ctx.db.vars.commitTs`, convex 1.49) were the other way: an
    int64 field and index on each table, an API bump, and every size count,
    scrub and export taught about it, for the same saving.
+
+### Quiet checks and archive marks (28 Dec 2026, API 192)
+
+The week of 21 to 27 Dec was 3.55 GB. Schedule runs were 109 MB a day of it:
+about 3,500 runs a day, nearly all checks that found nothing, each claimed,
+confirmed and recorded for 25 to 40 KB, so one schedule every minute could
+pass the free plan's 33 MB a day by itself. Now such a run costs nothing in
+Convex but a record every ten minutes (`QUIET_TELL_MS`, runner/src/schedules.ts).
+`archive:textMarks` was 80 MB a day, every mark read again each hour and at
+each runner start; now it's those changed since, and all of them once a day, when text was taken
+out that the runner didn't do, and when a refused drop waits on knowing a
+thread has no mark (a read of changes can't show that). After restoring a
+Convex backup, delete `archive-marks.json` in the runner's data folder, or the
+next day's read is what notices.
 
 ### The restart cost (5 Nov 2026, API 37)
 

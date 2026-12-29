@@ -55,7 +55,7 @@ because the runner disappeared. It may have acted before the crash.
   permissionMode?, turnStartedAt?, projects?`
   (`startedBy` from API 23, without its `threadId`; `asked` from API 32; `keywords` from API 74;
   `turnStartedAt`, for a working row's timer, from API 170;
-  `projects`, `{ id, title }[]`, from API 212, where a runner key's row keeps
+  `projects`, `{ id, title }[]`, from API 216, where a runner key's row keeps
   only its own runner's, at most 10 with 100-byte titles, and drops them all
   before the row would be too big to list;
   `permissionMode` from API 88, which the backend cuts to 16 bytes for a
@@ -161,7 +161,7 @@ type RemoteThread = { runnerId: string, threadId: string, title, cwd,
   starredAt?, startedBy?, asked?, keywords?, permissionMode?, waitState?, moving?,
   modelInUse?, effort?, effortInUse?,
   projects?: { id: string, title: string }[] }
-                       // From backend API 212: that runner's own projects.
+                       // From backend API 216: that runner's own projects.
                        // They're names to show: this Mac has no page for
                        // them, and can't take the thread in or out of one.
 ```
@@ -699,6 +699,8 @@ nothing about it is decided in Convex.
 type ThreadShare = {
   access: "off" | "link"
   slug: string          // the link is <website>/s/<slug>: 16 random bytes, base64url
+  pictures: boolean     // false: shared without its pictures. Absent from an older runner,
+                        // which can't leave them out
   updatedAt: string
 }
 ```
@@ -723,6 +725,21 @@ type ThreadShare = {
   grants access to text only. The runner authenticates to the paired
   deployment to fetch a staged photo after taking its command. The backend
   checks command membership, the active sender and the runner on every GET.
+- `pictures: false` (backend API 191) shares the thread without its pictures.
+  The runner sends none up and drops any that had gone, and the backend goes
+  by the row: from when it says so, `share:view` gives none, the link's card
+  has none, whether or not the files have
+  gone yet, for the owner's token too. The page says "Private picture" where a
+  reply had one and under a message that came with some; one a tool handed
+  back isn't mentioned. What's written still shows: file names in tool lines,
+  a picture's path and alt text (they're in the message's text), and anything
+  said about it, and a picture written as a web address is still a link to
+  it. It stays through stopping, sharing again and a new link. A
+  runner that says nothing of `pictures` (a release from before, or an older
+  one the thread moved to) can't turn it back on: the backend keeps the row's
+  `false`. The apps show the switch only for a thread whose `share` has
+  `pictures`, as such a runner would ignore it, and `phone:share` and the
+  relay refuse it.
 - As the page is public and a path is only what the agent wrote, a file
   goes up only if it's really a PNG, JPEG, GIF or WebP by its bytes (the
   type sent is the one its bytes say, not its name's), isn't itself a
@@ -741,5 +758,5 @@ type ThreadShare = {
   is told as `THREADBEAR_MEDIA_DIR` (`mkdir -p` it first; it may not be
   there yet), and writes that path in its Markdown.
 - The thread's row on the mirror has `share: { access, slug }` (backend
-  API 8). An older backend gets the row without it, and gets it once a
+  API 8), and `pictures` from API 191. An older backend gets the row without it, and gets it once a
   heartbeat says it's new enough.

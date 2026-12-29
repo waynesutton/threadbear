@@ -65,6 +65,8 @@ pub struct Threadbear {
     /// Agent Archive in the sidebar's search, and a session open in the
     /// thread's place (archive_search.rs).
     pub(crate) archive: crate::archive_search::ArchiveSearch,
+    /// What was said in this computer's threads, for the same search.
+    pub(crate) inside: crate::inside_threads::InsideThreads,
     /// Browser sign-in approval modal opened by `threadbear://sign-in` (sign_in_modal.rs).
     pub(crate) sign_in_modal: Option<crate::sign_in_modal::SignInModalState>,
     /// Each project's tasks and open questions (project_tasks.rs).
@@ -199,6 +201,8 @@ pub struct Threadbear {
     /// so the composer's chips that show them spin until the runner answers
     /// (`BusyKey.moving`, `BusyKey.movingFolder`).
     pub(crate) chip_busy: std::collections::HashSet<String>,
+    /// Threads a new title is being written for (`regenerate_title`).
+    pub(crate) title_busy: HashSet<String>,
     /// Moves picked from the menu that the runner hasn't shown yet: their
     /// "Moving to …" is put back on every summary that comes in meanwhile
     /// (threadbear_core::starting_moves).
@@ -564,7 +568,11 @@ impl Threadbear {
         // The archive's asked once typing pauses (archive_search.rs): on any
         // change to the box, as one set from code (Clear, a script) sends no
         // Change event, only a redraw.
-        let archive_watch = cx.observe(&search, |this, _, cx| this.archive_search_changed(cx));
+        // And what was said in this computer's threads (inside_threads.rs).
+        let archive_watch = cx.observe(&search, |this, _, cx| {
+            this.archive_search_changed(cx);
+            this.inside_threads_search_changed(cx);
+        });
         #[cfg(feature = "automation")]
         crate::automation::serve(cx.entity().downgrade(), window.window_handle(), cx);
         crate::notify::install(cx.entity().downgrade(), window.window_handle(), cx);
@@ -637,6 +645,9 @@ impl Threadbear {
         crate::thread::set_looking(crate::thread::window_key(window), window.is_window_active());
         let looking = cx.observe_window_activation(window, |this, window, cx| {
             this.milestone.active = window.is_window_active();
+            if !this.milestone.active {
+                this.left_bar_tuck_away(cx);
+            }
             cx.notify();
             this.looking_changed(
                 crate::thread::window_key(window),
@@ -734,6 +745,7 @@ impl Threadbear {
             search,
             shown_search_placeholder: initial_search_placeholder,
             archive: Default::default(),
+            inside: Default::default(),
             sign_in_modal: None,
             tasks: Default::default(),
             folded,
@@ -808,6 +820,7 @@ impl Threadbear {
             anything_ask_off: false,
             share_busy: HashSet::new(),
             chip_busy: Default::default(),
+            title_busy: Default::default(),
             starting_moves: Default::default(),
             pending_updates: Default::default(),
             continuing_refusal: HashSet::new(),
@@ -1350,6 +1363,8 @@ impl Threadbear {
                     self.load_projects(cx);
                     self.runner_settings_state
                         .on_connected("The runner disconnected before your change was saved.");
+                    // Not with what the connection before said is on.
+                    self.inside_threads_hello(cx);
                     self.load_project_tasks(cx);
                     self.load_runner_settings(cx);
                     self.load_starred_models(cx);
@@ -1558,6 +1573,8 @@ impl Threadbear {
                     // or the Plugins page's.
                     self.load_live_pages(false, cx);
                     self.load_plugins_page(cx);
+                    // Or thread search's.
+                    self.inside_threads_search_changed(cx);
                     // Or Cloud's.
                     self.load_cloud(cx);
                     // Small jobs may have a pool now: ⌘K asks again.
@@ -1715,6 +1732,9 @@ impl Threadbear {
     pub(crate) fn forget_thread(&mut self, id: &str, cx: &mut Context<Self>) {
         crate::open_motion::forget_titles(|t| t != id);
         self.kept.forget(id, cx);
+        if let Some(pane) = self.pane_for(id, cx) {
+            pane.update(cx, |p, cx| p.thread_gone(false, cx));
+        }
         // Its panel of its own goes with it (`forget`).
         self.close_thread_panel(id, cx);
         self.close_review_pane(id, cx);
@@ -1975,6 +1995,7 @@ impl Threadbear {
                     this.sync_defaults_from_settings();
                     this.sync_default_folder(cx);
                     this.load_project_tasks(cx);
+                    this.inside_threads_search_changed(cx);
                     cx.notify();
                 }
             })
@@ -2364,6 +2385,7 @@ impl Threadbear {
         let next = self.runner_settings_state.queue_update(change);
         self.sync_defaults_from_settings();
         self.sync_default_folder(cx);
+        self.inside_threads_search_changed(cx);
         cx.notify();
         if let Some((seq, change)) = next {
             self.send_runner_settings_update(seq, change, cx);
@@ -2411,6 +2433,8 @@ impl Threadbear {
                         this.load_runner_settings(cx);
                     }
                     this.sync_default_folder(cx);
+                    // The runner has the change now, or it went back.
+                    this.inside_threads_search_changed(cx);
                     cx.notify();
                 }
             })
@@ -2639,25 +2663,19 @@ impl Threadbear {
         self.open_with_mode(id, moved, true, window, cx);
     }
 
-    /// Opens a thread at the event at `seq`, which search found
+    /// Opens a thread at the event at `seq`, which a search for `words` found
     /// (`ThreadPane::open_at`), or goes to it in one that's open.
-    #[cfg_attr(
-        not(feature = "automation"),
-        expect(
-            dead_code,
-            reason = "the search's rows for what was said will call it, once where they go is picked"
-        )
-    )]
     pub(crate) fn open_at(
         &mut self,
         id: String,
         seq: i64,
+        words: Option<String>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.open(id.clone(), window, cx);
         if let Some(pane) = self.pane_for(&id, cx) {
-            pane.update(cx, |pane, cx| pane.open_at(seq, cx));
+            pane.update(cx, |pane, cx| pane.open_at(seq, words, cx));
         }
     }
 
@@ -3208,6 +3226,7 @@ impl Threadbear {
         if self.archive_on() {
             sidebar["archive"] = self.archive_search_dump(cx);
         }
+        sidebar["inside"] = self.inside_threads_dump(cx);
         let mut dump = json!({
             "connection": connection,
             "selection": self.selection_dump(),
@@ -3272,6 +3291,8 @@ impl Threadbear {
             "actions": self.side.read(cx).thread(cx).map(|t| crate::patches::actions_dump(self.side.read(cx), &t)).unwrap_or_else(|| json!([])),
             "terminal": crate::terminal::dump(self, cx),
         });
+        // The left bar is in its place or out on hover (left_bar.rs).
+        dump["leftBarShowing"] = json!(self.left_bar_showing());
         // Whether the archived note is a hibernate's, outside the macro too.
         dump["archivedNoteHibernated"] = json!(self.archived_note.as_ref().map(|n| n.hibernated));
         // An archived session in the thread's place (archive_search.rs),
@@ -3888,6 +3909,7 @@ impl Render for Threadbear {
             self.sync_menus(cx);
         }
         self.take_draft_refocus(window, cx);
+        self.drop_covered_seek(cx);
         let search_placeholder: SharedString = self.search_placeholder().into();
         if self.shown_search_placeholder != search_placeholder {
             self.shown_search_placeholder = search_placeholder.clone();
@@ -3921,6 +3943,7 @@ impl Render for Threadbear {
                     || side.viewer.is_open()
                     || tour
                     || intro,
+                self.left_bar_cover(),
             )
         };
         // Videos and PDFs in the system's views the same way (media_view.rs),
@@ -3942,6 +3965,7 @@ impl Render for Threadbear {
                     everything,
                     menus,
                     tour,
+                    left_bar: self.left_bar_cover(),
                 },
             )
         };
