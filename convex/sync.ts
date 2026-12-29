@@ -817,8 +817,8 @@ async function dropThread(ctx: MutationCtx, threadId: string, row: Doc<'threads'
 // directly (a schedule) is refused when it's too big, so the agent hears why.
 // With four runner keys all at their caps, the database holds at most about
 // 4 x 75 MB of theirs (messages 48 MB, threads 3,000 x 8 KB, the rest under
-// 5 MB) and file storage 4 x 150 MB: inside Convex's free plan (0.5 GB and
-// 1 GB) with room for the main Mac's own (docs/protocol/keys.md, "Caps").
+// 5 MB), inside Convex's free plan (0.5 GB), and file storage 4 x 5 GB,
+// which needs a paid one (docs/protocol/keys.md, "Caps").
 // Four since 17 Nov 2026: bruce, the Hetzner box and the Pixel held three,
 // and a Windows laptop (its runner in WSL) needed a fourth. The whole-list
 // reads above were already budgeted for four (6.4 MB).
@@ -3334,7 +3334,10 @@ async function liveTicket(ctx: QueryCtx | MutationCtx, ticket: string) {
 // hour, so a key can't fill the deployment's storage.
 export const MAX_RUNNER_UPLOAD_BYTES = 10 * 1024 * 1024;
 const UPLOAD_BYTES_PER_HOUR = 200 * 1024 * 1024;
-const STORED_BYTES_PER_RUNNER = 150 * 1024 * 1024;
+// fork: pictures. 150 MB in Mike's, sized for Convex's free plan. A second
+// Mac filled that on 28 Dec 2026, and no later picture reached the phone.
+// This deployment is on a paid plan.
+export const STORED_BYTES_PER_RUNNER = 5 * 1024 * 1024 * 1024;
 export const MIN_UPLOAD_CHARGE = 64 * 1024;
 
 // Whether a runner may keep `bytes` more in file storage, within what any
@@ -3414,7 +3417,7 @@ async function claimedTicket(ctx: MutationCtx, ticket: string, claim: string) {
 // or broke off). "later": over the hour's or the stored allowance, which
 // time or deleting fixes, so the runner keeps the picture and tries again
 // (429). Each file counts as at least MIN_UPLOAD_CHARGE, so how many a
-// runner key keeps is bounded too (150 MB / 64 KB = 2,400), and with one
+// runner key keeps is bounded too (5 GB / 64 KB = 81,920), and with one
 // row per file so are its picture rows, however small the files.
 export const finishUpload = internalMutation({
   args: { ticket: v.string(), claim: v.string(), storageId: v.optional(v.id('_storage')), bytes: v.number() },

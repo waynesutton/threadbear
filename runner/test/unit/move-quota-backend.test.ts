@@ -17,13 +17,13 @@ const MINI = 'cb921b2447ea'; // T
 const CLOUD = 'befe8df8975c'; // S
 const SEAL = 'A'.repeat(43) + '=';
 const SHA = 'a'.repeat(64);
-const STORED = 150 * 1024 * 1024; // sync.ts STORED_BYTES_PER_RUNNER
 
 const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
 const sync = load('sync');
 const moves = load('moves');
 const CAP = sync.RUNNER_KEY_CAPS as { messageBytes: number; evictPerWrite: number; bodyBytes: number; bodyEvictPerWrite: number };
 const storedBytes = sync.storedBytes as (r: Record<string, unknown>) => number;
+const STORED = sync.STORED_BYTES_PER_RUNNER as number;
 
 type B = ReturnType<typeof memoryBackend>;
 

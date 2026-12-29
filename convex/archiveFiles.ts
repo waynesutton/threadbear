@@ -19,11 +19,11 @@ const MIB = 1024 * 1024;
 // owner sets another (archive:setLimits, `tb archive limits`). Past it new
 // text waits (the runner pauses it) until stage 6 makes room; text Convex
 // held before, sent again, goes on up to RESEND_BYTES past it, and drops
-// never wait. Under Free's 1 GB (1,000,000,000 bytes) of file storage for
-// everything: L + RESEND_BYTES + pictures for the owner's runner and one
-// more (sync.ts STORED_BYTES_PER_RUNNER, 150 MiB each) + a move's room
-// (sync.ts MOVE_ROOM_BYTES, 120 MiB) = 450 + 64 + 300 + 120 = 934 MiB,
-// 979,369,984 bytes, leaving about 20 MB for the rest.
+// never wait. Mike's default, sized for Free's 1 GB (1,000,000,000 bytes)
+// of file storage for everything: L + RESEND_BYTES + 150 MiB of pictures for
+// the owner's runner and one more + a move's room (sync.ts MOVE_ROOM_BYTES,
+// 120 MiB) = 450 + 64 + 300 + 120 = 934 MiB, 979,369,984 bytes. This fork's
+// pictures may take more (sync.ts STORED_BYTES_PER_RUNNER), on a paid plan.
 export const DEFAULT_TEXT_LIMIT = 450 * MIB;
 // What the owner may set it to: not so little that a few threads fill it,
 // and not past what a deployment sensibly holds (Convex bills by the GB).

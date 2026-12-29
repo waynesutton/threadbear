@@ -779,6 +779,25 @@ test('upload bytes count from used tickets for the whole hour, refused tickets a
   assert.equal(await call(s.ctx, sync.claimUpload, { ticket: t }), false);
 });
 
+// fork: pictures. A second Mac filled 150 MB on 28 Dec 2026, and one refused
+// picture held back every later one, so none of its photos reached the phone.
+test("a Mac past the old 150 MB still uploads pictures, up to 5 GB, and goes on once there's room", async () => {
+  const s = await setup();
+  await s.mini.upsert(thread('B', MINI));
+  const MB = 1024 * 1024;
+  const upload = async (id: string) => {
+    const ticket = new URL(await call(s.ctx, sync.iconUploadUrl, { key: MINI_KEY })).searchParams.get('ticket')!;
+    return claimAndFinish(s.ctx, sync.claimUpload, sync.finishUpload, { ticket, storageId: s.file(id), bytes: MB });
+  };
+  const usage = await s.ctx.db.insert('runnerStorage', { runnerId: MINI, bytes: 150 * MB });
+  assert.equal(await upload('past-150'), true);
+  await s.ctx.db.patch(usage, { bytes: 5 * 1024 * MB - MB });
+  assert.equal(await upload('last-that-fits'), true);
+  assert.equal(await upload('over'), 'later');
+  await s.ctx.db.patch(usage, { bytes: 4 * 1024 * MB });
+  assert.equal(await upload('room-again'), true);
+});
+
 test('pruneOld works in batches, so a flood of old rows never makes it fail for good', async () => {
   const s = await setup();
   const old = Date.now() - 3 * 24 * 60 * 60_000;

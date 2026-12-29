@@ -20,6 +20,7 @@ const SHA = 'a'.repeat(64);
 
 const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
 const sync = load('sync');
+const STORED = sync.STORED_BYTES_PER_RUNNER as number;
 const moves = load('moves');
 const machinesModule = load('machines');
 const migrations = load('migrations');
@@ -196,11 +197,11 @@ test('Mac mini to the main Mac: chunks come through /runner/upload, charged with
   await s.mini.frozen(moveId);
   // Mac mini's stored allowance is spent: a picture would wait, a chunk has
   // a move's worth of room on top, and is charged while the move holds it.
-  s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes = 150 * 1024 * 1024;
+  s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes = STORED;
   const url = await s.mini.chunkUrl(moveId);
   assert.match(url, /^https:\/\/site\.example\/runner\/upload\?ticket=[0-9a-f]{48}$/);
   assert.equal(await s.uploadChunk(url, 'c1'), true);
-  assert.equal(s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes, 159 * 1024 * 1024);
+  assert.equal(s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes, STORED + 9 * 1024 * 1024);
   // Only its own uploads go on the move.
   const someoneElses = s.file('owners-file');
   assert.equal(await outcome(s.mini.packed(moveId, [someoneElses])), 'forbidden');
@@ -219,7 +220,7 @@ test('Mac mini to the main Mac: chunks come through /runner/upload, charged with
   await s.owner.done(moveId);
   assert.ok(s.deleted.includes('c1'));
   assert.equal(s.rows('storageOwners').some((o) => o.storageId === 'c1'), false);
-  assert.equal(s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes, 150 * 1024 * 1024, 'given back when the move ends');
+  assert.equal(s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes, STORED, 'given back when the move ends');
 });
 
 // Security review, 10 Nov 2026: a move's uploads were stored with nothing
@@ -261,7 +262,7 @@ test('a move’s ticket stores nothing once the move is packed, and the move’s
   await s.mini.frozen(moveId);
   const [a, b, c] = [await s.mini.chunkUrl(moveId), await s.mini.chunkUrl(moveId), await s.mini.chunkUrl(moveId)];
   // Already at its allowance and a move's room: this one waits.
-  await s.ctx.db.insert('runnerStorage', { runnerId: MINI, bytes: (150 + 120) * 1024 * 1024 - 1024 * 1024 });
+  await s.ctx.db.insert('runnerStorage', { runnerId: MINI, bytes: STORED + 119 * 1024 * 1024 });
   assert.equal(await s.uploadChunk(a, 'full'), 'later');
   s.rows('runnerStorage').find((r) => r.runnerId === MINI)!.bytes = 0;
   assert.equal(await s.uploadChunk(b, 'p1'), true);

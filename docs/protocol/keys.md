@@ -177,8 +177,8 @@ schedule on it, and mint phone tokens. Now there are two kinds of key, and
   Whether anything does is one indexed read per table that stops at the
   first row, with a waiting command's files in `commandFiles` (rows that go
   when the command ends), so a delete reads a few rows however many name
-  the file. Each upload counts as at least 64 KB against the 150 MB, so a
-  runner key keeps at most 2,400 files, and so as many picture rows. Rows
+  the file. Each upload counts as at least 64 KB against the 5 GB, so a
+  runner key keeps at most 81,920 files, and so as many picture rows. Rows
   from before these limits were cut to them once (`sync:limitsMigration`,
   started by the first heartbeat or `pruneFiles` run on a backend that has
   it), and `pruneFiles` waits for that; until then a delete also looks
@@ -328,7 +328,10 @@ schedule on it, and mint phone tokens. Now there are two kinds of key, and
     only its own, and at most 8 MB of messages (then `hasMore`; a client
     that pages by raising `limit` stops there, one using `beforeSeq` goes on).
   - A finished command's `note`: 500 bytes (4,000 from the owner key).
-  - Uploads: 10 MB a file, 200 MB an hour, 150 MB stored. Over an allowance
+  - Uploads: 10 MB a file, 200 MB an hour, 5 GB stored (150 MB in Mike's
+    copy; this fork raised it on 29 Dec 2026, which needs a paid Convex
+    plan). Archiving a thread frees nothing; deleting it, or moving it to
+    another machine, does. Over an allowance
     is "later" (the upload route's 429): the runner keeps that picture and
     tries again after ten minutes, the rest of its flush going on; only a
     file over the size cap is left out.
@@ -1051,7 +1054,7 @@ website never do, and see no change.
   leaves room on Convex's free plan (1,000,000,000 bytes of files for
   everything): 450 MiB + the 64 MiB re-send margin + 150 MiB of pictures
   for each of two runners + a move's 120 MiB come to 934 MiB, 979,369,984
-  bytes. A backend older than 152 has the fixed 700 MB cap and none of
+  bytes. This fork's runners may keep 5 GB of pictures, past that plan. A backend older than 152 has the fixed 700 MB cap and none of
   this; the runner calls none of the new functions or arguments there,
   and its backfill doesn't stop at 45% (that backend says no `limit`).
   What stays true of the re-send margin: it's one 64 MiB for the whole

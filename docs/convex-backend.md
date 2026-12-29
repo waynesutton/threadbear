@@ -862,7 +862,8 @@ says how far that is on each runner: `off`, `here` or `shared`). The runner uplo
   (`archive:setLimits`, `archive:textLimits`, `tb archive limits`), 450 MiB
   when there's no row: with the 64 MiB re-send margin, two runners'
   150 MiB of pictures and a move's 120 MiB, 979,369,984 bytes, under the
-  free plan's 1 GB. New text stops at `L`; a re-send (a stretch past its
+  free plan's 1 GB (this fork's runners may keep 5 GB of pictures, so it
+  needs a paid plan). New text stops at `L`; a re-send (a stretch past its
   mark's `throughSeq` and up to its `high`, by the mark) may go 64 MiB and
   2,000 files past it, one margin for the deployment, and its file is
   deleted an hour after it came if nothing names it; drops are never
