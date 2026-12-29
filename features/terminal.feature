@@ -201,8 +201,9 @@ Feature: The Terminal
     And the Terminal has the keyboard
     When I type "TB_KEPT=still-here" and press Return in the Terminal
     And I open the thread "Rename the Settings tabs"
-    Then the Terminal offers to start a shell
+    Then the Terminal is put away
     When I open the project "Threadbear"
+    And I press ⌘J
     Then the Terminal says "This project's folder isn't on this Mac, so this terminal is in your home folder."
     When I open the project "Walkies"
     Then the Terminal is showing a shell in the folder of the project "Walkies"
@@ -217,8 +218,8 @@ Feature: The Terminal
     And I press ⌘J
     Then the Terminal is showing a shell in the thread's folder
     When I open the project "Walkies"
-    Then the Terminal offers to start a shell
-    When I start a shell from the empty Terminal
+    Then the Terminal is put away
+    When I press ⌘J
     Then the Terminal is showing a shell in the folder of the project "Walkies"
     And 2 shells are running
     When I open the thread "Rename the Settings tabs"
@@ -254,7 +255,7 @@ Feature: The Terminal
     And I type "exit" and press Return in the Terminal
     Then the Terminal says the shell has exited
     When the project "Walkies" moves to another folder
-    And I press New Shell in the Terminal
+    And I start a shell from the empty Terminal
     Then the shell of the project "Walkies" is running in the folder it has now
 
   @terminal.lifecycle

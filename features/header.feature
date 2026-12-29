@@ -75,9 +75,9 @@ Feature: The thread's bar, banners and notes
     And I click the share button
     And I click "Anyone with the link" in the share popover
     Then the share popover says its pictures are included
-    When I click "Leave this thread's pictures off the page and the link's preview" in the share popover
+    When I click "Leave this thread's pictures off the page, for you too" in the share popover
     Then the share popover says its pictures are left out
-    When I click "Put this thread's pictures on the page and the link's preview" in the share popover
+    When I click "Show this thread's pictures on the page to you, signed in. Visitors never see them" in the share popover
     Then the share popover says its pictures are included
 
   # The relay answers Share for another Mac's thread, and its reply names no

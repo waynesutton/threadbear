@@ -179,13 +179,11 @@ pub fn target_for_project(
     let existing: Vec<String> = expanded.iter().filter(|p| is_dir(p)).cloned().collect();
     if existing.is_empty() {
         let note = if expanded.len() == 1 {
-            format!(
-                "{project_title}'s folder isn't on this Mac any more, so this terminal is in your home folder."
-            )
+            "This project's folder isn't on this Mac, so this terminal is in your home folder."
+                .to_owned()
         } else {
-            format!(
-                "None of {project_title}'s folders are on this Mac any more, so this terminal is in your home folder."
-            )
+            "None of this project's folders are on this Mac, so this terminal is in your home folder."
+                .to_owned()
         };
         return home_shell(note, Vec::new());
     }
@@ -2178,7 +2176,7 @@ mod tests {
         assert!(missing_one
             .note
             .unwrap()
-            .contains("folder isn't on this Mac any more"));
+            .contains("This project's folder isn't on this Mac,"));
 
         let missing_many = target_for_project(
             "p_1",
@@ -2194,7 +2192,7 @@ mod tests {
         assert!(missing_many
             .note
             .unwrap()
-            .contains("None of Threadbear's folders"));
+            .contains("None of this project's folders"));
 
         let archived = target_for_project(
             "p_1",

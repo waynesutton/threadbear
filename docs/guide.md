@@ -5073,9 +5073,10 @@ link, then copy it or send it from Messages, Mail or any app, and New link
 makes a new one, which stops the old. With the Mac asleep the change
 waits for it, and the sheet says so.
 
-To share a thread without its pictures, turn off Include pictures under the
-same button. The page then says "Private picture" where one was, the link's
-preview has none, and a link to one of the pictures stops working. It hides
+People you share a link with never see a thread's pictures: only you do, on
+the shared page while you're signed in. To leave them out of the page for you
+too, turn off Include pictures under the same button. The page then says
+"Private picture" where one was. It hides
 the pictures, not the words: file names in the steps, and anything written
 about a picture, still show, and a picture an agent wrote as a web address is
 still a link to it. It stays off for that thread until you turn it

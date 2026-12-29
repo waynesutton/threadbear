@@ -381,8 +381,8 @@ Shared pages omit pictures and preview images. The former public
 [private picture migration](convex-backend.md#private-chat-picture-migration)
 for older storage links.
 
-With Include pictures off (backend API 191), `share:view` gives no pictures
-and `pictures: false`, and the page draws a "Private picture" box where a
+With Include pictures off (backend API 191), `share:view` gives no pictures,
+to its signed-in owner either, and `pictures: false`, and the page draws a "Private picture" box where a
 reply's Markdown has one and under a message that came with some
 (`PicturesHidden` in `web/src/messages.tsx`). The rules are in
 docs/protocol/runners.md, "Sharing".

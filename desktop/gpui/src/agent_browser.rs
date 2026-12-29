@@ -1596,7 +1596,11 @@ impl SidePane {
                 }
             })
         });
-        buttons.push(pick_button);
+        // Picking brings the page's window to the front, so one with none has
+        // nothing to pick on.
+        if tab.has_window() || picking_this {
+            buttons.push(pick_button);
+        }
         if yours {
             let (done_tab, done_model) = (tab.clone(), model.clone());
             buttons.push(
@@ -1666,11 +1670,11 @@ impl SidePane {
                 if t.has_window() {
                     buttons.push("Show window");
                 }
-                buttons.push(if picking_this {
-                    "Cancel pick"
-                } else {
-                    "Select on page"
-                });
+                if picking_this {
+                    buttons.push("Cancel pick");
+                } else if t.has_window() {
+                    buttons.push("Select on page");
+                }
                 if t.yours() {
                     buttons.push("Done");
                 }

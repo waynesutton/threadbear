@@ -459,7 +459,7 @@ if (process.env.TB_MOCK_REVIEWERS) {
 
 // TB_MOCK_SAID=off: thread search there to switch on in Settings.
 if (process.env.TB_MOCK_SAID === 'off') settings.experiments = [{ id: 'archiveSearch', name: 'Thread search', does: 'Finds threads by what was said in them.', on: false }];
-const saidOn = () => (settings.experiments ? settings.experiments[0].on : Boolean(process.env.TB_MOCK_SAID));
+const saidOn = () => settings.experiments.find((e) => e.id === 'archiveSearch')?.on ?? Boolean(process.env.TB_MOCK_SAID);
 
 /** threadId -> { summary, events: [], inProgress: Map(itemId -> {type,text}), timers: [] } */
 const threads = new Map();
