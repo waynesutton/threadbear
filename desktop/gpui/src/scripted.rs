@@ -192,6 +192,46 @@ mod stay_back {
     }
 }
 
+/// `-[NSWindow occlusionState]` always has the visible bit: AppKit calls a
+/// window covered by someone's work hidden, and GPUI then gives it no frames.
+/// What waits for the next one (a found message being put in place) never ran,
+/// and four of inside-threads.feature's scenarios failed or passed by what
+/// was in front on the Mac (Wayne, 30 Dec).
+#[cfg(target_os = "macos")]
+mod covered_frames {
+    use objc2::runtime::{Imp, Sel};
+    use objc2::{sel, ClassType as _};
+    use objc2_app_kit::{NSWindow, NSWindowOcclusionState};
+    use std::sync::OnceLock;
+
+    static ORIGINAL: OnceLock<usize> = OnceLock::new();
+
+    extern "C-unwind" fn state(this: &NSWindow, sel: Sel) -> usize {
+        #[expect(clippy::expect_used, reason = "installed before AppKit can call this")]
+        let original = *ORIGINAL.get().expect("installed before it's called");
+        // SAFETY: the method's own implementation, of this same signature.
+        let original: extern "C-unwind" fn(&NSWindow, Sel) -> usize =
+            unsafe { std::mem::transmute(original) };
+        original(this, sel) | NSWindowOcclusionState::Visible.0
+    }
+
+    pub(super) fn install() {
+        let Some(method) = NSWindow::class().instance_method(sel!(occlusionState)) else {
+            return;
+        };
+        let _ = ORIGINAL.set(method.implementation() as usize);
+        // SAFETY: the same signature as the method it replaces (taking
+        // nothing and returning an NSUInteger of flags), set once at launch
+        // on the main thread before any window exists.
+        unsafe {
+            method.set_implementation(std::mem::transmute::<
+                extern "C-unwind" fn(&NSWindow, Sel) -> usize,
+                Imp,
+            >(state))
+        };
+    }
+}
+
 /// The opted-in visible window's label: a strip along its top, in a child
 /// window of its own so the app's `shot` (its own drawing of the main
 /// window) never has it, and clicks go through it.
@@ -308,6 +348,7 @@ pub(crate) fn guard() {
         unseen_windows::install();
         real_keys::install();
         stay_back::install();
+        covered_frames::install();
     }
 }
 
