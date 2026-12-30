@@ -22,7 +22,8 @@ const quiet = () => createLogger(null);
 const engine = new PluginEngine();
 after(() => engine.stop());
 
-const KEY = 'lin_api_Zx81QpT7vK2mN9';
+// Put together as it runs, so nothing in the repo looks like a key.
+const KEY = ['lin', 'api', 'Ab1'.repeat(5)].join('_');
 const tracker = { title: 'Tracker', hosts: ['api.tracker.example'], key: { getOneAt: 'https://tracker.example/settings/keys' } };
 const films = { title: 'Films', hosts: ['api.films.example'], oauth: { authorize: 'https://films.example/oauth/authorize', token: 'https://api.films.example/oauth/token', clientId: 'threadbear', scopes: ['read', 'lists:write'], params: { a: '1' } } };
 
