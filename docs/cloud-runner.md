@@ -573,8 +573,10 @@ it reaches a machine whose own runner knows nothing of this.
 
 1. A Mac release that has stayed up for a minute is offered to the backend, then
    again every hour ([cloud-runner.ts](../runner/src/cloud-runner.ts)). Only
-   one GitHub says is on `mikecann/threadbear`'s main, and only with the
-   owner key.
+   one GitHub says is on `mikecann/threadbear`'s main, or on the main of the
+   GitHub repo your copy's `origin` is, and only with the owner key. The
+   machine downloads either under `mikecann/threadbear`'s name, which has a
+   fork's commits too, so one of yours is offered only if it's there.
 2. The backend looks when it's offered one and 45 seconds after Cloud goes to sleep.
    It goes on only if Cloud is asleep, nothing is waiting for it, the release is
    another than it runs and not one that failed, and the last update began over

@@ -50,7 +50,7 @@ function realPath(p: string): string {
 }
 
 // The origin remote of the checkout this release follows, if any.
-function releaseOrigin(): string | undefined {
+export function releaseOrigin(): string | undefined {
   const checkout = readRelease()?.checkout;
   if (!checkout) return undefined;
   const r = untrustedGitRunSync(checkout, ['remote', 'get-url', 'origin']);

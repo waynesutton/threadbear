@@ -178,7 +178,7 @@ import { machineSampler } from './runner-stats.ts';
 import { machineIcon } from './machine.ts';
 import { filesMethods } from './files.ts';
 import { devicesMethods } from './devices.ts';
-import { flushSentry, reportException, reportLoggedError, reportLoggedWarning, startSentry, useSentryMask } from './sentry.ts';
+import { flushSentry, releaseOrigin, reportException, reportLoggedError, reportLoggedWarning, startSentry, useSentryMask } from './sentry.ts';
 import { ERROR_EXIT_CODE, ERROR_LEAVE_DEADLINE_MS, ERROR_STOP_DEADLINE_MS, decideErrorExit, errorMode, guardHolds, guardNotice, readErrorExits, takeErrorEnv, testThrow, writeErrorExits } from './error-exits.ts';
 import { ALWAYS_ASK_TOOLS, NEVER_ASK_TOOLS, LIVE_PAGES_LINE, RICH_BLOCKS_LINE, WEB_PAGES_LINE, SERVER_NAME, buildThreadbearTools, guidePath, threadbearMcpServer, type RemoteControl } from './threadbear-mcp.ts';
 import { CrossRunner } from './cross-runner.ts';
@@ -3036,6 +3036,7 @@ async function main(): Promise<void> {
     runnerId: syncRunnerId,
     url: cfg.sync.url ?? '',
     commit: () => readRelease()?.commit,
+    origin: releaseOrigin,
     setSealKey: () => setSealKey(cfg.home, cfg.sync.url ?? ''),
     logins: {
       emails: () => loginSharer.emails(),

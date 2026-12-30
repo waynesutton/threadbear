@@ -10,7 +10,7 @@ import { tick } from '../helpers/fakes.ts';
 
 const SPRITES = { token: 'fm2_s', prefix: 'tb-1a2b3c4d-', expiresAt: 9, org: 'sam-1', root: 'r2' };
 
-function make(over: { on?: boolean; canSeal?: boolean; state?: string; published?: boolean; full?: boolean; refuse?: boolean; url?: string; kept?: boolean; sizes?: boolean; onMain?: string; runs?: string; sprites?: boolean; app?: string; fly?: FlyState; sprited?: true; spritesProblem?: string; left?: string; stays?: boolean; busy?: boolean; unkept?: string; unmade?: string; lost?: boolean; has?: { there: boolean; root?: string } | 'unknown'; taken?: boolean; hold?: Promise<void> } = {}) {
+function make(over: { on?: boolean; canSeal?: boolean; state?: string; published?: boolean; full?: boolean; refuse?: boolean; url?: string; kept?: boolean; sizes?: boolean; onMain?: string; onOwn?: string; origin?: string | undefined; compared?: string[]; runs?: string; sprites?: boolean; app?: string; fly?: FlyState; sprited?: true; spritesProblem?: string; left?: string; stays?: boolean; busy?: boolean; unkept?: string; unmade?: string; lost?: boolean; has?: { there: boolean; root?: string } | 'unknown'; taken?: boolean; hold?: Promise<void> } = {}) {
   const did: string[] = [];
   const turns: Record<string, unknown>[] = [];
   let asked: object = {};
@@ -50,9 +50,9 @@ function make(over: { on?: boolean; canSeal?: boolean; state?: string; published
       orgOf: async (app: string) => (app === APP ? 'o1' : undefined),
       createApp: async (orgId: string, _id: string, _url: string, o: object) => (did.push('createApp ' + orgId), (asked = o), over.unmade ? Promise.reject(new LeftOnFly('Fly said no.', over.unmade)) : { app: 'threadbear-x', org: { id: orgId, name: 'Personal' }, region: 'syd', key: 'FlyV1 fm2_k', keyExpiresAt: 9, revoked: !over.kept, settle: async (kept?: () => Promise<boolean>) => (did.push(`settle ${kept ? await kept().catch(() => 'unknown') : 'ended'}`), over.left), ...(over.sprited ? { sprites: SPRITES } : {}), ...(over.spritesProblem ? { spritesProblem: over.spritesProblem } : {}) }),
     } as unknown as FlyConnect,
-    runnerId: 'm5', url: over.url ?? 'https://x.convex.cloud', commit: () => 'a'.repeat(40),
+    runnerId: 'm5', url: over.url ?? 'https://x.convex.cloud', commit: () => 'a'.repeat(40), origin: () => over.origin,
     setSealKey: async () => void did.push('setSealKey'),
-    fetch: (async (url: string) => (url.includes('/compare/') ? (did.push('compare'), Response.json({ status: over.onMain ?? 'ahead' })) : new Response(null, { status: over.published === false ? 404 : 200 }))) as typeof fetch,
+    fetch: (async (url: string) => (url.includes('/compare/') ? (did.push('compare'), over.compared?.push(url.split('/compare/')[0]!), Response.json({ status: (over.onOwn && url.includes('/repos/sam/') ? over.onOwn : over.onMain) ?? 'ahead' })) : new Response(null, { status: over.published === false ? 404 : 200 }))) as typeof fetch,
     logins: { emails: () => ['me@example.com'], on: (id) => shared.has(id), want: (id) => void shared.add(id), forget: (id) => void shared.delete(id) },
     changed: (state) => void said.push(state), code: () => undefined, codex: () => undefined, clock,
   };
@@ -191,6 +191,26 @@ test("Cloud is offered this Mac's release, only once it's on the public main, an
   const back = make({ state: 'ready', runs: 'a'.repeat(40) });
   await back.cloud.offer();
   assert.deepEqual(back.did, ['cloudHost:cloud', 'cloudHost:offerRelease']);
+});
+
+test("a copy of Threadbear's own release is offered once it's on that copy's main, and only if Cloud can download it", async () => {
+  const own = { state: 'ready', runs: 'b'.repeat(40), origin: 'git@github.com:Sam/threadbear.git', onMain: 'diverged' };
+  const at = (repo: string) => `https://api.github.com/repos/${repo}`;
+  const offered = async (over: Parameters<typeof make>[0]) => {
+    const compared: string[] = [];
+    const s = make({ ...over, compared });
+    await s.cloud.offer();
+    return { offered: s.did.includes('cloudHost:offerRelease'), compared };
+  };
+  assert.deepEqual(await offered({ ...own, onOwn: 'ahead' }), { offered: true, compared: [at('sam/threadbear')] });
+  assert.deepEqual(await offered({ ...own, onOwn: 'ahead', published: false }), { offered: false, compared: [at('sam/threadbear')] });
+  // Not pushed there: only Mike's main will do.
+  assert.deepEqual(await offered({ ...own, onOwn: 'diverged' }), { offered: false, compared: [at('sam/threadbear'), at('mikecann/threadbear')] });
+  assert.equal((await offered({ ...own, onOwn: 'diverged', onMain: 'ahead' })).offered, true);
+  // Mike's own copy, one pushed somewhere else, and one with no origin.
+  for (const origin of ['https://github.com/mikecann/threadbear', 'https://gitlab.com/sam/threadbear', undefined]) {
+    assert.deepEqual(await offered({ ...own, origin, onMain: 'ahead' }), { offered: true, compared: [at('mikecann/threadbear')] });
+  }
 });
 
 const APP = cloudAppName('o1', 'm5', 'https://x.convex.cloud');

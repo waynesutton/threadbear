@@ -15,6 +15,7 @@ import { LeftOnFly, spritesPrefix } from './sprites-mint.ts';
 import { KEEP_MS } from './sprites-scope.ts';
 import { mayHaveArrived } from './network-cause.ts';
 import { ErrorCode, RpcError } from './protocol.ts';
+import { repoKey } from './upstream.ts';
 import { convexEnv, prodArgs, readConvexAdmin } from './convex-admin.ts';
 import { CONVEX_BIN } from './convex-keys.ts';
 import { convexScratchDir } from './runner-keys.ts';
@@ -45,6 +46,8 @@ export type CloudRunnerDeps = {
   url: string;
   // The release this runner is, which the cloud one installs.
   commit(): string | undefined;
+  // Where the checkout it was built from is pushed: someone's own copy of Threadbear, or Mike's.
+  origin(): string | undefined;
   setSealKey(): Promise<void>;
   logins: { emails(): string[]; on(runnerId: string): boolean; want(runnerId: string): void; forget(runnerId: string): void };
   // cloudRunner.changed, to the app and to threads waiting for it.
@@ -57,6 +60,8 @@ export type CloudRunnerDeps = {
   fetch?: typeof fetch;
 };
 
+// Whose name the machine downloads its release under (convex/cloudFly.ts).
+const MIKES = 'mikecann/threadbear';
 const LOOK_MS = 3000;
 // One waiting to be moved does so once it's asleep, which can be hours.
 const WAITING_LOOK_MS = 20_000;
@@ -114,7 +119,7 @@ export class CloudRunner {
   private timer?: TimerHandle;
   private offers?: TimerHandle;
   private offersOver = false;
-  // The last release seen on the public main, which it stays on.
+  // The last release seen on a public main, which it stays on.
   private onMain?: string;
   private stopped = false;
   constructor(deps: CloudRunnerDeps) {
@@ -180,8 +185,9 @@ export class CloudRunner {
 
   /**
    * The release this Mac runs, for the backend to move Cloud to while it's
-   * asleep: only one that's on the public main. Said even when Cloud is on it,
-   * as another offered before may still be waiting there.
+   * asleep: only one that's on the public main of Mike's repo or this copy's
+   * own. Said even when Cloud is on it, as another offered before may still be
+   * waiting there.
    */
   async offer(): Promise<void> {
     const commit = this.deps.commit();
@@ -189,13 +195,29 @@ export class CloudRunner {
     const { runner } = await this.cloud();
     if (runner?.state !== 'ready') return;
     if (runner.commit !== commit && this.onMain !== commit) {
-      // Not only that GitHub has it: it gives out a fork's commits under this repo's name too.
-      const r = await (this.deps.fetch ?? fetch)(`https://api.github.com/repos/mikecann/threadbear/compare/${commit}...main?per_page=1&page=2`, { signal: AbortSignal.timeout(20_000) });
-      const { status } = r.ok ? ((await r.json()) as { status?: unknown }) : {};
-      if (status !== 'ahead' && status !== 'identical') return;
+      if (!(await this.published(commit))) return;
       this.onMain = commit;
     }
     if (!this.offersOver) await this.deps.call('mutation', 'cloudHost:offerRelease', { commit });
+  }
+
+  private async published(commit: string): Promise<boolean> {
+    const get = this.deps.fetch ?? fetch;
+    const own = /^github\.com\/([\w.-]+\/[\w.-]+)$/.exec(repoKey(this.deps.origin() ?? ''))?.[1];
+    for (const repo of new Set([own ?? MIKES, MIKES])) {
+      // Not only that GitHub has it: it gives out a fork's commits under the name of the repo it's a fork of too.
+      const r = await get(`https://api.github.com/repos/${repo}/compare/${commit}...main?per_page=1&page=2`, { signal: AbortSignal.timeout(20_000) });
+      const { status } = r.ok ? ((await r.json()) as { status?: unknown }) : {};
+      if (status !== 'ahead' && status !== 'identical') continue;
+      // The machine downloads it under Mike's repo's name, which only has a real fork's commits.
+      return repo === MIKES || this.downloadable(commit);
+    }
+    return false;
+  }
+
+  private async downloadable(commit: string): Promise<boolean> {
+    const r = await (this.deps.fetch ?? fetch)(`https://codeload.github.com/${MIKES}/tar.gz/${commit}`, { method: 'HEAD', signal: AbortSignal.timeout(20_000) }).catch(() => undefined);
+    return r?.ok === true;
   }
 
   /** The page on fly.io to open. */
@@ -373,7 +395,7 @@ export class CloudRunner {
     if (full) throw bad('You have as many other runners as there is room for. Remove one first (tb runner revoke).');
     if (!this.deps.url.startsWith('https://')) throw bad('A cloud runner needs a backend it can reach over https.');
     const commit = this.deps.commit();
-    const there = commit && (await (this.deps.fetch ?? fetch)(`https://codeload.github.com/mikecann/threadbear/tar.gz/${commit}`, { method: 'HEAD', signal: AbortSignal.timeout(20_000) }).catch(() => undefined))?.ok;
+    const there = commit && (await this.downloadable(commit));
     if (!there) throw bad("The cloud runner installs this Mac's release from GitHub, and it isn't there. Update Threadbear and try again.");
     if (!canSeal) await this.deps.setSealKey();
     const runnerId = 'cloud-' + crypto.randomBytes(4).toString('hex');
