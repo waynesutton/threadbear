@@ -3682,9 +3682,16 @@ export class Runner {
       const handed = provider === 'claude' || provider === 'codex' ? [] : (this.storeSkills?.() ?? []);
       const names = [...store, ...handed.map((s) => s.name), ...(place ? this.listedSkills(place.accountId, place.cwd) : [])];
       const codexName = provider === 'codex' ? this.codexSkillName(store, place) : undefined;
-      // An agent without the store is sent to the skill's file instead.
-      const files = provider === 'claude' || provider === 'codex' ? undefined : new Map(handed.map((s) => [s.name, s.path]));
-      if (names.length) msg = { ...msg, text: withSkillMentions(msg.text, names, provider, { codexName, file: files ? (n) => files.get(n) : undefined }) };
+      // An agent without the store is sent to the skill's file instead. Claude
+      // gets it for a store skill with Always off, which its Skill tool can
+      // refuse. Looked up only once a message names one, as it reads files.
+      const file =
+        provider === 'codex'
+          ? undefined
+          : provider === 'claude'
+            ? (n: string) => this.storeSkills?.().find((s) => s.name === n && s.scope === 'store' && !s.always)?.path
+            : (n: string) => handed.find((s) => s.name === n)?.path;
+      if (names.length) msg = { ...msg, text: withSkillMentions(msg.text, names, provider, { codexName, file }) };
     }
     if (msg.beforeMessage) return `${msg.text}\n\nThis ${msg.origin === 'schedule' ? 'reminder' : 'message'} was queued before a later message in this thread. Follow the later instructions, including any request to stop.`;
     if (msg.origin !== 'phone') return msg.text;

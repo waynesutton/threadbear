@@ -7,6 +7,7 @@
 // start or after a space or bracket, an installed skill's name, then no
 // more of a word or path.
 import type { Provider } from './protocol.ts';
+import { STORE_PLUGIN } from './slash-commands.ts';
 
 // A plugin's skill is `plugin:name` (Claude's own way of naming them), and
 // `/threadbear:name` is a store skill's other name: it means `name`, never
@@ -40,7 +41,12 @@ export function mentionedSkills(text: string, names: Iterable<string>): string[]
  * file: a skill's SKILL.md, for an agent with no skills of its own to load
  * the store's as (Cursor, OpenCode and the other ACP ones). It gets a line
  * sending it to the file, for a /name anywhere in the message, the first
- * word too: /name is no command of its own.
+ * word too: /name is no command of its own. For Claude, given only for a
+ * store skill with Always off (disable-model-invocation): its Skill tool
+ * runs one only when the exact name it's called by is in the message as
+ * /name with a space either side. So "/pele, then" was refused, and so was
+ * calling it `threadbear:pele` when he typed /pele (claude 2.1.358, tried
+ * 29 Dec 2026). The note has both names that way, and the file in case.
  */
 export function withSkillMentions(
   text: string,
@@ -69,11 +75,22 @@ export function withSkillMentions(
     const one = found.length === 1;
     return `${text}\n\n(Threadbear: the user named ${one ? 'a skill' : 'skills'} from their Skills store. ${one ? 'It is a file' : 'Each is a file'} of instructions, not a command of yours: read ${one ? 'it' : 'each'} in full, with the files beside it that it points to, and follow it for this. ${list})`;
   }
-  // Claude: the first word runs as a slash command already; any other needs asking for.
-  const first = /^\s*\/([a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?)/i.exec(text)?.[1];
+  // Claude: the first word runs as a slash command already; any other needs
+  // asking for, and so does a first one with a comma on it ("/pele, draw").
+  const first = /^\s*\/([a-z0-9][a-z0-9-]*(?::[a-z0-9][a-z0-9-]*)?)(?=\s|$)/i.exec(text)?.[1];
   const leading = first ? known(first, new Set(skills)) : undefined;
   const asked = skills.filter((s) => s !== leading);
   if (!asked.length) return text;
   const list = asked.map((s) => `"${s}"`).join(', ');
-  return `${text}\n\n(Threadbear: the user named ${asked.length === 1 ? 'the skill' : 'the skills'} ${list} with /${asked.join(', /')}; use ${asked.length === 1 ? 'it' : 'them'} for this, through the Skill tool.)`;
+  const one = asked.length === 1;
+  const note = `the user named ${one ? 'the skill' : 'the skills'} ${list} with /${asked.join(', /')}; use ${one ? 'it' : 'them'} for this, through the Skill tool.`;
+  const off = asked.flatMap((name) => {
+    const file = opts.file?.(name);
+    return file ? [{ name, file }] : [];
+  });
+  if (!off.length) return `${text}\n\n(Threadbear: ${note})`;
+  // Each name on its own between spaces, as that's what Claude looks for.
+  const typed = off.map((s) => `/${s.name} /${STORE_PLUGIN}:${s.name}`).join(' ');
+  const files = off.map((s) => `"${s.name}": ${s.file}`).join('; ');
+  return `${text}\n\n(Threadbear: ${note} Typed by the user, so the Skill tool may run: ${typed} \nIf it refuses one, read its file in full instead and follow it. ${files})`;
 }

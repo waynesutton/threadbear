@@ -17,6 +17,26 @@ test('Claude: a leading /name runs as it is; one later on is asked for', () => {
   assert.equal(withSkillMentions('no skills here', names, 'claude'), 'no skills here');
 });
 
+// Claude's Skill tool runs a skill with Always off (disable-model-invocation)
+// only when the exact name it's called by is in the message as /name between
+// spaces, so "/pele," and a call to threadbear:pele were refused (Wayne, 29
+// Dec 2026: /unslop-anything did nothing).
+test('Claude: a skill with Always off, named later on, has both its names between spaces, and its file', () => {
+  const file = (n: string) => (n === 'pele' ? '/store/pele/SKILL.md' : undefined);
+  const allowed = (text: string, name: string) => text.split(/\s+/).includes(`/${name}`);
+  for (const typed of ['Draw the flow with /pele', 'With /pele, draw it', 'Draw it (/pele) now', 'Use /brand-voice and /threadbear:pele.']) {
+    const out = withSkillMentions(typed, names, 'claude', { file });
+    assert.ok(out.startsWith(`${typed}\n\n(Threadbear: the user named the skill`), out);
+    assert.ok(allowed(out, 'pele') && allowed(out, 'threadbear:pele'), out);
+    assert.match(out, /through the Skill tool.*\n.*"pele": \/store\/pele\/SKILL\.md\)$/);
+    assert.ok(!allowed(out, 'threadbear:brand-voice'), 'an Always one needs none of it');
+  }
+  // The first word still runs as a slash command.
+  assert.equal(withSkillMentions('/pele draw it', names, 'claude', { file }), '/pele draw it');
+  // With a comma on it, it's no command, so it's asked for.
+  assert.ok(allowed(withSkillMentions('/pele, draw it', names, 'claude', { file }), 'pele'));
+});
+
 test('Codex: /name becomes $name', () => {
   assert.equal(withSkillMentions('/pele draw it in src/pele.ts with /Brand-Voice', names, 'codex'), '$pele draw it in src/pele.ts with $brand-voice');
 });
@@ -112,6 +132,17 @@ test('the runner gives the agent the message with its skill mentions made to wor
   h.runner.send(thread.id, 'Again with /pele');
   await tick();
   assert.equal(h.adapter.last.sent.at(-1)!.text, 'Again with /pele');
+});
+
+test('the runner gives Claude the file only for a store skill with Always off', async () => {
+  const skill = (name: string, always: boolean) => ({ name, description: '', path: `/store/${name}/SKILL.md`, scope: 'store' as const, always });
+  const h = makeHarness(tmpDir(), {}, { skillNames: () => ['pele', 'write'], storeSkills: () => [skill('pele', false), skill('write', true)] });
+  h.runner.create({ text: 'Draw it with /pele and /write', cwd: tmpDir(), accountId: 'claude-3' });
+  await tick();
+  const sent = h.adapter.last.sent.at(-1)!.text;
+  assert.match(sent, /the skills "pele", "write" with \/pele, \/write; use them for this, through the Skill tool/);
+  assert.match(sent, /"pele": \/store\/pele\/SKILL\.md\)/);
+  assert.doesNotMatch(sent, /\/store\/write/);
 });
 
 // Skills the CLI finds itself (~/.claude/skills) count as mentions too, from

@@ -420,7 +420,10 @@ a short list in `src/skills.ts` (Anatomy), each until it's added.
 made to work in the thread's CLI before the agent gets it
 (`src/skill-mentions.ts`; the transcript keeps what he typed): Claude Code
 runs a slash command only as a message's first word, so one later on gets
-a line after the message asking the agent to use that skill; Codex names
+a line after the message asking the agent to use that skill through its
+Skill tool. For a store skill with `always` false that tool runs only a name
+the message has as `/name` between spaces, so the line has `/name` and
+`/threadbear:name` that way, and the skill's file in case it's refused; Codex names
 skills as `$name`, so `/name` becomes `$name`. Nothing for the store's
 own while it's off. Skills the CLI finds itself (`~/.claude/skills`, the
 folder's, plugins') count too, as the command list (`threads.commands`,
