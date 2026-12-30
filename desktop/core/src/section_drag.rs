@@ -5,6 +5,7 @@
 // without a jump when tall sections above fold shut on pickup.
 // The GPUI view and pointer handling live in desktop/gpui/src/section_drag.rs.
 use crate::inbox::Section;
+use crate::plugin_sections::plugin_key;
 
 /// Default sidebar section order: Starred stays at the very top, above
 /// Inbox, Running, Hibernating and Archived.
@@ -39,9 +40,13 @@ pub fn is_project_section(key: &str) -> bool {
     project_section_id(key).is_some()
 }
 
-/// Canonical section key for a stored built-in key string.
+/// Canonical section key for a stored key string: Threadbear's own, or a
+/// plugin's section, whether or not that's on now.
 pub fn section_key(raw: &str) -> Option<&'static str> {
-    DEFAULT_SECTION_ORDER.into_iter().find(|key| *key == raw)
+    DEFAULT_SECTION_ORDER
+        .into_iter()
+        .find(|key| *key == raw)
+        .or_else(|| plugin_key(raw))
 }
 
 /// Canonical section key for either a built-in key ("inbox") or display title ("Inbox").
@@ -307,6 +312,30 @@ mod tests {
             normalize_section_order(Some(&saved)),
             vec!["running", "inbox", "starred", "hibernating", "archived"]
         );
+    }
+
+    #[test]
+    fn a_plugins_section_keeps_its_place_whether_or_not_its_on() {
+        let saved = s(&[
+            "inbox",
+            "plugin.acme.reviews.waiting",
+            "plugin.a b",
+            "running",
+        ]);
+        assert_eq!(
+            normalize_section_order(Some(&saved)),
+            [
+                "inbox",
+                "plugin.acme.reviews.waiting",
+                "running",
+                "starred",
+                "hibernating",
+                "archived"
+            ]
+        );
+        assert_eq!(section_key("plugin.a.b"), Some("plugin.a.b"));
+        assert_eq!(section_key("plugin."), None);
+        assert_eq!(section_key("coordinators"), None);
     }
 
     #[test]

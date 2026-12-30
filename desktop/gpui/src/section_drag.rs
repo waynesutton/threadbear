@@ -168,8 +168,7 @@ impl Threadbear {
             DragSurface::Threads => self
                 .shown_sections(cx, now_ms())
                 .iter()
-                .filter(|s| !s.rows.is_empty() || s.key == "inbox")
-                .filter(|s| self.section_shows(&s.key))
+                .filter(|s| self.section_drawn(s, false))
                 .map(|s| s.key.clone())
                 .collect(),
         }
@@ -345,7 +344,8 @@ impl Threadbear {
         if changed {
             match active.heading.surface {
                 DragSurface::Threads => {
-                    self.sidebar.section_order = new_order;
+                    // One turned on since it was picked up isn't in it.
+                    self.sidebar.section_order = self.with_plugins_placed(&new_order);
                     self.sidebar_settings_changed(cx);
                 }
             }
