@@ -317,7 +317,7 @@ impl Threadbear {
                 "rows": rows,
                 "start": p.start,
                 "starting": state.starting(&p.key),
-                "canPin": self.can_pin(&p.key),
+                "canPin": self.can_pin(&p.key, cx),
             })
         };
         self.app_panels.on().iter().map(of).collect()

@@ -263,7 +263,8 @@ test("/runner/upload: a runner's storage being full is said apart from the hour'
     const answer = await take(a, r, post(await r.url(s), b.stream));
     return { status: answer.status, said: (await answer.json()) as { full?: unknown; storageId?: string }, read: b.seen.bytes, left: a.stores.filter((id) => s.hasFile(id)).length };
   };
-  const limit = 150 * MB;
+  // fork: pictures. 5 GB in this copy, 150 MB in Mike's.
+  const limit = sync.DEFAULT_STORED_LIMIT as number;
   await s.ctx.db.insert('runnerStorage', { runnerId: MINI, bytes: limit - MB });
   // One that doesn't fit is read, and not kept; a smaller one still goes.
   const big = await send(2 * MB);
@@ -285,8 +286,8 @@ test("/runner/upload: a runner's storage being full is said apart from the hour'
   // The owner sees who's full, and more room lets it go.
   const list = await call(s.ctx, sync.storedFiles, { key: OWNER });
   assert.deepEqual(list, { limit, isDefault: true, min: 10 * MB, max: 1024 * 1024 * MB, runners: [{ runnerId: MINI, name: 'mac-mini', held: limit, full: true }] });
-  const more = await call(s.ctx, sync.setStoredLimit, { key: OWNER, limit: 1024 * MB });
-  assert.deepEqual([more.limit, more.isDefault, more.runners[0].full], [1024 * MB, false, undefined]);
+  const more = await call(s.ctx, sync.setStoredLimit, { key: OWNER, limit: 2 * limit });
+  assert.deepEqual([more.limit, more.isDefault, more.runners[0].full], [2 * limit, false, undefined]);
   assert.equal((await beat(OWNER, LAPTOP)).storageFull, undefined);
   assert.equal((await send(MB)).status, 200);
   // The hour's allowance used up, with room left: only for now.
@@ -304,7 +305,7 @@ test("/runner/upload: a runner's storage being full is said apart from the hour'
   assert.ok(s.rows('storageFull')[0]!.at > Date.now() - 60_000);
   s.rows('runnerStorage').find((x) => x.runnerId === MINI)!.bytes = limit + MB;
   // Never lowered under what one keeps, the default included; one whose key is revoked doesn't count.
-  for (const lower of [null, limit]) await assert.rejects(call(s.ctx, sync.setStoredLimit, { key: OWNER, limit: lower }), (e: { data?: { message?: string } }) => /mac-mini keeps 151 MB already.*set it to 151M/.test(e.data?.message ?? ''));
+  for (const lower of [null, limit]) await assert.rejects(call(s.ctx, sync.setStoredLimit, { key: OWNER, limit: lower }), (e: { data?: { message?: string } }) => /mac-mini keeps 5\.0 GB already.*set it to 5121M/.test(e.data?.message ?? ''));
   assert.equal((await call(s.ctx, sync.storedFiles, { key: OWNER })).limit, limit + MB);
   await call(s.ctx, sync.revokeRunnerKey, { key: OWNER, runnerId: MINI });
   assert.equal((await call(s.ctx, sync.setStoredLimit, { key: OWNER, limit: null })).limit, limit);

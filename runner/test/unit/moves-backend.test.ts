@@ -20,7 +20,7 @@ const SHA = 'a'.repeat(64);
 
 const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
 const sync = load('sync');
-const STORED = sync.STORED_BYTES_PER_RUNNER as number;
+const STORED = sync.DEFAULT_STORED_LIMIT as number;
 const moves = load('moves');
 const machinesModule = load('machines');
 const migrations = load('migrations');

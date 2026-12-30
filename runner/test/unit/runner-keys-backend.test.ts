@@ -793,7 +793,7 @@ test("a Mac past the old 150 MB still uploads pictures, up to 5 GB, and goes on 
   assert.equal(await upload('past-150'), true);
   await s.ctx.db.patch(usage, { bytes: 5 * 1024 * MB - MB });
   assert.equal(await upload('last-that-fits'), true);
-  assert.equal(await upload('over'), 'later');
+  assert.deepEqual(await upload('over'), { full: { held: 5 * 1024 * MB, limit: 5 * 1024 * MB } });
   await s.ctx.db.patch(usage, { bytes: 4 * 1024 * MB });
   assert.equal(await upload('room-again'), true);
 });

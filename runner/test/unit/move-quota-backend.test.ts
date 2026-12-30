@@ -21,7 +21,7 @@ const sync = load('sync');
 const moves = load('moves');
 const CAP = sync.RUNNER_KEY_CAPS as { messageBytes: number; evictPerWrite: number; bodyBytes: number; bodyEvictPerWrite: number };
 const storedBytes = sync.storedBytes as (r: Record<string, unknown>) => number;
-const STORED = sync.STORED_BYTES_PER_RUNNER as number;
+const STORED = sync.DEFAULT_STORED_LIMIT as number;
 
 type B = ReturnType<typeof memoryBackend>;
 
