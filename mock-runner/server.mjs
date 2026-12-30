@@ -2550,12 +2550,14 @@ async function dispatch(client, method, p) {
     case 'pools.list':
       if (oldRunner) throw rpcError(-32601, 'Method not found');
       return { pools };
+    // As the real runner's (rpc.ts): the login list read again, and with a login,
+    // the Usage panel's refresh too. A blocked one has room again on extra usage
+    // paid for, as a Claude login does once more is bought. One still being
+    // added isn't listed yet, and that isn't an error.
     case 'accounts.recheck': {
-      // The Usage panel's refresh: a blocked login has room again on extra
-      // usage paid for, as a Claude login does once more is bought.
-      if (oldRunner) throw rpcError(-32601, 'Method not found');
+      if (oldRunner) throw rpcError(-32601, `Unknown method ${method}`);
       const a = accounts.find((x) => x.id === p.accountId);
-      if (!a) throw rpcError(-32602, `No login called ${p.accountId} on this Mac.`);
+      if (!a) return { accounts: publicAccounts() };
       await sleep(300);
       const extra = !!a.usage?.blocked;
       if (a.usage) {
@@ -2564,7 +2566,7 @@ async function dispatch(client, method, p) {
         a.usage.readAt = new Date().toISOString();
       }
       broadcast('accounts.updated', { accounts: publicAccounts() });
-      return { accountId: a.id, room: true, ...(extra ? { extra: true } : {}), woke: 0, account: a };
+      return { accounts: publicAccounts(), accountId: a.id, room: true, ...(extra ? { extra: true } : {}), woke: 0, account: a };
     }
     case 'pools.save': {
       if (oldRunner) throw rpcError(-32601, 'Method not found');
@@ -2813,9 +2815,6 @@ async function dispatch(client, method, p) {
     case 'accounts.add':
       if (oldRunner) throw rpcError(-32601, `Unknown method ${method}`);
       return addLogin();
-    case 'accounts.recheck':
-      if (oldRunner) throw rpcError(-32601, `Unknown method ${method}`);
-      return { accounts: publicAccounts() };
     // Somebody finishing the sign-in Terminal has open: { accountId, email }.
     case 'mock.signIn':
       signInNewLogin(p);
