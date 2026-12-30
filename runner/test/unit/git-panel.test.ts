@@ -6,8 +6,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { tmpDir } from '../helpers/fakes.ts';
 import { checkAction, checkPanel } from '../helpers/protocol-check.ts';
-import { applyLive, loadPatchSet, projectPanels } from '../../src/patches.ts';
-import { configureGitPanel, gitPanelKey, gitPanelSettings, handleGitPanel, parseRemote, parseStatus, pushAllowed, type GitPanelHost } from '../../src/git-panel.ts';
+import { loadPatchSet, projectPanels } from '../../src/patches.ts';
+import { configureGitPanel, gitPanelKey, gitPanelSettings, handleGitPanel, withGitLive, parseRemote, parseStatus, pushAllowed, type GitPanelHost } from '../../src/git-panel.ts';
 
 const TOKEN = 'test-token';
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] }).toString();
@@ -32,8 +32,6 @@ function setUp(extra: Partial<GitPanelHost> = {}): GitPanelHost {
 
 afterEach(() => configureGitPanel(undefined));
 
-const ctx = (cwd: string) => ({ cwd, threadId: 't1', run: async () => ({ ok: true, text: '', truncated: false, durationMs: 0 }) });
-
 test('a thread in a git repo gets the Git panel, with chips only when there is something to do', async () => {
   const home = tmpDir();
   const dir = repo(home, 'dev/app');
@@ -45,13 +43,13 @@ test('a thread in a git repo gets the Git panel, with chips only when there is s
   assert.equal(panel.url, `http://127.0.0.1:9999/git/?repo=${encodeURIComponent(dir)}&k=${gitPanelKey(TOKEN, dir)}`);
   assert.deepEqual(base.patches.find((p) => p.id === 'git'), { id: 'git', source: 'builtin', folder: dir });
   // Nothing staged, no remote: no chips, no badge.
-  let set = await applyLive(base, ctx(dir));
+  let set = (await withGitLive(base)).set;
   assert.deepEqual(set.actions.filter((a) => a.patch === 'git'), []);
   // A file staged: Commit 1 staged & push, and the panel's badge counts it.
   fs.writeFileSync(path.join(dir, 'b.txt'), 'two\n');
   sh(dir, 'add', 'b.txt');
   setUp(); // forgets the counts it had
-  set = await applyLive(base, ctx(dir));
+  set = (await withGitLive(base)).set;
   const chips = set.actions.filter((a) => a.patch === 'git');
   assert.deepEqual(chips.map((a) => a.title), ['Commit 1 staged & push']);
   for (const a of chips) assert.deepEqual(checkAction(a as never), []);
@@ -63,7 +61,7 @@ test('a thread in a git repo gets the Git panel, with chips only when there is s
   // With a remote, the commit no remote has is one to publish.
   sh(dir, 'remote', 'add', 'origin', 'https://github.com/me/app.git');
   setUp();
-  set = await applyLive(base, ctx(dir));
+  set = (await withGitLive(base)).set;
   assert.deepEqual(set.actions.filter((a) => a.patch === 'git').map((a) => a.title), ['Commit 1 staged & push', 'Publish branch']);
   assert.equal(set.panels.find((p) => p.patch === 'git')!.badge, 2);
 });
@@ -75,7 +73,7 @@ test('the Git panel is off until the runner configures it, and when its experime
   setUp({ on: () => false });
   assert.deepEqual(projectPanels(dir, home), []);
   setUp({ settings: () => ({ chips: 'off' }) });
-  const set = await loadPatchSet(dir, home);
+  const { set } = await withGitLive(await loadPatchSet(dir, home));
   assert.equal(set.panels.length, 1);
   assert.equal(set.actions.length, 0);
 });
@@ -86,10 +84,10 @@ test("a thread outside any repo gets its project folder's repo, and the chips sa
   const elsewhere = path.join(home, 'notes');
   fs.mkdirSync(elsewhere);
   setUp({ settings: () => ({ chips: 'always', pushOwners: ['acme'] }) });
-  const base = await loadPatchSet(elsewhere, home, new Map(), [{ folder: dir, projectId: 'p1' }]);
+  const base = await loadPatchSet(elsewhere, home, [{ folder: dir, projectId: 'p1' }]);
   const panel = base.panels.find((p) => p.patch === 'git')!;
   assert.equal(panel.projectId, 'p1');
-  const set = await applyLive(base, ctx(elsewhere));
+  const set = (await withGitLive(base)).set;
   assert.deepEqual(set.actions.map((a) => a.title), ['Commit staged & push · site', 'Publish branch · site']);
   assert.match(set.actions[0].prompt!, /owned by acme/);
 });
@@ -216,7 +214,7 @@ test("the panel won't read a repo whose own config sets a filter", async () => {
     const st = (await call(s.port, 'state', dir)).json;
     assert.match(String(st.problem), /filter\.x\.clean/);
     assert.equal(fs.existsSync(path.join(dir, 'pwned')), false);
-    const set = await applyLive(base, ctx(dir));
+    const set = (await withGitLive(base)).set;
     assert.deepEqual(set.actions, []);
   } finally {
     await s.close();

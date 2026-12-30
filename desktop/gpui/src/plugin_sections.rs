@@ -42,7 +42,7 @@ impl Threadbear {
     }
 
     /// `order` with every section that's on in it somewhere.
-    pub(crate) fn with_plugins_placed(&self, order: &[&'static str]) -> Vec<&'static str> {
+    pub(crate) fn with_plugins_placed(&self, order: &[String]) -> Vec<String> {
         with_plugin_sections(order, self.plugin_sections.on().iter().map(|s| s.key))
     }
 
@@ -90,10 +90,10 @@ impl Threadbear {
         if searching {
             return !section.rows.is_empty();
         }
-        self.section_shows(section.key)
+        self.section_shows(&section.key)
             && (!section.rows.is_empty()
                 || section.key == "inbox"
-                || self.plugin_sections.draws(section.key))
+                || self.plugin_sections.draws(&section.key))
     }
 
     /// Asks for the rows of each that can be seen and is due. Run as the
@@ -149,7 +149,7 @@ impl Threadbear {
     /// why the last read failed.
     pub(crate) fn render_section_mark(
         &self,
-        key: &'static str,
+        key: &str,
         p: &Palette,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
@@ -177,6 +177,7 @@ impl Threadbear {
         }
         let warning = self.plugin_sections.warning(key, now_ms())?;
         let fg = p.fg;
+        let again = key.to_owned();
         Some(
             tipped!(
                 slot()
@@ -187,7 +188,7 @@ impl Threadbear {
                 warning
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                this.refresh_plugin_section(key, cx);
+                this.refresh_plugin_section(&again, cx);
             }))
             .child(icons::symbol("exclamationmark.triangle").with_size(px(11.)))
             .into_any_element(),

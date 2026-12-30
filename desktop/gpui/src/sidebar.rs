@@ -2765,7 +2765,7 @@ impl Threadbear {
                 for (key, row) in self.render_inbox_tasks(tasks, &p, cx) {
                     body = place(key, row, body);
                 }
-                for (key, row) in self.render_plugin_rows(section.key, &p, cx) {
+                for (key, row) in self.render_plugin_rows(kept_str(&section.key), &p, cx) {
                     body = place(key, row, body);
                 }
                 let groups = (section.key == "inbox").then(|| self.shown_inbox_groups(cx, now));
@@ -3501,7 +3501,8 @@ impl Threadbear {
                 .and_then(|ic| ic.symbol.as_deref())
                 .filter(|s| icons::try_symbol(s).is_some())
                 .unwrap_or("folder"),
-            None => section_symbol(key),
+            // Threadbear's own, or a plugin's.
+            None => self.symbol_of_section(key),
         }
         .to_owned()
     }

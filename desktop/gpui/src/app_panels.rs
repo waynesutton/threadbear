@@ -67,7 +67,7 @@ impl Render for AppPanelView {
             Some(items) => {
                 // Only for whose files a row's are: this computer's, whatever
                 // the open thread runs on.
-                let thread = t.pane_thread().unwrap_or_default();
+                let thread = t.pane_thread(cx).unwrap_or_default();
                 let thread = crate::elsewhere::on_machine(thread, None);
                 let p = palette(cx);
                 self.side.update(cx, |side, cx| {

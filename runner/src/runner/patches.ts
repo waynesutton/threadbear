@@ -18,6 +18,7 @@ import { CLAUDE_PATCH_ID, claudeCommands, claudeOptions, settingsCommands, setti
 import { canonicalPath, inPatchFolder, runsAsCodeByName, type CodeWrite } from '../code-writes.ts';
 import type { PatchInfo } from '../protocol.ts';
 import { plainLine, waitingWhy } from '../patch-changes.ts';
+import { withGitLive } from '../git-panel.ts';
 import { isInside, EMPTY_PATCH_SET, projectRoots, loadPatchSet, projectPanels, renderPanel, runCommand, type CommandOutcome, type PanelRender, type PatchSet, type ProjectFolder, worktreePatchFiles } from '../patches.ts';
 import { realpath, repoTop } from '../module-scan.ts';
 import { trustBoundEnv } from '../script-trust.ts';
@@ -188,10 +189,12 @@ export const patchesPart = {
       // Claude threads only: a Codex thread doesn't read them.
       const claude = rec.provider === 'claude' ? await this.claudePatchInfo(cwd, claudeOptions(rec)) : undefined;
       if (claude) base = { ...base, patches: [...base.patches, claude] };
-      set = base;
+      // fork: the Git panel's badge and chips (git-panel.ts).
+      const git = await withGitLive(base);
+      set = git.set;
       const plugins = this.pluginsFor(st);
       if (plugins?.panels.length || plugins?.actions.length) set = { ...set, panels: [...set.panels, ...plugins.panels], actions: [...set.actions, ...plugins.actions] };
-      pluginsLive = plugins?.live ?? false;
+      pluginsLive = git.live || (plugins?.live ?? false);
       const pressesBefore = entry.presses ?? 0;
       const borrowed = await this.borrowedPanelSet(st);
       if (borrowed.length) set = { ...set, panels: [...set.panels, ...borrowed] };

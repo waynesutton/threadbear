@@ -486,7 +486,7 @@ export async function storageInUse(ctx: QueryCtx | MutationCtx, storageId: Id<'_
   for (const table of [...PICTURE_TABLES, 'commandFiles', 'artifacts', 'archiveText', 'archiveSegmentFiles'] as const) {
     if (await ctx.db.query(table).withIndex('by_storageId', (q) => q.eq('storageId', storageId)).first()) return true;
   }
-  // A published print's Open Graph preview image (API 211).
+  // A published print's Open Graph preview image (API 218).
   if (await ctx.db.query('prints').withIndex('by_ogImageStorageId', (q) => q.eq('ogImageStorageId', storageId)).first()) return true;
   // The picture of whose Threadbear it is (phoneProfile.ts).
   if (fileOf((await readProfile(ctx))?.picture) === storageId) return true;
@@ -3018,7 +3018,7 @@ export const unpublishPrint = mutation({
   },
 });
 
-// A print's newest version under its private link, /a/<name> (API 215):
+// A print's newest version under its private link, /a/<name> (API 222):
 // opened only with the user's own sign-in (prints.ts openPrivatePrint).
 // Sent again for each new version; another name moves the link. Owner key
 // only, as for hosted pages: another runner can't put a page at a name the
@@ -5465,7 +5465,7 @@ const indexDoc = v.object({
   permissionMode: v.optional(v.string()), // since API 88
   waitState: v.optional(v.string()), // since API 99
   turnStartedAt: v.optional(v.string()), // since API 170
-  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 216
+  projects: v.optional(v.array(v.object({ id: v.string(), title: v.string() }))), // since API 223
 });
 
 // Rows made or changed, and threads gone. With `keep`, every row of the

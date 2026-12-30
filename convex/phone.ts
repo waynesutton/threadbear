@@ -1905,7 +1905,7 @@ export const resolveArtifactAccessRequest = mutation({
 });
 
 // fork: Bearbot. Renames a project, or archives or restores it, from the phone
-// (API 214). A project is its runner's, so this only queues a `project`
+// (API 221). A project is its runner's, so this only queues a `project`
 // command there: the runner applies it as the Mac app's own save does
 // (projects.update) and the mirror follows with its next projects batch.
 // Goals, state and notes stay the Mac's: a phone has no editor that could

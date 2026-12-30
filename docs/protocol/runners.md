@@ -70,7 +70,7 @@ or `false` if the backend left one of them out.
   permissionMode?, turnStartedAt?, projects?`
   (`startedBy` from API 23, without its `threadId`; `asked` from API 32; `keywords` from API 74;
   `turnStartedAt`, for a working row's timer, from API 170;
-  `projects`, `{ id, title }[]`, from API 216, where a runner key's row keeps
+  `projects`, `{ id, title }[]`, from API 223, where a runner key's row keeps
   only its own runner's, at most 10 with 100-byte titles, and drops them all
   before the row would be too big to list;
   `permissionMode` from API 88, which the backend cuts to 16 bytes for a
@@ -142,7 +142,7 @@ type RemoteThread = { runnerId: string, threadId: string, title, cwd,
   starredAt?, startedBy?, asked?, keywords?, permissionMode?, waitState?, moving?,
   modelInUse?, effort?, effortInUse?,
   projects?: { id: string, title: string }[] }
-                       // From backend API 216: that runner's own projects.
+                       // From backend API 223: that runner's own projects.
                        // They're names to show: this Mac has no page for
                        // them, and can't take the thread in or out of one.
 ```

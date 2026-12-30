@@ -88,22 +88,22 @@ pub fn plugin_key(raw: &str) -> Option<&'static str> {
 /// The list's order with each of `keys` in it: one that's new goes after
 /// Running, and after any plugin's there already.
 pub fn with_plugin_sections(
-    order: &[&'static str],
+    order: &[String],
     keys: impl IntoIterator<Item = &'static str>,
-) -> Vec<&'static str> {
+) -> Vec<String> {
     let mut out = order.to_vec();
     for key in keys {
-        if out.contains(&key) {
+        if out.iter().any(|k| k == key) {
             continue;
         }
         let mut at = out
             .iter()
-            .position(|k| *k == "running")
+            .position(|k| k == "running")
             .map_or(out.len(), |i| i + 1);
         while out.get(at).is_some_and(|k| is_plugin_key(k)) {
             at += 1;
         }
-        out.insert(at, key);
+        out.insert(at, key.to_owned());
     }
     out
 }
@@ -525,7 +525,7 @@ mod tests {
 
     #[test]
     fn a_new_section_goes_after_running_and_a_placed_one_stays() {
-        let order = ["starred", "inbox", "running", "hibernating", "archived"];
+        let order = ["starred", "inbox", "running", "hibernating", "archived"].map(str::to_owned);
         let two = with_plugin_sections(&order, ["plugin.a.b", "plugin.a.c"]);
         assert_eq!(
             two,
@@ -539,7 +539,7 @@ mod tests {
                 "archived"
             ]
         );
-        let placed = ["plugin.a.b", "running", "starred"];
+        let placed = ["plugin.a.b", "running", "starred"].map(str::to_owned);
         assert_eq!(
             with_plugin_sections(&placed, ["plugin.a.b", "plugin.a.c"]),
             ["plugin.a.b", "running", "plugin.a.c", "starred"]

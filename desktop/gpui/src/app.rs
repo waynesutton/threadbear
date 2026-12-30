@@ -3643,7 +3643,7 @@ impl Threadbear {
         let shown = all().filter(|t| query.is_empty() || inbox::matches(t, &query));
         let no_tiers = HashMap::new();
         let tiers = priority.as_ref().map(|i| &*i.tiers).unwrap_or(&no_tiers);
-        let mut sections = inbox::sections_prioritized(
+        let sections = inbox::sections_prioritized(
             shown,
             now,
             self.sidebar.order,

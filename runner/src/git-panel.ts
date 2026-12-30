@@ -31,7 +31,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
-import type { Action, Panel } from './protocol.ts';
+import type { Action, Panel, PatchInfo } from './protocol.ts';
 import { gitProgram, untrustedGit } from './safe-git.ts';
 
 export const GIT_PATCH = 'git';
@@ -137,6 +137,47 @@ export function gitPatch(top: string, fromProject: boolean): GitPatch | undefine
     actions.push(commit, sync);
   }
   return { panel, actions, live };
+}
+
+const LIVE_MS = 10_000;
+
+/**
+ * A thread's set with each Git panel's badge and the chips there's something
+ * to do for, as they are now (runner/patches.ts readPatches). `live`: it has
+ * one, so it's read again every little while. A repo that can't be read, or
+ * takes over 10 seconds, has neither and stops nothing else.
+ */
+export async function withGitLive<T extends { panels: Panel[]; actions: Action[]; patches: PatchInfo[] }>(set: T): Promise<{ set: T; live: boolean }> {
+  // "git", or "web:git" when two of a project's folders have one (patches.ts freeId).
+  const infos = set.patches.filter((p) => p.source === 'builtin' && p.folder !== undefined && (p.id === GIT_PATCH || p.id.replace(/-\d+$/, '').endsWith(`:${GIT_PATCH}`)));
+  if (!infos.length) return { set, live: false };
+  const badges = new Map<string, number>();
+  const actions: Action[] = [];
+  const now = async <V>(read: (() => unknown) | undefined): Promise<V | undefined> => {
+    if (!read) return undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return (await Promise.race([Promise.resolve().then(read), new Promise((resolve) => (timer = setTimeout(resolve, LIVE_MS)))])) as V | undefined;
+    } catch {
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  for (const info of infos) {
+    const git = gitPatch(info.folder!, info.projectId !== undefined);
+    if (!git) continue;
+    const badge = await now<number>(git.live.get(git.panel.id)?.badge);
+    if (badge) badges.set(info.id, badge);
+    for (const action of git.actions) {
+      const reads = git.live.get(action.id);
+      if (!(await now<boolean>(reads?.when))) continue;
+      const label = await now<string>(reads?.label);
+      actions.push({ ...action, id: info.id + action.id.slice(GIT_PATCH.length), patch: info.id, ...(label ? { title: label } : {}), ...(info.projectId !== undefined ? { projectId: info.projectId } : {}) });
+    }
+  }
+  const panels = set.panels.map((p) => (badges.has(p.patch) ? { ...p, badge: badges.get(p.patch)! } : p));
+  return { set: { ...set, panels, actions: [...set.actions, ...actions] }, live: true };
 }
 
 const WHICH_REPO = `Which repo: this thread's folder if it's in a git repo. If it isn't, use the first git repo among the folders of this thread's projects (read_project lists them) and run git there with git -C. Say which repo you used.`;

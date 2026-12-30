@@ -1,17 +1,17 @@
 {
   "claude": {
-    "instructions": 4079,
-    "tools": 68523,
-    "total": 72602
+    "instructions": 4075,
+    "tools": 68514,
+    "total": 72589
   },
   "codex": {
-    "instructions": 2267,
-    "tools": 68613,
-    "total": 70880
+    "instructions": 2263,
+    "tools": 68604,
+    "total": 70867
   },
   "worktreeInstructions": 654,
   "perTool": {
-    "add_button": 1944,
+    "add_button": 1942,
     "add_page_to_project": 298,
     "add_print_to_project": 347,
     "ask_council": 1402,

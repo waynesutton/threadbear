@@ -10,7 +10,6 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import zlib from 'node:zlib';
 import { tmpDir } from '../helpers/tmp.ts';
-import { PATIENCE_MS } from '../helpers/patience.ts';
 import { words } from '../../src/archive-docs.ts';
 import { ArchiveIndex, type Cut } from '../../src/archive-index.ts';
 import { UNDATED_END, type Period } from '../../src/archive-periods.ts';

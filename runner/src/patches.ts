@@ -33,6 +33,7 @@ import { digestOf } from './trusted-fs.ts';
 import { inBackground } from './background.ts';
 import { CUT_LOOKAHEAD, cutWhole, safeEnd, safeEndOfPartial } from './safe-cut.ts';
 import { groupAlive, killGroup } from './proc.ts';
+import { GIT_PATCH, gitPanelOn, gitPatch } from './git-panel.ts';
 import type { PluginSignIn } from './plugin-sign-ins.ts';
 
 export const CONVEX_DASHBOARD = 'https://dashboard.convex.dev';
@@ -165,6 +166,15 @@ function builtins(cwd: string, home: string, roots: ProjectFolder[], dirs: Folde
     if (xcodeDir && !found.has('xcode@' + xcodeDir)) {
       found.add('xcode@' + xcodeDir);
       out.push(inFolder({ info: { id: 'xcode', source: 'builtin' }, panels: [simulatorPanel(xcodeDir)] }, root, xcodeDir));
+    }
+    // fork: the Git panel (git-panel.ts), for the repo the folder is in; its
+    // badge and chips are added as the thread's folder is read (withGitLive).
+    // A .git file is a worktree's or a submodule's.
+    const gitDir = gitPanelOn() ? findUp(start, home, (d) => dirs.exists(path.join(d, '.git'))) : undefined;
+    if (gitDir && !found.has('git@' + gitDir)) {
+      found.add('git@' + gitDir);
+      const git = gitPatch(gitDir, root !== undefined);
+      if (git) out.push(inFolder({ info: { id: GIT_PATCH, source: 'builtin', folder: gitDir }, panels: [git.panel] }, root, gitDir));
     }
   };
   add(cwd);

@@ -47,7 +47,7 @@ async function cloudRunner({ claudePath = '/nonexistent/claude' } = {}) {
     claudePath,
     registry: new ProcessRegistry(tmpDir(), nullLogger),
     log: nullLogger,
-    mcpServersFor: (id, inSprite) => ({ threadbear: threadbearMcpServer(runner, id, undefined, undefined, undefined, () => true, () => false, undefined, undefined, undefined, undefined, undefined, undefined, false, inSprite ? runner.spriteSeat(id) : undefined) }),
+    mcpServersFor: (id, inSprite) => ({ threadbear: threadbearMcpServer(runner, id, undefined, undefined, undefined, () => true, () => false, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, inSprite ? runner.spriteSeat(id) : undefined) }),
   });
   const codex = withCodex().find((a) => a.provider === 'codex')!;
   // Each login's room and sign-in as this machine has noted them.
