@@ -77,6 +77,7 @@ fn right_rail(column: Vec<AnyElement>, foot: Option<AnyElement>, cx: &App) -> An
         .flex_none()
         .w(px(RIGHT_RAIL_WIDTH))
         .h_full()
+        .bg(crate::style::themed(cx).map_or(cx.theme().sidebar, |p| crate::style::hex(p.rail)))
         .child(
             div()
                 .absolute()

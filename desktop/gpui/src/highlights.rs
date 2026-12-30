@@ -2908,6 +2908,9 @@ impl SidePane {
         let flags = self.flags.get(&thread.id).copied().unwrap_or_default();
         let mut list = v_flex().pb(px(16.));
 
+        for row in &projects {
+            list = list.child(self.project_actions(row, p, window, cx));
+        }
         if let Some(brief) = &sections.brief {
             let points = HighlightSections::points(brief);
             let many = points.len() > 1;

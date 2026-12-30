@@ -7,6 +7,8 @@ Feature: A plugin's panel that's in no thread
   # mock (@plugin-app-panels) has two plugins on. Server health is in no
   # project, so it's read at once. Channel is for northwind, with a list (Video
   # comments) and a page (Video numbers), both waiting for its Start there.
+  # fork: a new thread has a rail of its own here (draft_pane.rs), and Prints
+  # is under Files.
 
   Background:
     Given the app is connected to a runner with the demo threads
@@ -14,16 +16,16 @@ Feature: A plugin's panel that's in no thread
   @plugins.panels @plugins @plugin-app-panels
   Scenario: Its button is on the rail in every thread, after the thread's own panels
     When I open the thread "Add dark mode to the dashboard"
-    Then the right rail ends with "Files | Video comments | Video numbers | Server health"
+    Then the right rail ends with "Files | Prints | Video comments | Video numbers | Server health"
     And the rail's "Server health" button counts 1 and says "1 of 4 is slow"
     And the rail's "Video comments" button is for "northwind"
     When I open the thread "Rename the Settings tabs"
-    Then the right rail ends with "Files | Video comments | Video numbers | Server health"
+    Then the right rail ends with "Files | Prints | Video comments | Video numbers | Server health"
 
   @plugins.panels @plugins @plugin-app-panels
   Scenario: With no thread open the rail is there for it, and it opens
     When I start a new thread
-    Then the right rail has only "Video comments | Video numbers | Server health"
+    Then the right rail has only "Highlights | Files | Prints | Video comments | Video numbers | Server health"
     When I click "Server health" in the right rail
     Then the app-wide panel "Server health" shows "api | web | docs | mail"
     When I click "Server health" in the right rail
@@ -111,7 +113,7 @@ Feature: A plugin's panel that's in no thread
     Then there's no app-wide panel "Server health"
     When I go back to the threads
     And I start a new thread
-    Then the right rail has only "Video comments | Video numbers"
+    Then the right rail has only "Highlights | Files | Prints | Video comments | Video numbers"
 
   @plugins.panels @plugins @plugin-app-panels
   Scenario: One that turns out to have nothing to show closes by itself, with no error
@@ -136,9 +138,9 @@ Feature: A plugin's panel that's in no thread
     And nothing the app says has "mock-1234" in it
 
   @plugins.panels @plugins
-  Scenario: With no such panel there's no rail when no thread is open
+  Scenario: With no such panel a new thread's rail has only its own
     When I start a new thread
-    Then the right rail has nothing
+    Then the right rail has only "Highlights | Files | Prints"
 
   @plugins.panels @plugins @plugin-app-panels @web-runtime
   Scenario: Its page isn't loaded again as I go from thread to thread

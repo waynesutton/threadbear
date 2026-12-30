@@ -411,6 +411,8 @@ When('I click {string} in Settings', async function (this: ThreadbearWorld, titl
   // is still reading back the state and all the buttons are disabled.
   await this.until('Cloud controls enabled', (d) => section(d)?.busy !== true);
   for (const end = Date.now() + 10_000; ;) {
+    // A press on one still sliding lands where it was, and says ok.
+    await this.until('nothing moving', async () => !(JSON.parse(await this.app.do({ cmd: 'motion' })) as { moving: boolean }).moving);
     const said = await this.app.do({ cmd: 'click', title, settings: true }).catch((e: Error) => `error ${e.message}`);
     if (!said.startsWith('error')) return;
     assert.ok(Date.now() < end, said);

@@ -1707,10 +1707,29 @@ fn step(
         "click" => {
             let title = text(cmd, "title");
             window.render_frame(cx);
-            let target = window
-                .find_all_by_label(title)
-                .into_iter()
-                .find(|e| e.visible());
+            let shown = |window: &Window| {
+                window
+                    .find_all_by_label(title)
+                    .into_iter()
+                    .find(|e| e.visible())
+            };
+            let mut target = shown(window);
+            // One further down Settings is scrolled to first, as by its tip.
+            // Not a dialog's over it, which is only still sliding in.
+            if target.is_none() && cmd["settings"].as_bool() == Some(true) {
+                let page = window.try_find("settings-page");
+                let below = window.find_all_by_label(title).into_iter().find(|e| {
+                    page.as_ref()
+                        .is_some_and(|page| e.path().starts_with(page.path()))
+                });
+                if let Some(e) = below {
+                    if crate::settings_window::scroll_into_view(app, e.bounds(), cx) {
+                        window.refresh();
+                        window.render_frame(cx);
+                        target = shown(window);
+                    }
+                }
+            }
             let Some(target) = target else {
                 return Err(format!("no button called {title:?}"));
             };

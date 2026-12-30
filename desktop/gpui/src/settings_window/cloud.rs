@@ -91,6 +91,23 @@ fn lines(state: Option<&CloudState>, runner: &CloudRunner) -> Vec<Line> {
     cloud::lines(state, runner, &threadbear_core::chrono::Local::now())
 }
 
+/// A row whose controls go under its words once they'd squeeze them: Settings
+/// is a page beside the lists here, so it can be narrow.
+fn wrapping_row(words: impl Styled + IntoElement, controls: impl IntoElement) -> AnyElement {
+    h_flex()
+        .flex_wrap()
+        .min_h(px(36.))
+        .px(px(super::ROW_INSET))
+        .py(px(6.))
+        .gap(px(12.))
+        .items_center()
+        .text_size(px(13.))
+        .line_height(px(17.))
+        .child(words.flex_1().flex_basis(px(220.)).min_w_0())
+        .child(controls)
+        .into_any_element()
+}
+
 /// Signing Cloud in to Codex: whose login it has, or the code to type.
 fn codex_row(
     app: &WeakEntity<Threadbear>,
@@ -127,7 +144,7 @@ fn codex_row(
         );
     // One line until there's a code to type or something to put right.
     if card.buttons.len() == 1 {
-        return row_with(words.into_any_element(), buttons.into_any_element(), cx);
+        return wrapping_row(words, buttons);
     }
     let body = words.child(
         v_flex()
@@ -207,20 +224,7 @@ impl SettingsWindow {
                         .child(e),
                 )
             });
-        // Settings is a page beside the lists here, so it can be narrow: the
-        // buttons go under the words once they'd squeeze them.
-        let mut rows = vec![h_flex()
-            .flex_wrap()
-            .min_h(px(36.))
-            .px(px(super::ROW_INSET))
-            .py(px(6.))
-            .gap(px(12.))
-            .items_center()
-            .text_size(px(13.))
-            .line_height(px(17.))
-            .child(state.flex_1().flex_basis(px(220.)).min_w_0())
-            .child(buttons(acts(&runner)))
-            .into_any_element()];
+        let mut rows = vec![wrapping_row(state, buttons(acts(&runner)))];
         let facts = lines(known.as_ref(), &runner).into_iter().enumerate();
         rows.extend(facts.map(|(ix, line)| {
             let acts = line_acts((ix, &line));
@@ -249,6 +253,8 @@ impl SettingsWindow {
                             .child(note),
                     )
             });
+            // One with only a short value stays on one line however narrow.
+            let wraps = note.is_some() || !acts.is_empty();
             let about = v_flex()
                 .id(id)
                 .py(px(4.))
@@ -256,12 +262,18 @@ impl SettingsWindow {
                 .child(line.label)
                 .children(note);
             let end = h_flex()
-                .flex_none()
                 .gap(px(10.))
                 .items_center()
                 .child(div().text_color(secondary).child(line.value))
                 .when(!acts.is_empty(), |s| s.child(buttons(acts)));
-            row_with(about.into_any_element(), end.into_any_element(), cx)
+            if wraps {
+                return wrapping_row(about, end.flex_wrap().max_w_full());
+            }
+            row_with(
+                about.into_any_element(),
+                end.flex_none().into_any_element(),
+                cx,
+            )
         }));
         rows.extend(codex.map(|card| codex_row(&self.app, &card, busy.as_ref(), cx)));
         Some(section("settings-cloud", cloud::NAME, ABOUT, ASK, rows, cx))
