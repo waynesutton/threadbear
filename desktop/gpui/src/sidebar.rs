@@ -622,6 +622,8 @@ pub(crate) enum MenuAction {
     /// The header's ... menu (header.rs).
     CopyTranscript,
     OpenOnWeb,
+    /// What the thread's folder, or the open project's, would run of its own.
+    SetupHooks,
     ThreadProject {
         thread: String,
         add: Option<String>,
@@ -1825,6 +1827,7 @@ impl Threadbear {
             MenuAction::BearColor(bear, color) => return self.set_bear_color(bear, color, cx),
             MenuAction::Print(action) => return self.run_print_action(action, window, cx),
             MenuAction::Bears(action) => return self.run_bears_action(action, window, cx),
+            MenuAction::SetupHooks => return self.show_pane(crate::shell::SETUP_HOOKS, cx),
             MenuAction::ProjectTask(action) => {
                 return self.run_project_task_menu(action, window, cx)
             }
@@ -1933,6 +1936,7 @@ impl Threadbear {
             | MenuAction::EditLeftBar
             | MenuAction::Section(_)
             | MenuAction::Project(_)
+            | MenuAction::SetupHooks
             | MenuAction::BearColor(..)
             | MenuAction::Print(_)
             | MenuAction::Bears(_)
@@ -6408,9 +6412,12 @@ pub(crate) fn automation(
         // its tip. As the Swift app's: `right` right-clicks (a left click otherwise,
         // the sort button's) and `ticks` puts "[x] " before a ticked line.
         "realMenu" => {
-            let prefix = cmd["tipPrefix"]
-                .as_str()
-                .ok_or("realMenu here takes tipPrefix")?;
+            // By its element's id where others on screen are called the same.
+            let (id, prefix) = (cmd["id"].as_str(), cmd["tipPrefix"].as_str());
+            let named = id
+                .or(prefix)
+                .ok_or("realMenu here takes tipPrefix or id")?
+                .to_owned();
             let button = if cmd["right"].as_bool() == Some(true) {
                 MouseButton::Right
             } else {
@@ -6419,19 +6426,26 @@ pub(crate) fn automation(
             // A click through real events and hit testing, as a person's
             // goes, on the control whose tooltip starts with this.
             window.render_frame(cx);
-            let Some(row) = window
-                .elements()
-                .into_iter()
-                .filter(|e| e.visible() && e.label().is_some_and(|l| l.starts_with(prefix)))
-                .next_back()
-            else {
-                return Err(format!("no row with the tip {prefix:?} on screen"));
+            let row = if id.is_some() {
+                window
+                    .try_find(SharedString::from(named.clone()))
+                    .filter(|e| e.visible())
+            } else {
+                window
+                    .elements()
+                    .into_iter()
+                    .filter(|e| e.visible() && e.label().is_some_and(|l| l.starts_with(&*named)))
+                    .next_back()
+            };
+            let Some(row) = row else {
+                return Err(format!("nothing called {named:?} on screen"));
             };
             let at = row.visible_bounds().center();
             window.pointer_move(at, None, cx);
             window.pointer_down(at, button, cx);
             window.pointer_up(at, button, cx);
             let ticks = cmd["ticks"].as_bool() == Some(true);
+            let details = cmd["details"].as_bool() == Some(true);
             let titles: Vec<String> = app
                 .read(cx)
                 .sidebar
@@ -6441,9 +6455,12 @@ pub(crate) fn automation(
                 .filter(|r| !r.separator)
                 .map(|r| {
                     format!(
-                        "{}{}{}",
+                        "{}{}{}{}",
                         if ticks && r.checked { "[x] " } else { "" },
                         r.title,
+                        (r.detail.as_ref().filter(|_| details))
+                            .map(|d| format!(": {d}"))
+                            .unwrap_or_default(),
                         if r.children.is_empty() { "" } else { " >" }
                     )
                 })
