@@ -1129,7 +1129,7 @@ impl Threadbear {
 
     /// `ProjectMenu`: archive, merge and delete. On a
     /// card, a sidebar heading and the bar's ... over its page.
-    pub(crate) fn project_menu_rows(&self, project: &Project) -> Vec<MenuRow> {
+    pub(crate) fn project_menu_rows(&self, project: &Project, cx: &App) -> Vec<MenuRow> {
         let id = project.id.clone();
         let act = |a: ProjectAction| MenuAction::Project(a);
         let mut rows = Vec::new();
@@ -1188,7 +1188,7 @@ impl Threadbear {
         }
         rows.push(MenuRow::separator());
         if self.projects.open.as_deref() == Some(id.as_str()) {
-            rows.extend(self.setup_hooks_row(None));
+            rows.extend(self.setup_hooks_row(None, cx));
         }
         rows.push(MenuRow::item(
             "Copy project id",
@@ -1219,7 +1219,7 @@ impl Threadbear {
         let Some(project) = self.project(id).cloned() else {
             return;
         };
-        let rows = self.project_menu_rows(&project);
+        let rows = self.project_menu_rows(&project, cx);
         self.open_menu(None, rows, position, false, window, cx);
     }
 

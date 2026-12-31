@@ -1363,7 +1363,7 @@ impl Threadbear {
         // the row's menu ends with that divider and item.
         rows.truncate(rows.len().saturating_sub(2));
         rows.push(MenuRow::separator());
-        rows.extend(self.setup_hooks_row(Some(&id)));
+        rows.extend(self.setup_hooks_row(Some(&id), cx));
         rows.push(
             MenuRow::item(
                 "Copy transcript as Markdown",
@@ -1391,8 +1391,8 @@ impl Threadbear {
     /// Setup and hooks, in the ... menu of the thread it's for, or of the
     /// project whose page is open (None): only while there's any, and only
     /// where the pane shows that one's.
-    pub(crate) fn setup_hooks_row(&self, thread: Option<&str>) -> Option<MenuRow> {
-        let here = self.pane_thread().filter(|t| match thread {
+    pub(crate) fn setup_hooks_row(&self, thread: Option<&str>, cx: &App) -> Option<MenuRow> {
+        let here = self.pane_thread(cx).filter(|t| match thread {
             Some(id) => self.projects.open.is_none() && t.id == id,
             None => self.projects.open.is_some(),
         })?;
