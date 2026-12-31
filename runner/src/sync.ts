@@ -399,9 +399,9 @@ export const TASK_DELETE_API_VERSION = 146;
 // (sync:projectTasksSince, project-tasks-store.ts connect) rather than the whole list.
 export const TASK_SINCE_API_VERSION = 160;
 export const ARTIFACT_LIST_API_VERSION = 137;
-// API 217: per-provider defaultModels/defaultEfforts and optional lockModels
+// API 218: per-provider defaultModels/defaultEfforts and optional lockModels
 // on shared pools and usagePools heartbeats.
-const POOL_MODEL_DEFAULTS_API_VERSION = 217;
+const POOL_MODEL_DEFAULTS_API_VERSION = 218;
 export const ARTIFACT_PROJECT_API_VERSION = 190;
 // From this one a row's share says whether the pictures go with it.
 export const SHARE_PICTURES_API_VERSION = 191;
@@ -413,7 +413,7 @@ const HELD_CREATE_API_VERSION = 135;
 // to 126, 132 when his took 127, 133 when his took 128, 134 when his took
 // 129, 138 when his took 130 to 133, 139 when his took 134, then 141 when
 // his took 135 and 136, then 142 when his took 137, then 143 when his took 138, then 145 when his took 139 and 140, then 146 when his took 141, then 149 when his took 142 to 144).
-export const COMPLETION_API_VERSION = 206;
+export const COMPLETION_API_VERSION = 207;
 // API 131: optional Linear-style metadata (`list`, `priority`, `kind`, `links`) on projectTasks.
 export const PROJECT_TASK_METADATA_API_VERSION = 131;
 // API 130: usagePools entries carry optional `folderKept: true` for pools tied
@@ -482,7 +482,7 @@ const HELD_NOTES = 200;
 // took 129 (7 Dec), then 135 when his took 130 to 133 (9 Dec), then 136
 // when his took 134 (10 Dec), then 138 when his took 135 and 136 (12 Dec), then 139 when his took 137
 // (13 Dec), then 140 when his took 138 (14 Dec), then 142 when his took 139 and 140 (15 Dec), then 143 when his took 141 (16 Dec), then 146 when his took 142 to 144.
-export const WEBHOOKS_API_VERSION = 203;
+export const WEBHOOKS_API_VERSION = 204;
 // sync:publishPrint and sync:unpublishPrint (Prints can be published).
 // This copy's: 73, then 77, then 80, then 81, moved to 96 when Mike's
 // release took 81 to 95 (20 Nov 2026), then 98 when his took 96 and 97,
@@ -493,16 +493,16 @@ export const WEBHOOKS_API_VERSION = 203;
 // then 130 when his took 129 (7 Dec), then 134 when his took 130 to 133
 // (9 Dec), then 135 when his took 134 (10 Dec), then 137 when his took
 // 135 and 136 (12 Dec), then 138 when his took 137 (13 Dec), then 139 when his took 138 (14 Dec), then 141 when his took 139 and 140 (15 Dec), then 142 when his took 141 (16 Dec), then 145 when his took 142 to 144.
-const PRINTS_API_VERSION = 202;
+const PRINTS_API_VERSION = 203;
 // sync:namePrint gives a published print a short link (this copy's: 140,
 // then 142 when the cloud runner work took 140 and 141, then 143 when Mike
 // took 128, then 144 when Mike took 129, then 148 when he took 130 to 133, then 149 when he took 134, then 151 when he took 135 and 136, then 152 when he took 137, then 153 when he took 138, then 155 when he took 139 and 140, then 156 when he took 141, then 159 when he took 142 to 144).
-const PRINT_NAMES_API_VERSION = 216;
+const PRINT_NAMES_API_VERSION = 217;
 // sync:setPrivatePrint keeps a print at /a/<name> for the user's own sign-in (this copy's).
-const PRIVATE_PRINTS_API_VERSION = 222;
+const PRIVATE_PRINTS_API_VERSION = 223;
 // A published print's link preview picture (og.png beside its index.html),
 // uploaded with it and served at /print/image/<slug> (this copy's: 157, then 158 when Mike took 141, then 161 when he took 142 to 144).
-const PRINT_OG_API_VERSION = 218;
+const PRINT_OG_API_VERSION = 219;
 // From this one sync:sharedThreads lists a runner's rows shared by link, which
 // it checks against its own threads on every start and every
 // SHARE_RECONCILE_MS (reconcileShares).
@@ -944,7 +944,7 @@ const WAIT_STATE_API_VERSION = 99;
 export const TURN_START_API_VERSION = 170;
 // From this one a threadIndex row carries the thread's projects, so another
 // Mac's sidebar names them (this copy's).
-export const INDEX_PROJECTS_API_VERSION = 223;
+export const INDEX_PROJECTS_API_VERSION = 224;
 // How far back a start looks for pictures, as new ones go up as they come.
 // Reading a whole log for each thread is too much to do for all of them on
 // every start, and it's the threads in use that Mike opens on the phone.
@@ -1362,7 +1362,7 @@ export type SyncDeps = {
   // Takes the other runners' readings of the same logins (API 39).
   sharedUsage?: { setShared(rows: SharedReading[]): void };
   // fork: Bearbot. A phone's rename or archive of a project (a `project`
-  // command, API 221), applied as Mike's own save. Absent in tests and on a box.
+  // command, API 222), applied as Mike's own save. Absent in tests and on a box.
   updateProject?: (projectId: string, change: { title?: string; archived?: boolean }) => void;
   // This machine's figures (runner-stats.ts). Absent in tests, which report none.
   sample?: () => Promise<MachineStats>;
@@ -8137,7 +8137,7 @@ export class ConvexSync {
         return undefined;
       }
       case 'project': {
-        // fork: Bearbot. phone:updateProject (API 221): only the title and
+        // fork: Bearbot. phone:updateProject (API 222): only the title and
         // archived, each checked again here as the backend isn't trusted to
         // have. The projects mirror follows with its next batch.
         if (!this.deps.updateProject) throw new Error("This runner can't change a project from the phone.");

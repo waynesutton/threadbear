@@ -557,7 +557,7 @@ export async function issueViewTicket(
   }
   // Check the limits before looking up the page and count the sign-in once the
   // page is known to be there, so a made-up slug leaves no counter behind.
-  // A print's private name (/a/<name>, API 222) gets a ticket the same way.
+  // A print's private name (/a/<name>, API 223) gets a ticket the same way.
   const named = isPrivatePrintName(slug);
   if (!named && !ARTIFACT_SLUG.test(slug)) return { ok: false, status: 404 };
   const limits = await viewLimits(tokenId, slug, source);
