@@ -46,7 +46,7 @@ It was all this one file once. Work made on that comes across by itself in `tb l
 | [threads.md](protocol/threads.md) | New threads from a disconnected phone, Pictures in a message, Documents from the phone, Videos from the phone, Send fast once, Queued calls, Plan first, Slash commands, A council, Context breakdown, Editing a message, Who started a thread, Who archived a thread, Search, Asking for a thread, Searching what was said, Searching Agent Archive, What Mike last asked, What Mike first asked (taken out), Loose ends, Nested threads, A quiet inbox, Inbox guess, Secrets |
 | [patches.md](protocol/patches.md) | Patches, The Convex panel, The Git panel, Plans as files, Skills |
 | [trust.md](protocol/trust.md) | Trusting a repo's worktree setup, What changed, Trusting a folder's Claude Code hooks, Git used for worktrees and deployment, Sandboxed threads (taken out) |
-| [panels.md](protocol/panels.md) | Highlights, Worktrees, Showing panels, The Browser panel, Profile page, Pull requests, Connectors, Shared MCP connections, Gateway approvals, Outside agents, Bears, Tables, Webhooks, Prints |
+| [panels.md](protocol/panels.md) | Highlights, Worktrees, Showing panels, The Browser panel, Profile page, Pull requests, Connectors, Shared MCP connections, Gateway approvals, Outside agents, Late tool answers, Webhooks, Prints |
 | [projects.md](protocol/projects.md) | Projects, Tasks, Adding tasks from a shortcut, Schedules, Recipes, Habits |
 | [runners.md](protocol/runners.md) | Other runners' threads, Personal cloud runner, Other runners' threads through the backend, Asking another runner, Sharing |
 | [moves.md](protocol/moves.md) | Moving a thread to another runner, Sync, Devices |
