@@ -1496,7 +1496,6 @@ impl Threadbear {
         let highlights_shown = showing(shell::HIGHLIGHTS);
         let files_shown = showing(shell::FILES);
         let prints_shown = showing(shell::PRINTS);
-        let bears_shown = showing(shell::BEARS);
         let browser_shown = showing(shell::BROWSER);
         let live_pages_shown = showing(shell::LIVE_PAGES);
         // The accent dot while the last turn's asks aren't all ticked.
@@ -1624,24 +1623,6 @@ impl Threadbear {
             column.push(rail_button(
                 b,
                 |this, _, cx| this.click_rail(shell::PRINTS, cx),
-                cx,
-            ));
-        }
-        // Bears & Tables (bears_panel.rs), while bears are on.
-        if !drafting && self.shows_bears_rail(&thread) {
-            let b = RailButton::new(
-                "rail-bears",
-                "pawprint",
-                if self.tables_on() {
-                    "Bears & Tables"
-                } else {
-                    "Bears"
-                },
-                bears_shown,
-            );
-            column.push(rail_button(
-                b,
-                |this, _, cx| this.click_rail(shell::BEARS, cx),
                 cx,
             ));
         }
@@ -1794,9 +1775,6 @@ impl Threadbear {
             }
             if self.shows_prints_rail(&thread) {
                 right.push(json!({ "title": "Prints", "badge": threadbear_core::prints::rows::all(&self.prints.list).len(), "active": showing(shell::PRINTS) }));
-            }
-            if !drafting && self.shows_bears_rail(&thread) {
-                right.push(json!({ "title": "Bears & Tables", "active": showing(shell::BEARS) }));
             }
         }
         // At the foot. `tip` is what it's called, `says` all its tooltip has.

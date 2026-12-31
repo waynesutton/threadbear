@@ -27,7 +27,7 @@ const READS = new Set(['read_thread', 'read_project']);
 // sends: taken and ignored, as the rest of the call still means what it says
 // (threadbear-mcp.ts, coordinatorsGone, says so for a coordinator). An
 // argument taken out of a tool goes here.
-const RETIRED: Record<string, string[]> = { create_project: ['coordinator', 'parent'], update_project: ['coordinator', 'parent', 'notion'] };
+const RETIRED: Record<string, string[]> = { end_turn: ['quiet'], create_project: ['coordinator', 'parent'], update_project: ['coordinator', 'parent', 'notion'] };
 
 function findMeantArgument(takes: readonly string[], said: string): string | undefined {
   return MEANT.find(([argument, saidAs]) => takes.includes(argument) && saidAs.includes(said))?.[0];

@@ -42,10 +42,6 @@ mod automation;
 mod automation_compat;
 #[cfg(any(test, feature = "automation"))]
 mod automation_screenshot;
-mod bear_picker;
-mod bears;
-mod bears_panel;
-mod bears_sheets;
 #[cfg(unix)]
 mod browserbear_start;
 mod chips;

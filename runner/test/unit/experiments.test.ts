@@ -35,6 +35,16 @@ test("experiments: runner.json's switch wins over the default, read afresh each 
   assert.equal(experimentOn(home, 'keepAwake'), false, 'only a true or false counts');
 });
 
+test('old Bears settings cannot restore the removed experiments or hide webhooks', () => {
+  const home = tmpDir();
+  const removed = ['bears', 'tables', 'bearNotes'];
+  fs.writeFileSync(path.join(home, 'runner.json'), JSON.stringify({ experiments: { bears: true, tables: true, bearNotes: true, webhooks: true } }));
+  assert.deepEqual(EXPERIMENTS.filter((x) => removed.includes(x.id)), []);
+  const enabled = helloExperiments(home);
+  assert.deepEqual(enabled.filter((id) => removed.includes(id)), []);
+  assert.ok(enabled.includes('webhooks'));
+});
+
 test("experiments: hello's list is the ones on, for experiments that live in the app", () => {
   const home = tmpDir();
   assert.deepEqual(experimentsOn(home), [...EXPERIMENTS.filter((x) => x.on).map((x) => x.id), ...STANDARD_NOW]);

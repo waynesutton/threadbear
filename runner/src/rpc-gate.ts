@@ -67,17 +67,9 @@ export const GATED_READS: ReadonlySet<string> = new Set([
   'plugins.list',
   'usage.stats',
   'media.import',
-  'bears.list',
-  'bears.get',
-  'bears.faces',
   'webhooks.list',
-  'tables.list',
 ]);
 
-// Bears (bears.ts) a thread below Full access may still change: its harmless
-// fields and Wayne's list order. What widens a bear (bears.setAccess) or
-// can't be undone in a click (archive, delete) needs the app.
-const BEAR_WRITES: ReadonlySet<string> = new Set(['bears.create', 'bears.update', 'bears.pin', 'bears.move', 'bears.hibernate', 'bears.setProjects', 'bears.mention', 'tables.create', 'tables.seat']);
 export const OUTSIDE_HOLD_SETTING_REFUSED = "Whether an email holds a thread back is the user's to change: Settings > General > Emails in the app.";
 
 type ThreadLike = { permissionMode?: PermissionMode; title: string; status?: string; outside?: { source: string } };
@@ -172,9 +164,6 @@ export class CallerGate {
   // Throws a refusal, or returns the params to run with (the caller's own
   // mode filled in, what only a client with the token may say taken out).
   check(threadId: string, method: string, p: Params): Params {
-    // Who's asking goes with a bear call, so a bear's own thread can't
-    // raise itself even on Full access (bears.ts, setAccess).
-    if (method.startsWith('bears.') || method.startsWith('tables.')) p = { ...p, _caller: threadId };
     if (method === 'artifacts.manage') throw new RpcError(ErrorCode.notAllowed, 'Use Publish in the HTML preview in Threadbear.');
     if (method === 'artifacts.data' || method === 'artifacts.watchData') throw new RpcError(ErrorCode.notAllowed, 'Open the page\'s Data view in Threadbear.');
     if (method === 'artifacts.accessRequests' || method === 'artifacts.resolveAccessRequest') throw new RpcError(ErrorCode.notAllowed, 'Page access requests are answered in Threadbear.');
@@ -405,7 +394,6 @@ export class CallerGate {
       case 'pages.updateDir':
         return p;
       default:
-        if (BEAR_WRITES.has(method)) return p;
         throw needs(`calling ${method}`);
     }
   }

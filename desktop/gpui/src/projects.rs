@@ -352,7 +352,6 @@ impl Threadbear {
         if self.project_tasks_on() {
             self.projects.expanded.insert(id.to_owned());
         }
-        self.refresh_bears(cx);
         self.projects.open = Some(id.to_owned());
         self.projects.subview = ProjectSubView::Home;
         self.shows_home = false;

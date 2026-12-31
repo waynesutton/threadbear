@@ -604,8 +604,6 @@ pub(crate) enum MenuAction {
     /// trailing button; docs/protocol/hibernation.md, "Or if inbox empties").
     HibernateOrEmptyInbox(&'static str),
     HibernateUntilRestart,
-    /// No time: back when something messages it (`snoozedUntil: "needed"`).
-    HibernateUntilNeeded,
     PickTime,
     WakeWhen,
     Delete,
@@ -634,8 +632,6 @@ pub(crate) enum MenuAction {
     Detach(bool),
     /// A project's menu, or one of a thread's that acts on projects (projects.rs).
     Project(crate::projects::ProjectAction),
-    /// Bear Colour: the bear and its new colour, none for its fur (bears.rs).
-    BearColor(threadbear_core::bears::ThreadBear, Option<String>),
     /// A project task inspector menu action (project_tasks.rs).
     ProjectTask(crate::project_tasks::TaskMenuAction),
     // fork: tasks. A board column's menu (task_columns.rs).
@@ -660,8 +656,6 @@ pub(crate) enum MenuAction {
     DeleteSchedule(String),
     /// A Print's menu (prints.rs).
     Print(crate::prints::PrintAction),
-    /// A row's menu in Bears & Tables (bears_panel.rs).
-    Bears(crate::bears_panel::BearsAction),
     /// A page's row menu on the Live pages list (live_pages_list.rs).
     LivePage(crate::live_pages_list::PageAction),
     /// The Plugins page's Add a project (plugins_page.rs).
@@ -1565,30 +1559,6 @@ impl Threadbear {
         self.leave_selection(&id, next, window, cx);
     }
 
-    /// Hibernate with no time (`snoozedUntil: "needed"`): back when a
-    /// message comes, from Mike, a schedule or another thread.
-    pub(crate) fn snooze_until_needed(
-        &mut self,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let next = self.neighbour_of(&id, cx, now_ms());
-        self.launch_flight(&id, crate::archive_flight::Destination::Hibernate, cx);
-        self.update_thread(
-            &id,
-            |t| {
-                t.snoozed_until = Some("9999-12-31T00:00:00.000Z".into());
-                t.snoozed_until_restart = None;
-                t.wake_when = None;
-                t.waiting_on = None;
-            },
-            json!({ "snoozedUntil": "needed" }),
-            cx,
-        );
-        self.leave_selection(&id, next, window, cx);
-    }
-
     /// Hibernate until when Mike said, in his words (`AppModel.hibernateWhen`):
     /// away at once, saying Thinking… until the runner works out when; back
     /// with the runner's reason if it can't.
@@ -1824,9 +1794,7 @@ impl Threadbear {
             }
             MenuAction::Section(action) => return self.run_section_action(action, cx),
             MenuAction::Project(action) => return self.run_project_action(action, window, cx),
-            MenuAction::BearColor(bear, color) => return self.set_bear_color(bear, color, cx),
             MenuAction::Print(action) => return self.run_print_action(action, window, cx),
-            MenuAction::Bears(action) => return self.run_bears_action(action, window, cx),
             MenuAction::SetupHooks => return self.show_pane(crate::shell::SETUP_HOOKS, cx),
             MenuAction::ProjectTask(action) => {
                 return self.run_project_task_menu(action, window, cx)
@@ -1842,7 +1810,6 @@ impl Threadbear {
                 MenuAction::Hibernate(_)
                     | MenuAction::HibernateOrEmptyInbox(_)
                     | MenuAction::HibernateUntilRestart
-                    | MenuAction::HibernateUntilNeeded
                     | MenuAction::PickTime
                     | MenuAction::WakeWhen
             )
@@ -1876,7 +1843,6 @@ impl Threadbear {
                 self.hibernate_preset(id, preset, true, window, cx);
             }
             MenuAction::HibernateUntilRestart => self.snooze_until_restart(id, window, cx),
-            MenuAction::HibernateUntilNeeded => self.snooze_until_needed(id, window, cx),
             MenuAction::PickTime => self.open_pick_time(id, window, cx),
             MenuAction::WakeWhen => self.open_wake_when(id, window, cx),
             MenuAction::Delete => self.delete_row(id, window, cx),
@@ -1937,9 +1903,7 @@ impl Threadbear {
             | MenuAction::Section(_)
             | MenuAction::Project(_)
             | MenuAction::SetupHooks
-            | MenuAction::BearColor(..)
             | MenuAction::Print(_)
-            | MenuAction::Bears(_)
             | MenuAction::ProjectTask(_)
             | MenuAction::TaskColumn(_) => {}
         }
@@ -2097,11 +2061,6 @@ impl Threadbear {
                 rows.push(MenuRow::submenu("Move to", "arrow.right.square", children));
             }
         }
-        // Bear Colour ▸ on a bear's thread (`BearColorMenu`): this Mac's
-        // bears only, as the colour is this runner's to change.
-        if let Some(bear) = t.bear.as_ref().filter(|_| !t.is_remote()) {
-            rows.push(self.bear_colour_menu(bear));
-        }
         // "Copy thread id" comes after a divider, as `.iconContextMenu` adds it.
         rows.push(MenuRow::separator());
         rows.push(MenuRow::item(
@@ -2113,22 +2072,12 @@ impl Threadbear {
     }
 
     /// `SnoozeMenuItems`/`SnoozeNSMenu`: the presets, then Pick a time and Wake when.
-    /// A bear's thread on this Mac also gets Until needed first: a bear's
-    /// work comes when asked, so a time to come back is often a guess.
     /// A thread on this Mac's runner can also wake when the Inbox empties
     /// (another runner's can't yet: hibernation.md, "Or if inbox empties").
     fn snooze_menu_rows(&self, t: Option<&ThreadSummary>) -> Vec<MenuRow> {
         let now = rows::local_now();
         let local = t.is_some_and(|t| !t.is_remote());
         let mut items: Vec<MenuRow> = Vec::new();
-        if t.is_some_and(|t| t.bear.is_some() && !t.is_remote()) {
-            items.push(MenuRow::item(
-                rows::SNOOZE_UNTIL_NEEDED,
-                "zzz",
-                MenuAction::HibernateUntilNeeded,
-            ));
-            items.push(MenuRow::separator());
-        }
         items.extend(
             rows::snooze_presets(&now, self.settings.saved.last_hibernate_at_ms)
                 .into_iter()
@@ -4143,22 +4092,7 @@ impl Threadbear {
             .as_deref()
             .filter(|_| t.projects.as_ref().is_none_or(|ps| ps.is_empty()))
             .map(|id| (self.runner_icon_symbol(Some(id)), self.runner_place_of(id)));
-        // A bear's photo (Bears & Tables' Set Photo…) stands in for its tile.
-        let bear_photo = t
-            .bear
-            .as_ref()
-            .filter(|_| !t.is_remote())
-            .and_then(|b| self.bear_photo(&b.id));
-        render_tile(
-            t,
-            look,
-            behind,
-            project_icon,
-            runner_tile,
-            bear_photo,
-            tile_size,
-            p,
-        )
+        render_tile(t, look, behind, project_icon, runner_tile, tile_size, p)
     }
 
     /// `ThreadRowView`: tile, title, place line, status or hover buttons.
@@ -4253,9 +4187,6 @@ impl Threadbear {
         } else {
             p.tile_ring
         };
-        if t.bear.is_some() && !t.is_remote() {
-            self.refresh_bears(cx);
-        }
         let tile = self.render_row_tile(
             t,
             &look,
@@ -5010,9 +4941,6 @@ impl Threadbear {
             );
             let hovered = self.sidebar.hover_override.as_deref() == Some(t.id.as_str());
             let tile = match rows::tile(t).0 {
-                _ if t.bear.is_some() => {
-                    format!("bear:{}", t.bear.as_ref().map_or("", |b| b.name.as_str()))
-                }
                 Tile::Letter(l) => l,
                 Tile::Folder if t.runner_id.is_some() => "runner".to_string(),
                 Tile::Folder => "folder".to_string(),
@@ -5287,30 +5215,21 @@ impl Threadbear {
 /// reads as Swift's cut-out does. `runner_tile`: another runner's thread with
 /// no project draws its machine's icon (a little larger, as a Mac mini is a
 /// flat box) in place of the folder, and names it in the tooltip.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "one call site, each argument a separate part of the row's look"
-)]
 fn render_tile(
     t: &ThreadSummary,
     look: &RowLook,
     behind: Hsla,
     project_icon: Option<&ProjectIcon>,
     runner_tile: Option<(&'static str, String)>,
-    bear_photo: Option<std::path::PathBuf>,
     tile_size: f32,
     p: &Palette,
 ) -> impl IntoElement {
     // A nested thread's tile is smaller than its starter's (mockup sub-A).
     let scaled = move |n: f32| n * tile_size / TILE;
     let (tile, stacked) = rows::tile(t);
-    // A bear's thread: its tile in place of the folder or a project's
-    // (`ProjectTiles.bear`), named in the tooltip.
-    let stacked = stacked && t.bear.is_none();
-    let help = match (&t.bear, &runner_tile) {
-        (Some(bear), _) => bear.tip(),
-        (None, Some((_, place))) => format!("{place}, in {}", abbreviate_home(&t.cwd)),
-        (None, None) => rows::tile_help(t),
+    let help = match &runner_tile {
+        Some((_, place)) => format!("{place}, in {}", abbreviate_home(&t.cwd)),
+        None => rows::tile_help(t),
     };
     let size = px(tile_size);
     let tinted = |content: AnyElement| {
@@ -5325,18 +5244,6 @@ fn render_tile(
             .into_any_element()
     };
     let face = match (&tile, project_icon) {
-        _ if t.bear.is_some() => match bear_photo {
-            Some(path) => img(path)
-                .size(px(TILE))
-                .rounded(px(TILE * 7. / 30.))
-                .object_fit(ObjectFit::Cover)
-                .into_any_element(),
-            None => t
-                .bear
-                .as_ref()
-                .map(|bear| crate::bears::tile(bear, TILE).into_any_element())
-                .unwrap_or_else(|| div().into_any_element()),
-        },
         (Tile::Folder, _) => {
             let glyph = match &runner_tile {
                 Some((symbol, _)) => icon(symbol, scaled(16.), p.secondary),

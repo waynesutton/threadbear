@@ -129,9 +129,9 @@ const READS = [
   'schedules.list', 'schedules.preview', 'runners.list', 'runners.stats', 'remoteThreads.list', 'projects.list', 'projects.get',
   'instructions.get', 'librarian.status', 'settings.get', 'starredModels.get', 'userPrefs.get', 'runner.status', 'upstream.status',
   'clis.list', 'connectors.status', 'connectors.serviceStatus', 'plugins.list', 'usage.stats', 'media.import',
-  // This fork's own reads (bears, tables, tasks, Linear, webhooks), on a line
-  // of their own so Mike's list above merges without a clash.
-  'bears.faces', 'bears.get', 'bears.list', 'linear.status', 'tables.list', 'tasks.count', 'tasks.list', 'tasks.photo', 'tasks.preferences', 'tasks.projectCount', 'tasks.projects', 'webhooks.list',
+  // This fork's own reads (tasks, Linear, webhooks), on a line of their own
+  // so Mike's list above merges without a clash.
+  'linear.status', 'tasks.count', 'tasks.list', 'tasks.photo', 'tasks.preferences', 'tasks.projectCount', 'tasks.projects', 'webhooks.list',
 ];
 
 test('the reads, and only these, are open to every thread as they are asked: any mode, held back by an email, or one the runner no longer has', () => {
@@ -141,8 +141,7 @@ test('the reads, and only these, are open to every thread as they are asked: any
   for (const caller of [...Object.values(ME), LOWERED, HELD, GONE, 'caller-bare-0008']) {
     for (const method of READS) {
       // Whose ask it is goes with this one: some of the list is the app's alone.
-      // This fork's bears and tables reads also carry who asked (rpc-gate.ts).
-      const by = method === 'plugins.list' ? { byThread: caller } : method.startsWith('bears.') || method.startsWith('tables.') ? { _caller: caller } : {};
+      const by = method === 'plugins.list' ? { byThread: caller } : {};
       assert.deepEqual(gate.check(caller, method, { threadId: THEM.full, path: '/tmp/x.png' }), { threadId: THEM.full, path: '/tmp/x.png', ...by }, `${caller} ${method}`);
     }
   }

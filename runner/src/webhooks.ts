@@ -10,8 +10,7 @@
 // - a thread run goes only to a thread that's still here and no more open
 //   than Auto;
 // - the payload arrives quoted, after a line saying it's data from an
-//   outside service and not Wayne's words;
-// - a bear that's away (bears.ts) holds its deliveries until it's back.
+//   outside service and not Wayne's words.
 import fs from 'node:fs';
 import path from 'node:path';
 import { ErrorCode, RpcError, type PermissionMode, type ThreadStartedBy, type ThreadSummary } from './protocol.ts';
@@ -120,113 +119,50 @@ export type WebhookCommandsDeps = {
   create: (p: { text: string; cwd: string; permissionMode: PermissionMode; startedBy: ThreadStartedBy; origin: 'runner'; title: string }) => { thread: ThreadSummary };
   send: (threadId: string, text: string) => unknown;
   modeOf: (threadId: string) => PermissionMode | undefined;
-  cwdOf?: (threadId: string) => string | undefined;
-  // Why this folder's bear isn't taking work now (bears.ts holdReason).
-  held?: (cwd: string) => string | undefined;
-  foldInto?: (cwd: string) => string | undefined;
-  home: string;
   registry: HookRegistry;
   now?: () => number;
 };
 
-type Held = { from: HookFrom; kind: 'create' | 'send'; threadId?: string; cwd?: string; mode?: PermissionMode; payloads: HookPayload[]; at: number };
-
 export type WebhookCommands = {
-  webhookRun: (from: HookFrom, kind: string, threadId: string | undefined, args: Record<string, unknown>) => { threadId?: string; held?: string } | undefined;
-  // Runs what a bear was holding once it's back. Called on a timer.
-  replayHeld: () => number;
+  webhookRun: (from: HookFrom, kind: string, threadId: string | undefined, args: Record<string, unknown>) => { threadId?: string } | undefined;
 };
 
 export function webhookCommands(d: WebhookCommandsDeps): WebhookCommands {
-  const file = path.join(d.home, 'runner', 'webhook-held.json');
-  const read = (): Held[] => {
-    try {
-      const j = JSON.parse(fs.readFileSync(file, 'utf8')) as unknown;
-      return Array.isArray(j) ? (j as Held[]) : [];
-    } catch {
-      return [];
-    }
-  };
-  const write = (rows: Held[]) => {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(`${file}.tmp`, JSON.stringify(rows.slice(-200)), { mode: 0o600 });
-    fs.renameSync(`${file}.tmp`, file);
-  };
-  const run = (h: Held): { threadId?: string; held?: string } | undefined => {
-    const text = hookText(h.from, h.payloads);
-    if (h.kind === 'create') {
-      const mode: PermissionMode = h.mode === 'auto' ? 'auto' : 'ask';
-      const worker = d.foldInto?.(h.cwd!);
-      if (worker) {
-        const cwd = d.cwdOf?.(worker);
-        if (d.modeOf(worker) !== mode || (cwd && path.resolve(cwd) !== path.resolve(h.cwd!))) return { held: 'The running bear job has different access or a different folder; waiting for it to finish.' };
-        d.send(worker, text);
-        return { threadId: worker };
-      }
-      const { thread } = d.create({
-        text,
-        cwd: h.cwd!,
-        permissionMode: mode,
-        origin: 'runner',
-        title: `Webhook: ${h.from.name}`,
-        startedBy: { kind: 'tool', label: h.from.name, icon: WEBHOOK_ICON, why: `started by webhook ${h.from.name}` },
-      });
-      return { threadId: thread.id };
-    }
-    const mode = d.modeOf(h.threadId!);
-    // The same words for gone and too open: neither tells the caller more.
-    if (mode === undefined || OPEN[mode] > OPEN.auto) throw new Error(`That thread doesn't take webhook deliveries (${h.from.name}).`);
-    d.send(h.threadId!, text);
-    return undefined;
-  };
   return {
     webhookRun: (from, kind, threadId, args) => {
       if (!d.on()) throw new Error('Webhooks are off on this Mac (Settings > General > Experiments).');
       const payloads = payloadsOf(args);
       const cut = typeof args.cut === 'number' && args.cut > 0 ? Math.floor(args.cut) : 0;
       if (cut) payloads.push({ body: `[${cut} more ${cut === 1 ? 'delivery was' : 'deliveries were'} left out by the backend: over the size a run takes]` });
-      let h: Held;
       const known = d.registry.get(from.hookId);
       const notOurs = () => new Error(`The webhook ${from.name} isn't one this Mac made for that, so it wasn't run.`);
+      const text = hookText(from, payloads);
       if (kind === 'create') {
         const cwd = typeof args.cwd === 'string' && args.cwd.trim() ? args.cwd.trim() : undefined;
         if (!cwd) throw new Error('That webhook has no folder.');
         if (known?.kind !== 'folder' || path.resolve(known.cwd) !== path.resolve(cwd)) throw notOurs();
         // The lower of what this runner recorded and what the command says.
-        h = { from, kind, cwd: known.cwd, mode: known.permissionMode === 'auto' && args.permissionMode === 'auto' ? 'auto' : 'ask', payloads, at: d.now?.() ?? Date.now() };
-      } else if (kind === 'send') {
+        const mode: PermissionMode = known.permissionMode === 'auto' && args.permissionMode === 'auto' ? 'auto' : 'ask';
+        const { thread } = d.create({
+          text,
+          cwd: known.cwd,
+          permissionMode: mode,
+          origin: 'runner',
+          title: `Webhook: ${from.name}`,
+          startedBy: { kind: 'tool', label: from.name, icon: WEBHOOK_ICON, why: `started by webhook ${from.name}` },
+        });
+        return { threadId: thread.id };
+      }
+      if (kind === 'send') {
         if (!threadId) throw new Error('That webhook has no thread.');
         if (known?.kind !== 'thread' || known.threadId !== threadId) throw notOurs();
-        h = { from, kind, threadId, payloads, at: d.now?.() ?? Date.now() };
-      } else throw new Error("This Mac doesn't take that from a webhook.");
-      const why = h.cwd ? d.held?.(h.cwd) : undefined;
-      if (why) {
-        write([...read(), h]);
-        return { held: why };
+        const mode = d.modeOf(threadId);
+        // The same words for gone and too open: neither tells the caller more.
+        if (mode === undefined || OPEN[mode] > OPEN.auto) throw new Error(`That thread doesn't take webhook deliveries (${from.name}).`);
+        d.send(threadId, text);
+        return undefined;
       }
-      const result = run(h);
-      if (result?.held) write([...read(), h]);
-      return result;
-    },
-    replayHeld: () => {
-      const rows = read();
-      if (!rows.length || !d.on()) return 0;
-      const keep: Held[] = [];
-      let ran = 0;
-      for (const h of rows) {
-        if (h.cwd && d.held?.(h.cwd)) {
-          keep.push(h);
-          continue;
-        }
-        try {
-          if (run(h)?.held) keep.push(h);
-          else ran++;
-        } catch {
-          /* gone since: dropped */
-        }
-      }
-      write(keep);
-      return ran;
+      throw new Error("This Mac doesn't take that from a webhook.");
     },
   };
 }
@@ -255,8 +191,6 @@ export type WebhooksMethodsDeps = {
   needApi: number;
   // A thread target's mode now, and whether it's here.
   modeOf: (threadId: string) => PermissionMode | undefined;
-  // A bear name or id to its folder (bears.ts), when bears are on.
-  bearFolder?: (bear: string) => string | undefined;
   registry: HookRegistry;
 };
 
@@ -293,12 +227,8 @@ export function webhooksMethods(d: WebhooksMethodsDeps): Record<string, (p: Reco
         if (OPEN[m] > OPEN.auto) throw fail("That thread is on Full access, and a webhook only messages a thread on Ask or Auto. Lower it first.");
         target = { kind: 'thread', threadId: p.threadId };
       } else {
-        let cwd = typeof p.cwd === 'string' && p.cwd.trim() ? path.resolve(p.cwd.trim()) : undefined;
-        if (typeof p.bear === 'string' && p.bear) {
-          cwd = d.bearFolder?.(p.bear);
-          if (!cwd) throw fail(`No bear called ${p.bear} (bears may be off).`);
-        }
-        if (!cwd) throw fail('Give a folder (cwd), a bear, or a threadId.');
+        const cwd = typeof p.cwd === 'string' && p.cwd.trim() ? path.resolve(p.cwd.trim()) : undefined;
+        if (!cwd) throw fail('Give a folder (cwd) or a threadId.');
         target = { kind: 'folder', cwd, permissionMode: mode };
       }
       const batch = p.batchSeconds === undefined ? undefined : Number(p.batchSeconds);
@@ -315,13 +245,4 @@ export function webhooksMethods(d: WebhooksMethodsDeps): Record<string, (p: Reco
       return { revoked: n };
     },
   };
-}
-
-// The hooks aimed at a folder (a bear's), to revoke when it's archived.
-export async function revokeHooksFor(b: WebhooksBackend, folder: string): Promise<number> {
-  if (b.offReason()) return 0;
-  const dir = path.resolve(folder);
-  let n = 0;
-  for (const h of await b.listWebhooks()) if (h.target.kind === 'folder' && path.resolve(h.target.cwd) === dir) n += await b.revokeWebhooks(h.id);
-  return n;
 }

@@ -267,11 +267,6 @@ const STEERING = ['text', 'title', 'at', 'cron', 'timezone', 'cwd', 'accountId',
 export const SAVE_RETRY_MS = 5000;
 
 export class Scheduler {
-  // Bears (bears.ts): why a run for this folder waits (its bear is away or
-  // archived), and a one-off time moved out of a bear's quiet hours.
-  holdFor?: (rec: { cwd?: string; threadId?: string }) => string | undefined;
-  foldInto?: (rec: ScheduleRecord) => string | undefined;
-  adjustAt?: (p: CreateScheduleParams, at: number) => number;
   private runner: ScheduleRunner;
   private file: string;
   private clock: Clock;
@@ -1391,10 +1386,8 @@ export class Scheduler {
       runs: 0,
     };
     if (p.timezone) rec.timezone = this.checkedZone(p.timezone);
-    if (p.at !== undefined) {
-      const at = this.parseAt(p.at);
-      rec.at = new Date(this.adjustAt ? this.adjustAt(p, at) : at).toISOString();
-    } else rec.cron = this.parsedCron(p.cron!).source;
+    if (p.at !== undefined) rec.at = new Date(this.parseAt(p.at)).toISOString();
+    else rec.cron = this.parsedCron(p.cron!).source;
     if (p.threadId) {
       // Throws thread not found for a bad id.
       rec.threadId = this.elsewhere(p.threadId) ? p.threadId : this.runner.get(p.threadId).id;
@@ -2625,11 +2618,6 @@ export class Scheduler {
       record('skipped', undefined, checked.skip);
       return { outcome: 'skipped', note: checked.skip };
     }
-    const held = manual ? undefined : this.holdFor?.(rec);
-    if (held) {
-      record('skipped', undefined, held);
-      return { outcome: 'skipped', note: held };
-    }
     // Its thread raised above what set it up ("Ceilings"): not sent, and a
     // repeating one paused until Mike resumes it.
     const ceiling = rec.threadId ? by ?? this.ceilingOf(rec) : undefined;
@@ -2678,22 +2666,6 @@ export class Scheduler {
         const note = 'The thread from the last run was still going.';
         record('skipped', busyThread, note);
         return { outcome: 'skipped', note };
-      }
-      const worker = this.foldInto?.(rec);
-      if (worker) {
-        const target = this.runner.get(worker);
-        // A queued message cannot select a login or model for its turn.
-        // Wait for this worker instead of silently discarding the routine's picks.
-        if ((rec.accountId && (target.accountId !== rec.accountId || target.poolId)) ||
-            (rec.poolId && target.poolId !== rec.poolId) ||
-            (rec.model && target.model !== rec.model) ||
-            (rec.effort && target.effort !== rec.effort)) {
-          throw new RpcError(ErrorCode.busy, 'The running bear job has different account, pool, model or effort settings; waiting for it to finish.');
-        }
-        const { turnId } = this.runner.sendScheduled(worker, text, rec.id, run, since, preserve, ceiling);
-        const note = 'Folded into the running bear job.';
-        record('sent', worker, note);
-        return { outcome: 'sent', threadId: worker, turnId, note };
       }
       const out = manual ? undefined : this.signedOutAgain(rec);
       if (out) {

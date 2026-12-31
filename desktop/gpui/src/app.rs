@@ -161,11 +161,6 @@ pub struct Threadbear {
     /// What clicks from a menu are doing, by their key, newest last, and
     /// what's just been done, for the banner (`busyNotes`, `doneNote`).
     pub(crate) busy_notes: Vec<(String, String)>,
-    /// The bears this Mac's runner lists, for the @ list and a table's page
-    /// (bears.rs).
-    pub(crate) bear_list: crate::bears::BearList,
-    /// The Bears & Tables panel's list and picked rows (bears_panel.rs).
-    pub(crate) bears_panel: crate::bears_panel::BearsPanelState,
     /// Prints (prints.rs), with the pages experiment on.
     pub(crate) prints: crate::prints::PrintsState,
     pub(crate) done_note: Option<String>,
@@ -808,8 +803,6 @@ impl Threadbear {
             resolving_access_requests: HashMap::new(),
             connection_error: None,
             busy_notes: Vec::new(),
-            bear_list: Default::default(),
-            bears_panel: Default::default(),
             prints: Default::default(),
             done_note: None,
             done_task: None,
@@ -3403,7 +3396,6 @@ impl Threadbear {
         // last slid off (row_swipe.rs), and the card that last arrived in
         // the box while it was on screen (composer_card.rs).
         dump["prints"] = crate::prints::dump(self, cx);
-        dump["bearsPanel"] = self.bears_panel_dump();
         dump["sidebarLists"] = crate::sidebar_lists::dump(self);
         dump["juice"] = json!({
             "slidOff": self.sidebar.gestures.last_slid(),

@@ -28,7 +28,6 @@ pub(crate) const MAIN: &str = "threadbear.thread";
 pub(crate) const HIGHLIGHTS: &str = "threadbear.highlights";
 pub(crate) const FILES: &str = "threadbear.files";
 pub(crate) const PRINTS: &str = crate::highlights::PRINTS;
-pub(crate) const BEARS: &str = crate::highlights::BEARS;
 pub(crate) const SETUP_HOOKS: &str = threadbear_core::panel_requests::SETUP_HOOKS;
 pub(crate) const BROWSER: &str = crate::agent_browser::BROWSER;
 pub(crate) const USAGE: &str = "threadbear.usage";
@@ -547,7 +546,6 @@ fn panel_symbol(panel: &str) -> Option<&'static str> {
         HIGHLIGHTS => "pin",
         FILES => "folder",
         PRINTS => "doc.richtext",
-        BEARS => "pawprint",
         BROWSER => "globe",
         LIVE_PAGES => "macwindow",
         SETUP_HOOKS => "lock.shield",
@@ -909,7 +907,6 @@ impl Threadbear {
             HIGHLIGHTS => "Highlights".into(),
             FILES => "Files".into(),
             PRINTS => "Prints".into(),
-            BEARS => "Bears & Tables".into(),
             BROWSER => "Browser".into(),
             LIVE_PAGES => threadbear_core::live_pages::TITLE.into(),
             SETUP_HOOKS => threadbear_core::highlights::setup_hooks::TITLE.into(),
@@ -1043,7 +1040,6 @@ impl Threadbear {
         match panel {
             HIGHLIGHTS | FILES => !project_page,
             PRINTS => self.shows_prints_rail(&thread),
-            BEARS => self.shows_bears_rail(&thread),
             // While BrowserBear is on this Mac, as the rail's button.
             BROWSER => !project_page && self.browser_rail(&thread.id, cx).is_some(),
             // While the thread's in a project with a page, as the rail's button.
@@ -3475,15 +3471,13 @@ impl Threadbear {
     /// Whether a panel is one of the side pane's sections: Highlights, Files,
     /// Setup and hooks or one of the thread's panels (highlights.rs).
     fn is_side_section(&self, panel: &str, cx: &App) -> bool {
-        matches!(
-            panel,
-            HIGHLIGHTS | FILES | SETUP_HOOKS | BROWSER | PRINTS | BEARS
-        ) || self.pane_thread(cx).is_some_and(|t| {
-            t.panels
-                .iter()
-                .flatten()
-                .any(|p| p["id"].as_str() == Some(panel))
-        })
+        matches!(panel, HIGHLIGHTS | FILES | SETUP_HOOKS | BROWSER | PRINTS)
+            || self.pane_thread(cx).is_some_and(|t| {
+                t.panels
+                    .iter()
+                    .flatten()
+                    .any(|p| p["id"].as_str() == Some(panel))
+            })
     }
 
     /// One section of the side pane, drawn by a view of its own so two side

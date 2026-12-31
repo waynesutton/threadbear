@@ -57,10 +57,7 @@ import { RunawayMemory } from './runaway-memory.ts';
 import { KeepAwake } from './keep-awake.ts';
 import { experimentOn } from './experiments.ts';
 import { AgentThreads, agentCommands, agentsMethods, EXPERIMENT as OUTSIDE_AGENTS } from './outside-agents.ts';
-import { Bears, bearsMethods, bearsRoot, shiftOutOfQuiet, EXPERIMENT as BEARS } from './bears.ts';
-import { Mentions } from './mentions.ts';
-import { Tables, tablesMethods, tablesRoot, EXPERIMENT as TABLES } from './tables.ts';
-import { HookRegistry, revokeHooksFor, webhookCommands, webhooksMethods, EXPERIMENT as WEBHOOKS } from './webhooks.ts';
+import { HookRegistry, webhookCommands, webhooksMethods, EXPERIMENT as WEBHOOKS } from './webhooks.ts';
 import { AgentArchive, ARCHIVE_EXPERIMENT, ARCHIVE_MCP_NAME, archiveMcpServer, archiveMethods } from './agent-archive.ts';
 import { ElsewhereSearch } from './archive-elsewhere.ts';
 import { archiveSwitches } from './archive-share.ts';
@@ -1263,86 +1260,6 @@ async function main(): Promise<void> {
   if (!copyOfReal) scheduler.start();
   // The done card's loose ends list the check-ins booked for a thread.
   runner.schedulesFor = (id) => scheduler.list(id);
-  // Bears (bears.ts): each is a folder; nothing here does anything while
-  // the experiment is off, so today's threads and schedules run as before.
-  const bearsOn = () => experimentOn(cfg.home, BEARS);
-  const bears = new Bears({
-    root: bearsRoot(cfg.defaults.cwd),
-    home: cfg.home,
-    schedules: () => scheduler,
-    threads: () => ({
-      list: () => runner.list(['inbox', 'snoozed']).map((t) => ({ ...t, queued: Boolean(runner.threads.get(t.id)?.rec.queue.length) })),
-      archive: (threadId) => void runner.update({ threadId, archived: true, archivedBy: 'threadbear' }),
-    }),
-  });
-  runner.bearDefaults = (cwd, unattended) => (bearsOn() ? bears.newThreadDefaults(cwd, unattended) : undefined);
-  // Tables (tables.ts) and mentions (mentions.ts), both riding on bears.
-  const tablesOn = () => bearsOn() && experimentOn(cfg.home, TABLES);
-  const tables = new Tables({ root: tablesRoot(bears.root), projects, bears });
-  const bearName = (id: string) => {
-    try {
-      return bears.get(id, { faces: false }).name;
-    } catch {
-      return id;
-    }
-  };
-  projects.describeBears = (ids) => ids.map((id) => `${bearName(id)} (${id})`).join(', ');
-  projects.onJoined = (_threadId, cwd, joined) => {
-    if (tablesOn()) tables.seatFromThread(cwd, joined);
-  };
-  const mentions = new Mentions({
-    home: cfg.home,
-    bears,
-    tableOf: (cwd) => (tablesOn() ? tables.tableOf(cwd) : undefined),
-    host: {
-      has: (id) => runner.has(id),
-      authorityOf: (id) => runner.authorityNow(id),
-      get: (id) => {
-        const t = runner.get(id);
-        return { id: t.id, title: t.title, cwd: t.cwd, permissionMode: t.permissionMode, status: t.status, projects: t.projects };
-      },
-      create: (p) => runner.create(p),
-      send: (id, text) => runner.send(id, text, [], { origin: 'runner', queue: true }),
-      pendingWork: (id) => {
-        const st = runner.threads.get(id);
-        return Boolean(st && (st.rec.queue.length || st.rt.tasks.length || st.rt.approvals.size || st.rt.finished.length));
-      },
-      lastReply: (id) => {
-        const evs = runner.events(id, { limit: 2000 }).events as { type: string; text?: string }[];
-        let start = 0;
-        evs.forEach((e, i) => {
-          if (e.type === 'turn.started') start = i;
-        });
-        return evs.slice(start).filter((e) => e.type === 'assistant.text' && typeof e.text === 'string').map((e) => e.text).join('\n\n');
-      },
-    },
-  });
-  runner.bearOf = (cwd) => (bearsOn() ? bears.tile(cwd) : undefined);
-  runner.mentionHook = (id, text) => (bearsOn() ? mentions.fromWayne(id, text) : undefined);
-  runner.onThreadActivity((a) => {
-    if (a.kind !== 'turn.end' || !bearsOn()) return;
-    try {
-      mentions.turnEnded(a.threadId, runner.threads.get(a.threadId)?.rec.turnId);
-    } catch (e) {
-      log.warn("a bear's reply couldn't be handed back", { threadId: a.threadId, error: (e as Error).message });
-    }
-  });
-  scheduler.holdFor = (rec) => (bearsOn() && rec.cwd && !rec.threadId ? bears.holdReason(rec.cwd) : undefined);
-  scheduler.foldInto = (rec) => {
-    const bear = bearsOn() && rec.cwd ? bears.forCwd(rec.cwd) : undefined;
-    const worker = bear ? bears.busyUnattended(bear.id) : undefined;
-    if (worker && (worker.permissionMode !== (rec.permissionMode ?? bear?.state.permissionMode ?? 'ask') || path.resolve(worker.cwd) !== path.resolve(expandHome(rec.cwd!)))) {
-      throw new RpcError(ErrorCode.busy, 'The running bear job has different access or a different folder; waiting for it to finish.');
-    }
-    return worker?.id;
-  };
-  scheduler.adjustAt = (p, at) => {
-    if (!bearsOn()) return at;
-    const by = p.createdBy && runner.has(p.createdBy) ? runner.get(p.createdBy).cwd : undefined;
-    const to = p.threadId && runner.has(p.threadId) ? runner.get(p.threadId).cwd : p.cwd;
-    const bear = (by ? bears.forCwd(by) : undefined) ?? (to ? bears.forCwd(to) : undefined);
-    return bear ? shiftOutOfQuiet(at, bear.quietHours) : at;
-  };
   // The list as it starts, so the first change to it re-sends the threads it moves.
   runner.recheckWaitStates();
   runner.scheduleChecks = () => scheduler.localChecks();
@@ -1396,12 +1313,6 @@ async function main(): Promise<void> {
       onChange: () => runner.publish({ method: 'memoryVault.updated', params: {} }),
     },
   });
-  // Bear notes (experiment bearNotes): the opted-in bears, never on a bear's
-  // own thread or with bears off.
-  librarian.bearNotes = (cwd) =>
-    bearsOn() && experimentOn(cfg.home, 'bearNotes') && !bears.forCwd(cwd)
-      ? bears.list({ faces: false }).flatMap((b) => (b.notes && b.notes !== 'off' && !b.away ? [{ id: b.id, name: b.name, ...(b.does ? { does: b.does } : {}), ...(b.personality ? { personality: b.personality } : {}), notes: b.notes }] : []))
-      : [];
   // The public profile page (public-profile.ts): sent to this runner's
   // Convex backend, and only from the main Mac (the backend takes it from
   // the owner key alone).
@@ -1532,32 +1443,16 @@ async function main(): Promise<void> {
     if (scheduler.forMove(id).some((sc) => sc.check)) leftBehind.push("its schedules' shell checks");
     return { ...info, leftBehind };
   };
-  // Webhook runs (webhooks.ts): a bear that's away holds its deliveries,
-  // run once it's back (checked each minute).
+  // Webhook runs (webhooks.ts).
   const webhooksOn = () => experimentOn(cfg.home, WEBHOOKS);
   const hookRegistry = new HookRegistry(cfg.home);
   const hooks = webhookCommands({
     on: webhooksOn,
-    home: cfg.home,
     registry: hookRegistry,
     create: (p) => runner.create(p),
     send: (threadId, text) => runner.send(threadId, text, [], { origin: 'runner', queue: true }),
     modeOf: (threadId) => (runner.has(threadId) ? runner.get(threadId).permissionMode : undefined),
-    cwdOf: (threadId) => (runner.has(threadId) ? runner.get(threadId).cwd : undefined),
-    held: (cwd) => (bearsOn() ? bears.holdReason(cwd) : undefined),
-    foldInto: (cwd) => {
-      const bear = bearsOn() ? bears.forCwd(cwd) : undefined;
-      return bear ? bears.busyUnattended(bear.id)?.id : undefined;
-    },
   });
-  setInterval(() => {
-    try {
-      const n = hooks.replayHeld();
-      if (n) log.info('webhook deliveries a bear held have run', { n });
-    } catch (e) {
-      log.warn("held webhook deliveries couldn't run", { error: (e as Error).message });
-    }
-  }, 60_000).unref();
   // Shared memory (memory-sync.ts): the main Mac's global CLAUDE.md and Memory
   // Vault (and Claude's memory folders until the vault has taken them in), on
   // each other runner it hasn't switched off (memory-access.ts).
@@ -2568,9 +2463,7 @@ async function main(): Promise<void> {
     ...modelMethods(models),
     ...devicesMethods(sync),
     ...agentsMethods(sync, () => experimentOn(cfg.home, OUTSIDE_AGENTS)),
-    ...tablesMethods({ tables: () => tables, on: tablesOn }),
-    ...bearsMethods({ bears, on: bearsOn, mention: (p) => mentions.ask(p), unseat: (id) => tables.unseatEverywhere(id), touch: () => runner.touchThreads(runner.list(['inbox', 'snoozed', 'archived']).filter((t) => bears.forCwd(t.cwd)).map((t) => t.id)), cwdOf: (id) => (runner.has(id) ? runner.get(id).cwd : undefined), revokeHooks: (folder) => (webhooksOn() ? revokeHooksFor(sync, folder) : Promise.resolve(0)) }),
-    ...webhooksMethods({ backend: sync, registry: hookRegistry, on: webhooksOn, runnerId: syncRunnerId, needApi: WEBHOOKS_API_VERSION, modeOf: (id) => (runner.has(id) ? runner.get(id).permissionMode : undefined), bearFolder: (b) => { if (!bearsOn()) return undefined; try { return bears.get(b, { faces: false }).folder; } catch { return undefined; } } }),
+    ...webhooksMethods({ backend: sync, registry: hookRegistry, on: webhooksOn, runnerId: syncRunnerId, needApi: WEBHOOKS_API_VERSION, modeOf: (id) => (runner.has(id) ? runner.get(id).permissionMode : undefined) }),
     ...usageStatsMethods({
       tally,
       history: usageHistory,

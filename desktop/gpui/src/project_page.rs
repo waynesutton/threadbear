@@ -144,7 +144,6 @@ impl Threadbear {
             column = column.child(quick_actions);
         }
         column = column
-            .children(self.render_table_bears(&project, cx))
             .child(self.render_text_section(&project, TextField::Goals, window, cx))
             .child(self.render_text_section(&project, TextField::State, window, cx));
         if self.project_tasks_on() {

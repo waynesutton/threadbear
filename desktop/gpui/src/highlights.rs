@@ -40,8 +40,6 @@ pub(crate) const FILES: &str = "threadbear.files";
 /// Every Print, with its projects (prints.rs): shown while Prints is on and
 /// there's at least one, for this Mac's threads.
 pub(crate) const PRINTS: &str = "threadbear.prints";
-/// Bears & Tables (bears_panel.rs), while bears are on.
-pub(crate) const BEARS: &str = crate::bears_panel::BEARS;
 /// The Browser pane (agent_browser.rs).
 pub(crate) const BROWSER: &str = crate::agent_browser::BROWSER;
 
@@ -559,8 +557,8 @@ pub(crate) struct SidePane {
     pub(crate) explain: crate::explain_pane::ExplainState,
     /// The Browser pane's address bar (agent_browser.rs).
     pub(crate) browser: crate::agent_browser::BrowserPaneState,
-    pub(crate) list_search: [Entity<InputState>; 3],
-    pub(crate) list_focus: [FocusHandle; 3],
+    pub(crate) list_search: [Entity<InputState>; 1],
+    pub(crate) list_focus: [FocusHandle; 1],
     /// The PRs open as tabs (pr_view.rs).
     pub(crate) prs: crate::pr_view::PrPanes,
     _subs: Vec<Subscription>,
@@ -610,7 +608,7 @@ impl SidePane {
             drawn: HashMap::new(),
             explain: Default::default(),
             browser: Default::default(),
-            list_search: ["Search Prints", "Search Bears", "Search Tables"]
+            list_search: ["Search Prints"]
                 .map(|label| cx.new(|cx| InputState::new(window, cx).placeholder(label))),
             list_focus: std::array::from_fn(|_| cx.focus_handle()),
             prs: Default::default(),
@@ -930,7 +928,6 @@ impl SidePane {
             || remembered == FILES
             || remembered == BROWSER
             || (remembered == PRINTS && !thread.is_remote())
-            || (remembered == BEARS && !thread.is_remote())
             || (remembered == SETUP_HOOKS && thread.has_setup_or_hooks())
             || thread.panels().iter().any(|p| p.id == remembered);
         if exists {
@@ -956,7 +953,6 @@ impl SidePane {
         ids.push(FILES.to_owned());
         if !thread.is_remote() {
             ids.push(PRINTS.to_owned());
-            ids.push(BEARS.to_owned());
         }
         if thread.has_setup_or_hooks() {
             ids.push(SETUP_HOOKS.to_owned());
@@ -1031,12 +1027,7 @@ impl SidePane {
     pub(crate) fn section_shown(&mut self, id: &str, thread_id: &str, cx: &mut Context<Self>) {
         if id == FILES {
             self.load_folder_for_files(thread_id, cx);
-        } else if id != HIGHLIGHTS
-            && id != SETUP_HOOKS
-            && id != BROWSER
-            && id != PRINTS
-            && id != BEARS
-        {
+        } else if id != HIGHLIGHTS && id != SETUP_HOOKS && id != BROWSER && id != PRINTS {
             self.refresh_panel(thread_id, id, cx);
         }
     }
@@ -2050,10 +2041,8 @@ pub(crate) struct PaneRow {
         Option<Rc<dyn Fn(&mut SidePane, Point<Pixels>, &mut Window, &mut Context<SidePane>)>>,
     /// A file on this Mac it drags out as (file_drag.rs).
     pub drag: Option<String>,
-    /// Picked (the Bears & Tables panel's ⌘-click): this fill behind it.
+    /// Picked (the Prints list's ⌘-click): this fill behind it.
     pub picked: Option<Hsla>,
-    /// A picture drawn where the icon goes (a bear's or table's photo).
-    pub picture: Option<std::path::PathBuf>,
     /// A Files row's preview, drawn in place of its symbol (file_thumbs.rs).
     pub thumb: Option<AnyElement>,
     /// Its symbol turns, as a list row whose tone is `working` (the sidebar's
@@ -2096,16 +2085,10 @@ impl PaneRow {
             on_menu: None,
             drag: None,
             picked: None,
-            picture: None,
             thumb: None,
             turning: false,
             switch: None,
         }
-    }
-
-    pub(crate) fn picture(mut self, path: Option<std::path::PathBuf>) -> Self {
-        self.picture = path;
-        self
     }
 
     pub(crate) fn icon(mut self, symbol: impl Into<String>) -> Self {
@@ -2288,17 +2271,10 @@ impl PaneRow {
                 };
                 s.child(d.child(detail))
             });
-        let needs_blank_icon = self.reserves_icon
-            && self.icon.is_none()
-            && self.picture.is_none()
-            && self.thumb.is_none();
-        // A preview or a photo takes the symbol's place, with the words centred beside it.
+        let needs_blank_icon = self.reserves_icon && self.icon.is_none() && self.thumb.is_none();
+        // A preview takes the symbol's place, with the words centred beside it.
         let has_thumb = self.thumb.is_some();
-        let symbol = if has_thumb || self.picture.is_some() {
-            None
-        } else {
-            self.icon
-        };
+        let symbol = if has_thumb { None } else { self.icon };
         let row = h_flex()
             .when(!has_thumb, |s| s.items_start())
             .when(has_thumb, |s| s.items_center())
@@ -2309,22 +2285,6 @@ impl PaneRow {
             .pr(px(TRAILING))
             .py(px(6.))
             .rounded(px(CORNER))
-            .when_some(self.picture, |s, path| {
-                s.child(
-                    div()
-                        .w(px(16.))
-                        .flex_none()
-                        .flex()
-                        .justify_center()
-                        .pt(px(1.))
-                        .child(
-                            img(path)
-                                .size(px(16.))
-                                .rounded(px(4.))
-                                .object_fit(ObjectFit::Cover),
-                        ),
-                )
-            })
             .when_some(self.thumb, |s, thumb| s.child(thumb))
             .when_some(symbol, |s, symbol| {
                 let color = self.icon_color.unwrap_or(p.icon);
@@ -3844,7 +3804,6 @@ impl SidePane {
                     "browser".to_owned(),
                 ),
                 PRINTS => (self.render_prints_list(cx), "prints".to_owned()),
-                BEARS => (self.render_bears_panel(&thread, cx), "bears".to_owned()),
                 id => (
                     self.render_panel(&thread, id, window, cx),
                     format!("panel {id}"),

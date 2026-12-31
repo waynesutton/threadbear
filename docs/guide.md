@@ -1516,9 +1516,7 @@ together without opening the calendar again. If it matches a fixed
 choice such as Tomorrow, 9 am, that choice appears only once.
 
 A hibernating thread leaves the list, its agent stops, and it comes back marked unread
-when the time comes. In the GPUI app a bear's thread also has Until needed, at the top: no
-time at all, so it sleeps until something sends it a message (you, a
-schedule or another thread), and its row says Until needed. Its row says Woke up until you open it, and the
+when the time comes. Its row says Woke up until you open it, and the
 thread says how long it was away, beside a bear that's only just got up. Hibernating threads wait in the Hibernating section at
 the foot of the list, soonest to wake first. Hibernate the thread you have
 open and its page sinks into the moon on that heading as the next thread
@@ -2845,26 +2843,6 @@ You can also ask a thread for any of these: "refresh the sales dashboard", "go b
 
 Prints are static: pictures, charts and text, with no scripts, so they open straight away and can't reach the internet. A thread can make a "live" print with scripts when you ask for one. Its scripts run only after you choose Run them, and again for each new version.
 
-### Tables
-
-An experiment (Tables, which needs Bears). A table is a group of bears
-around one goal, with you at the head. It's a project marked as a table:
-its goals are the table's goal and its notes are its decisions.
-`tb tables new "Launch crew" --bears "Researcher,Writer" --parent Launch`
-makes one inside the Launch project, with a folder of its own in
-`~/ThreadbearThreads/Tables`. A thread there is the table chat: its host
-passes work to the bears, and their replies come back into it, so you
-read every exchange. Each message you send allows at most 6 bear replies
-(`tb tables seat <table> --max 4` changes it). The librarian keeps a
-table's state but never files a thread into one.
-
-To seat another bear, put one of its threads in the table's project (the
-thread's Projects menu) or run `tb tables seat <table> --add Designer`.
-The table's project page lists the bears at it, with their icons, under
-Bears at this table, and new tables get a three-people icon. A project
-with tables among its Parts lists each table's bears on its own Project
-tab too, under Bears at and the table's name.
-
 ## The librarian
 <!-- slug: librarian -->
 
@@ -3492,10 +3470,10 @@ Moves are started from your first Mac and need Threadbear's backend.
 
 ### Webhooks
 
-An experiment (Webhooks). `tb webhooks new "GitHub" --bear Researcher`
+An experiment (Webhooks). `tb webhooks new "GitHub" --cwd ~/dev/site`
 makes a secret URL on your backend, shown once. A POST to it starts a
-thread in that bear's folder (or `--cwd` a folder, or `--thread` messages
-one thread on Ask or Auto), marked with a bolt and the webhook's name.
+thread in that folder (or `--thread` messages one thread on Ask or
+Auto), marked with a bolt and the webhook's name.
 Its threads run in Ask, or Auto with `--auto`, never Full access, and the
 payload arrives quoted as data, not your words. Deliveries 10 seconds
 apart become one run, a repeat `Idempotency-Key` or `X-GitHub-Delivery`
@@ -6103,131 +6081,13 @@ to close it. Fn dictation works the same, with its pill just above the
 message box. Notes has no dedicated microphone or Voice setting in the
 GPUI app; keyboard dictation still works in its text boxes.
 
-### Bears
+### Late answers
 
-An experiment (Settings > General > Experiments, Bears). Bears are named
-teammates, like Researcher or Writer, each with a persona, a memory, a
-face and its own routines. A bear is a folder in
-`~/ThreadbearThreads/Bears`: a thread there is that bear. Its `CLAUDE.md`
-is its persona and house rules (short replies, drafts before anything is
-sent, say what it couldn't check), `memory/` is what it remembers, and
-`Bears/memory/` holds facts about you that every bear shares.
-
-The first time bears are listed, Head Bear is made as your chief of
-staff: it can hand work to the others. `tb bears head <bear>` gives the
-job to another one.
-
-Add the bears skill once (Settings > Skills, where it waits under
-Suggested): it teaches every thread, bears included, the `tb bears`
-commands, faces and routines. Store skills you've added reach bear threads
-like any other thread.
-
-In the desktop app, the paw on a thread's right-hand rail opens Bears &
-Tables. Bears and Tables have separate search boxes, selections and action
-rows. Click normally to open an item; press **Select** to pick several with
-plain clicks. ⌘-click toggles one, Shift-click selects a range within that
-section, and **All** or ⌘A selects its visible results. Search changes clear
-only that section's selection. **Done** or Esc ends selection.
-
-**New** at the top of each section makes one. A new bear takes a name,
-what it does, a personality and an optional photo; a new table takes a
-title, a goal, the bears that sit at it, the project it's part of and an
-optional photo. A table that's part of a project shows on that project's
-page.
-
-Right-click one for Open, Edit, Change in a Thread…, Tables & Projects…
-(a bear) or Bears & Project… (a table), Set Photo…, Show in Finder, Copy
-Folder Path, Refresh, Rename… or Delete…. Editing a bear opens its
-configuration file; editing a table opens its project goals. **Change in a
-Thread** asks what should change, then starts a thread that makes the
-change with the bears skill and opens it. **Tables & Projects** seats a
-bear at tables and picks the projects its new threads join; **Bears &
-Project** seats bears at a table and picks its parent project. A bear's
-photo is a copy kept in its folder (`photo-<time>.png`, or drop a
-`photo.png` there yourself); a table's photo is its project icon. **Delete** in a section's selection bar asks
-once about that section's selected items. Deleting a bear moves its folder
-to the runner's trash; deleting a table leaves its chat threads and folder.
-
-**Archive** also asks first. Archiving bears pauses their routines, revokes
-webhooks and removes their table seats; their folders and threads stay.
-Archiving the Head Bear leaves no active head. Choose **Archived** and
-**Restore** to unarchive them; routines remain paused and webhooks and table
-seats must be added again. Archiving or restoring tables preserves their
-folders, threads and seated bears. An action in Bears never includes Tables,
-or vice versa.
-
-The rest of what bears do lives in `tb bears`:
-
-- `tb bears new "Researcher" --does "Finds sources" --personality "dry and calm" --face round`
-  makes one, with a daily "tidy memory" routine at 4:30. The routine runs
-  in Auto for Claude, where the reviewer checks tool calls, or Ask for
-  Codex. A bear created by another agent starts its tidy in Ask too.
-- `tb bears rename`, `set`, `pin`, `move`, `archive`, `delete`. Renaming
-  keeps its memory, routines and old threads. Deleting moves its folder
-  to the runner's trash.
-- `tb bears away <bear> 3d` hibernates it: its routines skip, webhooks
-  hold their deliveries, and a mention gets "away until".
-- `tb bears access <bear> --auto` lets its unattended runs (routines,
-  webhooks, mentions) go past Ask. Only you can do that: a bear's own
-  thread can't. Auto is Claude only: a bear on Codex (`--model gpt-...`)
-  set to Auto still asks, and `tb bears access` says so.
-
-Routines, webhooks and mentions share one unattended job per bear. New
-work queues after the current turn, and each mention gets its own answer.
-A repeating routine skips while its previous run is busy. Work with
-different access or a different working folder waits (routines and webhooks), or asks you to retry
-(mentions). Chats you start yourself stay separate.
-
-Mentions also respect sandbox boundaries. A sandboxed thread cannot use a
-bear to send work outside its sandbox. A routine waits when its chosen
-login, pool, model or effort differs from the busy worker, then starts
-with its own settings once that worker finishes.
-
-New bears keep `memory/told.md`, a dated record of what they told you, and
-`memory/tasks/` for unfinished jobs. They read these before starting again
-so they can pick up the work without repeating the same report. These are
-instructions for the agent, not a guarantee that every model follows them.
-`tb bears refresh-rules` adds these rules to existing bears and updates
-their built-in tidies. It preserves your persona text, custom routines
-and paused schedules. A bear cannot run it to raise its own access.
-
-An unattended bear can mark an empty run with `end_turn`'s `quiet: true`.
-The runner archives it only after checking for unfinished work. Useful
-reports, questions, failures and threads you have touched stay visible.
-An empty final check cannot hide an earlier report in the same thread.
-
-The separate **Late answers** experiment lets an answer arriving within a
+The **Late answers** experiment lets an answer arriving within a
 day of a tool card expiring resume the thread. It passes your answer and
 the original request to the agent, without replaying the old call or
 changing access. The runner supports this now; a button for deliberately
 answering an expired card is still planned for the GPUI app.
-
-A bear on Codex can make pictures: Codex's own `image_gen` tool makes real
-PNGs (a Designer bear on `gpt-6-astra` made 1024 by 1024 ones on 13 Nov).
-That tool writes its picture into `~/.codex/generated_images` without
-asking, even in Ask; copying it into the bear's folder asks as usual.
-
-A bear's threads show its icon on its colour in the sidebar, where other
-threads show a folder or their project. Right-click one of its threads and
-pick Bear Colour to change the colour, or ask any thread to give a bear an
-icon (`tb bears set Writer --icon pencil --color "#3E8ED0"`, an SF Symbol
-name). The head bear shows a crown until you give it an icon of its own.
-
-Type `@` in the message box and a list of your bears comes up over the
-cursor, narrowing as you type: ↑↓ to move, Return or Tab to pick, Esc to
-close. Picking one writes its name for you. It only lists your bears for
-a thread on this Mac: a thread on another machine hands a mention to that
-machine's own bears.
-
-Write `@Researcher` in a message (or `@bear:<id>`), or run
-`tb bears ask Researcher "..."` from a thread, and the bear gets the
-message in a fresh thread in its folder, in the lower of its mode and
-that thread's. Its reply comes back to the thread that asked, as a new
-message there, while you watch. At most three bears a message.
-
-With Bear notes on too, a bear you opt in (`tb bears set <bear> --notes both`)
-can leave one short cheer or idea under the librarian's line in
-Highlights, only when it's earned.
 
 ### Where Settings opens
 

@@ -131,8 +131,6 @@ export type CreateProjectParams = BriefAuthority & {
   threadIds?: string[];
   by: ProjectMaker;
   byThread?: string;
-  // Makes it a table of bears (tables.ts).
-  table?: { bears: string[]; maxTurns?: number };
 };
 
 export type UpdateProjectParams = BriefAuthority & {
@@ -149,8 +147,6 @@ export type UpdateProjectParams = BriefAuthority & {
   // Who's changing the title, kept as titleBy. Absent counts as Mike, so a
   // name from somewhere unknown is never renamed by the librarian.
   by?: ProjectMaker;
-  // A table's bears and turn cap (tables.ts); null makes it a project again.
-  table?: { bears: string[]; maxTurns?: number } | null;
 };
 
 export type MembershipChange = {
@@ -348,18 +344,10 @@ export class Projects {
     );
   }
 
-  // A table's bears by name, for its brief's Bears: line (set in main.ts
-  // while tables are on).
-  describeBears?: (ids: string[]) => string;
-  // Told after a thread joins projects, so a bear's thread put in a table
-  // seats that bear (tables.ts; set in main.ts while tables are on).
-  onJoined?: (threadId: string, cwd: string, projectIds: string[]) => void;
-
   private briefBlock(p: ProjectRecord, max: number, access: PermissionMode): string {
     const { fields: b, held } = this.briefView(p, access);
     if (!b) return `## A project (${p.id})\n${BRIEF_WITHHELD}`;
     const head = `## ${b.title || 'A project'} (${p.id})` + (b.folders.length ? `\nFolders: ${b.folders.map((f) => this.tilde(f)).join(', ')}` : '');
-    const bearsLine = p.table && this.describeBears ? clip(`Bears: ${this.describeBears(p.table.bears) || 'none yet'}`, 300) : '';
     const room = Math.max(120, max - head.length - 20 - (held ? BRIEF_HELD.length : 0));
     const hasNotes = Boolean(b.notes.trim());
     const notesBudget = hasNotes ? Math.min(360, Math.floor(room * 0.35)) : 0;
@@ -367,7 +355,7 @@ export class Projects {
     const goals = clip(b.goals, Math.floor(gsRoom / 2));
     const state = clip(b.state, gsRoom - goals.length);
     const notesIdx = hasNotes ? notesIndex(b.notes, notesBudget) : '';
-    return [head, goals && `Goals: ${goals}`, state && `State: ${state}`, notesIdx && `Notes index: ${notesIdx}`, bearsLine, held && BRIEF_HELD]
+    return [head, goals && `Goals: ${goals}`, state && `State: ${state}`, notesIdx && `Notes index: ${notesIdx}`, held && BRIEF_HELD]
       .filter(Boolean)
       .join('\n');
   }
@@ -468,7 +456,6 @@ export class Projects {
       updatedAt: now,
     };
     if (params.byThread) rec.createdByThread = params.byThread;
-    if (params.table) rec.table = params.table;
     if (rec.state) rec.stateUpdatedAt = now;
     // Written below Full, it's that agent's from the start (Brief ceilings).
     if (params.ceiling !== undefined && !params.owner && ceilingMode(params.ceiling) !== 'full') rec.briefCeiling = ceilingMode(params.ceiling);
@@ -502,10 +489,6 @@ export class Projects {
     if (params.archived !== undefined) {
       if (params.archived) next.archived = true;
       else delete next.archived;
-    }
-    if (params.table !== undefined) {
-      if (params.table) next.table = params.table;
-      else delete next.table;
     }
     this.briefWritten(rec, next, params, true, new Set([...BRIEF_KEYS.filter((k) => params[k] !== undefined), ...(params.foldersAdded?.length ? ['folders' as const] : [])]));
     const now = this.iso();
@@ -761,13 +744,6 @@ export class Projects {
     if (change.by === 'agent' && joined.length) plan.push((r) => (r.projectsTold = [...new Set([...(r.projectsTold ?? []), ...joined])]));
     const thread = host.editThread(id, (r) => plan.forEach((f) => f(r)), say);
     this.log.info('thread projects changed', { threadId: id, by: change.by, joined, left });
-    if (joined.length) {
-      try {
-        this.onJoined?.(id, thread.cwd, joined);
-      } catch (e) {
-        this.log.warn('a project join hook failed', { threadId: id, error: String(e) });
-      }
-    }
     this.publish();
     return { joined, left, thread };
   }

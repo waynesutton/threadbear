@@ -131,8 +131,6 @@ pub struct Composer {
     /// opening of it has asked for (the thread's, or a new thread's login
     /// and folder's, which the chips can change while it's open).
     pub(crate) palette: PaletteState,
-    pub(crate) bear_gate: threadbear_core::bears::Gate,
-    pub(crate) bear_selected: usize,
     pub(crate) palette_asked: Option<String>,
     pub(crate) mentions_asked: Option<String>,
     /// The palette's list, kept so the arrows can scroll the pick into sight.
@@ -330,7 +328,6 @@ impl Composer {
                 InputEvent::Change => {
                     this.number_keys_follow_box(cx);
                     this.palette_text_changed(cx);
-                    this.bear_text_changed(cx);
                     this.thread_picker_text_changed(cx);
                     this.emoji_picker_text_changed(window, cx);
                     // Marks, and a correction as a word ends (composer_spelling.rs).
@@ -435,8 +432,6 @@ impl Composer {
             fast_armed: false,
             fast_in_flight: None,
             palette: PaletteState::default(),
-            bear_gate: Default::default(),
-            bear_selected: 0,
             palette_asked: None,
             mentions_asked: None,
             palette_scroll: ScrollHandle::new(),
@@ -2890,14 +2885,6 @@ impl Composer {
             self.send_with_fast(Some(true), window, cx);
             cx.stop_propagation();
             window.prevent_default();
-            return;
-        }
-        if m.shift || m.control || m.alt || m.platform {
-            let input = self.input.read(cx);
-            self.bear_gate.dismissed_at =
-                threadbear_core::bears::token(input.value().as_ref(), input.selected_range().end)
-                    .map(|r| r.start);
-            cx.notify();
         }
     }
 
@@ -2962,9 +2949,7 @@ impl Composer {
                     return;
                 }
                 if (action.shift && this.shift_return(window, cx))
-                    || (!action.shift
-                        && (this.bear_key(PaletteKey::Enter, window, cx)
-                            || this.palette_key(PaletteKey::Enter, window, cx)))
+                    || (!action.shift && this.palette_key(PaletteKey::Enter, window, cx))
                 {
                     cx.stop_propagation();
                 }
@@ -2978,16 +2963,12 @@ impl Composer {
             // The palette's keys, while it's open (ComposerView.paletteKey);
             // otherwise the box has them as usual.
             .capture_action(cx.listener(|this, _: &MoveUp, window, cx| {
-                if this.bear_key(PaletteKey::Up, window, cx)
-                    || this.palette_key(PaletteKey::Up, window, cx)
-                {
+                if this.palette_key(PaletteKey::Up, window, cx) {
                     cx.stop_propagation();
                 }
             }))
             .capture_action(cx.listener(|this, _: &MoveDown, window, cx| {
-                if this.bear_key(PaletteKey::Down, window, cx)
-                    || this.palette_key(PaletteKey::Down, window, cx)
-                {
+                if this.palette_key(PaletteKey::Down, window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -3015,9 +2996,7 @@ impl Composer {
                 }
             }))
             .capture_action(cx.listener(|this, _: &IndentInline, window, cx| {
-                if this.bear_key(PaletteKey::Tab, window, cx)
-                    || this.palette_key(PaletteKey::Tab, window, cx)
-                {
+                if this.palette_key(PaletteKey::Tab, window, cx) {
                     cx.stop_propagation();
                 }
             }))
@@ -3034,9 +3013,7 @@ impl Composer {
                 }
             }))
             .capture_action(cx.listener(|this, _: &Escape, window, cx| {
-                if this.bear_key(PaletteKey::Escape, window, cx)
-                    || this.palette_key(PaletteKey::Escape, window, cx)
-                {
+                if this.palette_key(PaletteKey::Escape, window, cx) {
                     cx.stop_propagation();
                 } else if this.editing.as_ref().is_some_and(|e| !e.sending) {
                     // Esc while editing a message leaves the edit.
@@ -3325,7 +3302,6 @@ impl Render for Composer {
         // picker or the : emoji list, on the text's (thread_palette.rs,
         // emoji_palette.rs).
         let palette = self.render_palette(window, cx);
-        let bear_picker = self.render_bear_picker(window, cx);
         let thread_picker = if palette.is_none() {
             self.render_thread_picker(window, cx)
                 .or_else(|| self.render_emoji_picker(cx))
@@ -3488,7 +3464,6 @@ impl Render for Composer {
                             )
                             .children(palette)
                             .children(crate::voice::button::pill(self.thread_id.as_deref(), cx))
-                            .children(bear_picker)
                             // The main panel's box, for the tour's first thread.
                             .children(crate::tour::mark_composer(self.thread_id.as_deref())),
                     ),

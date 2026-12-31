@@ -690,9 +690,9 @@ From API 218, a pool also takes optional per-provider model overrides:
 `defaultModels?: Partial<Record<Provider, string>>`,
 `defaultEfforts?: Partial<Record<Provider, EffortLevel>>`, and
 `lockModels?: boolean` (empty maps and `false` are omitted).
-Model precedence for new threads, schedules, bears and cross-provider failover is:
+Model precedence for new threads, schedules and cross-provider failover is:
 explicit `model`/`effort` (when `lockModels` is off) -> pool `defaultModels[provider]` / `defaultEfforts[provider]` -> global `defaults.models[provider]` / `defaults.efforts[provider]` -> account CLI default.
-When `lockModels` is `true`, new threads, schedules, bears, thread model changes and failover stay on the pool's configured default model for each provider instead of stepping up to another model.
+When `lockModels` is `true`, new threads, schedules, thread model changes and failover stay on the pool's configured default model for each provider instead of stepping up to another model.
 Shared pools and usage-pool heartbeats carry these fields from API 218; older backends strip them on write and refuse explicit edits with an update message. Older runners ignore the fields.
 
 A pool is a named, ordered list of logins, of any provider. Mike picks a

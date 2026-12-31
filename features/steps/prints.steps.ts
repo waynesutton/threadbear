@@ -179,12 +179,12 @@ Then('the Print {string} is in {string}', async function (this: ThreadbearWorld,
   await this.until(`"${title}" in ${projects}`, (d) => printTitles(d).some((p) => p.title === title && p.projects === projects));
 });
 
-// The real sidebar controls, scoped independently for Prints, Bears and Tables.
+// The real sidebar controls for the Prints list.
 type SidebarList = { query: string; archived: boolean; selecting: boolean; visible: string[]; selected: string[]; busy: boolean };
 const sidebarList = (d: unknown, section: string) => (d as { sidebarLists?: Record<string, SidebarList> }).sidebarLists?.[section];
 When('I open the {string} bulk sidebar', async function (this: ThreadbearWorld, section: string) {
   await this.open('Tidy the imports in the uploader');
-  await this.app.do({ cmd: 'panel', id: section === 'Prints' ? 'threadbear.prints' : 'threadbear.bears' });
+  await this.app.do({ cmd: 'panel', id: 'threadbear.prints' });
   await this.until(`${section} loaded`, d => (sidebarList(d, section)?.visible.length ?? 0) > 0);
 });
 When('I use {string} in the {string} sidebar', async function (this: ThreadbearWorld, action: string, section: string) {
@@ -206,7 +206,7 @@ When('I confirm the sidebar action with {string}', async function (this: Threadb
   // and on GitHub's slower Mac a click 300 ms in still missed Unarchive (18 Nov).
   await sleep(100);
   await this.app.do({ cmd: 'menu-key', key: button === 'Cancel' ? 'escape' : 'enter' });
-  await this.until('archive action finished', d => !sidebarList(d, 'Bears')?.busy && !sidebarList(d, 'Tables')?.busy);
+  await this.until('archive action finished', d => !sidebarList(d, 'Prints')?.busy);
 });
 Then('the {string} sidebar has {int} selected and {int} visible', async function (this: ThreadbearWorld, section: string, selected: number, visible: number) {
   await this.until(`${section}: ${selected} selected, ${visible} visible`, d => {

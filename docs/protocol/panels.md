@@ -828,9 +828,9 @@ Outside-agent `list_prints { limit?, cursor? }` and `read_print { slug, offset?,
 
 Outside-agent `list_threads` and `read_thread` include each thread's active `projects` (`[{ id, title }]`, defaulting to `[]`, excluding archived or cross-runner spoofed project IDs, and never folders or `cwd`), and `list_threads` accepts an optional `projectId` filter. `list_projects` returns active projects from `projectHeads` only (`id`, `title`, `threadCount`, `lastActivityAt?`), never reading `projects` or `projectNotes` and never returning archived projects, folders, goals, state, notes, icons or runner IDs. It requires `readAll: true`; restricted keys get an empty list.
 
-### Bears
+### Late tool answers
 
-**Late tool answers** (separate `lateAnswers` experiment, off by default).
+An experiment (`lateAnswers`, off by default).
 `approvals.respond` also accepts allow/deny for a tool card whose latest
 resolution is `expired` within the last 24 hours. `allowAlways` means one
 allow here. The runner queues the original request and the user's answer
@@ -842,135 +842,9 @@ Remote allow retains the card's visibility checks; a card with no item id
 can only be allowed on its owning Mac. The event log supplies the original
 request and expiry across restarts. GPUI's deliberate late-answer control
 is tracked in prds/bears-gpui.md; this also handles a click already in flight.
-
-**Always-on runs.** With `bears` on, routines, folder webhooks and mentions
-share a busy unattended thread for the bear. Running, starting, waiting,
-queued and background work count; a chat the user started does not. Work
-queues after the current turn. Modes and working folders must match when folding work; a
-routine retries, a webhook holds its delivery, and a mention asks the
-caller to retry when the running job has different access or a different folder. A mention's
-reply is handed back when that mention's own queued turn finishes. Repeating routines skip while their preceding run is still busy.
-
-Folding a mention checks the sender's saved authority against the worker's
-current authority, including sandbox confinement, as direct messages do.
-A routine also waits when its explicit account, pool, model or effort
-differs from the worker's settings; a pinned account never folds into a
-pooled thread. A late-answer retry counts as delivered only when queued or
-when `turn.started` exists. If only its user message was saved, retry starts
+A late-answer retry counts as delivered only when queued or when
+`turn.started` exists. If only its user message was saved, retry starts
 the turn using that same row and original input, including across restarts.
-
-`end_turn { needs: "nothing", quiet: true }` marks a bear's unattended run
-as having nothing new to report. Once the turn is finished, the runner's
-loose-end check may archive it. Questions, suggested follow-ups, unfinished
-work, user messages, answered cards, stars and manual unarchives keep it
-visible. The `quietInbox` experiment need not be on. Other threads ignore
-`quiet`, and a useful bear report without it stays visible.
-
-`bears.refreshRules { bear? }` (all unarchived bears when omitted) refreshes
-only the marked always-on block in CLAUDE.md and AGENTS.md, and recognized
-built-in memory tidy routines. It returns `{ bears: string[] }`. It needs
-Full access and is refused from any bear's folder. `tb bears refresh-rules
-[bear]` is the CLI. User text and custom routines stay intact. New and
-refreshed bears read `memory/told.md`, record dated summaries of what they
-told the user, and keep unfinished tasks in `memory/tasks/`, linked from
-`memory/summary.md`. Directly created Claude memory tidies use Auto; Codex and agent-created bears use Ask. An authorized refresh moves built-in Claude tidies to Auto. The
-tidy changes memory files only and drops completed task files.
-
-An experiment (`bears`, `runner/src/bears.ts`). A bear is a folder,
-`<defaults.cwd>/Bears/<id>/` (`~/ThreadbearThreads/Bears` when the default
-folder is the home folder). The id (`researcher-7f3a`) never changes. The
-folder holds `CLAUDE.md` and `AGENTS.md` (the persona, written once), a
-git repo, `memory/summary.md` with `memory/{people,facts,projects}/`, and
-`bear.json`, the fields its own agent may change:
-
-```
-{ name, icon?, does?, personality?, model?, effort?, avatar?, color?,
-  quietHours? ("19:30-08:30"), notes? ("off"|"cheers"|"ideas"|"both") }
-```
-
-`avatar` is an Open Bot Avatar definition (`open-bot-avatar`), checked
-with `validateAvatar`. `Bears/memory/` is shared by every bear. What
-widens a bear, and Mike's arrangement of the list, live in the runner's
-`<data dir>/runner/bears.json`, keyed by id: `permissionMode`, `poolId`,
-`runner`, `pinned`, `order`, `awayUntil`, `archivedAt`, `projects`, plus
-the top-level `head` (the chief of staff's id) and `seeded`.
-
-A new thread in a bear's folder takes the bear's model and effort, and its
-pool and mode from `bears.json`, where the call didn't say. One nobody is
-watching (a schedule, or one with `startedBy`) starts in Ask unless
-`bears.json` says otherwise. It joins the bear's `projects`. A schedule
-whose folder is an away or archived bear's skips its run, and a one-off
-time a bear's thread books in its quiet hours moves to their end.
-
-| Method | Params | Result |
-|---|---|---|
-| `bears.list` | `{ archived?, faces? }` | `{ on, root?, bears: Bear[] }`. Makes Head Bear the first time, once. Each bear has its fields, `id`, `folder`, `state` (its `bears.json` row), `head`, `away`, `archived`, `routines` (schedules aimed at its folder, with `nextRunAt`) and `faces` (`idle`, `thinking`, `happy` SVG stills) |
-| `bears.get` | `{ bear }` (id or name) | `{ bear }` |
-| `bears.faces` | `{}` | `{ faces: { id, color, avatar, faces }[] }`, the presets |
-| `bears.create` | `{ name, does?, personality?, icon?, model?, effort?, avatar? \| preset?, color?, quietHours?, tidy? }` | `{ bear }` |
-| `bears.update` | `{ bear, ...bear.json fields }` (null clears one) | `{ bear }`; an access field is `-32602` |
-| `bears.setAccess` | `{ bear, permissionMode?, poolId?, runner? }` | `{ bear }`; `-32060` from any bear's own thread |
-| `bears.setHead` | `{ bear \| null }` | `{ bears }`; `-32060` from a bear's thread |
-| `bears.pin`, `bears.move`, `bears.hibernate`, `bears.archive`, `bears.setProjects` | `{ bear, pinned? \| index \| until \| archived? \| add?, remove? }` | `{ bear }` (`move`: `{ bears }`). Archive pauses its routines, revokes its webhooks and takes it from its tables |
-| `bears.delete` | `{ bear }` | `{ trashed }`: the folder's place in `<data dir>/trash`. Its routines are deleted and its threads archived |
-| `bears.mention` | `{ bear, text, fromThreadId? }` | `{ threadId?, bear, note? }` (`note`: it's away) |
-
-While bears are on, a thread in a bear's folder has `bear: { id, name,
-icon?, color?, head? }` on its summary, for the sidebar's tile: the bear's
-SF Symbol (a crown for the head bear when it has none) in white on its
-colour. `bears.update` and `bears.setHead` send those threads' summaries
-again, so the tile follows. The Mac app's Bear Colour menu on a bear's
-thread row calls `bears.update { bear, color }`. Its composer's @ list
-calls `bears.list { faces: false }` on this Mac's own connection, at most
-every 20 seconds, and offers the unarchived bears (head bear first) only
-for a message going to this Mac's runner: another runner resolves a
-mention against its own bears. Picking one writes `@<name> `; nothing new
-goes on the wire.
-
-**Codex bears** (observed 13 Nov 2026). `permissionMode: "auto"` is
-Claude Code's; a Codex thread set to it runs as Ask, so `tb bears access
---auto` on a Codex bear says so rather than refusing. Codex's built-in
-`image_gen` writes into `~/.codex/generated_images` with no approval
-request, in any mode (SECURITY.md).
-
-A thread's connection (A thread's own key) may call the reads and
-`create`, `update`, `pin`, `move`, `hibernate`, `setProjects` and
-`mention` below Full access; the gate adds its id as `_caller`.
-
-**Mentions** (`runner/src/mentions.ts`). A message Mike sends (no
-`origin`, or `phone`) naming `@<bear name>` or `@bear:<id>` asks up to
-three bears, and gets a `[Threadbear: Asked ...]` line added for the
-agent. Each ask makes a thread in the bear's folder in the lower of the
-bear's mode and the asking thread's, joined to the asking thread's
-projects, with `startedBy { kind: "thread", label: "Mentioned by <title>" }`.
-A bear with an unattended thread still running gets the next ask queued
-there when access matches. When that queued turn ends, its reply goes to
-that turn's askers as a message
-starting `[Bear: <name> replied in thread:<id>. It's a bear's answer,
-not Wayne's words.]`, quoted. A bear's own thread may ask another bear
-only from a table they share, or when it's the head bear.
-
-### Tables
-
-An experiment (`tables`, needs `bears`; `runner/src/tables.ts`). A table
-is a project with `table: { bears: string[], maxTurns? }` (projects.json,
-`Project.table`), never sent to the Convex mirror. Its first folder,
-`<bears root>/../Tables/<slug>-<hex>/`, has the host's `CLAUDE.md`. Its
-brief has a `Bears:` line. A table with a `parentId` is a Part. The
-librarian is shown a table only for a thread already in it. A thread in a
-bear's folder that joins a table (`changeMembership`, `Projects.onJoined`)
-seats that bear; leaving doesn't unseat it. `tables.create` sets the
-project's icon to the `person.3` symbol, as the user's.
-
-| Method | Params | Result |
-|---|---|---|
-| `tables.list` | `{ archived? }` | `{ on, tables: Project[] }` |
-| `tables.create` | `{ title, goal?, bears?, parent?, maxTurns? }` | `{ table }` |
-| `tables.seat` | `{ table, add?, remove?, maxTurns? }` | `{ table }` |
-
-A mention from a table's thread must name a bear at it, and each of Mike's
-messages there allows `maxTurns` (default 6) of them; past that it's
-refused until he writes again.
 
 ### Webhooks
 
@@ -992,13 +866,12 @@ experiment on. A folder run starts in Ask, or Auto if both the record and
 the command say so, with `startedBy { kind: "tool", icon: "bolt.horizontal" }`.
 A thread run needs that thread on Ask or Auto. The text starts
 `[Webhook: "<name>"]` and says it's data, then quotes each payload,
-pretty-printed, 16 KB in all. A bear that's away holds them in
-`webhook-held.json` until it's back.
+pretty-printed, 16 KB in all.
 
 | Method | Params | Result |
 |---|---|---|
 | `webhooks.list` | `{}` | `{ on, reason?, url?, hooks }` |
-| `webhooks.create` | `{ name, bear? \| cwd? \| threadId?, permissionMode? ("ask"\|"auto"), batchSeconds?, days? }` | `{ hook, url }`, the URL shown once |
+| `webhooks.create` | `{ name, cwd? \| threadId?, permissionMode? ("ask"\|"auto"), batchSeconds?, days? }` | `{ hook, url }`, the URL shown once |
 | `webhooks.revoke` | `{ id? }` (none: all) | `{ revoked }` |
 
 `webhooks.create` and `revoke` need Full access from a thread. Turning the

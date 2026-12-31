@@ -2985,7 +2985,7 @@ test("end_turn lists only today's form, whichever forms it takes", async () => {
   const h = makeHarness();
   const { thread } = start(h);
   const one = await mcpClient(h, thread.id, true).endTurnShown();
-  assert.deepEqual(Object.keys(one.inputSchema.properties).sort(), ['archive', 'askWhen', 'asks', 'byline', 'findings', 'headline', 'needs', 'next', 'nextPick', 'nextSuggested', 'quiet', 'snooze', 'waitFor', 'waitForRuns']);
+  assert.deepEqual(Object.keys(one.inputSchema.properties).sort(), ['archive', 'askWhen', 'asks', 'byline', 'findings', 'headline', 'needs', 'next', 'nextPick', 'nextSuggested', 'snooze', 'waitFor', 'waitForRuns']);
   assert.ok(!one.inputSchema.required?.length, 'every field is optional');
   const ask = (one.inputSchema.properties.asks as { items: { required: string[]; properties: Record<string, { description?: string; items?: { type?: string } }> } }).items;
   assert.deepEqual(ask.required, ['question']);
@@ -2996,6 +2996,9 @@ test("end_turn lists only today's form, whichever forms it takes", async () => {
   const bullets = await mcpClient(h, thread.id, false).endTurnShown();
   assert.ok('summary' in bullets.inputSchema.properties);
   assert.ok(!('headline' in bullets.inputSchema.properties));
+  assert.ok(!('quiet' in bullets.inputSchema.properties));
+  const resumed = await mcpClient(h, thread.id, true).endTurn({ needs: 'nothing', quiet: true });
+  assert.equal(resumed.error, false, resumed.text);
 });
 
 test("An end_turn that fits neither form hears today's shape and order in words", async () => {

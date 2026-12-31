@@ -1209,15 +1209,6 @@ export class Runner {
   skillNames?: () => string[];
   storeSkills?: () => import('./skills.ts').SharedSkill[];
   projects?: Projects;
-  // Bears (bears.ts): what a new thread in a bear's folder starts with.
-  // Unset while the experiment is off.
-  // The bear whose folder this is (bears.ts), for the sidebar's tile.
-  // Unset while bears are off.
-  bearOf?: (cwd: string) => { id: string; name: string; icon?: string; color?: string; head?: boolean } | undefined;
-  // Mentions (mentions.ts): a message Wayne sent that names a bear. Answers
-  // a line added for the agent, or undefined. Unset while bears are off.
-  mentionHook?: (threadId: string, text: string) => string | undefined;
-  bearDefaults?: (cwd: string, unattended: boolean) => { model?: string; effort?: EffortLevel; poolId?: string; permissionMode?: PermissionMode; projectIds?: string[] } | undefined;
   taskNews?: (threadId: string, text?: string) => string | undefined;
   /** Why a finished thread waits for Mike over a task: one of his an agent finished there, his to tick off (project-tasks-store.ts, waitingWhy). */
   taskWaitWhy?: (threadId: string) => string | undefined;
@@ -3239,16 +3230,6 @@ export class Runner {
     // A report to the thread that started the sender, kept until its other
     // threads finish (runner/nested.ts).
     if (this.holdReport(st, text, images, opts)) return { turnId: crypto.randomUUID(), held: true };
-    // Wayne's own message (the app, tb, the phone): any bear it names is
-    // asked, and the agent is told so under it.
-    if (this.mentionHook && (opts.origin === undefined || opts.origin === 'phone') && text) {
-      try {
-        const said = this.mentionHook(threadId, text);
-        if (said) text = `${text}\n\n${said}`;
-      } catch (e) {
-        this.log.warn('a mention could not be handed on', { threadId, error: String(e) });
-      }
-    }
     // Another thread's message, allowed for this thread as it is now: if
     // it waits in the queue while Mike raises this thread, it's held as it
     // leaves (runner/ceiling.ts).
@@ -5656,8 +5637,7 @@ export class Runner {
     const waitingReview = Boolean(review) || reviewDelivered || this.hasPendingReview(rec);
     let settling: Promise<void> | undefined;
     if (finished && !waitingReview && !rec.labReviewOwed && !nextQueued && !rt.turn && !rec.queue.length && !rec.archivedAt && !this.stopping) {
-      // A bear's unattended run that said quiet goes too (quiet-inbox.ts).
-      settling = this.settleQuietly(st, Boolean(said?.next?.length), Boolean(turn.endTurn && typeof turn.endTurn === 'object' && 'quiet' in turn.endTurn && turn.endTurn.quiet === true));
+      settling = this.settleQuietly(st, Boolean(said?.next?.length));
       void settling;
       // And a guess at whether Mike needed to see it, only written down
       // (runner/inbox-guess.ts, Settings.quietInbox).
@@ -8210,8 +8190,6 @@ export class Runner {
     if (rec.looseEnds && this.looseEndsCard(st) === rec.looseEnds.seq) s.looseEnds = { seq: rec.looseEnds.seq, ends: rec.looseEnds.ends.map((e) => ({ ...e })), at: rec.looseEnds.at };
     if (rec.completion && experimentOn(this.cfg.home, 'clearerCompletion') && !rec.archivedAt && (rec.status === 'running' || rec.status === 'starting' || (rec.status === 'idle' && rec.needs?.seq === rec.lastTurnCompletedSeq))) s.completion = structuredClone(rec.completion);
     if (rt.moving) s.moving = { ...rt.moving };
-    const bear = this.bearOf?.(rec.cwd);
-    if (bear) s.bear = bear;
     // What it's waiting on, worked out once here for every app
     // (docs/protocol/needs-you.md, "Wait state").
     const state = this.waitState(st, s);

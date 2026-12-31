@@ -252,33 +252,9 @@ export const newThreadsPart = {
       // Every one checked before the thread exists: a bad id makes nothing.
       for (const p of projectIds) projects.get(p);
     }
-    // A bear's folder (bears.ts): its model, effort, pool and mode where
-    // the caller didn't say, and the projects its threads join. Unattended
-    // starts (a schedule, a webhook, a mention) get Ask unless Wayne raised it.
-    const folder = path.resolve(expandHome(params.cwd?.trim() ? params.cwd.trim() : this.cfg.defaults.cwd));
-    const bear = this.bearDefaults?.(folder, params.origin === 'schedule' || Boolean(params.startedBy));
-    const withBear = bear
-      ? {
-          ...params,
-          model: params.model || bear.model,
-          effort: params.effort ?? bear.effort,
-          poolId: params.poolId ?? (params.accountId ? undefined : bear.poolId),
-          permissionMode: params.permissionMode ?? bear.permissionMode,
-          keepPick: true as const,
-        }
-      : params;
-    for (const p of bear?.projectIds ?? []) {
-      if (projectIds.includes(p)) continue;
-      try {
-        this.projects?.get(p);
-        projectIds.push(p);
-      } catch {
-        /* a project that's gone since is skipped */
-      }
-    }
-    // A bear's folder or a Fast lane turn starts its own CLI, not the warm one.
-    const warmId = params.id === undefined && !projectIds.length && !bear && !fastRequested ? params.warmId : undefined;
-    const { st, notes, loginNote, spare } = this.makeThread(withBear, warmId, probed);
+    // A Fast lane turn starts its own CLI, not the warm one.
+    const warmId = params.id === undefined && !projectIds.length && !fastRequested ? params.warmId : undefined;
+    const { st, notes, loginNote, spare } = this.makeThread(params, warmId, probed);
     if (params.starred) st.rec.starredAt = this.isoNow();
     // Before its message is sent, which then waits in the queue.
     if (params.cloudStart) {
@@ -403,7 +379,7 @@ export const newThreadsPart = {
     detached?: boolean;
     id?: string;
     fromMac?: FromMac;
-    // A bear's defaults or box recovery filled it in: not what was picked last.
+    // Box recovery filled it in: not what was picked last.
     keepPick?: boolean;
   }, warmId?: string, probed?: ReadonlySet<string>): { st: ThreadState; notes: string[]; loginNote?: string; spare?: Spare } {
     // A request waiting for model catalogs can try again with the warm CLI.

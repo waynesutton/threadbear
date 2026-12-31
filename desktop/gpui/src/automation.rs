@@ -955,8 +955,6 @@ fn step(
         // Projects page's search.
         "project" => crate::projects::automation(app, cmd, window, cx),
         "print" => crate::prints::automation(app, cmd, window, cx),
-        "bears" => crate::bears_panel::automation(app, cmd, window, cx),
-        "bearsSheet" => crate::bears_sheets::automation(app, cmd, window, cx),
         "search" if cmd["projects"].as_bool() == Some(true) => {
             crate::projects::automation(app, cmd, window, cx)
         }
@@ -2167,9 +2165,6 @@ fn shell_step(
                     }
                     if t.shows_prints_rail(&thread) {
                         ids.push(shell::PRINTS.to_string());
-                    }
-                    if !drafting && t.shows_bears_rail(&thread) {
-                        ids.push(shell::BEARS.to_string());
                     }
                     ids.extend(
                         thread

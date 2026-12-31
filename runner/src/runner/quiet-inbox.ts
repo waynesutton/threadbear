@@ -13,10 +13,10 @@
 // Each method's `this` is the Runner; runner.ts puts them on its prototype.
 import type { Runner, ThreadState } from '../runner.ts';
 import type { RunnerPart } from './part.ts';
-import type { LooseEnd } from '../protocol.ts';
-import { sentByAgent } from '../protocol.ts';
 import { completionOpen } from '../completion.ts';
 import { experimentOn } from '../experiments.ts';
+import type { LooseEnd } from '../protocol.ts';
+import { sentByAgent } from '../protocol.ts';
 import { turnVisualOrPinWhy } from './inbox-guess.ts';
 
 const HELPER_ARCHIVED_NOTE = 'Archived: another thread started this one, and it finished with nothing left for you.';
@@ -27,26 +27,20 @@ export const quietInboxPart = {
   // are Mike's to tick or leave. Its callers don't wait for it, so a throw
   // (an archive refused, a write that failed) is logged here: uncaught, it
   // would restart the runner.
-  async settleQuietly(this: Runner, st: ThreadState, next: boolean, quiet = false): Promise<void> {
+  async settleQuietly(this: Runner, st: ThreadState, next: boolean): Promise<void> {
     try {
-      await this.settleQuietlyNow(st, next, quiet);
+      await this.settleQuietlyNow(st, next);
     } catch (e) {
       this.log.warn("couldn't put a finished helper thread away", { threadId: st.rec.id, error: String(e) });
     }
   },
 
-  async settleQuietlyNow(this: Runner, st: ThreadState, next: boolean, quiet = false): Promise<void> {
+  async settleQuietlyNow(this: Runner, st: ThreadState, next: boolean): Promise<void> {
     const { rec, rt } = st;
     if (experimentOn(this.cfg.home, 'clearerCompletion') && completionOpen(rec.completion)) return;
-    // A bear's unattended run that said it had nothing new (end_turn's
-    // quiet) goes too; any other bear report stays, even a helper's.
-    const bear = experimentOn(this.cfg.home, 'bears') && Boolean(this.bearOf?.(rec.cwd));
-    const unattended = Boolean(rec.schedule || ['thread', 'schedule', 'tool'].includes(rec.startedBy?.kind ?? ''));
-    const quietBear = bear && unattended && quiet;
-    if (bear && !quietBear) return;
     // Cheap checks first, so a thread that can't be archived this way
     // never runs git.
-    if (next || !this.helperNobodyTouched(st, quietBear)) return;
+    if (next || !this.helperNobodyTouched(st)) return;
     const seq = this.looseEndsCard(st);
     if (seq === undefined) return;
     if (turnVisualOrPinWhy(this, st, seq, '')) return;
@@ -75,8 +69,8 @@ export const quietInboxPart = {
       rt.quietOnceChildrenDone = seq;
       return;
     }
-    if (!this.helperNobodyTouched(st, quietBear) || rec.panelRequest) return;
-    this.emit(st, { type: 'system.note', text: quietBear ? 'Archived: this bear finished its unattended run with nothing new to report.' : HELPER_ARCHIVED_NOTE });
+    if (!this.helperNobodyTouched(st) || rec.panelRequest) return;
+    this.emit(st, { type: 'system.note', text: HELPER_ARCHIVED_NOTE });
     this.update({ threadId: rec.id, archived: true, archivedBy: 'threadbear', noted: true });
     this.log.info('quiet inbox: archived a finished helper thread', { threadId: rec.id, startedBy: rec.startedBy?.threadId });
   },
@@ -89,32 +83,20 @@ export const quietInboxPart = {
   // nested: false): it isn't part of the starter's work, and the reply is
   // often the answer he wanted. 26 Nov 2026: the daily brief's perpetual
   // spinach lookup was archived before he saw where to buy it.
-  helperNobodyTouched(this: Runner, st: ThreadState, unattendedBear = false): boolean {
+  helperNobodyTouched(this: Runner, st: ThreadState): boolean {
     const { rec } = st;
     // One the main Mac started here, whose replies go back to its starter
     // there (passedBack), is detached only as its starter isn't here: its
     // result reaches that thread as a nested helper's does (13 Dec 2026).
     // Moved to its starter's runner, nothing passes them back any more.
     const far = Boolean(rec.startedBy?.passedBack && rec.startedBy.threadId && !this.threads.has(rec.startedBy.threadId));
-    if ((!unattendedBear && rec.startedBy?.kind !== 'thread') || (rec.detached && !far) || rec.starredAt || rec.keptOut || rec.reviewOf) return false;
+    if (rec.startedBy?.kind !== 'thread' || (rec.detached && !far) || rec.starredAt || rec.keptOut || rec.reviewOf) return false;
     // Its first message is its starter's brief, whatever it looks like (`tb
     // new` from an agent's shell has no "Sent by the agent" line, so
     // rec.asked can't be trusted for it). Anything of Mike's after that
     // makes it his.
     const log = this.store.log(rec.id);
-    const events = log.read(1, log.lastSeq);
-    if (unattendedBear && events.some((e) => e.type === 'approval.resolved' && e.decision !== 'expired')) return false;
-    if (unattendedBear) {
-      // A final empty check must not hide an earlier report in this shared
-      // worker. Every completed turn in it must have explicitly been quiet.
-      const quietTurns = new Map<string, boolean>();
-      for (const e of events) {
-        if (!e.turnId) continue;
-        if (e.type === 'tool.call' && e.name.split('__').at(-1) === 'end_turn') quietTurns.set(e.turnId, e.input?.quiet === true);
-        if (e.type === 'turn.completed' && (e.outcome !== 'completed' || !quietTurns.get(e.turnId))) return false;
-      }
-    }
-    const said = events.filter((e) => e.type === 'user.message');
+    const said = log.read(1, log.lastSeq).filter((e) => e.type === 'user.message');
     return !said.slice(1).some((m) => (!m.origin || m.origin === 'phone') && !m.notOwner && !sentByAgent(m.text));
   },
 };

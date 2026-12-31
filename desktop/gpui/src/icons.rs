@@ -18,8 +18,7 @@ use std::sync::{Arc, LazyLock, OnceLock};
 /// here: the star's shape, filled with the current text colour.
 const STAR_FILLED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 2.5l2.9 6.4 7 .7-5.2 4.7 1.5 6.9L12 17.7l-6.2 3.5 1.5-6.9-5.2-4.7 7-.7z" fill="black"/></svg>"#;
 
-/// `circle.fill`, Bear Colour's mark for a colour that isn't the bear's
-/// now: Lucide's circle is an outline.
+/// Task badge swatches use a filled circle because Lucide's is an outline.
 const CIRCLE_FILLED: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="black"/></svg>"#;
 /// A bear's head with a plus: start a thread about this (Settings' sections,
 /// Mike, 17 Nov). Drawn in Lucide's line style to sit with the other icons.
@@ -321,11 +320,8 @@ pub fn try_symbol(name: &str) -> Option<Icon> {
         "star.fill" => return Some(Icon::default().data(STAR_FILLED)),
         "bear.plus" => return Some(Icon::default().data(BEAR_PLUS)),
         "bubble.left.fill" => return Some(Icon::default().data(BUBBLE_FILLED)),
-        // Bear Colour's swatches and a Tasks badge's colour in its menus, tinted by the menu.
         "circle.fill" => return Some(Icon::default().data(CIRCLE_FILLED)),
         "circle.lefthalf.filled" => return Some(Icon::default().data(CIRCLE_HALF)),
-        // Bears (bears.rs): the head bear's crown, any other's paw, Bear
-        // Colour's palette, and a table's three people.
         "crown" | "crown.fill" => IconName::Crown,
         "pawprint.fill" => IconName::PawPrint,
         "paintpalette" | "paintpalette.fill" => IconName::Palette,

@@ -128,9 +128,6 @@ pub struct Project {
     /// Threads in it, put away ones included.
     pub thread_count: usize,
     pub last_activity_ms: Option<i64>,
-    /// A table of bears (protocol "Tables"): who sits at it. None for any
-    /// other project, and from a runner without tables.
-    pub table: Option<crate::bears::Table>,
 }
 
 fn strings(v: &Value) -> Vec<String> {
@@ -185,7 +182,6 @@ impl Project {
             // An older runner's `notion` and `tasks` (Notion task boards,
             // dropped 2 Dec 2026) are left unread.
             last_activity_ms: v["lastActivityAt"].as_str().and_then(parse_ms),
-            table: crate::bears::Table::decode(&v["table"]),
         })
     }
 

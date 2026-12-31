@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Removed Bears, Tables and Bear Notes. Existing folders stay on disk and routines continue as ordinary schedules.
+
 - Photos from a second Mac's threads reach your phone again. Each of your other Macs could keep 150 MB of photos in Convex, and once one was full no new photo went up. The limit is now 5 GB, which needs a paid Convex plan. Photos still waiting go up within ten minutes, unless that Mac's runner restarts first.
 
 - Say when a Mac has stopped updating itself, and how to fix it, in Updates and `tb status`. One running a version built from uncommitted edits, or whose last update failed, crashed or never started, used to say it was up to date. Your main Mac's Updates icon shows it for your other Macs too.

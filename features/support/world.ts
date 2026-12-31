@@ -156,10 +156,6 @@ After({ tags: '@picture-loading' }, () => {
   else process.env.MOCK_SCRIPTED_TURNS = startingScriptedTurns;
 });
 
-// Bears fixtures are isolated to the scenarios that ask for them.
-Before({ tags: '@bears.tile or @bears.colour or @bears.mention or @bears.tablepage' }, () => { process.env.TB_MOCK_BEARS = '1'; });
-After({ tags: '@bears.tile or @bears.colour or @bears.mention or @bears.tablepage' }, () => { delete process.env.TB_MOCK_BEARS; });
-
 const startingCommandsDelay = process.env.THREADBEAR_MOCK_COMMANDS_DELAY_MS;
 Before({ tags: '@slash-catalog-loading' }, () => {
   process.env.THREADBEAR_MOCK_COMMANDS_DELAY_MS = '1800';

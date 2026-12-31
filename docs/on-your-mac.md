@@ -596,21 +596,6 @@ is served from your own site (`web/public/fonts`), not a font service.
 notes what Voice did (which microphone, whether echo cancellation
 started, errors), never what was said, and is started afresh past 256 KB.
 
-With Bears on, `tb bears new` (and the first `bears.list`, which makes
-Head Bear) makes `~/ThreadbearThreads/Bears/<id>/` with `CLAUDE.md`,
-`AGENTS.md`, `bear.json` and `memory/`, runs `git init` there, adds a
-shared `Bears/memory/summary.md`, and books a daily "tidy memory" schedule
-for 4:30. New memory includes `memory/told.md` (what it reported) and
-`memory/tasks/` (unfinished jobs). `tb bears refresh-rules` updates a marked
-block in the bear's two instruction files and its built-in tidy schedule;
-it preserves other text and custom routines. Directly created Claude
-tidies use Auto, Codex and agent-created ones Ask; an authorized refresh
-moves Claude tidies to Auto. The tidy's instructions limit edits to memory.
-Deleting a bear moves its folder to the runner's `trash/`. With
-Tables on, `tb tables new` makes `~/ThreadbearThreads/Tables/<id>/` with
-the host's `CLAUDE.md`. Faces are drawn by the `open-bot-avatar` package
-(0.2.1, MIT, no dependencies), installed with the runner's packages.
-
 ## What runs in the background
 
 - **Plugins' panels**

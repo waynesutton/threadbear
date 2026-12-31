@@ -440,9 +440,6 @@ export type ThreadSummary = {
   // Moving to another runner (docs/protocol/moves.md, "Moving a thread to another
   // runner"): while it goes, and for a minute after it fails, with why.
   moving?: { moveId: string; to: string; toName: string; state: string; note?: string };
-  // The bear whose folder it's in (docs/protocol.md, "Bears"), for the
-  // sidebar's tile. Only while the bears experiment is on.
-  bear?: { id: string; name: string; icon?: string; color?: string; head?: boolean };
   sample?: true; // one of the tour's sample threads (threads.samples): made up, never sent to
   // What's still open on the done card of its last turn (experiment
   // looseEnds; docs/protocol/threads.md, "Loose ends"): seq is that card's
@@ -552,10 +549,6 @@ export type Project = {
   stateUpdatedAt?: string;
   archived?: boolean;
   icon?: ProjectIcon;
-  // A table of bears (tables.ts, experiment tables): the bears at it and
-  // how many bear replies each of Wayne's messages allows. Never sent to
-  // the Convex mirror (sync.ts toProjectDoc), so phones see a project.
-  table?: { bears: string[]; maxTurns?: number };
   threadCount: number;
   lastActivityAt?: string;
 };
