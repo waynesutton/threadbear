@@ -165,7 +165,10 @@ test('a host that stops answering during the copy is dropped too', () => {
 test('a host that is slow but still answers its pings is left to finish', () => {
   // Every ping logs in, so a check that's merely quiet is never cut off.
   const s = setup({ h1: { state: 'free' } });
-  const r = s.run('h1', 3600, 'sleep 4', quickPing);
+  // Runs until it's been pinged three times, not a set time: a busy Mac can
+  // take longer than that to send the first (the Mac mini, 30 Dec).
+  const pinged = 'for _ in $(seq 1 600); do [ "$(cat "$FAKE"/ssh-log/* | grep -cx "h1 true")" -lt 3 ] || break; sleep 0.1; done';
+  const r = s.run('h1', 3600, pinged, quickPing);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stderr, /stopped answering/);
   assert.match(r.ssh, /^h1 true$/m, 'it was pinged while it ran');
