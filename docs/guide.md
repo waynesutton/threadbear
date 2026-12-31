@@ -234,6 +234,11 @@ Before the title, in the gap at the left:
 
 - **A blue dot**: the thread has finished and is waiting on you, with a
   reply you haven't read yet. It stays near the top of the inbox.
+- **A row tinted in your accent color**: the thread, in Starred or the
+  Inbox, still needs an answer or a step from you. Opening it takes the dot
+  away but not the tint, which stays until you answer, tick everything it
+  asked, or put the thread away. The open thread has its own highlight
+  instead, and a folded group is tinted while a thread in it needs you.
 - **A tick**: the thread has finished and said there's nothing needed
   from you. It shows until you open the thread, so you can see at a
   glance what got done while you were away.

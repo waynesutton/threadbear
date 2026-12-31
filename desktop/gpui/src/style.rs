@@ -1757,6 +1757,18 @@ fn stock_sidebar_hover(cx: &App) -> Hsla {
     primary_opacity(cx, 0.03)
 }
 
+/// The row of a thread still waiting on an answer: the accent, light enough
+/// for the row's grey words to read on it, and a step up under the pointer.
+pub fn sidebar_asks(cx: &App, hovered: bool) -> Hsla {
+    let alpha = match (cx.theme().is_dark(), hovered) {
+        (true, false) => 0.20,
+        (true, true) => 0.28,
+        (false, false) => 0.18,
+        (false, true) => 0.26,
+    };
+    accent(cx).opacity(alpha)
+}
+
 /// The open thread's row, brighter than a hover so the two read apart.
 pub fn sidebar_selected(cx: &App) -> Hsla {
     sidebar_selection(cx, true)

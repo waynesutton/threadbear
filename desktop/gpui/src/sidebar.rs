@@ -4190,6 +4190,7 @@ impl Threadbear {
         } else {
             RowLook::PLAIN
         };
+        let mut asks = rows::row_asks(t, section, now);
         // A folded group's head carries its threads' needs-you dot; open,
         // each thread carries its own (one mark, one meaning).
         if let Nest::Starter {
@@ -4200,6 +4201,7 @@ impl Threadbear {
         {
             look.unread = true;
             look.done = false;
+            asks |= matches!(section, "starred" | "inbox");
         }
         let nested_row = matches!(nest, Nest::Child { .. });
         let trailing = rows::trailing(t, &look, mode, clock, wake);
@@ -4244,6 +4246,8 @@ impl Threadbear {
         // The tile with the unread dot or tick in the gutter to its left.
         let behind = if selected {
             p.tile_ring.blend(p.selected)
+        } else if asks {
+            p.tile_ring.blend(style::sidebar_asks(cx, show_buttons))
         } else if show_buttons {
             p.tile_ring.blend(p.hover)
         } else {
@@ -4511,6 +4515,20 @@ impl Threadbear {
             .pl(px(LEADING + if nested_row { NEST_INDENT } else { 0. }))
             .pr(px(TRAILING))
             .rounded(px(CORNER))
+            // Still waiting on an answer, opened or not (rows::row_asks). Drawn
+            // a point short at the top and bottom, so two in a row read as two.
+            .when(asks && !selected, |s| {
+                s.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .top(px(1.))
+                        .bottom(px(1.))
+                        .rounded(px(CORNER))
+                        .bg(style::sidebar_asks(cx, show_buttons)),
+                )
+            })
             // A nested thread's line down from the tile of the row it hangs from.
             .when(nested_row, |s| {
                 s.child(
@@ -4527,7 +4545,7 @@ impl Threadbear {
             .when(selected && !self.sidebar.selection_sliding, |s| {
                 s.bg(bg_sel)
             })
-            .when(!selected && show_buttons, |s| s.bg(bg_hover))
+            .when(!selected && show_buttons && !asks, |s| s.bg(bg_hover))
             .on_hover(cx.listener(move |this, hovered: &bool, window, cx| {
                 if *hovered {
                     crate::input_probe::input("hover", window);
@@ -5022,7 +5040,7 @@ impl Threadbear {
                     .collect()
             };
             json!({
-                "id": t.id, "title": t.title, "status": t.status, "needsYou": t.needs_you, "unread": look.unread, "hovered": hovered,
+                "id": t.id, "title": t.title, "status": t.status, "needsYou": t.needs_you, "unread": look.unread, "asks": rows::row_asks(t, key, now), "hovered": hovered,
                 "background": (look.status == rows::RowStatus::Background).then(|| rows::background_short(&t.background_tasks())),
                 "job": rows::job_mark(t, &plain),
                 "waiting": t.waiting_for_room_until_ms().map(|u| rows::waiting_line(u, &clock)).or_else(|| t.waiting_for_network.as_ref().map(|_| "Waiting for connection".to_string())),

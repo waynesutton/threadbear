@@ -52,6 +52,8 @@ export type Thread = {
   status: string;
   needsYou: boolean;
   unread: boolean;
+  /** The row's accent tint: still waiting on an answer, opened or not. */
+  asks?: boolean;
   /** The sidebar row as drawn (sidebar specs). */
   place?: string;
   bold?: boolean;

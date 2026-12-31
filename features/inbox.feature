@@ -26,6 +26,16 @@ Feature: The inbox
     When I open the thread "Tidy the imports in the uploader"
     Then "Tidy the imports in the uploader" is no longer unread
 
+  @sidebar.row.asks
+  Scenario: A thread that still needs me stays highlighted after I've read it
+    Given the window is in front
+    Then "Ship the beta to TestFlight" is highlighted as waiting on me
+    And "Tidy the imports in the uploader" isn't highlighted
+    When I open the thread "Ship the beta to TestFlight"
+    Then "Ship the beta to TestFlight" is no longer unread
+    When I open the thread "Tidy the imports in the uploader"
+    Then "Ship the beta to TestFlight" is highlighted as waiting on me
+
   @sidebar.search
   Scenario: Searching narrows the list to the threads that match
     When I search the threads for "poster"

@@ -42,6 +42,14 @@ Then('{string} is no longer unread', async function (this: ThreadbearWorld, titl
   await this.until(`"${title}" read`, (d) => this.thread(d, title)?.unread === false);
 });
 
+Then('{string} is highlighted as waiting on me', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" highlighted`, (d) => this.thread(d, title)?.asks);
+});
+
+Then('{string} isn\'t highlighted', async function (this: ThreadbearWorld, title: string) {
+  await this.until(`"${title}" not highlighted`, (d) => this.thread(d, title)?.asks === false);
+});
+
 // A scripted Swift app is never in front, and only the front window marks a
 // thread as read.
 Given('the window is in front', async function (this: ThreadbearWorld) {

@@ -92,6 +92,14 @@ impl RowLook {
     }
 }
 
+/// Whether a row keeps the accent tint: under Starred or in the Inbox, and
+/// still waiting on an answer or a step, read or not. The dot goes once the
+/// thread is opened; this stays until it's done, so one opened and left is
+/// easy to find again (Wayne, 31 Dec 2026).
+pub fn row_asks(t: &ThreadSummary, section: &str, now_ms: i64) -> bool {
+    matches!(section, "starred" | "inbox") && t.awaits_answer(now_ms)
+}
+
 /// How long a running turn has been going: "53s", "4m", "1h 2m"
 /// (`ThreadRowLook.workingLabel`).
 pub fn working_label(since_ms: i64, now_ms: i64) -> String {
@@ -1579,6 +1587,32 @@ mod tests {
         DateTime::parse_from_rfc3339(s)
             .unwrap()
             .with_timezone(&FixedOffset::east_opt(11 * 3600).unwrap())
+    }
+
+    #[test]
+    fn a_row_stays_tinted_until_its_ask_is_done() {
+        let now = at("2026-11-09T09:00:00Z").timestamp_millis();
+        // Read, still asking: no dot, but the tint stays.
+        let read = thread(json!({ "needs": "you", "waitState": "needsYou" }));
+        assert!(!RowLook::of(&read, Some("inbox")).unread);
+        assert!(row_asks(&read, "inbox", now) && row_asks(&read, "starred", now));
+        assert!(!row_asks(&read, "running", now) && !row_asks(&read, "archived", now));
+        // From a runner that sends no wait state: until every ask is ticked.
+        let asks = |ticked: bool| {
+            thread(
+                json!({ "needs": "you", "asks": [{ "question": "Ship it?", "ticked": ticked }] }),
+            )
+        };
+        assert!(row_asks(&asks(false), "inbox", now));
+        assert!(!row_asks(&asks(true), "inbox", now));
+        // Done but unread, out of usage, or back at work: nothing to do.
+        for over in [
+            json!({ "needs": "nothing", "waitState": "done", "lastSeq": 7 }),
+            json!({ "needs": "you", "waitState": "limit" }),
+            json!({ "status": "running", "waitState": "working" }),
+        ] {
+            assert!(!row_asks(&thread(over), "starred", now));
+        }
     }
 
     #[test]
