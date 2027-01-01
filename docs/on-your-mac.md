@@ -1703,7 +1703,8 @@ started, errors), never what was said, and is started afresh past 256 KB.
   in the picker (`runner/src/runner.ts`, `probeModels`; Codex's
   `model/list`, no thread, no tokens). Opening the model picker asks again,
   at most once a minute, and so does opening it on the main Mac for one of
-  this runner's threads. A login with no reading at all (a Codex login
+  this runner's threads, or a phone app asking for this runner
+  (`phone:refreshModels`). A login with no reading at all (a Codex login
   that hasn't run a turn here, or a Grok one) is asked once, a minute after
   the runner starts (hourly again if that fails). A Grok login is asked the
   same way (then every 10 minutes while it reads as out), by

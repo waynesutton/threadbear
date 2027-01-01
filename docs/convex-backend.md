@@ -413,6 +413,17 @@ phone names must be one that has heartbeated (or `"any"`), else
   can't place. `urls` are tidy (`https://github.com/o/r/pull/1`). Null, with
   nothing queued, unless that runner is online and `phone:runners` marks it
   `prStates: true`, so reading a thread wakes nothing.
+- `phone:refreshModels({ token, runnerId })` (API 226, this copy's) →
+  commandId or null: asks that runner to read its logins' model lists again,
+  as `accounts.refreshModels` does for the desktop's model picker, so a phone's
+  picker shows a model Cursor just added without waiting for the hourly read.
+  A `refreshModels` command for no thread, so it holds up nothing sent to one.
+  It has no `result`: what it read reaches the phone through
+  `phone:accounts`. Null, with nothing queued, unless that runner is online,
+  not draining and marked `refreshModels: true` by `phone:runners`, and when
+  one was queued for it in the last minute from any phone, as the runner reads
+  each login at most once a minute. An unknown runner is `notFound`. A runner
+  fails a command more than a minute old without reading anything.
 - `phone:askTask({ token, runnerId, taskId, text, turns? })` and
   `phone:applyTaskChanges({ token, runnerId, changes, undo? })` (API 177) →
   commandId: a task's Ask librarian box, and its buttons and Undo, each an

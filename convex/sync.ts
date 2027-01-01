@@ -1942,6 +1942,8 @@ export const heartbeat = mutation({
       parseView: v.optional(v.boolean()),
       // API 175: it answers the phones' and website's prStates commands.
       prStates: v.optional(v.boolean()),
+      // API 226: it answers a phone's refreshModels commands.
+      refreshModels: v.optional(v.boolean()),
       // API 177: it answers the phones' and website's askTask commands.
       askTask: v.optional(v.boolean()),
       // API 183: thread search there, and whether its threads are shared for it (runner/src/archive-share.ts).

@@ -211,9 +211,10 @@ export const runners = query({
   // taskBadges (API 164): the saved views' badges, only with taskWorkspace;
   // [] says none counts anything, so an app shows no pill, not taskBadge.
   // prStates (API 175): it says what a PR's title and state are (phone:prStates).
+  // refreshModels (API 226): it reads its models again for a phone's picker (phone:refreshModels).
   // askTask (API 177): it answers a task's Ask librarian box (phone:askTask),
   // only with taskWorkspace.
-  returns: v.array(v.object({ runnerId: v.string(), name: v.string(), taskWorkspace: v.optional(v.boolean()), parseView: v.optional(v.boolean()), prStates: v.optional(v.boolean()), askTask: v.optional(v.boolean()), taskBadge: v.optional(taskBadgeValidator), taskBadges: v.optional(taskBadgesValidator), agentFinished: v.optional(agentFinishedValidator), version: v.string(), lastSeenAt: v.string(), draining: v.boolean(), release: v.optional(v.string()), startedAt: v.optional(v.string()), threadCount: v.optional(v.number()), pressure: v.optional(v.string()), placed: v.optional(v.boolean()), main: v.optional(v.boolean()), usagePools: v.optional(v.array(usagePool)), defaults: v.optional(runnerDefaults) })),
+  returns: v.array(v.object({ runnerId: v.string(), name: v.string(), taskWorkspace: v.optional(v.boolean()), parseView: v.optional(v.boolean()), prStates: v.optional(v.boolean()), refreshModels: v.optional(v.boolean()), askTask: v.optional(v.boolean()), taskBadge: v.optional(taskBadgeValidator), taskBadges: v.optional(taskBadgesValidator), agentFinished: v.optional(agentFinishedValidator), version: v.string(), lastSeenAt: v.string(), draining: v.boolean(), release: v.optional(v.string()), startedAt: v.optional(v.string()), threadCount: v.optional(v.number()), pressure: v.optional(v.string()), placed: v.optional(v.boolean()), main: v.optional(v.boolean()), usagePools: v.optional(v.array(usagePool)), defaults: v.optional(runnerDefaults) })),
   handler: async (ctx, { token }) => {
     await checkPhoneToken(ctx, token);
     const saved = await readRunnerOrder(ctx);
@@ -222,7 +223,7 @@ export const runners = query({
     // placed ones is online, so the phone never falls back to just "the
     // first listed", which with no main Mac known is a runner key's.
     const main = await mainOwnerRunner(ctx, runners, false);
-    return runners.map((r) => ({ runnerId: r.runnerId, name: r.name, ...(r.taskWorkspace ? { taskWorkspace: true } : {}), ...(r.taskWorkspace && r.parseView ? { parseView: true } : {}), ...(r.prStates ? { prStates: true } : {}), ...(r.taskWorkspace && r.askTask ? { askTask: true } : {}), ...(r.taskWorkspace && r.taskBadge ? { taskBadge: r.taskBadge } : {}), ...(r.taskWorkspace && r.taskBadges ? { taskBadges: r.taskBadges } : {}), ...(r.taskWorkspace && r.agentFinished?.length ? { agentFinished: r.agentFinished } : {}), version: r.version, lastSeenAt: new Date(r.lastSeenAt).toISOString(), draining: r.draining, ...(r.release ? { release: r.release } : {}), startedAt: r.startedAt, threadCount: r.threadCount, ...(r.pressure ? { pressure: r.pressure } : {}), ...(saved.includes(r.runnerId) ? { placed: true } : {}), ...(r.runnerId === main ? { main: true } : {}), ...(r.usagePools ? { usagePools: r.usagePools } : {}), ...(r.defaults ? { defaults: r.defaults } : {}) }));
+    return runners.map((r) => ({ runnerId: r.runnerId, name: r.name, ...(r.taskWorkspace ? { taskWorkspace: true } : {}), ...(r.taskWorkspace && r.parseView ? { parseView: true } : {}), ...(r.prStates ? { prStates: true } : {}), ...(r.refreshModels ? { refreshModels: true } : {}), ...(r.taskWorkspace && r.askTask ? { askTask: true } : {}), ...(r.taskWorkspace && r.taskBadge ? { taskBadge: r.taskBadge } : {}), ...(r.taskWorkspace && r.taskBadges ? { taskBadges: r.taskBadges } : {}), ...(r.taskWorkspace && r.agentFinished?.length ? { agentFinished: r.agentFinished } : {}), version: r.version, lastSeenAt: new Date(r.lastSeenAt).toISOString(), draining: r.draining, ...(r.release ? { release: r.release } : {}), startedAt: r.startedAt, threadCount: r.threadCount, ...(r.pressure ? { pressure: r.pressure } : {}), ...(saved.includes(r.runnerId) ? { placed: true } : {}), ...(r.runnerId === main ? { main: true } : {}), ...(r.usagePools ? { usagePools: r.usagePools } : {}), ...(r.defaults ? { defaults: r.defaults } : {}) }));
   },
 });
 
@@ -1637,6 +1638,29 @@ export const prStates = mutation({
 const PR_STATES_MAX = 40;
 const PR_URL = /^https:\/\/github\.com\/[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+\/pull\/[1-9][0-9]{0,9}$/;
 
+// fork: Bearbot. A phone's model picker, opened: one runner reads its logins'
+// models again (API 226, docs/convex-backend.md), as a refreshModels command
+// for no thread. Nothing comes back as its result: what it read arrives
+// through phone:accounts. Null, with nothing queued, when that runner can't
+// now, or was asked in the last minute by any phone: it reads each login at
+// most that often, so another command would do nothing.
+const REFRESH_MODELS_EVERY_MS = 60_000;
+export const refreshModels = mutation({
+  args: { token: v.string(), runnerId: v.string() },
+  returns: v.union(v.id('commands'), v.null()),
+  handler: async (ctx, { token, runnerId }) => {
+    const me = await checkPhoneToken(ctx, token);
+    const r = runnerId.length > 100 ? null : await ctx.db.query('runners').withIndex('by_runnerId', (q) => q.eq('runnerId', runnerId)).first();
+    if (!r) throw new ConvexError({ kind: 'notFound', message: 'no such runner' });
+    if (!r.refreshModels || r.draining || Date.now() - r.lastSeenAt > ONLINE_MS) return null;
+    const limits = [{ key: `refreshModels:${runnerId}`, max: 1, windowMs: REFRESH_MODELS_EVERY_MS }];
+    if (!(await ctx.runMutation(components.artifactData.lib.checkWrite, { limits })).ok) return null;
+    const commandId = await queue(ctx, me.id, runnerId, 'refreshModels', undefined, {});
+    await countLimits(ctx, limits);
+    return commandId;
+  },
+});
+
 // Design reviews (API 86; docs/protocol/events.md, "Reviews on the phone"). Each is
 // a command the thread's runner answers from its own reviews.list, get and
 // respond, so the Mac's revision checks and retry rules hold as they are.
@@ -2552,7 +2576,7 @@ async function knownRunner(ctx: QueryCtx, runnerId: string): Promise<string> {
 // Backend callers (tasks, webhooks, MCP) pass undefined and mark their args'
 // `from` (commandSender.ts queuedByBackend), so no phone token can cancel
 // them and no sign-in's send limits count them.
-export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview' | 'project' | 'parseView' | 'prStates' | 'askTask', threadId: string | undefined, args: Record<string, unknown>, startKey?: string) {
+export async function queue(ctx: MutationCtx, issuer: Id<'tokens'> | undefined, runnerId: string, kind: 'send' | 'respond' | 'update' | 'create' | 'page' | 'share' | 'schedule' | 'picture' | 'press' | 'slashCommands' | 'interrupt' | 'designReviews' | 'respondReview' | 'project' | 'parseView' | 'prStates' | 'askTask' | 'refreshModels', threadId: string | undefined, args: Record<string, unknown>, startKey?: string) {
   const limits = issuer ? limitKeys('send', issuer, SEND_LIMITS) : [];
   if (limits.length) await withinLimits(ctx, limits, 'Too many sent');
   let n = 0;

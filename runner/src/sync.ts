@@ -314,14 +314,14 @@ const SPEND_LIMIT_API_VERSION = 139;
 // (CLOUD_SPRITES_API_VERSION).
 // API 201: a runner key's storage being full, said (storage-full.ts).
 // API 202: adding a computer is trusting it (ARCHIVE_ONE_SWITCH_API_VERSION).
-// 225 in this copy's backend: Mike's 81 to 202, then this copy's own 203 to
-// 225 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 226 in this copy's backend: Mike's 81 to 202, then this copy's own 203 to
+// 226 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board,
-// projects on sidebar rows, refreshing another runner's models;
-// convex/version.ts).
-export const BACKEND_API_VERSION = 225;
+// projects on sidebar rows, refreshing another runner's models, and from a
+// phone; convex/version.ts).
+export const BACKEND_API_VERSION = 226;
 // sync:finishCommand takes `rowsSent`, and a thread's row `newsAt` (convex/cloudTidy.ts).
 export const TIDY_API_VERSION = 199;
 const ARCHIVE_MARKS_SINCE_API_VERSION = 192;
@@ -949,6 +949,11 @@ export const INDEX_PROJECTS_API_VERSION = 224;
 // From this one a `call` can be accounts.refreshModels, and a runner key's
 // account row may pass the 8 KB that dropped it before (this copy's).
 export const REFRESH_MODELS_API_VERSION = 225;
+// The heartbeat's `refreshModels`: this runner reads its models again for a
+// phone's picker (a `refreshModels` command). An older backend refuses it.
+export const PHONE_REFRESH_MODELS_API_VERSION = 226;
+// Past this that picker has most likely closed, so the CLIs aren't asked.
+export const REFRESH_MODELS_STALE_MS = 60_000;
 const OLD_ACCOUNT_DOC_BYTES = 8_192;
 // Inside the 30 seconds the main Mac waits for a call (relay.ts CALL_MS).
 const REFRESH_MODELS_WAIT_MS = 20_000;
@@ -1303,7 +1308,7 @@ export type CommandHost = {
   yearToken?: (accountId: string, p: { code?: string; check?: boolean; cancel?: boolean }) => Promise<unknown>;
   // `accounts.useReset` from the main Mac (rpc.ts useResetElsewhere).
   useReset?: (accountId: string) => Promise<unknown>;
-  // `accounts.refreshModels` from the main Mac: done once the lists are read and told.
+  // `accounts.refreshModels` from the main Mac, and a phone's `refreshModels` (API 226): done once the lists are read and told.
   refreshModels?: () => Promise<void>;
   // The Mac's Settings > Runners' Use this Mac's Claude logins (login-share.ts):
   // this runner's public sealing key, and the main Mac's logins sealed to it,
@@ -5810,6 +5815,15 @@ export class ConvexSync {
     this.noteSent();
   }
 
+  // The models read again and their rows sent. A slow CLI is waited for only so
+  // long: what it says later goes up as any change does.
+  private async readModelsAndSend(read: () => Promise<void>): Promise<void> {
+    let timer: TimerHandle | undefined;
+    const late = new Promise<void>((r) => (timer = this.deps.clock.setTimeout(r, REFRESH_MODELS_WAIT_MS)));
+    await Promise.race([read(), late]).finally(() => timer?.cancel());
+    await this.sendAccountsNow();
+  }
+
   // The accounts rows up before a refresh's answer, which the main Mac reads
   // them after. A plain flush, so held rows and a start's settling keep their time.
   private async sendAccountsNow(): Promise<void> {
@@ -6795,6 +6809,7 @@ export class ConvexSync {
       ...((this.backendApiVersion ?? 0) >= PARSE_VIEW_API_VERSION && this.deps.taskWorkspace?.() && this.deps.commands?.parseView ? { parseView: true } : {}),
       ...search,
       ...((this.backendApiVersion ?? 0) >= PR_STATES_API_VERSION && this.deps.commands?.prStates ? { prStates: true } : {}),
+      ...((this.backendApiVersion ?? 0) >= PHONE_REFRESH_MODELS_API_VERSION && this.deps.commands?.refreshModels ? { refreshModels: true } : {}),
       ...((this.backendApiVersion ?? 0) >= ASK_TASK_API_VERSION && this.deps.taskWorkspace?.() && this.deps.commands?.askTask ? { askTask: true } : {}),
       ...(() => {
         const badge = this.badgeNow();
@@ -7347,7 +7362,7 @@ export class ConvexSync {
       // rather than holding up a new thread from the phone. So does a
       // refresh of the model lists, which waits on the CLIs.
       runs.push(
-        this.inOrder(c.threadId ?? (c.kind === 'parseView' ? PARSE_VIEW_LINE : c.kind === 'prStates' ? PR_STATES_LINE : c.kind === 'askTask' ? ASK_TASK_LINE : c.kind === 'call' && c.args?.method === 'accounts.refreshModels' ? REFRESH_MODELS_LINE : ''), () =>
+        this.inOrder(c.threadId ?? (c.kind === 'parseView' ? PARSE_VIEW_LINE : c.kind === 'prStates' ? PR_STATES_LINE : c.kind === 'askTask' ? ASK_TASK_LINE : c.kind === 'refreshModels' || (c.kind === 'call' && c.args?.method === 'accounts.refreshModels') ? REFRESH_MODELS_LINE : ''), () =>
           this.takeAndRun(c).finally(() => this.intake.abandonInProgress(c.commandId)),
         ),
       );
@@ -8027,11 +8042,8 @@ export class ConvexSync {
         if (a.method === 'accounts.refreshModels') {
           if (a.from !== 'mac' || !host.refreshModels) throw new Error("Only the main Mac refreshes this runner's models.");
           // Nobody waits on an old one.
-          if (this.deps.clock.now() - c.createdAt >= 60_000) return { result: {} };
-          let timer: TimerHandle | undefined;
-          const late = new Promise<void>((r) => (timer = this.deps.clock.setTimeout(r, REFRESH_MODELS_WAIT_MS)));
-          await Promise.race([host.refreshModels(), late]).finally(() => timer?.cancel());
-          await this.sendAccountsNow();
+          if (this.deps.clock.now() - c.createdAt >= REFRESH_MODELS_STALE_MS) return { result: {} };
+          await this.readModelsAndSend(host.refreshModels);
           return { result: {} };
         }
         if (a.method !== 'files.list') throw new Error(`${String(a.method)} can't be asked of this runner`);
@@ -8161,6 +8173,14 @@ export class ConvexSync {
         const urls = Array.isArray(a.urls) ? a.urls.filter((u): u is string => typeof u === 'string').slice(0, 40) : [];
         const { states, titles } = await host.prStates(urls);
         return { result: urls.flatMap((url) => (states[url] ? [{ url, state: states[url], ...(titles[url] ? { title: titles[url] } : {}) }] : [])) };
+      }
+      case 'refreshModels': {
+        // fork: Bearbot. A phone's model picker, opened (API 226). No result:
+        // the accounts rows carry what was read.
+        if (!host.refreshModels) throw new Error("This runner can't read its models again for the phone.");
+        if (this.deps.clock.now() - c.createdAt > REFRESH_MODELS_STALE_MS) throw new Error('That was asked a while ago, so the models were not read again.');
+        await this.readModelsAndSend(host.refreshModels);
+        return undefined;
       }
       case 'askTask': {
         // A task's Ask librarian box on a phone or the website (API 177;

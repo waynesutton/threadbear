@@ -507,7 +507,9 @@ another runner's accounts or shared pools.
   tool output. `accounts.refreshModels` (this copy's, backend API 225) is
   one with no params and an empty answer: that runner reads its model lists
   again and writes its accounts rows before it finishes. It has a line of
-  its own, so a new thread doesn't wait behind it.
+  its own, so a new thread doesn't wait behind it. A phone can't queue a
+  `call`: `phone:refreshModels` (API 226) queues a `refreshModels` command for
+  the same refresh, which waits in the same line.
 - **Everything else** about another runner's thread (editing a message,
   highlights, patches and panels, reviews, explain, a sub-agent, ticking an
   ask, changing its folder or pool, putting it on Plan first, deleting it) is `-32000` saying to do it on

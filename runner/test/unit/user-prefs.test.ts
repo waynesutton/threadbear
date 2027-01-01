@@ -12,7 +12,7 @@ import { letSend } from '../helpers/archive-memory.ts';
 import { makeHarness, tick, tmpDir } from '../helpers/fakes.ts';
 import { nullLogger } from '../../src/log.ts';
 import type { TaskBadgeCount } from '../../src/task-badge.ts';
-import { ARCHIVE_BY_USER_API_VERSION, BACKEND_API_VERSION, ConvexSync, PARSE_VIEW_API_VERSION, PARSE_VIEW_STALE_MS, PR_STATES_API_VERSION, PR_STATES_STALE_MS, ASK_TASK_API_VERSION, ASK_TASK_STALE_MS, POOL_FOLDER_KEPT_API_VERSION, TASK_BADGES_API_VERSION, TASK_VIEWS_API_VERSION, THREAD_SEARCH_API_VERSION, type SyncDeps, type ThreadSearchHere, USER_PREFS_API_VERSION, validateUserPrefsPatch } from '../../src/sync.ts';
+import { ARCHIVE_BY_USER_API_VERSION, BACKEND_API_VERSION, ConvexSync, PARSE_VIEW_API_VERSION, PARSE_VIEW_STALE_MS, PR_STATES_API_VERSION, PR_STATES_STALE_MS, PHONE_REFRESH_MODELS_API_VERSION, REFRESH_MODELS_STALE_MS, ASK_TASK_API_VERSION, ASK_TASK_STALE_MS, POOL_FOLDER_KEPT_API_VERSION, TASK_BADGES_API_VERSION, TASK_VIEWS_API_VERSION, THREAD_SEARCH_API_VERSION, type SyncDeps, type ThreadSearchHere, USER_PREFS_API_VERSION, validateUserPrefsPatch } from '../../src/sync.ts';
 import { RpcError, ErrorCode } from '../../src/protocol.ts';
 import type { Notification } from '../../src/runner.ts';
 import { archiveSwitches } from '../../src/archive-share.ts';
@@ -575,7 +575,7 @@ test('phone:parseView checks what it queues, only for a runner that reads views,
   assert.deepEqual(await call(s.ctx, phoneFn.command, { token: s.token, commandId: bad }), { state: 'failed', note: 'current.filter.all[0] is not a clause or group a view can hold.' });
 });
 
-function parseViewSync(apiVersion: number, opts: { workspace?: boolean; parseView?: (p: Record<string, unknown>) => Promise<unknown>; prStates?: (urls: string[]) => Promise<unknown>; askTask?: (p: Record<string, unknown>) => Promise<unknown>; applyTaskChanges?: (p: Record<string, unknown>) => unknown; threadSearch?: SyncDeps['threadSearch'] } = {}) {
+function parseViewSync(apiVersion: number, opts: { workspace?: boolean; parseView?: (p: Record<string, unknown>) => Promise<unknown>; prStates?: (urls: string[]) => Promise<unknown>; refreshModels?: () => Promise<void>; askTask?: (p: Record<string, unknown>) => Promise<unknown>; applyTaskChanges?: (p: Record<string, unknown>) => unknown; threadSearch?: SyncDeps['threadSearch'] } = {}) {
   const h = makeHarness();
   const posted: { fn: string; args: Record<string, unknown> }[] = [];
   let pushCommands: ((value: unknown) => void) | undefined;
@@ -591,7 +591,7 @@ function parseViewSync(apiVersion: number, opts: { workspace?: boolean; parseVie
       get: (id) => h.runner.get(id),
       events: (id, o) => h.runner.events(id, o),
     },
-    commands: { schedule: () => undefined, ...(opts.parseView ? { parseView: opts.parseView } : {}), ...(opts.prStates ? { prStates: opts.prStates } : {}), ...(opts.askTask ? { askTask: opts.askTask, applyTaskChanges: opts.applyTaskChanges } : {}) } as never,
+    commands: { schedule: () => undefined, ...(opts.parseView ? { parseView: opts.parseView } : {}), ...(opts.prStates ? { prStates: opts.prStates } : {}), ...(opts.refreshModels ? { refreshModels: opts.refreshModels } : {}), ...(opts.askTask ? { askTask: opts.askTask, applyTaskChanges: opts.applyTaskChanges } : {}) } as never,
     taskWorkspace: () => opts.workspace !== false,
     ...(opts.threadSearch ? { threadSearch: opts.threadSearch } : {}),
     clock: h.clock,
@@ -933,5 +933,90 @@ test("a prStates command is the runner's list of what it could place, and a stal
   assert.deepEqual(JSON.parse(r.finished('ps1')?.result as string), [{ url: 'a', state: 'merged', title: 'Faster search' }, { url: 'b', state: 'draft' }]);
   assert.equal(r.finished('ps2')?.ok, false);
   assert.deepEqual(seen, [['a', 'b', 'c']], 'gh was not asked for nobody');
+  await r.sync.stop();
+});
+
+// fork: Bearbot. A phone's model picker asking a Mac to read its models again (API 226).
+test('phone:refreshModels asks only an online runner that says it answers, at most once a minute', async () => {
+  const s = await backendSetup();
+  const ask = (runnerId = MINI, token = s.token) => call(s.ctx, phoneFn.refreshModels, { token, runnerId });
+  const runner = { runnerId: MINI, name: 'mac-mini', version: 'v', draining: false, threadCount: 1, startedAt: new Date().toISOString() };
+  const beat = (more: Record<string, unknown>) => call(s.ctx, syncFn.heartbeat, { key: MINI_KEY, runner: { ...runner, ...more } });
+  const marked = async () => ((await call(s.ctx, phoneFn.runners, { token: s.token })) as { refreshModels?: boolean }[])[0]?.refreshModels;
+
+  await beat({});
+  assert.equal(await ask(), null, 'a runner from before');
+  assert.equal(await marked(), undefined);
+  await beat({ refreshModels: true, draining: true });
+  assert.equal(await ask(), null, 'one shutting down');
+  await beat({ refreshModels: true });
+  assert.equal(await marked(), true);
+  const quiet = s.rows('runners').find((x) => x.runnerId === MINI)!;
+  await s.ctx.db.patch(quiet._id as never, { lastSeenAt: Date.now() - 10 * 60_000 });
+  assert.equal(await ask(), null, 'one gone quiet');
+  await beat({ refreshModels: true });
+  assert.equal(await outcome(ask('nobody')), 'notFound');
+  assert.equal(await outcome(ask('x'.repeat(101))), 'notFound');
+  assert.notEqual(await outcome(ask(MINI, 'not-a-token')), 'ok');
+  assert.equal(s.rows('commands').length, 0, 'nothing refused was queued');
+
+  const commandId = await ask();
+  const pending = (await call(s.ctx, syncFn.pendingCommands, { key: MINI_KEY, runnerId: MINI })) as { commandId: string; kind: string; threadId?: string; args: unknown }[];
+  assert.deepEqual(pending.map((c) => [c.commandId, c.kind, c.threadId, c.args]), [[commandId, 'refreshModels', undefined, {}]]);
+  assert.equal(await ask(), null, 'asked again at once');
+  await call(s.ctx, syncFn.takeCommand, { key: MINI_KEY, commandId, attempt: 'attempt-0001' });
+  await call(s.ctx, syncFn.finishCommand, { key: MINI_KEY, commandId, ok: true });
+  assert.deepEqual(await call(s.ctx, phoneFn.command, { token: s.token, commandId }), { state: 'done' });
+  assert.equal(await ask(), null, 'the minute counts from the ask, done or not');
+  assert.equal(s.rows('commands').length, 1);
+
+  // Once the minute is over it asks again.
+  const realNow = Date.now;
+  const later = realNow() + 61_000;
+  Date.now = () => later;
+  try {
+    assert.ok(await ask());
+  } finally {
+    Date.now = realNow;
+  }
+  assert.equal(s.rows('commands').length, 2);
+});
+
+test('a refreshModels command reads the models again, holds up no other command, and a stale one is refused', async () => {
+  let asked = 0;
+  let release!: () => void;
+  const reading = new Promise<void>((r) => (release = r));
+  const refreshModels = () => (asked++, reading);
+  const beat = async (apiVersion: number, on: boolean) => {
+    const r = parseViewSync(apiVersion, on ? { refreshModels } : {});
+    r.sync.start();
+    await tick();
+    await r.h.clock.advance(60_000);
+    await tick();
+    await r.sync.stop();
+    return (r.posted.filter((c) => c.fn === 'sync:heartbeat').at(-1)?.args.runner as { refreshModels?: boolean }).refreshModels;
+  };
+  const v = PHONE_REFRESH_MODELS_API_VERSION;
+  assert.deepEqual([await beat(v, true), await beat(v - 1, true), await beat(v, false)], [true, undefined, undefined]);
+
+  const r = parseViewSync(BACKEND_API_VERSION, { refreshModels, prStates: async () => ({ states: {}, titles: {} }) });
+  r.sync.start();
+  await tick();
+  const now = r.h.clock.now();
+  r.push([
+    { commandId: 'rm0', kind: 'refreshModels', args: {}, createdAt: now - REFRESH_MODELS_STALE_MS - 1 },
+    { commandId: 'rm1', kind: 'refreshModels', args: {}, createdAt: now },
+    { commandId: 's1', kind: 'schedule', args: { scheduleId: 's', action: 'run' }, createdAt: now + 1 },
+  ]);
+  await tick(20);
+  assert.equal(r.finished('rm0')?.ok, false);
+  assert.match(String(r.finished('rm0')?.note), /a while ago/);
+  assert.equal(r.finished('s1')?.ok, true, 'a command behind it goes ahead');
+  assert.equal(r.finished('rm1'), undefined);
+  release();
+  await tick(20);
+  assert.equal(r.finished('rm1')?.ok, true);
+  assert.equal(r.finished('rm1')?.result, undefined);
+  assert.equal(asked, 1, 'the stale one read nothing');
   await r.sync.stop();
 });

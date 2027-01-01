@@ -4,6 +4,8 @@
 
 ### Changed
 
+- A phone app's model picker can ask a Mac for its newest models when it opens (`phone:refreshModels`, API 226). They used to wait for that Mac's hourly read.
+
 - Opening the model picker on another Mac's thread now fetches that Mac's newest models, Cursor's included.
 
 - New Cursor models show in the model picker within a minute of opening it. Cursor adds models on its side with no CLI update, so they used to wait for the hourly read.

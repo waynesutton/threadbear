@@ -1182,4 +1182,10 @@
 //    again. A runner key's account row may be 32 KB, up from 8 KB, which a
 //    Cursor login's models had outgrown. A runner asks, and sends its big
 //    rows again, only from 225.
-export const API_VERSION = 225;
+// 226: (this copy's) phone:refreshModels({ token, runnerId }): a phone's model
+//    picker has one runner read its model lists again, as a `refreshModels`
+//    command for no thread. Null, with nothing queued, when that runner can't
+//    now or was asked in the last minute. What it read comes through
+//    phone:accounts. The heartbeat says `refreshModels: true`, which a runner
+//    sends only from 226.
+export const API_VERSION = 226;

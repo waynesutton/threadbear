@@ -704,6 +704,8 @@ export const appSchema = defineSchema({
     parseView: v.optional(v.boolean()),
     // API 175: it answers a phone's or browser's prStates commands (phone:prStates).
     prStates: v.optional(v.boolean()),
+    // API 226: it reads its models again when a phone asks (phone:refreshModels).
+    refreshModels: v.optional(v.boolean()),
     // API 177: it answers a task's Ask librarian box (phone:askTask). Only with taskWorkspace.
     askTask: v.optional(v.boolean()),
     // API 183: thread search there: off, on for its own agents (`here`), or its threads sent here for the others too (`shared`).
@@ -1404,7 +1406,7 @@ export const appSchema = defineSchema({
     threadId: v.optional(v.string()),
     // interrupt and call (API 44) come only from the main Mac's runner (relay.ts queueCommand).
     // quickAsk is legacy (retained so existing rows still validate on deploy).
-    kind: v.union(v.literal('send'), v.literal('respond'), v.literal('update'), v.literal('create'), v.literal('page'), v.literal('share'), v.literal('quickAsk'), v.literal('interrupt'), v.literal('call'), v.literal('schedule'), v.literal('picture'), v.literal('press'), v.literal('slashCommands'), v.literal('designReviews'), v.literal('respondReview'), v.literal('project'), v.literal('parseView'), v.literal('prStates'), v.literal('askTask')),
+    kind: v.union(v.literal('send'), v.literal('respond'), v.literal('update'), v.literal('create'), v.literal('page'), v.literal('share'), v.literal('quickAsk'), v.literal('interrupt'), v.literal('call'), v.literal('schedule'), v.literal('picture'), v.literal('press'), v.literal('slashCommands'), v.literal('designReviews'), v.literal('respondReview'), v.literal('project'), v.literal('parseView'), v.literal('prStates'), v.literal('askTask'), v.literal('refreshModels')),
     args: v.any(),
     // The phone or browser token that queued it (phone.ts queue), so only that
     // token can cancel it, and its runner runs it only while that token is
