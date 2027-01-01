@@ -177,6 +177,8 @@ export type RelayHandler = {
   yearToken?(runnerId: string, params: { accountId: string } & YearTokenParams): Promise<unknown>;
   /** accounts.useReset for one of another runner's logins, through an allow-listed `call`. */
   useReset?(runnerId: string, accountId: string): Promise<unknown>;
+  /** accounts.refreshModels on another runner, through an allow-listed `call`. */
+  refreshModels?(runnerId: string): Promise<void>;
 };
 
 export type RpcServerOptions = {
@@ -1313,9 +1315,12 @@ export class RpcServer {
       // The Usage panel's Find work for it; never a thread's (rpc-gate).
       case 'accounts.findWork':
         return r.findWork(reqString(p, 'accountId'));
-      case 'accounts.refreshModels':
+      case 'accounts.refreshModels': {
+        const other = optString(p, 'runnerId');
+        if (other) return (this.opts.relay?.refreshModels?.(other) ?? Promise.resolve()).then(() => ({}));
         r.refreshPickerModels();
         return {};
+      }
       // Add a Claude account's folder (new-logins.ts). The app's, never a
       // thread's: the gate refuses it.
       case 'accounts.add':

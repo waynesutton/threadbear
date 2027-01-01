@@ -51,6 +51,15 @@ Feature: The chips under the message box
     And the "model" menu has a row "[ ] GPT-6.4-Sol"
     And the model chip says "Claude · Fable 5.1"
 
+  @composer.modelpicker @remote-threads
+  Scenario: Opening the picker on another Mac's thread brings in that Mac's new models
+    Given I open the thread "Check the photo library backup"
+    And the other Mac will list a new Claude model on the next refresh
+    Then the "model" menu has a row "[x] Opus 5.5"
+    And the "model" menu has no row "[ ] Fable 5.2"
+    When I open the model picker
+    Then the "model" menu has a row "[ ] Fable 5.2"
+
   @composer.modelpicker
   Scenario: The model picker lists the models, marking the default
     Then the "model" menu has a row "[x] Fable 5.1 *"

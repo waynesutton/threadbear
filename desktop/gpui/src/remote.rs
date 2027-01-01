@@ -38,6 +38,8 @@ pub(crate) struct RemoteState {
     /// has (backend API 77), which the limit box goes by, so they're asked
     /// for again on opening one of its threads once they're a minute old.
     pub(crate) logins_at: HashMap<String, std::time::Instant>,
+    /// When each runner was last asked to read its models again.
+    models_asked: HashMap<String, std::time::Instant>,
     /// Asks again each minute for the open thread's runner's logins while
     /// it's another runner's, so its limit box follows that login's room as
     /// it runs out or resets (Codex's review, 13 Nov: left open, it said
@@ -396,6 +398,60 @@ impl Threadbear {
                         }
                     }
                 }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The model picker opened on another runner's thread: what its mirror
+    /// has shows at once, and that runner reads its models again, at most
+    /// once a minute. Its answer comes once the mirror has them.
+    pub(crate) fn refresh_remote_models(&mut self, runner: String, cx: &mut Context<Self>) {
+        self.load_remote_logins(runner.clone(), cx);
+        let online = self
+            .remote
+            .runners
+            .iter()
+            .any(|r| r.id == runner && r.online)
+            || self
+                .remote
+                .all_runners
+                .iter()
+                .any(|r| r.id == runner && r.online && !r.is_self);
+        let asked = self
+            .remote
+            .models_asked
+            .get(&runner)
+            .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(60));
+        if !online || asked {
+            return;
+        }
+        self.remote
+            .models_asked
+            .insert(runner.clone(), std::time::Instant::now());
+        let client = self.client.clone();
+        cx.spawn(async move |this, cx| {
+            let params = json!({ "runnerId": runner });
+            // An older runner or a failed refresh leaves the list as it is.
+            if call(client.clone(), "accounts.refreshModels", params.clone())
+                .await
+                .is_err()
+            {
+                return;
+            }
+            // Read here, past load_remote_logins' minute and any read under way.
+            let Ok(value) = call(client, "remoteThreads.logins", params).await else {
+                return;
+            };
+            this.update(cx, |this, cx| {
+                this.remote
+                    .logins
+                    .insert(runner.clone(), RunnerLogins::from_hello(&value));
+                this.remote
+                    .logins_at
+                    .insert(runner, std::time::Instant::now());
                 cx.notify();
             })
             .ok();

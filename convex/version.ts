@@ -1177,4 +1177,9 @@
 //    from 224.
 //    28 Dec 2026 (this copy: 29 Dec): 214's removeRunnerService and 216's cloud
 //    threads from the phone are taken out, with the rest of virtual runners.
-export const API_VERSION = 224;
+// 225: (this copy's) relay:queueCommand's `call` takes accounts.refreshModels,
+//    so the main Mac's model picker has another runner read its model lists
+//    again. A runner key's account row may be 32 KB, up from 8 KB, which a
+//    Cursor login's models had outgrown. A runner asks, and sends its big
+//    rows again, only from 225.
+export const API_VERSION = 225;

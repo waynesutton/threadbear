@@ -4,6 +4,8 @@
 
 ### Changed
 
+- Opening the model picker on another Mac's thread now fetches that Mac's newest models, Cursor's included.
+
 - New Cursor models show in the model picker within a minute of opening it. Cursor adds models on its side with no CLI update, so they used to wait for the hourly read.
 
 - Removed Bears, Tables and Bear Notes. Existing folders stay on disk and routines continue as ordinary schedules.
@@ -39,6 +41,8 @@
 - Mike's 16 Dec release is in. His new Tasks experiment (off by default) shows as Workspace on the left bar and at /work on the website, so your Tasks keeps its button, ⌘7 and /tasks.
 
 ### Fixed
+
+- Cursor models from a second Mac show up on your main Mac and phone. The list had grown past the 8 KB a login could keep in Convex, so it was left out.
 
 - Restore Cursor model choices when Cursor requires workspace trust. Keep the saved model and show its name in the picker.
 

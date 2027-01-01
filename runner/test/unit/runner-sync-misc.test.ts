@@ -139,6 +139,77 @@ describe('reset-hint-remote', () => {
   });
 });
 
+describe('refresh-models-remote', () => {
+  test("the backend keeps a runner key's long Cursor model list and lets only the owner key ask for a refresh", async () => {
+    const { memoryBackend, call } = await import('../helpers/convex-memory.ts');
+    const { sha256 } = load('lib') as { sha256: (s: string) => Promise<string> };
+    const sync = load('sync');
+    const relay = load('relay');
+    const prevKey = process.env.RUNNER_KEY;
+    const prevNext = process.env.RUNNER_KEY_NEXT;
+    process.env.RUNNER_KEY = 'owner-key';
+    delete process.env.RUNNER_KEY_NEXT;
+    try {
+      const b = memoryBackend();
+      const MINI = 'cb921b2447ea';
+      await b.ctx.db.insert('runnerKeys', { runnerId: MINI, keyHash: await sha256('tbr_mac-mini'), name: 'mac-mini', createdAt: 1 });
+      await b.ctx.db.insert('runners', { runnerId: MINI, name: 'mac-mini', version: 'v', startedAt: 'x', draining: false, threadCount: 1, lastSeenAt: Date.now() });
+      // Shaped like Cursor's 61 models on 31 Dec 2026, over the old 8 KB.
+      const models = (n: number) => Array.from({ length: n }, (_, i) => {
+        const id = `some-model-${i}[context=256k,reasoning_effort=high,fast=true]`;
+        return { id, model: id, title: `Some Model ${i} High Fast` };
+      });
+      const login: Account = { id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: '/tmp/cursor' };
+      const runner = { key: 'tbr_mac-mini', runnerId: MINI };
+      const kept = async () => ((await call(b.ctx, relay.remoteAccounts, { key: 'owner-key', runnerId: MINI })) as { models?: unknown[] }[])[0]?.models?.length;
+      const doc = toAccountDoc({ ...login, models: models(61) }, BACKEND_API_VERSION);
+      assert.ok(JSON.stringify(doc).length > 8_192);
+      await call(b.ctx, sync.setAccounts, { ...runner, accounts: [toAccountDoc(login, BACKEND_API_VERSION)] });
+      await call(b.ctx, sync.upsertAccounts, { ...runner, accounts: [doc], removed: [] });
+      assert.equal(await kept(), 61);
+      await call(b.ctx, sync.setAccounts, { ...runner, accounts: [doc] });
+      assert.equal(await kept(), 61);
+      // Still capped.
+      await call(b.ctx, sync.upsertAccounts, { ...runner, accounts: [toAccountDoc({ ...login, models: models(400) }, BACKEND_API_VERSION)], removed: [] });
+      assert.equal(await kept(), 61);
+
+      const args = { method: 'accounts.refreshModels', params: { extra: 'x' } };
+      await assert.rejects(call(b.ctx, relay.queueCommand, { ...runner, kind: 'call', args }));
+      await call(b.ctx, relay.queueCommand, { key: 'owner-key', runnerId: MINI, kind: 'call', args });
+      assert.deepEqual((b.rows('commands') as unknown as { args: unknown }[])[0]?.args, { method: 'accounts.refreshModels', params: {}, from: 'mac' });
+    } finally {
+      if (prevKey === undefined) delete process.env.RUNNER_KEY; else process.env.RUNNER_KEY = prevKey;
+      if (prevNext === undefined) delete process.env.RUNNER_KEY_NEXT; else process.env.RUNNER_KEY_NEXT = prevNext;
+    }
+  });
+
+  test('accounts.refreshModels with a runnerId refreshes that runner, not this one', async () => {
+    const h = makeHarness();
+    const asked: string[] = [];
+    h.runner.refreshPickerModels = () => void asked.push('here');
+    const relay = {
+      owns: () => false,
+      call: async () => undefined,
+      create: async () => undefined,
+      listFolder: async () => undefined,
+      logins: async () => ({ accounts: [] }),
+      refreshModels: async (runnerId: string) => void asked.push(runnerId),
+    };
+    const server = new RpcServer({ host: '127.0.0.1', port: 0, token: 'tok', runner: h.runner, log: nullLogger, relay });
+    const { port } = await server.listen();
+    const c = new RunnerClient(`ws://127.0.0.1:${port}/rpc`, 'tok');
+    try {
+      await c.opened;
+      assert.deepEqual(await c.call('accounts.refreshModels', { runnerId: 'bruce' }), {});
+      assert.deepEqual(await c.call('accounts.refreshModels', {}), {});
+      assert.deepEqual(asked, ['bruce', 'here']);
+    } finally {
+      c.close();
+      await server.close();
+    }
+  });
+});
+
 describe('sync-share-order', () => {
   // A thread's messages never reach the mirror while its row there is still
   // shared by a link Mike has stopped or replaced: share:view reads the row's

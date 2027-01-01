@@ -949,7 +949,7 @@ type Fake = { h: ReturnType<typeof makeHarness>; sync: ConvexSync; calls: Call[]
 // What the fake deployment's photos were fetched from, across setupFull calls in a test.
 const downloads: string[] = [];
 
-function setupFull(opts: { cloudMachineId?: string; threadIsPrivate?: (threadId: string) => boolean; elsewhereThread?: (threadId: string) => ThreadSummary | undefined; arrivingSoon?: (threadId: string) => boolean; heads?: { threadId: string; lastSeq: number }[]; taken?: Set<string>; failApply?: boolean | 'async'; log?: Logger; apiVersion?: number; hold?: (fn: string, args: Record<string, unknown>) => Promise<void> | undefined; holdDownload?: (url: string) => Promise<void> | undefined; answer?: (fn: string, args: Record<string, unknown>) => unknown; loginsShare?: (logins: { email: unknown; box: unknown }[], sentAt: number) => Promise<unknown> } = {}, h = makeHarness()): Fake {
+function setupFull(opts: { cloudMachineId?: string; threadIsPrivate?: (threadId: string) => boolean; elsewhereThread?: (threadId: string) => ThreadSummary | undefined; arrivingSoon?: (threadId: string) => boolean; heads?: { threadId: string; lastSeq: number }[]; taken?: Set<string>; failApply?: boolean | 'async'; log?: Logger; apiVersion?: number; hold?: (fn: string, args: Record<string, unknown>) => Promise<void> | undefined; holdDownload?: (url: string) => Promise<void> | undefined; answer?: (fn: string, args: Record<string, unknown>) => unknown; loginsShare?: (logins: { email: unknown; box: unknown }[], sentAt: number) => Promise<unknown>; refreshModels?: () => Promise<void> } = {}, h = makeHarness()): Fake {
   const calls: Call[] = [];
   // In the order they finish, with hold() keeping some back.
   const landed: Call[] = [];
@@ -1019,6 +1019,10 @@ function setupFull(opts: { cloudMachineId?: string; threadIsPrivate?: (threadId:
       yearToken: async (accountId, p) => {
         applied.push(`yearToken ${accountId} ${JSON.stringify(p)}`);
         return { state: 'waiting', url: 'https://claude.com/cai/oauth/authorize?state=x' };
+      },
+      refreshModels: async () => {
+        applied.push('refreshModels');
+        await opts.refreshModels?.();
       },
       useReset: async (accountId) => {
         applied.push(`useReset ${accountId}`);
@@ -5797,6 +5801,41 @@ test("a usage limit's note goes with its box words (full), and a model note as k
 // can't, and the answer goes back as the call's result.
 // Use a reset for a login only this runner has (rpc.ts useResetElsewhere):
 // only the main Mac's click spends it, never a phone's command.
+test("accounts.refreshModels calls: the main Mac's answer after the new models are up, and hold up no other command", async () => {
+  let release!: () => void;
+  const reading = new Promise<void>((r) => (release = r));
+  const { h, sync, push, applied, calls } = setupFull({
+    apiVersion: BACKEND_API_VERSION,
+    refreshModels: async () => {
+      await reading;
+      const accounts = [{ id: 'cursor-main', provider: 'cursor', title: 'Cursor', models: [{ id: 'new', title: 'New' }] }];
+      h.runner.publish({ method: 'accounts.updated', params: { accounts } } as never);
+    },
+  });
+  sync.start();
+  await tick(10);
+  await sync.flushNow();
+  const now = h.clock.now();
+  const ask = (commandId: string, args: Record<string, unknown>, createdAt = now) => ({ commandId, kind: 'call', args: { method: 'accounts.refreshModels', params: {}, ...args }, createdAt });
+  const finished = (id: string) => calls.find((c) => c.fn === 'sync:finishCommand' && c.args.commandId === id);
+  push([ask('m1', { from: 'mac' }), { commandId: 'f1', kind: 'call', args: { method: 'files.list', params: { path: h.home } }, createdAt: now + 1 }]);
+  await tick(20);
+  assert.ok(finished('f1'), 'a command behind it in the usual line goes ahead');
+  assert.equal(finished('m1'), undefined);
+  release();
+  await tick(20);
+  assert.equal(finished('m1')?.args.ok, true);
+  const sent = calls.findIndex((c) => /Accounts$/.test(c.fn) && JSON.stringify(c.args.accounts).includes('"new"'));
+  assert.ok(sent >= 0 && sent < calls.indexOf(finished('m1')!), 'the models go up before the answer');
+
+  push([ask('m2', {}), ask('m3', { from: 'mac' }, now - 60_000)]);
+  await tick(20);
+  assert.equal(finished('m2')?.args.ok, false);
+  assert.equal(finished('m3')?.args.ok, true);
+  assert.deepEqual(applied.filter((a) => a === 'refreshModels'), ['refreshModels']);
+  await sync.stop();
+});
+
 test("accounts.useReset calls: the main Mac's spend a reset here, nobody else's", async () => {
   const { sync, push, applied, calls } = setupFull();
   sync.start();

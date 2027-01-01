@@ -1675,6 +1675,7 @@ async function main(): Promise<void> {
       yearToken: (accountId: string, p: { code?: string; check?: boolean; cancel?: boolean }) => runner.yearToken(accountId, p),
       // The main Mac's Use a reset for a login here that it has no twin of.
       useReset: (accountId: string) => runner.useReset(accountId),
+      refreshModels: () => runner.refreshModelsNow(),
       // The website's saved views read in words (API 159): tasks.parseView's own checks and model.
       parseView: (p: Record<string, unknown>) => answerParseView(taskStore, readView, p),
       // A task's Ask librarian box on the phones and the website (API 177): tasks.ask's and tasks.apply's own checks and model.

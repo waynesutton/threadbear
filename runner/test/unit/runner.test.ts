@@ -3395,6 +3395,34 @@ test('opening the picker refreshes Cursor, so a model added on its side shows wi
   assert.deepEqual(ids(), ['old', 'new']);
 });
 
+test("another Mac's refresh waits for a read under way and tells what it read before answering", async () => {
+  const cursor = new FakeAdapter('cursor');
+  const h = makeHarness(undefined, {}, {
+    adapters: { cursor },
+    accounts: new FakeAccounts([{ id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: '/tmp/cursor' }]),
+  });
+  let offered: ModelChoice[] = [{ id: 'old', model: 'old', title: 'Old' }];
+  let gate = Promise.resolve();
+  cursor.models = async () => (await gate, [...offered]);
+  h.runner.startBackground();
+  await tick();
+  let told: string[] = [];
+  h.runner.onNotification((n) => {
+    if (n.method === 'accounts.updated') told = n.params.accounts[0]?.models?.map((m) => m.id) ?? [];
+  });
+  h.clock.advance(MIN);
+  let release!: () => void;
+  gate = new Promise<void>((r) => (release = r));
+  offered = [...offered, { id: 'new', model: 'new', title: 'New' }];
+  h.runner.refreshPickerModels();
+  // Something else was just told, so the next change would wait.
+  h.runner.learnAccount('cursor-main', { defaultModel: 'old' });
+  const done = h.runner.refreshModelsNow();
+  release();
+  await done;
+  assert.deepEqual(told, ['old', 'new']);
+});
+
 test('OpenCode choices reach the picker while the same probe is still reading effort levels', async () => {
   const opencode = new FakeAdapter('opencode');
   const h = makeHarness(undefined, {}, {

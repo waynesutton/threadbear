@@ -325,7 +325,8 @@ schedule on it, and mint phone tokens. Now there are two kinds of key, and
     and changes have separate rate limits.
   - Projects 50 at 32 KB (one row an id; icons only on its own, 1 KB),
     schedules 100 at 16 KB (text 12 KB: the longest real prompt on 5 Nov
-    was 2,286 bytes), accounts 20 at 8 KB, pushes 10 a minute.
+    was 2,286 bytes), accounts 20 at 32 KB (8 KB before this copy's API 225,
+    less than one Cursor login's 61 models took), pushes 10 a minute.
   - Pictures (reply, share and held): a type the runner sends (PNG, JPEG,
     GIF, WebP, MP4, QuickTime; a reply's also `text/html` from API 95, and a seq 0
     design-review shot also MP3, M4A, AAC or WAV sound), whole numbers for seq (0 to 2^49), index (0 to 100) and

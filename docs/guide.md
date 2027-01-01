@@ -3658,10 +3658,13 @@ With automatic updates on, it verifies the download and checks that Codex still
 supports the commands Threadbear uses before switching. Running turns finish
 on their current version.
 
-Opening the desktop model picker refreshes local Claude, Codex and OpenCode
+Opening the desktop model picker refreshes Claude, Codex, OpenCode and Cursor
 models in the background, at most once a minute per login. After a Claude or
 Codex update, Threadbear checks that provider's models again straight away.
-For another machine the picker reads its latest synced list.
+For another machine the picker shows its latest synced list at once. From
+your main Mac it also asks that machine, if it's online, to refresh its
+models, and new ones appear in the open picker a few seconds later. Cloud
+reads its models each time it wakes.
 
 For a long task, choose a Codex model that offers Persistent mode, such as
 GPT-6.3-Astra. Type your message, then click the small arrow on Send or

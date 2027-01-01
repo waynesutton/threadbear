@@ -80,6 +80,14 @@ Given('Claude and Codex will each list a new model on the next refresh', async f
   });
 });
 
+Given('the other Mac will list a new Claude model on the next refresh', async function (this: ThreadbearWorld) {
+  await this.app.do({
+    cmd: 'mock', method: 'nextRemoteModels', params: {
+      claude: { id: 'fable', model: 'claude-fable-5-2', title: 'Fable 5.2' },
+    },
+  });
+});
+
 // The model chip clicked, as a person does, which opens its popover.
 When('I open the model picker', async function (this: ThreadbearWorld) {
   await waitUntilChipReady(this, 'model');

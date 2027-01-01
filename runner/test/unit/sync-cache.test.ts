@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { makeHarness, tmpDir } from '../helpers/fakes.ts';
-import { ConvexSync, BACKEND_API_VERSION, LIST_PAGES_API_VERSION, MOBILE_PICKER_API_VERSION, REMOVE_OWN_ROWS_API_VERSION, SHARE_PICTURES_API_VERSION, HEARTBEAT_MS, MISSING_GRACE_MS, PREVIEW_HOLD_MS, SETTLE_MS, USAGE_COPY_MS, PROJECT_ACTIVITY_MS, THREAD_DOC_SHAPE, forBackend, rowDigest, toThreadDoc, type ThreadDoc } from '../../src/sync.ts';
+import { ConvexSync, BACKEND_API_VERSION, LIST_PAGES_API_VERSION, MOBILE_PICKER_API_VERSION, REFRESH_MODELS_API_VERSION, REMOVE_OWN_ROWS_API_VERSION, SHARE_PICTURES_API_VERSION, HEARTBEAT_MS, MISSING_GRACE_MS, PREVIEW_HOLD_MS, SETTLE_MS, USAGE_COPY_MS, PROJECT_ACTIVITY_MS, THREAD_DOC_SHAPE, forBackend, rowDigest, toThreadDoc, type ThreadDoc } from '../../src/sync.ts';
 import { digest, loadSyncCache, projectByShape, saveSyncCache, SYNC_CACHE_MAX_AGE_MS } from '../../src/sync-cache.ts';
 import { nullLogger } from '../../src/log.ts';
 
@@ -705,6 +705,31 @@ test('its own reading after a held copy goes up, even matching what is there', a
   assert.equal(up.length, 1);
   assert.equal((up[0]!.args.accounts as { usage: { readAt: string } }[])[0]!.usage.readAt, 't3');
   await sync.stop();
+});
+
+test('an account too big for an older backend goes again once the backend has room', async () => {
+  const s = setup({ apiVersion: REFRESH_MODELS_API_VERSION - 1 });
+  const models = Array.from({ length: 70 }, (_, i) => ({ id: `model-${i}`.padEnd(60, 'x'), title: 'T'.repeat(60) }));
+  const accounts = [{ id: 'big', provider: 'cursor', title: 'Cursor', models }, { id: 'small', provider: 'claude', title: 'Claude' }];
+  const publish = () => s.h.runner.publish({ method: 'accounts.updated', params: { accounts } } as never);
+  const sync = s.make();
+  sync.start();
+  await settle();
+  publish();
+  await sync.flushNow();
+  await sync.stop();
+
+  s.apiVersion.value = REFRESH_MODELS_API_VERSION;
+  s.calls.length = 0;
+  const again = s.make();
+  again.start();
+  await settle();
+  publish();
+  await again.flushNow();
+  const up = s.named('sync:upsertAccounts');
+  assert.equal(up.length, 1);
+  assert.deepEqual((up[0]!.args.accounts as { id: string }[]).map((a) => a.id), ['big']);
+  await again.stop();
 });
 
 test('an older backend still gets the whole account list when one changes', async () => {

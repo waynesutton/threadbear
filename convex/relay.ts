@@ -328,7 +328,9 @@ type Kind = (typeof KINDS)[number];
 // and login found there, whether it has started one, or its word that it won't, and GitHub's own sign-in run there. The code GitHub gives is for the
 // person; the token it makes never leaves that machine. codex.signIn (API 198) is
 // ChatGPT's in the same way, for the Codex models there.
-export const CALLS = new Set(['files.list', 'moves.describe', 'moves.preview', 'requests.confirmStart', 'accounts.yearToken', 'accounts.useReset', 'logins.sealKey', 'logins.share', 'cloud.prepare', 'cloud.thread', 'github.signIn', 'codex.signIn']);
+// accounts.refreshModels (this copy's API 225) has that runner read its model
+// lists again for the main Mac's picker. It takes and answers nothing.
+export const CALLS = new Set(['accounts.refreshModels', 'files.list', 'moves.describe', 'moves.preview', 'requests.confirmStart', 'accounts.yearToken', 'accounts.useReset', 'logins.sealKey', 'logins.share', 'cloud.prepare', 'cloud.thread', 'github.signIn', 'codex.signIn']);
 // A logins.share's shape: an email and a sealed box (base64) each.
 const SHARED_LOGINS_MAX = 20;
 const SHARED_BOX_MAX = 2800;
@@ -568,7 +570,7 @@ export function commandArgs(kind: Kind, raw: unknown): Record<string, unknown> {
           || typeof p.docId !== 'string' || p.docId.length > 128
           || typeof p.claim !== 'string' || !CLAIM.test(p.claim)) throw bad('requests.confirmStart needs a request and claim');
         out = { method: a.method, params: { approvalId: p.approvalId, docId: p.docId, claim: p.claim, ...(p.release === true ? { release: true } : {}) } };
-      } else if (a.method === 'moves.describe') {
+      } else if (a.method === 'moves.describe' || a.method === 'accounts.refreshModels') {
         out = { method: a.method, params: {} };
       } else if (a.method === 'accounts.useReset') {
         const p = (a.params && typeof a.params === 'object' ? a.params : {}) as Record<string, unknown>;

@@ -93,6 +93,9 @@ const models = [
 // the luna models stop at max) and a default level per model.
 const CODEX_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 let nextPickerModels;
+// What the other Mac's next refresh finds, and what its refreshes found.
+let nextRemoteModels;
+let remoteModels = {};
 const codexModels = [
   { id: 'gpt-6.1-sol', model: 'gpt-6.1-sol', title: 'GPT-6.1-Sol', description: 'Frontier model for complex work', effortLevels: CODEX_EFFORTS, defaultEffort: 'low' },
   { id: 'gpt-6-luna', model: 'gpt-6-luna', title: 'GPT-6-Luna', description: 'Fast and affordable', effortLevels: CODEX_EFFORTS.slice(0, 5), defaultEffort: 'medium' },
@@ -2802,7 +2805,17 @@ async function dispatch(client, method, p) {
     case 'mock.nextPickerModels':
       nextPickerModels = p;
       return {};
+    case 'mock.nextRemoteModels':
+      nextRemoteModels = p;
+      return {};
     case 'accounts.refreshModels': {
+      if (p.runnerId) {
+        if (p.runnerId === BRUCE && nextRemoteModels) {
+          remoteModels = nextRemoteModels;
+          nextRemoteModels = undefined;
+        }
+        return {};
+      }
       if (nextPickerModels) {
         for (const login of accounts) {
           const model = nextPickerModels[login.provider];
@@ -3720,7 +3733,9 @@ async function dispatch(client, method, p) {
         };
       }
       if (p.runnerId !== BRUCE) throw rpcError(-32000, `No logins known for ${p.runnerId}`);
-      return { accounts: publicAccounts().filter((a) => a.id === 'claude-main' || a.id === 'codex-main'), pools: [], defaults: { ...defaults, poolId: undefined, accountId: 'claude-main', cwd: '/Users/alex/code/misc' } };
+      const theirs = publicAccounts().filter((a) => a.id === 'claude-main' || a.id === 'codex-main')
+        .map((a) => (remoteModels[a.provider] ? { ...a, models: [remoteModels[a.provider], ...(a.models ?? [])] } : a));
+      return { accounts: theirs, pools: [], defaults: { ...defaults, poolId: undefined, accountId: 'claude-main', cwd: '/Users/alex/code/misc' } };
     }
     // Use a reset (protocol `accounts.useReset`): a moment's wait so the
     // spinner shows, then the login with its room back, one reset fewer and

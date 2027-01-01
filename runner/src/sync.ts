@@ -314,14 +314,14 @@ const SPEND_LIMIT_API_VERSION = 139;
 // (CLOUD_SPRITES_API_VERSION).
 // API 201: a runner key's storage being full, said (storage-full.ts).
 // API 202: adding a computer is trusting it (ARCHIVE_ONE_SWITCH_API_VERSION).
-// 224 in this copy's backend: Mike's 81 to 202, then this copy's own 203 to
-// 224 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
+// 225 in this copy's backend: Mike's 81 to 202, then this copy's own 203 to
+// 225 (Prints, webhooks, Tasks, completion, Tasks and Linear, task
 // favorites, removing a cloud runner, Tasks column archiving, virtual
 // runners from the phone, short print links, per-provider pool model
 // defaults, print link preview pictures, one Tasks' extras and board,
-// projects on sidebar rows;
+// projects on sidebar rows, refreshing another runner's models;
 // convex/version.ts).
-export const BACKEND_API_VERSION = 224;
+export const BACKEND_API_VERSION = 225;
 // sync:finishCommand takes `rowsSent`, and a thread's row `newsAt` (convex/cloudTidy.ts).
 export const TIDY_API_VERSION = 199;
 const ARCHIVE_MARKS_SINCE_API_VERSION = 192;
@@ -720,6 +720,7 @@ export type ThreadSearchHere = 'off' | 'here' | 'shared';
 // and a change made after it said nothing was would be a surprise.
 export const ASK_TASK_STALE_MS = 60_000;
 const ASK_TASK_LINE = ':askTask';
+const REFRESH_MODELS_LINE = ':refreshModels';
 export const MAX_STARRED_MODELS = 100;
 const MAX_STARRED_MODEL_LEN = 200;
 
@@ -945,6 +946,13 @@ export const TURN_START_API_VERSION = 170;
 // From this one a threadIndex row carries the thread's projects, so another
 // Mac's sidebar names them (this copy's).
 export const INDEX_PROJECTS_API_VERSION = 224;
+// From this one a `call` can be accounts.refreshModels, and a runner key's
+// account row may pass the 8 KB that dropped it before (this copy's).
+export const REFRESH_MODELS_API_VERSION = 225;
+const OLD_ACCOUNT_DOC_BYTES = 8_192;
+// Inside the 30 seconds the main Mac waits for a call (relay.ts CALL_MS).
+const REFRESH_MODELS_WAIT_MS = 20_000;
+const REFRESH_MODELS_FLUSH_MS = 5_000;
 // How far back a start looks for pictures, as new ones go up as they come.
 // Reading a whole log for each thread is too much to do for all of them on
 // every start, and it's the threads in use that Mike opens on the phone.
@@ -1295,6 +1303,8 @@ export type CommandHost = {
   yearToken?: (accountId: string, p: { code?: string; check?: boolean; cancel?: boolean }) => Promise<unknown>;
   // `accounts.useReset` from the main Mac (rpc.ts useResetElsewhere).
   useReset?: (accountId: string) => Promise<unknown>;
+  // `accounts.refreshModels` from the main Mac: done once the lists are read and told.
+  refreshModels?: () => Promise<void>;
   // The Mac's Settings > Runners' Use this Mac's Claude logins (login-share.ts):
   // this runner's public sealing key, and the main Mac's logins sealed to it,
   // with when the backend queued them (an older one than the newest applied
@@ -2620,6 +2630,8 @@ export class ConvexSync {
   private accountCopyHeld = new Set<string>();
   // Each login's sign-in as this run last sent it (sendAccounts).
   private accountSignInSent = new Map<string, string>();
+  // The main Mac waits on the model lists: no row waits with a copied reading.
+  private accountsNow = false;
   private accountsTimer?: TimerHandle;
   // Project pictures (ICONS_API_VERSION): what the mirror has, projectId ->
   // picture name, read from it once; and whether the list has changed since
@@ -5730,9 +5742,12 @@ export class ConvexSync {
     const docs = list.map((a) => toAccountDoc(a, v));
     const entry = (d: (typeof docs)[number]) => {
       const u = d.usage as Record<string, unknown> | undefined;
-      if (!u) return digest(JSON.stringify(d));
+      // An older backend dropped rows this big without saying, so one
+      // remembered as sent goes again once it has room.
+      const room = v >= REFRESH_MODELS_API_VERSION && Buffer.byteLength(JSON.stringify(d)) > OLD_ACCOUNT_DOC_BYTES ? 'roomy:' : '';
+      if (!u) return digest(room + JSON.stringify(d));
       const { readAt: _readAt, source: _source, ...usage } = u;
-      return digest(JSON.stringify({ ...d, usage }));
+      return digest(room + JSON.stringify({ ...d, usage }));
     };
     const signIn = (d: (typeof docs)[number]) => JSON.stringify([d.signedOut, d.loginEndsAt, d.planEnded, d.yearToken]);
     const sent = this.accountsSent;
@@ -5751,7 +5766,7 @@ export class ConvexSync {
           // So does its sign-in, which no copied reading changes: after a restart
           // bruce's logins went before they'd been checked, then their "signed
           // out" waited, and the canary started a thread on one (30 Dec).
-          if (u?.source !== 'shared' || u.blocked || (this.accountSignInSent.has(id) && this.accountSignInSent.get(id) !== signIn(d))) {
+          if (this.accountsNow || u?.source !== 'shared' || u.blocked || (this.accountSignInSent.has(id) && this.accountSignInSent.get(id) !== signIn(d))) {
             this.accountCopyHeld.delete(id);
             return true;
           }
@@ -5793,6 +5808,23 @@ export class ConvexSync {
     // A copy still waiting stays different from what's remembered, so it goes when due.
     this.accountsSent = new Map(docs.filter((d) => !sent || went.has(d.id as string) || sent.has(d.id as string)).map((d) => [d.id as string, !sent || went.has(d.id as string) ? entry(d) : (sent.get(d.id as string) ?? entry(d))]));
     this.noteSent();
+  }
+
+  // The accounts rows up before a refresh's answer, which the main Mac reads
+  // them after. A plain flush, so held rows and a start's settling keep their time.
+  private async sendAccountsNow(): Promise<void> {
+    this.accountsNow = true;
+    this.dirtyLists.add('accounts');
+    try {
+      const end = Date.now() + REFRESH_MODELS_FLUSH_MS;
+      while (this.running && Date.now() < end) {
+        if (this.flushing) await new Promise((r) => setTimeout(r, 20));
+        else if (!this.dirtyLists.has('accounts') || this.holding || (this.retryAt ?? 0) > this.deps.clock.now()) return;
+        else await this.flush();
+      }
+    } finally {
+      this.accountsNow = false;
+    }
   }
 
   private scheduleFlush(): void {
@@ -7312,9 +7344,10 @@ export class ConvexSync {
       // a slow answer to an earlier command's take let a later one for the
       // same thread go first (Codex's review). Other threads' don't wait.
       // A view's sentence waits on the model, so it has a line of its own
-      // rather than holding up a new thread from the phone.
+      // rather than holding up a new thread from the phone. So does a
+      // refresh of the model lists, which waits on the CLIs.
       runs.push(
-        this.inOrder(c.threadId ?? (c.kind === 'parseView' ? PARSE_VIEW_LINE : c.kind === 'prStates' ? PR_STATES_LINE : c.kind === 'askTask' ? ASK_TASK_LINE : ''), () =>
+        this.inOrder(c.threadId ?? (c.kind === 'parseView' ? PARSE_VIEW_LINE : c.kind === 'prStates' ? PR_STATES_LINE : c.kind === 'askTask' ? ASK_TASK_LINE : c.kind === 'call' && c.args?.method === 'accounts.refreshModels' ? REFRESH_MODELS_LINE : ''), () =>
           this.takeAndRun(c).finally(() => this.intake.abandonInProgress(c.commandId)),
         ),
       );
@@ -7989,6 +8022,17 @@ export class ConvexSync {
           if (a.from !== 'mac') throw new Error('Only the main Mac uses a reset for a login here.');
           if (typeof params.accountId !== 'string' || !params.accountId) throw new Error('Which login?');
           return { result: await host.useReset(params.accountId) };
+        }
+        // The main Mac's model picker, open on one of this runner's threads.
+        if (a.method === 'accounts.refreshModels') {
+          if (a.from !== 'mac' || !host.refreshModels) throw new Error("Only the main Mac refreshes this runner's models.");
+          // Nobody waits on an old one.
+          if (this.deps.clock.now() - c.createdAt >= 60_000) return { result: {} };
+          let timer: TimerHandle | undefined;
+          const late = new Promise<void>((r) => (timer = this.deps.clock.setTimeout(r, REFRESH_MODELS_WAIT_MS)));
+          await Promise.race([host.refreshModels(), late]).finally(() => timer?.cancel());
+          await this.sendAccountsNow();
+          return { result: {} };
         }
         if (a.method !== 'files.list') throw new Error(`${String(a.method)} can't be asked of this runner`);
         const list = listFolderFor({ path: params.path });

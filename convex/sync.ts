@@ -863,7 +863,9 @@ export const RUNNER_KEY_CAPS = {
   schedules: 100,
   projectDoc: 32_768,
   projects: 50,
-  accountDoc: 8_192,
+  // This copy's, from API 225: 8 KB dropped a Cursor login with 61 models.
+  // 20 of these are 640 KB a key, inside the budget above.
+  accountDoc: 32_768,
   accounts: 20,
   runnerField: 300, // a heartbeat's icon, version, rpcUrl
   followProblem: 800, // a heartbeat's followProblem: a sentence or two

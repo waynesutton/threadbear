@@ -2017,7 +2017,8 @@ struct PickerListing {
 }
 
 // The popover keeps its view between openings. Read on open, never on
-// construction or render. Remote choices come from the runner's mirror.
+// construction or render. Remote choices show from the runner's mirror
+// while that runner reads them again.
 pub(crate) fn refresh_picker_models(
     app: &WeakEntity<Threadbear>,
     runner: Option<String>,
@@ -2025,7 +2026,7 @@ pub(crate) fn refresh_picker_models(
 ) {
     let Some(app) = app.upgrade() else { return };
     if let Some(runner) = runner {
-        app.update(cx, |app, cx| app.load_remote_logins(runner, cx));
+        app.update(cx, |app, cx| app.refresh_remote_models(runner, cx));
         return;
     }
     let client = app.read(cx).client.clone();

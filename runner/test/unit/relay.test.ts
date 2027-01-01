@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_CARDS, MAX_HELD, MAX_RELAY_SEQ, PICTURE_WAIT_MS, Relay, SCALE, isRelaySeq, mergeTail, relayEvents, type RelayRow, type RelayThreadRow } from '../../src/relay.ts';
 import { ErrorCode, RpcError } from '../../src/protocol.ts';
-import { convexPoster } from '../../src/sync.ts';
+import { convexPoster, REFRESH_MODELS_API_VERSION } from '../../src/sync.ts';
 import { FakeClock } from '../../src/clock.ts';
 import { nullLogger } from '../../src/log.ts';
 import type { RemoteThread, RemoteThreads } from '../../src/thread-index.ts';
@@ -1303,6 +1303,35 @@ test("a sign-in's answer read after the backend has cleared it is no answer, not
     h.subs.get('relay:commandState')![i]!.onUpdate({ state: 'done', ...(result ? { result } : {}) });
     if (result) assert.deepEqual(await asked, result);
     else await assert.rejects(asked, /hasn't answered yet/);
+  }
+});
+
+test("another runner's models are refreshed at most once a minute, and a failure is quiet", async () => {
+  const h = harness({ apiVersion: REFRESH_MODELS_API_VERSION });
+  const queued = () => h.calls.filter((c) => c.fn === 'relay:queueCommand');
+  const first = h.relay.refreshModels('mac-mini');
+  const second = h.relay.refreshModels('mac-mini');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(queued().length, 1);
+  assert.deepEqual(queued()[0]!.args.args, { method: 'accounts.refreshModels', params: {} });
+  h.subs.get('relay:commandState')![0]!.onUpdate({ state: 'done', result: {} });
+  await Promise.all([first, second]);
+  await h.relay.refreshModels('mac-mini');
+  assert.equal(queued().length, 1);
+
+  h.clock.advance(60_000);
+  const refused = h.relay.refreshModels('mac-mini');
+  await new Promise((r) => setImmediate(r));
+  h.subs.get('relay:commandState')![1]!.onUpdate({ state: 'failed', note: "accounts.refreshModels can't be asked of this runner" });
+  await refused;
+
+  await h.relay.refreshModels('unknown');
+  assert.equal(queued().length, 2);
+  const cloud = harness({ apiVersion: REFRESH_MODELS_API_VERSION });
+  cloud.remote.runners[0]!.wakeUntil = cloud.clock.now() + 60_000;
+  for (const other of [harness({ apiVersion: REFRESH_MODELS_API_VERSION - 1 }), harness({ apiVersion: REFRESH_MODELS_API_VERSION, online: false }), cloud]) {
+    await other.relay.refreshModels('mac-mini');
+    assert.deepEqual(other.calls, []);
   }
 });
 

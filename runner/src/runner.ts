@@ -1593,11 +1593,26 @@ export class Runner {
   // Keep the current choices available while a picker is open. A new CLI
   // bypasses the cooldown through clisChanged, even during an older read.
   refreshPickerModels(): void {
+    void this.readPickerModels();
+  }
+
+  // The same for the main Mac's picker, which waits on it: what was read is
+  // told at once, past the throttle, so sync can send it before answering.
+  async refreshModelsNow(): Promise<void> {
+    await this.readPickerModels();
+    if (this.stopping || !this.accountsTimer) return;
+    this.accountsTimer.cancel();
+    this.accountsTimer = undefined;
+    this.sendAccounts();
+  }
+
+  private readPickerModels(): Promise<void> {
     const now = this.clock.now();
     // Cursor too: it adds models on its side, with no CLI update to notice.
-    void this.probeModels((a) =>
+    // A read still going is joined, so a second asker waits for it too.
+    return this.probeModels((a) =>
       (a.provider === 'codex' || a.provider === 'claude' || a.provider === 'opencode' || a.provider === 'cursor') &&
-      now - (this.probedAt.get(a.id) ?? -Infinity) >= 60_000,
+      (this.modelProbes.has(a.id) || now - (this.probedAt.get(a.id) ?? -Infinity) >= 60_000),
     );
   }
 

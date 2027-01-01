@@ -143,6 +143,9 @@ const RUNNER_SEND_API = 138;
 // and take the last turn's card away, so the backend leaves them out
 // unless asked (Codex's review, 13 Nov).
 const LOGIN_NOTES_API = 78;
+// Keep equal to sync.ts REFRESH_MODELS_API_VERSION: a `call` can refresh another runner's models.
+const REFRESH_MODELS_API = 225;
+const REFRESH_MODELS_EVERY_MS = 60_000;
 // Reply buttons and slash commands on a thread there (convex/relay.ts press,
 // slashCommands, rows' buttons): an older backend refuses the commands.
 const BUTTONS_API = 68;
@@ -3007,6 +3010,29 @@ export class Relay {
   async useReset(runnerId: string, accountId: string): Promise<unknown> {
     const done = await this.command(runnerId, undefined, 'call', { method: 'accounts.useReset', params: { accountId } }, { done: true, ms: CALL_MS });
     return done.result;
+  }
+
+  private modelsAsked = new Map<string, { at: number; done: Promise<void> }>();
+
+  /**
+   * accounts.refreshModels on another runner, for a picker open on one of
+   * its threads. Done once its accounts rows hold what it read, so logins()
+   * after it has the new models. Best effort: offline, too old or failed
+   * leaves the rows as they were, and the picker keeps showing those.
+   */
+  refreshModels(runnerId: string): Promise<void> {
+    const now = this.deps.clock.now();
+    const last = this.modelsAsked.get(runnerId);
+    if (last && now - last.at < REFRESH_MODELS_EVERY_MS) return last.done;
+    // Cloud reads its models each time it wakes, and looks online asleep.
+    const runner = this.runner(runnerId);
+    if (!runner?.online || runner.wakeUntil !== undefined || (this.deps.source()?.apiVersion ?? 0) < REFRESH_MODELS_API) return Promise.resolve();
+    const done = this.command(runnerId, undefined, 'call', { method: 'accounts.refreshModels', params: {} }, { done: true, ms: CALL_MS }).then(
+      () => undefined,
+      () => undefined,
+    );
+    this.modelsAsked.set(runnerId, { at: now, done });
+    return done;
   }
 
   /**

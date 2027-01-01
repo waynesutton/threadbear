@@ -504,7 +504,10 @@ another runner's accounts or shared pools.
   text, at most 256 KB, kept only for a `call`). Only
   methods on the allow-list (`convex/relay.ts` `CALLS`, checked again by
   the runner) can be called, and none that answers with file contents or
-  tool output.
+  tool output. `accounts.refreshModels` (this copy's, backend API 225) is
+  one with no params and an empty answer: that runner reads its model lists
+  again and writes its accounts rows before it finishes. It has a line of
+  its own, so a new thread doesn't wait behind it.
 - **Everything else** about another runner's thread (editing a message,
   highlights, patches and panels, reviews, explain, a sub-agent, ticking an
   ask, changing its folder or pool, putting it on Plan first, deleting it) is `-32000` saying to do it on
