@@ -1594,8 +1594,9 @@ export class Runner {
   // bypasses the cooldown through clisChanged, even during an older read.
   refreshPickerModels(): void {
     const now = this.clock.now();
+    // Cursor too: it adds models on its side, with no CLI update to notice.
     void this.probeModels((a) =>
-      (a.provider === 'codex' || a.provider === 'claude' || a.provider === 'opencode') &&
+      (a.provider === 'codex' || a.provider === 'claude' || a.provider === 'opencode' || a.provider === 'cursor') &&
       now - (this.probedAt.get(a.id) ?? -Infinity) >= 60_000,
     );
   }

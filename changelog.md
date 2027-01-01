@@ -4,6 +4,8 @@
 
 ### Changed
 
+- New Cursor models show in the model picker within a minute of opening it. Cursor adds models on its side with no CLI update, so they used to wait for the hourly read.
+
 - Removed Bears, Tables and Bear Notes. Existing folders stay on disk and routines continue as ordinary schedules.
 
 - Photos from a second Mac's threads reach your phone again. Each of your other Macs could keep 150 MB of photos in Convex, and once one was full no new photo went up. The limit is now 5 GB, which needs a paid Convex plan. Photos still waiting go up within ten minutes, unless that Mac's runner restarts first.

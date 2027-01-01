@@ -3370,6 +3370,31 @@ test('opening the picker refreshes Claude and Codex in the background and shares
   assert.equal(h.runner.hello().accounts.find((a) => a.id === 'claude-3')?.models?.[0].id, 'opus');
 });
 
+test('opening the picker refreshes Cursor, so a model added on its side shows without the hourly wait', async () => {
+  const cursor = new FakeAdapter('cursor');
+  const h = makeHarness(undefined, {}, {
+    adapters: { cursor },
+    accounts: new FakeAccounts([{ id: 'cursor-main', provider: 'cursor', title: 'Cursor', configDir: '/tmp/cursor' }]),
+  });
+  const offered: ModelChoice[] = [{ id: 'old', model: 'old', title: 'Old' }];
+  let reads = 0;
+  cursor.models = async () => (reads++, [...offered]);
+  h.runner.startBackground();
+  await tick();
+  const ids = () => h.runner.hello().accounts[0].models?.map((m) => m.id);
+  assert.deepEqual(ids(), ['old']);
+  offered.push({ id: 'new', model: 'new', title: 'New' });
+  // Within a minute of the last read the picker shares it.
+  h.runner.refreshPickerModels();
+  await tick();
+  assert.equal(reads, 1);
+  h.clock.advance(MIN);
+  h.runner.refreshPickerModels();
+  await tick();
+  assert.equal(reads, 2);
+  assert.deepEqual(ids(), ['old', 'new']);
+});
+
 test('OpenCode choices reach the picker while the same probe is still reading effort levels', async () => {
   const opencode = new FakeAdapter('opencode');
   const h = makeHarness(undefined, {}, {
