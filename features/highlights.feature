@@ -157,6 +157,57 @@ Feature: Highlights, what a thread has made and shared
     When I open the thread "Pick a colour for the new Share button"
     And I start a thread from Highlights in "Walkies"
     Then the new-thread page names the project "In Walkies"
+    And the "Folder" highlight "walkies" is listed
+    When I send "Check the route preview"
+    Then the row "Check the route preview" says it's in "Walkies"
+    And the thread's folder is "/Users/alex/dev/walkies"
+
+  @highlights.projects @dock.threadtab @remote-threads
+  Scenario: New Thread in Highlights starts in the project shown in the front tab
+    When I start a new thread
+    And I make "mac-mini" the default runner
+    Then the composer is on the runner "mac-mini"
+    When I open the thread "Morning brief"
+    And I open "Pick a colour for the new Share button" in a new tab
+    And I start a thread from Highlights in "Walkies"
+    Then a new-thread tab is in front, with the main panel
+    And the "Folder" highlight "walkies" is listed
+    And the new-thread page names the project "In Walkies"
+    When I send "Review the map legend"
+    Then "Review the map legend" is a tab with the main panel, in front
+    And the row "Review the map legend" says it's in "Walkies"
+    And the row "Review the map legend" isn't on another runner
+    And the thread's folder is "/Users/alex/dev/walkies"
+    And the main panel still has "Morning brief"
+    When I press "t" with "cmd"
+    Then the composer is on the runner "mac-mini"
+
+  @highlights.projects @dock.threadtab
+  Scenario: Starting a project thread in a tab leaves another project's draft alone
+    When I start a new thread in the project "p_7a2c41f0"
+    And I type "Finish the backup" in the composer
+    And I open "Pick a colour for the new Share button" in a new tab
+    And I start a thread from Highlights in "Walkies"
+    Then a new-thread tab is in front, with the main panel
+    And the composer is empty
+    And the new-thread page names the project "In Walkies"
+    When I press the control "Close New thread"
+    Then the composer says "Finish the backup"
+    And the new-thread page names the project "In Photo sync"
+    And the "Folder" highlight "photo-sync" is listed
+
+  @highlights.projects @dock.threadtab @cloud.runs-on @cloud-start
+  Scenario: The second project on a thread opens locally while another draft keeps Cloud
+    When I start a new thread
+    And I make "Cloud" the default in Runs on
+    Then the note under the box says "Starts in misc on Cloud once it's set up."
+    When I open "Why is the build slow on CI?" in a new tab
+    And I start a thread from Highlights in "Threadbear"
+    Then the new-thread page names the project "In Threadbear"
+    And the note under the box says "Starts in threadbear on the Claude pool"
+    When I press the control "Close New thread"
+    Then the note under the box says "Starts in misc on Cloud once it's set up."
+    And the note under the box links to "Set up…"
 
   @highlights.projects
   Scenario: With only Project tasks on, a new task appears in the project brief

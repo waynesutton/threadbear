@@ -1013,24 +1013,13 @@ impl Threadbear {
         .detach();
     }
 
-    /// New Thread on a project's page (`newThread(in:)`): the new-thread box
-    /// back on this Mac, in the project's first folder (the default one if it
-    /// has none), the thread joining the project as it's made. The folder can
-    /// still be changed there.
+    /// New Thread in Highlights or on a project's page.
     pub(crate) fn new_thread_in_project(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(project) = self.project(id).cloned() else {
             return;
         };
         self.mode = crate::shell::SidebarMode::Inbox;
-        self.new_thread(cx);
-        // A project is this Mac's runner's: back to it the way the machine
-        // menu goes, so another Mac's login and folder don't come along.
-        self.choose_new_thread_runner(None, true, cx);
-        self.new_thread.picks.project = Some(project.id.clone());
-        // Its first folder, or the default one: never a folder left from
-        // another draft.
-        self.new_thread.picks.cwd = project.folders.first().cloned();
-        cx.notify();
+        self.open_new_draft(Some(&project), cx);
     }
 
     /// A thread from a project's page (`openThread`): shown in the inbox,
@@ -1788,18 +1777,13 @@ pub(crate) fn automation(
             if cmd["newThread"].as_bool() == Some(true) {
                 app.update(cx, |t, cx| t.new_thread_in_project(&id, cx));
                 let t = app.read(cx);
+                let active = t.active_main_tab(cx);
+                let picks =
+                    t.draft_picks(active.as_deref().and_then(crate::thread_panels::draft_tab));
                 return Ok(json!(format!(
                     "ok new thread in {}, folder {}",
-                    t.new_thread
-                        .picks
-                        .project
-                        .clone()
-                        .unwrap_or_else(|| "no project".into()),
-                    t.new_thread
-                        .picks
-                        .cwd
-                        .clone()
-                        .unwrap_or_else(|| "default".into())
+                    picks.project.as_deref().unwrap_or("no project"),
+                    picks.cwd.as_deref().unwrap_or("default")
                 )));
             }
             let _ = window;

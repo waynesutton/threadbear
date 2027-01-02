@@ -3193,23 +3193,52 @@ impl Threadbear {
     /// `app.newThread()`: leaves the open thread for a fresh start, the
     /// cursor in the new box.
     pub(crate) fn new_thread(&mut self, cx: &mut Context<Self>) {
+        self.open_new_draft(None, cx);
+    }
+
+    /// The draft the user will type in. Only MAIN uses `self.new_thread`.
+    /// Project actions must target the same tab for the folder, runner and send.
+    pub(crate) fn open_new_draft(
+        &mut self,
+        project: Option<&threadbear_core::projects::Project>,
+        cx: &mut Context<Self>,
+    ) -> Option<String> {
         crate::popup_host::close(cx);
         self.close_settings(cx);
         self.close_notes(cx);
         self.close_skills(cx);
+        let tab = self.select_new_draft(project.is_some(), cx);
+        let id = tab.as_deref();
+        if let Some(project) = project {
+            // Projects belong to this Mac, even when another runner is starred.
+            self.choose_new_thread_runner_for(id, None, true, cx);
+            let picks = self.draft_picks_mut(id);
+            picks.project = Some(project.id.clone());
+            picks.cwd = project.folders.first().cloned();
+        } else {
+            self.draft_picks_mut(id).project = None;
+        }
+        self.warm_new_thread_for(id, cx);
+        self.notify_threads_panel(cx);
+        cx.notify();
+        tab
+    }
+
+    /// A project started from another tab must leave MAIN's draft alone,
+    /// even when MAIN has no thread selected.
+    fn select_new_draft(&mut self, in_project: bool, cx: &mut Context<Self>) -> Option<String> {
         if let Some(active) = self.active_main_tab(cx) {
             if let Some(draft_id) = crate::thread_panels::draft_tab(&active).map(str::to_owned) {
-                if let Some(draft) = self.thread_panels.drafts.get_mut(&draft_id) {
-                    draft.picks.project = None;
-                    draft.focus_pending = true;
-                }
-                self.warm_new_thread_for(Some(&draft_id), cx);
-                self.notify_threads_panel(cx);
-                cx.notify();
-                return;
+                self.thread_panels
+                    .drafts
+                    .entry(draft_id.clone())
+                    .or_default()
+                    .focus_pending = true;
+                return Some(draft_id);
             }
             if crate::thread_panels::pinned_thread(&active).is_some()
-                && (self.selected.is_some()
+                && (in_project
+                    || self.selected.is_some()
                     || self.shows_home
                     || self.projects.open.is_some()
                     || self.archive.open.is_some())
@@ -3222,13 +3251,12 @@ impl Threadbear {
                         ..Default::default()
                     },
                 );
-                self.apply_default_runner_for(Some(&draft_id), cx);
-                self.warm_new_thread_for(Some(&draft_id), cx);
+                if !in_project {
+                    self.apply_default_runner_for(Some(&draft_id), cx);
+                }
                 let panel = crate::thread_panels::draft_panel(&draft_id);
                 self.dock.update(cx, |m, cx| m.rename(&active, &panel, cx));
-                self.notify_threads_panel(cx);
-                cx.notify();
-                return;
+                return Some(draft_id);
             }
         }
         self.leave_pane(cx);
@@ -3238,7 +3266,6 @@ impl Threadbear {
         self.projects.open = None;
         self.thread_panels.last_active_main_thread = None;
         self.note_navigation();
-        self.new_thread.picks.project = None;
         self.new_thread.focus_pending = true;
         // Bring MAIN to the front if another tab in its group is showing.
         if self.active_main_tab(cx).as_deref() != Some(crate::shell::MAIN) {
@@ -3247,10 +3274,7 @@ impl Threadbear {
         }
         // How Cloud is, for Runs on.
         self.load_cloud(cx);
-        // Its CLI starts now, while the message is written (warm start).
-        self.warm_new_thread(cx);
-        self.notify_threads_panel(cx);
-        cx.notify();
+        None
     }
 
     /// Folds or unfolds a sidebar section. Folding Archived also resets its

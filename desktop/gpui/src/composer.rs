@@ -354,6 +354,7 @@ impl Composer {
                             if new_thread {
                                 app.warm_new_thread_unarmed_for(draft_id.as_deref(), cx);
                             } else if this.thread_id.is_none()
+                                && draft_id.is_none()
                                 && !app.new_thread.creating
                                 && app.new_thread.task.take().is_some()
                             {

@@ -143,7 +143,7 @@ impl Threadbear {
         }
     }
 
-    fn draft_picks_mut(&mut self, draft_id: Option<&str>) -> &mut NewThreadPicks {
+    pub(crate) fn draft_picks_mut(&mut self, draft_id: Option<&str>) -> &mut NewThreadPicks {
         match draft_id {
             Some(id) => {
                 &mut self
@@ -356,6 +356,18 @@ impl Threadbear {
                 ..Default::default()
             }
         })
+    }
+
+    pub(crate) fn ensure_new_composer_for(
+        &mut self,
+        draft_id: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<Composer> {
+        match draft_id {
+            Some(id) => self.ensure_draft_composer(id, window, cx),
+            None => self.ensure_new_composer(window, cx),
+        }
     }
 
     pub(crate) fn ensure_new_composer(
@@ -639,8 +651,11 @@ impl Threadbear {
             cx.notify();
             return;
         };
-        if let Some((id, _)) = self.new_thread.task.take() {
-            self.link_sent_task(id, &thread.id, cx);
+        // Only MAIN can stage a task. Sending in another tab leaves it there.
+        if did.is_none() {
+            if let Some((id, _)) = self.new_thread.task.take() {
+                self.link_sent_task(id, &thread.id, cx);
+            }
         }
         // Only what was sent goes; the box was locked meanwhile.
         let composer = match did {
@@ -984,7 +999,7 @@ impl Threadbear {
 
     /// The note under the box with Cloud picked.
     fn cloud_hint(&self, d: &Draft<'_>) -> Option<String> {
-        (self.new_thread.picks.service.as_deref() == Some(cloud::CLOUD)).then(|| {
+        (d.picks.service.as_deref() == Some(cloud::CLOUD)).then(|| {
             cloud::hint(
                 &draft_rules::short_folder(&d.cwd()),
                 &d.provider(),
@@ -996,8 +1011,8 @@ impl Threadbear {
 
     /// The link after that note: to Cloud's setup until it's ready, then to
     /// what it needs in Settings.
-    fn cloud_hint_link(&self) -> Option<cloud::CardButton> {
-        (self.new_thread.picks.service.as_deref() == Some(cloud::CLOUD))
+    fn cloud_hint_link(&self, draft_id: Option<&str>) -> Option<cloud::CardButton> {
+        (self.draft_picks(draft_id).service.as_deref() == Some(cloud::CLOUD))
             .then(|| {
                 cloud::hint_link(
                     self.cloud.answer.state(),
@@ -1423,10 +1438,7 @@ impl Threadbear {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let composer = match draft_id {
-            Some(id) => self.ensure_draft_composer(id, window, cx),
-            None => self.ensure_new_composer(window, cx),
-        };
+        let composer = self.ensure_new_composer_for(draft_id, window, cx);
         let focus_pending = match draft_id {
             Some(id) => self
                 .thread_panels
@@ -1513,7 +1525,7 @@ impl Threadbear {
                     .justify_center()
                     .gap(px(6.))
                     .child(note_text)
-                    .children(self.cloud_hint_link().map(|link| {
+                    .children(self.cloud_hint_link(draft_id).map(|link| {
                         let press = link.press;
                         div()
                             .id("new-thread-cloud-setup")
@@ -2141,30 +2153,19 @@ pub(crate) fn automation(
     let name = cmd["cmd"].as_str().unwrap_or("");
     match name {
         "new" => {
-            let project = cmd["project"].as_str().map(str::to_owned);
-            app.update(cx, |t, cx| {
-                t.new_thread(cx);
-                t.ensure_new_composer(window, cx);
-                if let Some(project) = &project {
-                    // New Thread on a project's page: back to this Mac, in
-                    // the project's first folder, joining the project.
-                    t.choose_new_thread_runner(None, true, cx);
-                    if let Some(known) = t
-                        .sidebar
-                        .projects
-                        .iter()
-                        .find(|p| &p.id == project)
-                        .cloned()
-                    {
-                        t.new_thread.picks.project = Some(known.id.clone());
-                        t.new_thread.picks.cwd = known.folders.first().cloned();
-                    }
+            if let Some(id) = cmd["project"].as_str() {
+                if app.read(cx).project(id).is_none() {
+                    return Err("no such project".to_owned());
                 }
-                cx.notify();
-            });
-            if project.is_some() && app.read(cx).new_thread.picks.project.is_none() {
-                return Err("no such project".to_owned());
+                app.update(cx, |t, cx| t.new_thread_in_project(id, cx));
+            } else {
+                app.update(cx, |t, cx| t.new_thread(cx));
             }
+            app.update(cx, |t, cx| {
+                let active = t.active_main_tab(cx);
+                let tab = active.as_deref().and_then(crate::thread_panels::draft_tab);
+                t.ensure_new_composer_for(tab, window, cx);
+            });
             Ok(json!("ok"))
         }
         "options" => {
@@ -2334,30 +2335,32 @@ pub(crate) fn runner_menu_command(
 /// The new-thread page's part of the dump (`AppDump.newThread`), or null
 /// with something else in the pane.
 #[cfg(feature = "automation")]
-pub(crate) fn page_dump(t: &Threadbear, _cx: &App) -> Value {
-    if t.selected.is_some() {
+pub(crate) fn page_dump(t: &Threadbear, cx: &App) -> Value {
+    let active = t.active_main_tab(cx);
+    let tab = active.as_deref().and_then(crate::thread_panels::draft_tab);
+    if tab.is_none()
+        && (t.selected.is_some()
+            || active
+                .as_deref()
+                .and_then(crate::thread_panels::pinned_thread)
+                .is_some())
+    {
         return Value::Null;
     }
-    let logins = t.new_thread_logins().cloned();
+    let picks = t.draft_picks(tab);
+    let logins = t.new_thread_logins_for(tab).cloned();
     let known = logins.is_some();
     let logins = logins.unwrap_or_default();
-    let runner_name = t
-        .new_thread
-        .picks
-        .runner
-        .as_deref()
-        .map(|id| t.runner_name_of(id));
+    let runner_name = picks.runner.as_deref().map(|id| t.runner_name_of(id));
     let now = threadbear_core::sidebar::local_now();
-    let (note, rooms) = t.with_draft(&logins, |d| {
+    let (note, rooms) = t.with_draft_for(tab, &logins, |d| {
         let note = t.cloud_hint(d);
         (
             note.unwrap_or_else(|| d.note(runner_name.as_deref(), known)),
             d.room_cards(&now),
         )
     });
-    let project = t
-        .new_thread
-        .picks
+    let project = picks
         .project
         .as_ref()
         .and_then(|id| t.sidebar.projects.iter().find(|p| &p.id == id))
@@ -2366,7 +2369,7 @@ pub(crate) fn page_dump(t: &Threadbear, _cx: &App) -> Value {
         "heading": draft_rules::HEADING,
         "boxAt": if t.settings.new_thread_box_bottom() { "bottom" } else { "middle" },
         "note": note,
-        "noteLink": t.cloud_hint_link().map(|l| l.label),
+        "noteLink": t.cloud_hint_link(tab).map(|l| l.label),
         "project": project,
         "rooms": rooms.iter().map(|r| json!({ "label": r.label, "line": r.line, "selected": r.selected, "note": r.note })).collect::<Vec<_>>(),
     })

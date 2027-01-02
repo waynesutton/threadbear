@@ -305,21 +305,19 @@ impl Threadbear {
             .as_deref()
             .and_then(|id| self.project(id))
             .cloned();
-        match &project {
-            Some(p) => self.new_thread_in_project(&p.id, cx),
-            None => {
-                self.set_mode(crate::shell::SidebarMode::Inbox, cx);
-                self.new_thread(cx);
-                self.choose_new_thread_runner(None, true, cx);
-            }
+        self.set_mode(crate::shell::SidebarMode::Inbox, cx);
+        let tab = self.open_new_draft(project.as_ref(), cx);
+        let draft = tab.as_deref();
+        if project.is_none() {
+            self.choose_new_thread_runner_for(draft, None, true, cx);
         }
         if let (Some(p), Some(folder)) = (&project, link.folder.as_deref()) {
             let folder = expand_home(folder);
             if let Some(f) = p.folders.iter().find(|f| expand_home(f) == folder) {
-                self.new_thread.picks.cwd = Some(f.clone());
+                self.draft_picks_mut(draft).cwd = Some(f.clone());
             }
         }
-        let composer = self.ensure_new_composer(window, cx);
+        let composer = self.ensure_new_composer_for(draft, window, cx);
         composer.update(cx, |c, cx| c.replace_text(link.text, cx));
         cx.notify();
     }

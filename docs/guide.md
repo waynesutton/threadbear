@@ -2049,8 +2049,10 @@ pick another folder.
 
 From the top, and only when there's something to show:
 
-- For each project, **New Thread** opens a draft in that project and its
-  first folder. With Tasks on, Highlights shows up to three open tasks,
+- For each project, **New Thread** opens a draft in the current tab.
+  The draft joins that project when you send the first message. It starts
+  in the project's first folder. Drafts in other tabs keep their own
+  projects and folders. With Tasks on, Highlights shows up to three open tasks,
   starting with work in progress. Click a title to open it or the count to
   see the project list. Click **Add task**, type a title and press Return.
   You can include a due date and priority, as in “Review the signup flow

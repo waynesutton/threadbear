@@ -177,6 +177,24 @@ Feature: Tasks across projects
     When I press Return
     Then the task "Try out the new mailbox" is doing with 1 linked thread
 
+  @projects.tasks @task-workspace @dock.threadtab @highlights.projects
+  Scenario: A project thread in another tab leaves a staged task for its own draft
+    When I click "Tasks" in the activity bar
+    And I press the control "Show Backlog in Tasks"
+    And I press the control "Open task Compare SQLite and plain files"
+    And I press the control "Draft a thread for #6"
+    Then the composer's chips are "task: #6 Compare SQLite and plain files"
+    When I open "Pick a colour for the new Share button" in a new tab
+    And I start a thread from Highlights in "Walkies"
+    And I send "Review the walk summary"
+    Then the row "Review the walk summary" says it's in "Walkies"
+    And the task "Compare SQLite and plain files" is todo with 1 linked thread
+    When I press the control "Close Review the walk summary"
+    Then the composer's chips are "task: #6 Compare SQLite and plain files"
+    And the new-thread page names the project "In Threadbear"
+    When I send "Compare the storage options"
+    Then the task "Compare SQLite and plain files" is doing with 2 linked threads
+
   @projects.tasks @task-workspace
   Scenario: Start works on a task in the background, and its panel asks and closes it
     When I click "Tasks" in the activity bar

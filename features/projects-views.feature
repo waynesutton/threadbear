@@ -84,6 +84,29 @@ Feature: Projects: the list, the page of cards and a project's own page
     When I open the project "Walkies"
     And I press New Thread on the project's page
     Then the new-thread page names the project "In Walkies"
+    And the "Folder" highlight "walkies" is listed
+    When I send "Check the map colours"
+    Then the row "Check the map colours" says it's in "Walkies"
+    And the thread's folder is "/Users/alex/dev/walkies"
+
+  @projects.newthread
+  Scenario: New thread beside a project's thread list uses its first folder
+    When I open the project "Walkies"
+    And I scroll the project page down 500 points
+    And I press the control "Start a thread in this project"
+    Then the new-thread page names the project "In Walkies"
+    And the "Folder" highlight "walkies" is listed
+
+  @projects.newthread @projects.tasks
+  Scenario: New thread in the project's Threads view joins that project
+    When I show the Projects page
+    And I press the control "Show Walkies's threads"
+    And I press the control "Open Walkies's Threads"
+    Then the project's subview is "threads"
+    When I press the control "Start a thread in this project"
+    And I send "Check the walking route"
+    Then the row "Check the walking route" says it's in "Walkies"
+    And the thread's folder is "/Users/alex/dev/walkies"
 
   @sidebar.row.menu
   Scenario: A thread's menu has its projects

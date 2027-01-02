@@ -4,6 +4,8 @@
 
 ### Changed
 
+- **New Thread** in Highlights now starts in the project and folder you picked, even in a second tab. Drafts in other tabs keep their own projects.
+
 - A phone app's model picker can ask a Mac for its newest models when it opens (`phone:refreshModels`, API 226). They used to wait for that Mac's hourly read.
 
 - Opening the model picker on another Mac's thread now fetches that Mac's newest models, Cursor's included.

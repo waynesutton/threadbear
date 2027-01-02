@@ -11,6 +11,17 @@ Feature: Links into the app from outside
     When a threadbear link to "Morning brief" comes from outside the app
     Then the open thread is "Morning brief"
 
+  @nav.deeplink @dock.threadtab
+  Scenario: A project link puts its words and chosen folder in the same draft tab
+    When I open the thread "Morning brief"
+    And I press "t" with "cmd"
+    And the link "threadbear://new?project=p_c9e8d102&folder=/Users/alex/dev/walkies-backend&text=Check%20the%20API" comes from outside the app
+    Then a new-thread tab is in front, with the main panel
+    And the composer says "Check the API"
+    And the new-thread page names the project "In Walkies"
+    And the "Folder" highlight "walkies-backend" is listed
+    And the main panel still has "Morning brief"
+
   @nav.deeplink
   Scenario: A threadbear link shows its thread in the Inbox view, whatever view was showing
     Given I click "Projects" in the activity bar
